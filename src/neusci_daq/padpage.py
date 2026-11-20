@@ -232,6 +232,81 @@ class SegStrip(QtWidgets.QWidget):
         p.end()
 
 
+class _Band(QtWidgets.QGraphicsObject):
+    """A shaded stretch of the x axis with a line at each edge, drawn once over the stacked
+    plots: unbroken from the top of the top plot to the bottom of the bottom one. It only
+    paints (the mouse goes to the plots under it), and follows the x range and the layout."""
+
+    def __init__(self, top: pg.ViewBox, bottom: pg.ViewBox, z: float = 10):
+        super().__init__()
+        self.top, self.bottom = top, bottom
+        self.region: tuple[float, float] | None = None
+        self.brush, self.pen = QtGui.QBrush(), QtGui.QPen(QtCore.Qt.PenStyle.NoPen)
+        self.setZValue(z)
+        self.setAcceptedMouseButtons(QtCore.Qt.MouseButton.NoButton)
+        self.hide()
+        bottom.sigRangeChanged.connect(self._moved)
+        for vb in (top, bottom):
+            vb.sigResized.connect(self._moved)
+
+    def _moved(self, *_):
+        if self.region is not None:
+            self.prepareGeometryChange()
+            self.update()
+
+    def set_look(self, brush, pen) -> None:
+        self.brush, self.pen = QtGui.QBrush(brush), QtGui.QPen(pen)
+        self.pen.setCosmetic(True)
+        self.update()
+
+    def setRegion(self, region: tuple[float, float] | None) -> None:
+        if region == self.region:
+            return
+        self.prepareGeometryChange()
+        self.region = None if region is None else (float(region[0]), float(region[1]))
+        self.setVisible(region is not None)
+        self.update()
+
+    def getRegion(self) -> tuple[float, float] | None:
+        return self.region
+
+    def _span(self):
+        """The plots' box in the scene, and the two edges' x in it (None: no size yet)."""
+        if self.region is None:
+            return None
+        box = self.top.sceneBoundingRect() | self.bottom.sceneBoundingRect()
+        x0, x1 = self.bottom.viewRange()[0]
+        if x1 == x0 or box.width() <= 0:
+            return None
+        k = box.width() / (x1 - x0)
+        a, b = sorted(box.left() + (v - x0) * k for v in self.region)
+        return box, a, b
+
+    def boundingRect(self) -> QtCore.QRectF:
+        got = self._span()
+        if got is None:
+            return QtCore.QRectF()
+        box, a, b = got
+        a, b = max(a, box.left()), min(b, box.right())
+        if b < a:
+            return QtCore.QRectF()
+        return QtCore.QRectF(a - 1, box.top(), b - a + 2, box.height())
+
+    def paint(self, p, *_):
+        got = self._span()
+        if got is None:
+            return
+        box, a, b = got
+        lo, hi = max(a, box.left()), min(b, box.right())
+        if hi < lo:
+            return
+        p.fillRect(QtCore.QRectF(lo, box.top(), hi - lo, box.height()), self.brush)
+        p.setPen(self.pen)
+        for x in (a, b):
+            if box.left() <= x <= box.right():
+                p.drawLine(QtCore.QPointF(x, box.top()), QtCore.QPointF(x, box.bottom()))
+
+
 class Preview(QtWidgets.QWidget):
     """The row's trial, stimulus over response, with its segments and the picked window."""
 
@@ -327,8 +402,11 @@ class Preview(QtWidgets.QWidget):
         lay.addWidget(self.quick_scroll)
         self._curves = {"stim": [], "resp": []}
         self._bands: list = []
-        self._win: list = []
-        self._drag = None
+        vbs = self.p_stim.getViewBox(), self.p_resp.getViewBox()
+        # the baseline, the picked window and the dragged stretch: one band each, over both plots
+        self._base_band, self._win, self._drag = _Band(*vbs, z=9), _Band(*vbs, z=10), _Band(*vbs, z=11)
+        for band in (self._base_band, self._win, self._drag):
+            self.glw.scene().addItem(band)
         self.value = pg.TextItem(anchor=(0.5, 0))
         self.value.setZValue(20)
         self.p_resp.addItem(self.value, ignoreBounds=True)
@@ -510,17 +588,13 @@ class Preview(QtWidgets.QWidget):
         for p, r in getattr(self, "_base", []):
             p.removeItem(r)
         self._base = []
+        self._base_band.setRegion(None)
         if region is None:
             return
         col = QtGui.QColor(self.colors["text"])
         col.setAlpha(40)
-        for p in (self.p_stim, self.p_resp):
-            r = pg.LinearRegionItem(region, movable=False, brush=col, pen=pg.mkPen(None))
-            r.setZValue(-9)
-            for ln in r.lines:
-                ln.setPen(pg.mkPen(self.colors["text"], width=1, style=QtCore.Qt.PenStyle.DotLine))
-            p.addItem(r, ignoreBounds=True)
-            self._base.append((p, r))
+        self._base_band.set_look(col, pg.mkPen(self.colors["text"], width=1, style=QtCore.Qt.PenStyle.DotLine))
+        self._base_band.setRegion(region)
         tag = pg.TextItem("baseline", color=self.colors["text"], anchor=(0, 1))
         tag.setPos(region[0], self.p_resp.getViewBox().viewRange()[1][0])
         self.p_resp.addItem(tag, ignoreBounds=True)
@@ -537,21 +611,14 @@ class Preview(QtWidgets.QWidget):
 
     def show_window(self, letters: set[str], w: tuple[float, float] | None, value_html: str) -> None:
         """Shade the picked column's window in this row; its value in orange above it."""
-        for p, r in self._win:
-            p.removeItem(r)
-        self._win = []
         self.strip.picked = letters
         self.strip.update()
-        if w is not None and np.isfinite(w[1]):
+        shown = w is not None and np.isfinite(w[1])
+        if shown:
             col = QtGui.QColor(self.colors["wave"])
             col.setAlpha(38)
-            for p in (self.p_stim, self.p_resp):
-                r = pg.LinearRegionItem(w, movable=False, brush=col, pen=pg.mkPen(None))
-                r.setZValue(-8)
-                for ln in r.lines:
-                    ln.setPen(pg.mkPen(self.colors["wave"], width=1))
-                p.addItem(r, ignoreBounds=True)
-                self._win.append((p, r))
+            self._win.set_look(col, pg.mkPen(self.colors["wave"], width=1))
+        self._win.setRegion(tuple(w) if shown else None)
         self._wpos = w
         self.value.setHtml(f"<span style='font-weight:600; font-size:11pt; color:{self.colors['dim']}'>{value_html}</span>"
                            if value_html else "")
@@ -575,14 +642,11 @@ class Preview(QtWidgets.QWidget):
 
     def dragged(self, x0: float, x1: float, done: bool) -> None:
         a, b = sorted((x0, x1))
-        if self._drag is None:
+        if self._drag.getRegion() is None:
             col = QtGui.QColor(self.colors["dim"])
             col.setAlpha(50)
-            self._drag = [pg.LinearRegionItem((a, b), movable=False, brush=col) for _ in range(2)]
-            for p, r in zip((self.p_stim, self.p_resp), self._drag):
-                p.addItem(r, ignoreBounds=True)
-        for r in self._drag:
-            r.setRegion((a, b))
+            self._drag.set_look(col, pg.mkPen(self.colors["dim"], width=1))
+        self._drag.setRegion((a, b))
         if done:
             if self.xf[0] == "phase":
                 self.phase_dragged.emit(max(0.0, a), min(360.0, b))
@@ -591,16 +655,13 @@ class Preview(QtWidgets.QWidget):
 
     def drag_region(self) -> tuple[float, float] | None:
         """The dragged stretch in trial time (none in phase view)."""
-        if not self._drag or self.xf[0] == "phase":
+        if self._drag.getRegion() is None or self.xf[0] == "phase":
             return None
-        a, b = self._drag[0].getRegion()
+        a, b = self._drag.getRegion()
         return self.t_of(a), self.t_of(b)
 
     def clear_drag(self) -> None:
-        if self._drag:
-            for p, r in zip((self.p_stim, self.p_resp), self._drag):
-                p.removeItem(r)
-        self._drag = None
+        self._drag.setRegion(None)
 
 
 class QuickRow(QtWidgets.QWidget):

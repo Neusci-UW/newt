@@ -112,6 +112,7 @@ class SpikeFinder(View):
         self.units.addItem("Auto", None)
         for k in range(1, 9):
             self.units.addItem(str(k), k)
+        self.units.setCurrentIndex(1)             # 1 unit to start: spikes are found, not sorted, until asked
         self.units.setToolTip("How many units to sort the events into. Auto picks however many "
                               "separate clearly by shape")
         f.addRow("Method", self.method)

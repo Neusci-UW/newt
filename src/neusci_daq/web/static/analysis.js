@@ -145,7 +145,7 @@ function fillColors() {
   $('page_map').innerHTML = S.page_styles.map((s) => `<option${s === (L.page_map || 'Palette') ? ' selected' : ''}>${s}</option>`).join('');
   $('trial_map').innerHTML = S.trial_styles.map((s) => `<option${s === (L.trial_map || 'Solid') ? ' selected' : ''}>${s}</option>`).join('');
   const picks = S.picks || [];              // the colors this Groups setting is made from (colors.PICKS)
-  $('picks').innerHTML = picks.map(([k, t, dflt]) => `<label>${t} <input type="color" data-k="${k}" value="${L[k] || dflt}"></label>`).join('');
+  $('picks').innerHTML = picks.map(([k, t, dflt]) => `<label>${t} <input type="color" data-k="${k}" value="${dflt}"></label>`).join('');
   $('picks').hidden = !picks.length;
   const shown = S.groups.filter((g) => !g.hidden).map((g) => g.color);
   $('ramp').style.background = shown.length > 1 ? `linear-gradient(90deg, ${shown.slice(0, 40).join(', ')})` : (shown[0] || 'none');

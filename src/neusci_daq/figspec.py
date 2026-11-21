@@ -6,10 +6,13 @@ spec = {"kind": "xy" | "bar", "series": [{"x", "y", "by_group", "style", "averag
 "label"}], "title", "xlabel", "ylabel", "xlim", "ylim", "xlog", "ylog", "font", "lw", "ms",
 "grid", "legend", "despine", "zero", "fit", "w_mm", "h_mm"}, and how it looks (LOOK_DEFAULTS, by
 section in SECTIONS; a figure from before they existed draws as it did): "family", "font_legend",
-"bold", "axw", "marker", "cap", "err_style", "box", "nticks", "palette", "legend_frame"
+"bold", "axw", "marker", "cap", "err_style", "box", "nticks", "palette", "legend_frame"; and its
+color map, a bar of the groups' colors as a key (COLORBARS): "colorbar" (where), "colorbar_labels"
+(COLORBAR_LABELS), "colorbar_text" (your own labels, commas between), "colorbar_title"
 
 data = {"rows": [trial, …], "groups": [name, …], "colors": {group: "#hex"}, "cols": {name:
-[values]}, "units": {name: unit}}
+[values]}, "units": {name: unit}}; a figure of a chart also says what its colors stand for,
+"key": [[group, "#hex"], …] (see color_key)
 
 Labels are written plainly; a word with an underscore gets a true subscript (I_B → I with a
 subscript B), so students never see the underscore on a figure.
@@ -19,6 +22,7 @@ from __future__ import annotations
 import copy
 import functools
 import re
+import threading
 
 import numpy as np
 
@@ -28,6 +32,11 @@ PALETTE = ["#1f5fbf", "#d1495b", "#2a9d8f", "#e9a03b", "#6a4c93", "#8a8a8a", "#3
 STYLES = {"markers": "Points", "line": "Line", "both": "Line and points"}
 AVERAGES = {"": "Every trial", "sem": "Mean ± SEM at each x", "sd": "Mean ± SD at each x", "mean": "Mean at each x"}
 LEGENDS = ["best", "upper left", "upper right", "lower left", "lower right", "outside", "off"]
+# the color map: a bar of the groups' colors, first group to last, with labels along it
+COLORBARS = {"off": "Off", "right": "Right of the plot", "upper left": "Inside, upper left",
+             "upper right": "Inside, upper right", "lower left": "Inside, lower left",
+             "lower right": "Inside, lower right"}
+COLORBAR_LABELS = {"auto": "Automatic", "ends": "First and last", "own": "My own", "none": "None"}
 FAMILIES = ["Arial", "Helvetica", "Times New Roman", "Courier New"]
 MARKERS = {"circle": "o", "square": "s", "triangle": "^", "diamond": "D", "open": "o", "none": None}
 PALETTES = {"": None,                                         # the groups' own colors
@@ -38,7 +47,8 @@ PALETTES = {"": None,                                         # the groups' own 
 # how a figure looks, beyond its sizes: what each key is when a figure doesn't say (as before them)
 LOOK_DEFAULTS = {"family": "Arial", "font_legend": 0.0, "bold": "none", "axw": 0.8, "marker": "circle",
                  "cap": 0.0, "err_style": "bars", "nticks": 0, "palette": "", "legend_frame": False,
-                 "smooth": 0}
+                 "smooth": 0, "colorbar": "off", "colorbar_labels": "auto", "colorbar_text": "",
+                 "colorbar_title": ""}
 # the look by section, as Single Plot shows it; a section can be the same on every Canvas figure
 SECTIONS = {"text": ("family", "font", "font_ticks", "font_title", "font_legend", "bold"),
             "lines": ("lw", "axw", "ms", "marker", "cap", "err_style", "smooth"),
@@ -215,6 +225,10 @@ def _average(x, y, how: str):
     return ux, np.array(m), np.array(e)
 
 
+DRAW = threading.RLock()            # matplotlib's settings (rc_context) and its text are the whole program's: one
+#                                     figure drawn at a time (Single Plot draws its picture off the GUI thread)
+
+
 def draw(fig, spec: dict, data: dict, ax=None, letter: str = "") -> None:
     """Draw the figure into a matplotlib Figure (a new axes filling it), or into `ax`."""
     import matplotlib as mpl
@@ -334,6 +348,7 @@ def _draw(ax, spec: dict, data: dict) -> None:
         _curves(ax, spec, data, lw)
         _marks_and_lines(ax, spec, data, lw)
     else:                                             # Y against X: each series
+        alpha = float(data.get("alpha") or 1.0)       # the Groups' Opacity, on every line and point
         for s in series:
             x, y = _xy(data, s)
             for gname, m in _groups(data, len(y), s.get("by_group", True)):
@@ -348,7 +363,7 @@ def _draw(ax, spec: dict, data: dict) -> None:
                     if s["average"] in ("sem", "sd") and how == "band":
                         ax.fill_between(xs, ys - es, ys + es, color=color, alpha=0.2, linewidth=0, zorder=1)
                     elif s["average"] in ("sem", "sd") and how != "none":
-                        ax.errorbar(xs, ys, yerr=es, fmt="none", ecolor=color, elinewidth=lw * 0.8,
+                        ax.errorbar(xs, ys, yerr=es, fmt="none", ecolor=color, elinewidth=lw * 0.8, alpha=alpha,
                                     capsize=float(spec.get("cap") or ms * 0.6))
                 else:
                     order = np.argsort(xs, kind="stable") if s.get("style") != "markers" else slice(None)
@@ -356,13 +371,15 @@ def _draw(ax, spec: dict, data: dict) -> None:
                 st = s.get("style", "markers")
                 n = int(spec.get("smooth") or 0)
                 if n >= 3 and st in ("line", "both"):    # the line smoothed; the points stay where they are
-                    ax.plot(xs, smoothed(ys, n), linestyle="-", linewidth=lw, color=color, label=mathify(label))
+                    ax.plot(xs, smoothed(ys, n), linestyle="-", linewidth=lw, color=color, alpha=alpha,
+                            label=mathify(label))
                     if st == "both":
-                        ax.plot(xs, ys, linestyle="none", color=color, **_marker_kw(spec, color, ms, lw))
+                        ax.plot(xs, ys, linestyle="none", color=color, alpha=alpha,
+                                **_marker_kw(spec, color, ms, lw))
                 else:
                     kw = _marker_kw(spec, color, ms, lw) if st in ("markers", "both") else {"marker": None}
                     ax.plot(xs, ys, linestyle="-" if st in ("line", "both") else "none", linewidth=lw,
-                            color=color, label=mathify(label), **kw)
+                            color=color, alpha=alpha, label=mathify(label), **kw)
     if spec.get("xlog") and spec.get("kind") != "bar":
         ax.set_xscale("log")
     if spec.get("fit") and spec.get("kind") != "bar":     # after what it fits: the curve doesn't move the axes
@@ -429,6 +446,7 @@ def _draw(ax, spec: dict, data: dict) -> None:
         sp.set_linewidth(float(spec.get("axw", LOOK_DEFAULTS["axw"])))
     if data.get("scalebar") is not None:
         _scale_bar(ax, spec, data)
+    _color_bar(ax, spec, data)
     leg = spec.get("legend", "best")
     handles, labels = ax.get_legend_handles_labels()
     if leg != "off" and len(labels) > 1:
@@ -437,6 +455,101 @@ def _draw(ax, spec: dict, data: dict) -> None:
             ax.legend(frameon=frame, loc="upper left", bbox_to_anchor=(1.02, 1))
         else:
             ax.legend(frameon=frame, loc=leg)
+
+
+def color_key(spec: dict, data: dict) -> list[tuple[str, str]]:
+    """What a figure's colors stand for, in order: [(group, "#hex")]. A chart's figure says
+    (data["key"]); else its lines' colors, each once, with the names they have; a figure of
+    DataPad columns: its groups, in the colors they're drawn in."""
+    if data.get("key"):
+        return [(str(n), str(c)) for n, c in data["key"]]
+    out: dict[str, str] = {}
+    if spec.get("kind") == "curves":
+        for c in [*data.get("errorbars", []), *data.get("curves", [])]:
+            if c.get("color") and (c["color"] not in out or not out[c["color"]]):
+                out[c["color"]] = c.get("name", "")
+        return [(n, c) for c, n in out.items()]
+    colors = data.get("colors") or {}
+    for s in spec.get("series", [])[:1]:
+        _, y = _xy(data, s)
+        return [(g, _series_color(spec, s.get("color"), colors.get(g), k))
+                for k, (g, _) in enumerate(_groups(data, len(y), spec.get("kind") == "bar" or s.get("by_group", True)))
+                if g]
+    return []
+
+
+def short_names(names: list[str]) -> list[str]:
+    """The names without the words they all start and end with: "Pulse of 6 V, 1000 ms" and
+    "Pulse of 100 mV, 1000 ms" are "6 V" and "100 mV". As they are when that leaves one empty."""
+    words = [n.split() for n in names]
+    if len(words) < 2:
+        return list(names)
+    a = 0
+    while all(len(w) > a and w[a] == words[0][a] for w in words):
+        a += 1
+    b = 0
+    while all(len(w) - a > b and w[-1 - b] == words[0][-1 - b] for w in words):
+        b += 1
+    out = [" ".join(w[a:len(w) - b]).strip(" ,;:") for w in words]
+    return out if all(out) else list(names)
+
+
+def key_labels(spec: dict, names: list[str], room: int) -> list[tuple[float, str]]:
+    """The color map's labels: [(place along the groups, 0 the first to len(names) - 1 the last,
+    text)]. Automatic: the groups' names (short_names), as many as there's room for, spread
+    evenly; your own (colorbar_text, commas between): one for each group when there are as many,
+    else spread evenly from the first group to the last (two: the ends)."""
+    n, how = len(names), spec.get("colorbar_labels") or "auto"
+    if how == "none" or not n:
+        return []
+    if how == "own":
+        own = [t.strip() for t in re.split(r"[,\n]", spec.get("colorbar_text") or "") if t.strip()]
+        at = np.linspace(0, n - 1, len(own)) if len(own) > 1 else [(n - 1) / 2]
+        return [(float(p), t) for p, t in zip(at, own)]
+    short = short_names(names)
+    if how == "ends":
+        return [(0.0, short[0]), (float(n - 1), short[-1])] if n > 1 else [(0.0, short[0])]
+    idx = sorted({int(round(v)) for v in np.linspace(0, n - 1, min(n, max(2, room)))})
+    return [(float(i), short[i]) for i in idx if short[i]]
+
+
+def _color_bar(ax, spec: dict, data: dict) -> None:
+    """The color map: the groups' colors as a bar (a block each, first group to last) with labels,
+    right of the plot (first group on top) or inside it in a corner (first group on the left)."""
+    where = spec.get("colorbar") or "off"
+    key = color_key(spec, data)
+    if where not in COLORBARS or where == "off" or len(key) < 2:
+        return
+    import matplotlib as mpl
+    n = len(key)
+    pt = float(mpl.rcParams["legend.fontsize"])
+    axw = float(spec.get("axw", LOOK_DEFAULTS["axw"]))
+    upright = where == "right"
+    if upright:
+        cax = ax.inset_axes([1.04, 0.0, 0.05, 1.0])
+    else:
+        w, h = 0.36, 0.045
+        cax = ax.inset_axes([0.05 if "left" in where else 0.95 - w, 0.86 if "upper" in where else 0.14, w, h])
+    for i, (_, c) in enumerate(key):                   # a block each: every one its own object in a PDF
+        (cax.axhspan if upright else cax.axvspan)(i, i + 1, color=c, linewidth=0)
+    labels = key_labels(spec, [name for name, _ in key], 16 if upright else 4)
+    at, text = [p + 0.5 for p, _ in labels], [mathify(t) for _, t in labels]
+    if upright:
+        cax.set_ylim(n, 0)
+        cax.set_xticks([])
+        cax.yaxis.tick_right()
+        cax.set_yticks(at, text)
+    else:
+        cax.set_xlim(0, n)
+        cax.set_yticks([])
+        cax.set_xticks(at, text)
+    cax.tick_params(labelsize=pt, length=2, width=axw, pad=2)
+    cax.set_facecolor("none")
+    for sp in cax.spines.values():
+        sp.set_linewidth(axw)
+    if spec.get("colorbar_title"):
+        cax.set_title(mathify(spec["colorbar_title"]), fontsize=pt, pad=3, fontweight="normal",
+                      loc="left" if upright else "center")
 
 
 def _bars(ax, spec, data, lw, ms):
@@ -623,16 +736,18 @@ def _pt(css, default: float, dpi: float = 72.0) -> float:
     return float(m.group(1)) * (72.0 / dpi if m.group(2) == "px" and dpi > 0 else 1.0)
 
 
-def from_chart(chart, max_points: int = 4000, view: bool = True) -> tuple[dict, dict]:
-    """(spec, data): a whiteboard chart's first plot as a figure, looking as it does: every line
+def from_chart(chart, max_points: int = 4000, view: bool = True, plot: int | None = None) -> tuple[dict, dict]:
+    """(spec, data): a whiteboard chart's main plot as a figure, looking as it does: every line
     (each trial of a group too) in its color, opacity and width; the axes in the units shown
-    (mV, ms…), over the same range; its grid."""
+    (mV, ms…), over the same range; its grid. `plot`: that one of its stacked plots instead (a
+    channel, its dV/dt…), under its own title, each to be a figure of its own."""
     import pyqtgraph as pg
     plots = chart.plots()
     if not plots:
         raise ValueError("this chart has nothing to make a figure of")
     pis = [p.getPlotItem() if hasattr(p, "getPlotItem") else p for p in plots]
-    item = pis[chart.main_plot()] if hasattr(chart, "main_plot") else pis[0]   # the spike channel, else the first
+    main = pis[chart.main_plot()] if hasattr(chart, "main_plot") else pis[0]   # the spike channel, else the first
+    item = pis[plot] if plot is not None and 0 <= plot < len(pis) else main
     left = item.getAxis("left")
     bottom = next((p.getAxis("bottom") for p in reversed(pis) if (p.getAxis("bottom").labelText or "").strip()),
                   item.getAxis("bottom"))             # stacked charts label time on the last plot only
@@ -759,7 +874,7 @@ def from_chart(chart, max_points: int = 4000, view: bool = True) -> tuple[dict, 
     # a title set in its look (Single Plot) is added below. And the shape it has on screen.
     own = (item.titleLabel.text or "").strip() if getattr(item, "titleLabel", None) is not None else ""
     typed = any(k.endswith(":title") and v for k, v in (getattr(chart, "look", None) or {}).get("texts", {}).items())
-    spec["title"] = re.sub("<[^>]+>", "", own) if own and typed else ""
+    spec["title"] = re.sub("<[^>]+>", "", own) if own and (typed or plot is not None) else ""
     pw = plots[pis.index(item)]                       # the whole plot on screen, axes and labels too
     wpx, hpx = (pw.width(), pw.height()) if hasattr(pw, "width") and callable(pw.width) else \
         (item.sceneBoundingRect().width(), item.sceneBoundingRect().height())
@@ -787,6 +902,9 @@ def from_chart(chart, max_points: int = 4000, view: bool = True) -> tuple[dict, 
     if look is not None:                                  # its look: the same record the chart draws from
         from . import chartstyle
         keys = chartstyle.figure_keys(look, kx, ky)
+        if item is not main:                              # the look's title, y label and y range are the main plot's
+            for key in ("title", "ylabel", "ylim"):
+                keys.pop(key, None)
         if spec.get("w0_mm"):                             # text sizes you set are pt on the figure at its width
             w_fig = float(keys.get("w_mm") or spec["w_mm"])
             for key in ("font", "font_ticks", "font_title"):
@@ -845,11 +963,25 @@ def from_chart(chart, max_points: int = 4000, view: bool = True) -> tuple[dict, 
     data = {"curves": curves, "fills": fills, "marks": marks, "bands": bands, **data_ticks, "lines": lines, "xlabel": label(bottom), "ylabel": label(left),
             "chart": getattr(chart, "name", ""), "kx": kx, "ky": ky, "plot": pis.index(item),
             "pt_px": pt_px, "lw0": float(spec.get("lw", 1.2))}
+    key = _chart_key(chart)
+    if key:
+        data["key"] = key                              # what its colors stand for (the color map)
     sets = getattr(chart, "fit_sets", None)            # a chart of points: its series and groups, to fit
     if callable(sets):
         data["points"] = [{"name": n, "x": [float(v) * kx for v in x], "y": [float(v) * ky for v in y]}
                           for n, x, y in sets()]
     return spec, data
+
+
+def _chart_key(chart) -> list[list[str]]:
+    """The groups an Analysis chart's trials are in, in order, each with its color: [[name,
+    "#hex"]]. [] for a chart that isn't of the session's groups."""
+    page = getattr(chart, "page", None)
+    try:
+        gs = sorted({g for g in map(page.group_of, chart.blocks()) if g is not None})
+        return [[str(page.groups[g][0]), str(page.group_color(g))] for g in gs]
+    except Exception:
+        return []
 
 
 def QtCore_NoPen():
@@ -971,6 +1103,7 @@ def _fit(ax, model, x, y, color, lw):
 def save(spec: dict, data: dict, path: str, dpi: int = 300) -> None:
     from matplotlib.figure import Figure
     fig = Figure(figsize=(spec.get("w_mm", 80) / 25.4, spec.get("h_mm", 60) / 25.4))
-    draw(fig, spec, data)
-    fig.tight_layout()
-    fig.savefig(path, dpi=dpi, transparent=False, facecolor="white")
+    with DRAW:
+        draw(fig, spec, data)
+        fig.tight_layout()
+        fig.savefig(path, dpi=dpi, transparent=False, facecolor="white")

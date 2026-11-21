@@ -1,30 +1,24 @@
-"""Single Plot: one figure, made to look right. It plots DataPad columns (Plot… in the
-DataPad, or right-click a column) and stays linked to them: change the DataPad and the
-figure follows.
+"""Single Plot: one chart, big, with its settings beside it.
 
-On the right: what's plotted (each series: Y, against X, as points or a line, every trial or
-the mean ± SEM at each x, split into the groups or not), the axes (labels, where they start
-and end, log scales), and the look (text size, line and point sizes, the legend, the box,
-grid lines, a fitted curve) and the figure's size in mm, as it will print. Labels are
-written plainly; I_B comes out with a true subscript.
+Quick charts ▾ opens a new quick chart here; Active charts ▾ opens one already made. On the
+right: what the chart shows (Chart), its look (Figure: labels, where the axes start and end,
+log scales, text, line and point sizes, the legend, the box, grid lines) and a fitted curve
+(Fit). Labels are written plainly; I_B comes out with a true subscript.
 
-Send to Canvas puts a copy on the Plot Canvas, to lay out with others; Save figure… saves
-it on its own (PDF, SVG, PNG, TIFF).
-
-Chart focus: Quick charts ▾ opens a new quick chart here, big, with its settings beside it;
-Active charts ▾ opens one already made.
-Make a figure turns what it shows into a figure to finish and send to the Canvas. Back to
-the whiteboard puts it back where it was.
+Send to Canvas puts the chart on the Plot Canvas as a figure, to lay out with others. A
+figure is changed there: picked, the same Figure and Fit settings show beside the page (one
+more SinglePlotPage, never shown as a page, working on that figure: `panel`).
 """
 from __future__ import annotations
 
-from matplotlib.figure import Figure
+import time
+
 import numpy as np
 import pyqtgraph as pg
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 from . import chartstyle as CS
-from . import figpage
+from . import colors
 from . import figspec as F
 from .viewkit import scroll_column, with_slider
 
@@ -163,14 +157,15 @@ def _swatch(c: str) -> QtGui.QPixmap:
 
 
 class SinglePlotPage(QtWidgets.QWidget):
-    """The figure, big, and its settings beside it."""
+    """A chart, big, and its settings beside it (or, for the Plot Canvas, the settings alone)."""
 
     def __init__(self, page):
         super().__init__()
         self.page = page                         # the Analysis page: its DataPad is the data
         self.spec: dict | None = None
         self.data: dict = {}
-        self.editing = None                      # the Plot Canvas figure being changed, if any
+        self.panel = None                        # on the Plot Canvas: the figure these settings change, in its place
+        self._replacing: list = []               # Canvas figures the live chart was opened from: sent again, replaced
         lay = QtWidgets.QHBoxLayout(self)
         lay.setContentsMargins(14, 10, 14, 10)
         self.focus_chart = None                  # a whiteboard chart open in focus mode
@@ -185,20 +180,21 @@ class SinglePlotPage(QtWidgets.QWidget):
         fl.setContentsMargins(0, 0, 0, 0)
         fcol = QtWidgets.QVBoxLayout()
         fbar = QtWidgets.QHBoxLayout()
-        self.btn_back = QtWidgets.QPushButton("◀ Figures")
-        self.btn_back.setToolTip("Back to the figure you were making (the chart stays in Active charts)")
         self.focus_title = QtWidgets.QLabel()
         self.focus_title.setMinimumWidth(0)          # long names shrink, never widen the window
         self.focus_title.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Preferred)
-        self.btn_figure = QtWidgets.QPushButton("Edit as figure…")
-        self.btn_figure.setToolTip("Optional: what this chart shows now, as a figure to restyle (fonts, ticks, "
-                                   "fits) before it goes to the Canvas")
-        fbar.addWidget(self.btn_back)
         fbar.addWidget(self._quick_button())
         fbar.addWidget(self._active_button())
+        self.btn_clear = QtWidgets.QPushButton("Clear charts")
+        self.btn_clear.setToolTip("Close every chart you've made (it asks first). The trials and the DataPad stay")
+        self.btn_clear.clicked.connect(self._clear_charts)
+        fbar.addWidget(self.btn_clear)
+        self.btn_refresh = QtWidgets.QPushButton("Refresh")
+        self.btn_refresh.setToolTip("Draw this chart again from the trials and groups as they are now")
+        self.btn_refresh.clicked.connect(self._refresh)
+        fbar.addWidget(self.btn_refresh)
         self._fbar = fbar                        # the "only the selection" tick goes here (page.only_selection_box)
         fbar.addWidget(self.focus_title, 1)
-        fbar.addWidget(self.btn_figure)
         fcol.addLayout(fbar)
         self._fbar2 = QtWidgets.QHBoxLayout()        # a second row: what the charts show (page's ticks)
         self._fbar2.addStretch(1)
@@ -211,59 +207,39 @@ class SinglePlotPage(QtWidgets.QWidget):
         self.focus_side = QtWidgets.QVBoxLayout()
         fl.addLayout(self.focus_side)
         self.mode.addWidget(focus_page)
-        self.btn_back.clicked.connect(lambda: self.leave_focus(switch=False))
-        self.btn_figure.clicked.connect(self._chart_figure)
         self.btn_chart_canvas = QtWidgets.QPushButton("Send to Canvas")
         self.btn_chart_canvas.setToolTip("Put this chart on the Plot Canvas, as it looks now (its zoom, lines, markers "
-                                         "and threshold), in one step")
+                                         "and threshold). Pick it there to change its fonts, ticks and fits")
         self.btn_chart_canvas.clicked.connect(self._chart_to_canvas)
         fbar.addWidget(self.btn_chart_canvas)
         left = QtWidgets.QVBoxLayout()
         bar = QtWidgets.QHBoxLayout()
         bar.addWidget(self._quick_button())
         bar.addWidget(self._active_button())
-        self.title = QtWidgets.QLabel()
-        bar.addWidget(self.title, 1)
-        self.btn_canvas = QtWidgets.QPushButton("Send to Canvas")
-        self.btn_canvas.setToolTip("Put this figure on the Plot Canvas, to lay out beside others")
-        self.btn_save = QtWidgets.QPushButton("Save figure…")
-        self.btn_copy = QtWidgets.QPushButton("Copy")
-        # moving the view: grab and drag the plot, scroll to zoom where you point, or these
-        self.btn_grab = QtWidgets.QToolButton(text="✋ Grab", checkable=True, checked=True)
-        self.btn_grab.setToolTip("Drag the plot to move what it shows; scroll over it to zoom where you point. "
-                                 "X from / Y from follow")
-        self.btn_zoom_in = QtWidgets.QToolButton(text="＋")
-        self.btn_zoom_in.setToolTip("Zoom in on the middle of the plot")
-        self.btn_zoom_out = QtWidgets.QToolButton(text="−")
-        self.btn_zoom_out.setToolTip("Zoom out")
-        self.btn_fit_view = QtWidgets.QToolButton(text="Fit view")
-        self.btn_fit_view.setToolTip("Back to automatic ranges: everything plotted, fitted")
-        self.view_tools = [self.btn_grab, self.btn_zoom_in, self.btn_zoom_out, self.btn_fit_view]
-        for b in self.view_tools:
-            bar.addWidget(b)
-        bar.addSpacing(8)
-        for b in (self.btn_copy, self.btn_save, self.btn_canvas):
-            bar.addWidget(b)
+        clear = QtWidgets.QPushButton("Clear charts")     # here too: charts can be open with none shown
+        clear.setToolTip(self.btn_clear.toolTip())
+        clear.clicked.connect(self._clear_charts)
+        bar.addWidget(clear)
+        bar.addStretch(1)
         left.addLayout(bar)
-        self.area = QtWidgets.QWidget()
-        self.area.setStyleSheet("background: #e9ebee")
-        al = QtWidgets.QGridLayout(self.area)
-        # the figure as a picture, drawn at its size in mm (a live matplotlib canvas resizes the
-        # figure to itself and draws over its old picture): what you see is what saves
-        self.canvas = _FigureView(self)
-        self.canvas.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-        self._geo: dict | None = None                # where the plot sat when last drawn: for grab and zoom
-        self.btn_zoom_in.clicked.connect(lambda: self.zoom_view(0.8))
-        self.btn_zoom_out.clicked.connect(lambda: self.zoom_view(1.25))
-        self.btn_fit_view.clicked.connect(self.fit_view)
-        self.canvas.setStyleSheet("background: white")
-        al.addWidget(self.canvas, 0, 0, QtCore.Qt.AlignmentFlag.AlignCenter)
-        self._redraw = QtCore.QTimer(self, singleShot=True, interval=60)   # many edits: draw once
-        self._redraw.timeout.connect(self._render)
-        self.empty = QtWidgets.QLabel("Make a figure from the DataPad: Plot…, or right-click a column › Plot against.")
+        self._redraw = QtCore.QTimer(self, singleShot=True, interval=60)   # many edits: the Canvas figure drawn once
+        self._redraw.timeout.connect(self.to_panel)
+        # Undo (⌘Z) and Redo (⇧⌘Z) for the chart's view: each zoom, pan and resize is a step
+        self._undo, self._redo = [], []              # views (_view) to go back to, and forward again
+        self._view_now, self._view_t, self._undoing = None, 0.0, False
+        self.chart_box.on_scale = self._view_changed
+        self.chart_box.on_close = self._close_chart
+        for key, f in ((QtGui.QKeySequence.StandardKey.Undo, self.undo_view),
+                       (QtGui.QKeySequence.StandardKey.Redo, self.redo_view)):
+            sc = QtGui.QShortcut(QtGui.QKeySequence(key), self)
+            sc.setContext(QtCore.Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            sc.activated.connect(f)
+        self._ranges_soon = QtCore.QTimer(self, singleShot=True, interval=200)    # the Figure tab's ranges, after a drag
+        self._ranges_soon.timeout.connect(lambda: self.focus_chart is not None and (
+            self.focus_chart.saved(), self.show_spec(self._live_spec(self.focus_chart), live=True)))
+        self.empty = QtWidgets.QLabel("No chart yet. Pick one from Quick charts above.")
         self.empty.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-        al.addWidget(self.empty, 0, 0)
-        left.addWidget(self.area, 1)
+        left.addWidget(self.empty, 1)
         fig_lay.addLayout(left, 1)
 
         self.side = QtWidgets.QWidget()
@@ -387,6 +363,36 @@ class SinglePlotPage(QtWidgets.QWidget):
         self.legend = QtWidgets.QComboBox()
         self.legend.addItems(F.LEGENDS)
         self.legend_frame = QtWidgets.QCheckBox("Box around it")
+        # the color map: a bar of the groups' colors as a key (F.COLORBARS), and the colors themselves,
+        # which are the session's Groups setting (the Trials pane's: one record, changed from either)
+        self.cbar = combo([(lab, k) for k, lab in F.COLORBARS.items()],
+                          "A bar of the groups' colors, first group to last, as a key: beside the plot or "
+                          "inside it. For many groups, where a legend would cover the plot")
+        self.cbar_labels = combo([(lab, k) for k, lab in F.COLORBAR_LABELS.items()],
+                                 "Automatic: the groups' names, without the words they share (6 V, 5 V, …), as "
+                                 "many as fit; First and last: only the ends; My own: what you type below")
+        self.cbar_text = QtWidgets.QLineEdit()
+        self.cbar_text.setPlaceholderText("0.1 V, 1 V, 6 V")
+        self.cbar_text.setToolTip("Your own labels, commas between: as many as there are groups for one each, "
+                                  "else spread evenly from the first group to the last (two: the ends)")
+        self.cbar_title = QtWidgets.QLineEdit()
+        self.cbar_title.setPlaceholderText("none")
+        self.cbar_title.setToolTip("Above the color map, e.g. Pulse amplitude; blank: none")
+        self.cbar_style = QtWidgets.QComboBox()
+        self.cbar_style.addItems(colors.PAGE_STYLES)
+        self.cbar_style.setToolTip("The groups' colors: the Trials pane's Groups setting, the same one. "
+                                   "Changing it here changes it there, and on every chart")
+        self.cbar_picks = QtWidgets.QWidget()
+        cpl = QtWidgets.QGridLayout(self.cbar_picks)
+        cpl.setContentsMargins(0, 0, 0, 0)
+        self._cbar_btns: dict[str, QtWidgets.QPushButton] = {}
+        for key, (theirs, _) in getattr(page, "_pick_btns", {}).items():    # the Trials pane's, here too
+            b = QtWidgets.QPushButton(theirs.text())
+            b.setToolTip(theirs.toolTip())
+            b.clicked.connect(lambda _=False, k=key: (self.page._pick_look_color(k), self._show_group_colors()))
+            n = len(self._cbar_btns)
+            cpl.addWidget(b, *((0, 0, 1, 2) if not n else ((n + 1) // 2, (n + 1) % 2)))
+            self._cbar_btns[key] = b
         self.fit = QtWidgets.QComboBox()
         for k, lab in F.FITS.items():
             self.fit.addItem(lab, k)
@@ -458,6 +464,13 @@ class SinglePlotPage(QtWidgets.QWidget):
         lg = section("Legend", "legend", open_=False)
         lg.addRow("Where", self.legend)
         lg.addRow(self.legend_frame)
+        cm = section("Color map", open_=False)
+        cm.addRow("Where", self.cbar)
+        cm.addRow("Labels", self.cbar_labels)
+        cm.addRow("My labels", self.cbar_text)
+        cm.addRow("Title", self.cbar_title)
+        cm.addRow("Colors", self.cbar_style)
+        cm.addRow("", self.cbar_picks)
         sz = section("Size", open_=False)
         sz.addRow("Shape", self.shape)
         sz.addRow("Width", with_slider(self.w_mm))
@@ -471,10 +484,20 @@ class SinglePlotPage(QtWidgets.QWidget):
         self.right.addTab(scroll, "Figure")
         self.right.addTab(self._fit_tab(), "Fit")
         fig_lay.addWidget(self.right)
+        self.right.hide()                                 # shown beside a chart (focus), or a Canvas figure
         self._fig_lay = fig_lay
 
-        for w in (self.t_title, self.t_x, self.t_y, self.x0, self.x1, self.y0, self.y1):
+        for w in (self.t_title, self.t_x, self.t_y, self.x0, self.x1, self.y0, self.y1, self.cbar_text,
+                  self.cbar_title):
             w.editingFinished.connect(self._edited)
+        for w in (self.cbar, self.cbar_labels):
+            w.currentIndexChanged.connect(self._edited)
+        self.cbar_labels.currentIndexChanged.connect(
+            lambda *_: self.cbar_text.setEnabled(self.cbar_labels.currentData() == "own"))
+        if hasattr(page, "page_map"):                     # the Groups setting: the Trials pane's own box
+            self.cbar_style.currentTextChanged.connect(page.page_map.setCurrentText)
+            page.page_map.currentTextChanged.connect(lambda *_: self._show_group_colors())
+        self._show_group_colors()
         self.ticks.currentIndexChanged.connect(self._edited)
         for w in (self.font, self.font_ticks, self.font_title, self.font_legend, self.tick_len, self.lw, self.axw,
                   self.ms, self.cap, self.nticks, self.smooth, self.w_mm, self.h_mm):
@@ -486,30 +509,14 @@ class SinglePlotPage(QtWidgets.QWidget):
         for w in (self.xlog, self.ylog, self.zero, self.points, self.legend_frame):
             w.toggled.connect(self._edited)
         self.btn_add.clicked.connect(self._add_series)
-        self.btn_canvas.clicked.connect(self._to_canvas)
-        self.btn_save.clicked.connect(self._save)
-        self.btn_copy.clicked.connect(self._copy)
         self._loading = False
         self.show_spec(None)
 
     # -- the figure -------------------------------------------------------------------------
     def show_spec(self, spec: dict | None, live: bool = False) -> None:
-        if self.focus_chart is not None and not live:
-            keep = (self.data, self.editing)       # leaving puts back the figure from before; keep the caller's
-            self.leave_focus(switch=False)
-            self.data, self.editing = keep
         self.spec = spec
-        has = spec is not None
-        self.side.setEnabled(has)
-        for b in (self.btn_canvas, self.btn_save, self.btn_copy):
-            b.setEnabled(has)
-        self.canvas.setVisible(has)
-        self.empty.setVisible(not has)
-        for b in self.view_tools:                  # a live chart moves on its own (drag and scroll it)
-            b.setVisible(has and not live)
-        self.btn_canvas.setText("Update on Canvas" if self.editing is not None else "Send to Canvas")
-        if not has:
-            self.title.setText("")
+        self.side.setEnabled(spec is not None)
+        if spec is None:
             return
         self._loading = True
         s = spec
@@ -620,7 +627,24 @@ class SinglePlotPage(QtWidgets.QWidget):
                     box=box, despine=box == "open", ticks=self.ticks.currentData(), tick_len=self.tick_len.value(),
                     nticks=self.nticks.value(), grid={"none": False, "y": "y", "xy": True}[grid],
                     zero=self.zero.isChecked(), palette=self.palette.currentData(),
-                    legend=self.legend.currentText(), legend_frame=self.legend_frame.isChecked())
+                    legend=self.legend.currentText(), legend_frame=self.legend_frame.isChecked(),
+                    colorbar=self.cbar.currentData(), colorbar_labels=self.cbar_labels.currentData(),
+                    colorbar_text=self.cbar_text.text(), colorbar_title=self.cbar_title.text())
+
+    def _show_group_colors(self) -> None:
+        """The Color map's Colors: the session's Groups setting and the colors it's made from, as
+        the Trials pane has them now."""
+        page = self.page
+        if not hasattr(page, "page_map"):
+            return
+        self.cbar_style.blockSignals(True)
+        self.cbar_style.setCurrentText(page.page_map.currentText())
+        self.cbar_style.blockSignals(False)
+        uses = colors.PICKS.get(page.page_map.currentText(), ())
+        for key, b in self._cbar_btns.items():
+            b.setVisible(key in uses)
+            b.setIcon(QtGui.QIcon(_swatch(colors.picked(page._looks, key))))
+        self.cbar_picks.setVisible(bool(uses))
 
     def _show_look(self, v: dict) -> None:
         """Put a look in the boxes: a figure's, a preset or a copied look. What it doesn't say stays."""
@@ -644,6 +668,14 @@ class SinglePlotPage(QtWidgets.QWidget):
             self.legend.setCurrentText(v["legend"])
         if "legend_frame" in v:
             self.legend_frame.setChecked(bool(v["legend_frame"]))
+        for k, w in (("colorbar", self.cbar), ("colorbar_labels", self.cbar_labels)):
+            if k in v:
+                w.setCurrentIndex(max(0, w.findData(v[k])))
+        for k, w in (("colorbar_text", self.cbar_text), ("colorbar_title", self.cbar_title)):
+            if k in v:
+                w.setText(str(v[k] or ""))
+        self.cbar_text.setEnabled(self.cbar_labels.currentData() == "own")
+        self._show_group_colors()
 
     def _apply_look(self, look: dict) -> None:
         """A preset, or a copied look, on this figure: one redraw for all of it."""
@@ -686,27 +718,30 @@ class SinglePlotPage(QtWidgets.QWidget):
         """The DataPad changed (or what's plotted): read the columns again and draw."""
         if self.spec is None:
             return
-        if self._live():                          # the live chart: its look, and the lines a fit can use
-            self._apply_live()
-            self._show_fit()
-            return
-        if self.spec["kind"] == "curves":
-            self.title.setText(f"<b>{self.data.get('chart', 'Chart')}</b> · drawn from a quick chart")
+        if self.panel is not None:                # a Canvas figure: its numbers follow the table unless it's frozen
+            if self.spec["kind"] not in ("curves", "image") and self.panel.linked:
+                self.data = self.page.pad_view.snapshot(F.columns_used(self.spec))
             self.draw()
             self._show_fit()
             return
-        self.data = self.page.pad_view.snapshot(F.columns_used(self.spec))
-        cols = ", ".join(s["y"] for s in self.spec["series"])
-        self.title.setText(f"<b>{cols}</b> · {len(self.data.get('rows', []))} trials, linked to the DataPad")
-        self.draw()
-        self._show_fit()
+        if self._live():                          # the live chart: its look, and the lines a fit can use
+            self._apply_live()
+            self._show_fit()
 
     def draw(self) -> None:
         if self._live():
             self._apply_live()
             return
-        if self.spec is not None and self.isVisible():
+        if self.spec is not None and self.panel is not None:
             self._redraw.start()
+
+    def to_panel(self) -> None:
+        """These settings onto the Canvas figure they change (self.panel), in its place."""
+        p, canvas = self.panel, self.page.plot_canvas
+        if self.spec is None or p is None or p not in canvas.panels:
+            return
+        data = p.data if self.spec.get("kind") == "curves" else dict(self.data)    # a chart's lines: the figure's own
+        canvas.add_panel(F.clone(self.spec), data, edited=p)
 
     # -- the live chart: its look is chart.look (chartstyle), the same record its figure reads --
     _LOOK_KEYS = {"title", "xlabel", "ylabel", "xlog", "ylog", "font", "font_ticks", "font_title", "ticks",
@@ -720,13 +755,17 @@ class SinglePlotPage(QtWidgets.QWidget):
             return
         L = chart.look
         kx, ky = float(self.data.get("kx", 1.0) or 1.0), float(self.data.get("ky", 1.0) or 1.0)
-        for k, v in changed.items():
+        again = False                             # its own grid, labels or view to draw again (as set_look):
+        for k, v in changed.items():              # the trials read and averaged once more, so only then
+            before = L.get(k)
             if k == "lw":
                 L["thick"] = CS.thick_of(v)
             elif k in ("xlim", "ylim"):
                 lo, hi = (list(v or []) + [None, None])[:2]
                 kk = kx if k == "xlim" else ky
+                was = L.get(k[0])
                 L[k[0]] = [lo / kk, hi / kk] if lo is not None and hi is not None and hi > lo else [None, None]
+                again |= L[k[0]] == [None, None] and list(was or [None, None]) != [None, None]
             elif k == "w_mm":                     # its width on the Canvas; the height follows the shape
                 L["w_mm"] = v
             elif k == "aspect":
@@ -735,6 +774,7 @@ class SinglePlotPage(QtWidgets.QWidget):
             elif k in ("font_ticks", "font_title", "ms"):
                 L[k] = v or None
             elif k == "grid":                     # on screen: on or off; the figure: which way too
+                again |= bool(v) and not L.get("grid")
                 L["grid"] = bool(v)
                 L.setdefault("fig", {})["grid"] = v
             elif k == "box":
@@ -744,8 +784,8 @@ class SinglePlotPage(QtWidgets.QWidget):
                 L.setdefault("fig", {})[k] = v
             elif k in self._LOOK_KEYS:
                 L[k] = list(v) if isinstance(v, list) else v
-        if any(k in changed for k in ("title", "xlabel", "ylabel", "xlim", "ylim", "grid", "font", "font_ticks",
-                                      "font_title")):
+                again |= k in ("title", "xlabel", "ylabel") and bool(before) and not v
+        if again:
             chart.refresh()                       # its own labels, view and grid, drawn again under the look
         chart.apply_look()
         chart.saved()
@@ -775,6 +815,7 @@ class SinglePlotPage(QtWidgets.QWidget):
         chart, s = self.focus_chart, self.spec
         if chart is None or s is None or not chart.plots():
             return
+        self._grab(chart, True)                   # (its plots may be new ones)
         try:
             self.data = F.from_chart(chart)[1]
         except Exception:
@@ -828,100 +869,115 @@ class SinglePlotPage(QtWidgets.QWidget):
                 _put_fit_text(chart, main.vb, "<br>".join(text), color, s.get("fit_where", "tl"), self.page._mode)
         self._show_fit()                          # what it can fit through may have changed (its groups, say)
 
+    def _text_typed(self, key: str, value: str) -> bool:
+        """A piece of the chart's text typed over, on the chart. Its title and its axis labels are
+        the Figure tab's: set there, as if typed there. (Any other text: the chart keeps it.)"""
+        chart = self.focus_chart
+        if chart is None or self.spec is None:
+            return False
+        i, _, what = key.partition(":")
+        n = len(chart.plots())
+        k = {"title": "title", "left": "ylabel"}.get(what) if i == str(chart.main_plot()) else None
+        if what == "bottom" and i == str(n - 1):
+            k = "xlabel"
+        if k is None:
+            return False
+        self.spec[k] = value
+        self._to_look({k: value})
+        self._ranges_soon.start()                 # (the Figure tab shows it)
+        return True
+
+    def _grab(self, chart, on: bool) -> None:
+        """While a chart is here, a plain drag on its plot grabs and moves it (on the whiteboard a
+        drag marks time or measures: not here), and a click on a piece of its text types over it."""
+        ed = getattr(chart, "_texts", None)
+        if ed is not None and ed.direct != on:
+            ed.direct, ed.on_edit = on, (self._text_typed if on else None)
+            if not on:
+                ed.close_box()
+        for p in chart.plots():
+            vb = (p.getPlotItem() if hasattr(p, "getPlotItem") else p).vb
+            if hasattr(type(vb), "drag_pans") and vb.drag_pans != on:
+                vb.drag_pans = on
+                for sig, f in ((vb.sigRangeChangedManually, self._moved), (vb.sigRangeChanged, self._view_changed)):
+                    try:
+                        (sig.connect if on else sig.disconnect)(f)
+                    except (TypeError, RuntimeError):
+                        pass
+
+    def _main_vb(self):
+        chart = self.focus_chart
+        if chart is None or not chart.plots():
+            return None
+        p = chart.plots()[min(chart.main_plot(), len(chart.plots()) - 1)]
+        return (p.getPlotItem() if hasattr(p, "getPlotItem") else p).vb
+
+    def _view(self) -> tuple | None:
+        """What Undo keeps: the chart's ranges, and how big it is."""
+        vb = self._main_vb()
+        if vb is None:
+            return None
+        (x0, x1), (y0, y1) = vb.viewRange()
+        return x0, x1, y0, y1, self.chart_box.scale
+
+    def _view_changed(self, *_) -> None:
+        """The view changed (zoomed, panned, made bigger or smaller): the one before it is a step
+        to go back to. A run of changes (a drag, a spin of the wheel) is one step."""
+        if self._undoing or self.focus_chart is None:
+            return
+        now = self._view()
+        if now is None or now == self._view_now:
+            return
+        t = time.monotonic()
+        if self._view_now is not None and t - self._view_t > 0.35:
+            self._undo.append(self._view_now)
+            del self._undo[:-60]
+            self._redo.clear()
+        self._view_now, self._view_t = now, t
+
+    def _put_view(self, v: tuple) -> None:
+        vb = self._main_vb()
+        if vb is None:
+            return
+        self._undoing = True
+        try:
+            vb.setRange(xRange=(v[0], v[1]), yRange=(v[2], v[3]), padding=0)
+            self.chart_box.set_scale(v[4])
+        finally:
+            self._undoing = False
+        self._view_now = self._view()
+        self._moved()
+
+    def undo_view(self) -> None:
+        if self._undo and self._view() is not None:
+            self._redo.append(self._view())
+            self._put_view(self._undo.pop())
+
+    def redo_view(self) -> None:
+        if self._redo and self._view() is not None:
+            self._undo.append(self._view())
+            self._put_view(self._redo.pop())
+
+    def _moved(self, *_) -> None:
+        """The chart's view moved by hand: a range typed in the Figure tab follows it (else the next
+        change of its look would put the old range back)."""
+        chart = self.focus_chart
+        if chart is None or not chart.plots():
+            return
+        L = chart.look
+        if not any(v is not None for v in list(L.get("x") or []) + list(L.get("y") or [])):
+            return
+        p = chart.plots()[min(chart.main_plot(), len(chart.plots()) - 1)]
+        (x0, x1), (y0, y1) = (p.getPlotItem() if hasattr(p, "getPlotItem") else p).vb.viewRange()
+        if any(v is not None for v in L.get("x") or []):
+            L["x"] = [x0, x1]
+        if any(v is not None for v in L.get("y") or []):
+            L["y"] = [y0, y1]
+        self._ranges_soon.start()
+
     def figure_of_chart(self) -> tuple[dict, dict]:
         """The live chart as a figure: what it shows, in its look (the same record it draws from)."""
         return F.from_chart(self.focus_chart)
-
-    def _render(self) -> None:
-        """Draw the figure at its size, scaled to fit the area, sharp on high-density screens."""
-        if self.spec is None or not self.isVisible():
-            return
-        w_in, h_in = self.spec["w_mm"] / 25.4, self.spec["h_mm"] / 25.4
-        avail = self.area.size()
-        dpi = self.logicalDpiX() or 96
-        zoom = min(1.6, max(0.4, min((avail.width() - 40) / (w_in * dpi), (avail.height() - 40) / (h_in * dpi))))
-        ratio = self.devicePixelRatioF() or 1.0
-        W, H = int(w_in * dpi * zoom), int(h_in * dpi * zoom)
-        png, self._geo = figpage.view_png(self.spec, self.data, dpi * zoom * ratio, (W, H))
-        pix = QtGui.QPixmap()
-        pix.loadFromData(png)
-        pix.setDevicePixelRatio(ratio)
-        self.canvas.setFixedSize(int(w_in * dpi * zoom), int(h_in * dpi * zoom))
-        self.canvas.setPixmap(pix)
-
-    # -- moving the view: grab and pan, zoom (the figure's X from / Y from follow) -------------------
-    def in_plot(self, pos: QtCore.QPointF) -> bool:
-        g = self._geo
-        return g is not None and g["left"] <= pos.x() <= g["left"] + g["w"] and g["top"] <= pos.y() <= g["top"] + g["h"]
-
-    def _show_view(self, xlim, ylim) -> None:
-        """Put a view in the X from / Y from boxes and draw it."""
-        self._loading = True
-        try:
-            for w, v in ((self.x0, xlim[0]), (self.x1, xlim[1]), (self.y0, ylim[0]), (self.y1, ylim[1])):
-                w.setText("" if v is None else f"{v:.6g}")
-        finally:
-            self._loading = False
-        self._edited()
-
-    @staticmethod
-    def _shifted(lim, frac: float, log: bool):
-        """Limits moved by `frac` of their span (on a log axis, of their decades)."""
-        a, b = lim
-        if log and a > 0 and b > 0:
-            la, lb = np.log10(a), np.log10(b)
-            d = (lb - la) * frac
-            return 10 ** (la + d), 10 ** (lb + d)
-        d = (b - a) * frac
-        return a + d, b + d
-
-    @staticmethod
-    def _scaled_about(lim, at: float, k: float, log: bool):
-        """Limits shrunk (k < 1) or grown about the point `at` (0 to 1 along them)."""
-        a, b = lim
-        if log and a > 0 and b > 0:
-            la, lb = np.log10(a), np.log10(b)
-            c = la + (lb - la) * at
-            return 10 ** (c - (c - la) * k), 10 ** (c + (lb - c) * k)
-        c = a + (b - a) * at
-        return c - (c - a) * k, c + (b - c) * k
-
-    def pan_view(self, start: dict, dx: float, dy: float) -> None:
-        """The view as it was at `start` (a _geo), dragged by dx, dy screen pixels."""
-        if start is None or self.spec is None:
-            return
-        xlim = self._shifted(start["xlim"], -dx / start["w"], start["xlog"]) if start["x_moves"] else \
-            tuple(self.spec.get("xlim") or (None, None))
-        ylim = self._shifted(start["ylim"], dy / start["h"], start["ylog"])
-        self._show_view(xlim, ylim)
-
-    def zoom_view(self, k: float, pos: QtCore.QPointF | None = None) -> None:
-        """Zoom in (k < 1) or out about where you point (else the middle)."""
-        g = self._geo
-        if g is None or self.spec is None:
-            return
-        fx = (pos.x() - g["left"]) / g["w"] if pos is not None else 0.5
-        fy = 1 - (pos.y() - g["top"]) / g["h"] if pos is not None else 0.5
-        fx, fy = min(1.0, max(0.0, fx)), min(1.0, max(0.0, fy))
-        xlim = self._scaled_about(g["xlim"], fx, k, g["xlog"]) if g["x_moves"] else \
-            tuple(self.spec.get("xlim") or (None, None))
-        ylim = self._scaled_about(g["ylim"], fy, k, g["ylog"])
-        self._show_view(xlim, ylim)
-
-    def fit_view(self) -> None:
-        """Back to automatic ranges."""
-        if self.spec is not None:
-            self._show_view((None, None), (None, None))
-
-    def showEvent(self, ev):
-        super().showEvent(ev)
-        if self.focus_chart is None and self.spec is None and self.page.blocks:
-            # nothing open yet: start on a live chart (the first one made, else a Response)
-            QtCore.QTimer.singleShot(0, lambda: self.focus_chart is None and self.spec is None
-                                     and self.open_quick("Response"))
-            return
-        if self.spec is not None and self.mode.currentIndex() == 0:
-            self.data_changed()
 
     def hideEvent(self, ev):
         super().hideEvent(ev)
@@ -1065,25 +1121,25 @@ class SinglePlotPage(QtWidgets.QWidget):
         if frame is None:
             return
         self.focus_chart, self._home = chart, frame
+        self._undo, self._redo, self._view_now = [], [], None
+        self._replacing = []
         frame.layout().removeWidget(chart)
         self.chart_box.put(chart, chart.look.get("aspect"))
         chart.show()
         self.page.canvas.select(chart)
         # beside it: the chart's own settings (Chart), and the look (Figure) and Fit, on this chart
-        self._prev = (self.spec, self.data, self.editing)
         self._fig_lay.removeWidget(self.right)
         self.right.insertTab(0, self.page.side_scroll, "Chart")
         self.page.side_scroll.show()
         self.page.side.look.hide()                    # thickness, grid, ranges: in the Figure tab instead
         self.focus_side.addWidget(self.right)
+        self.right.show()
         self.right.setCurrentIndex(0)
         self._hook = lambda: (QtCore.QTimer.singleShot(0, self._apply_live), self.chart_box.recheck()) \
             if self.focus_chart is chart else None
         chart.look_hooks.append(self._hook)           # it redrew: the fitted curve over it again
         self.focus_title.setText(f"<b>{getattr(chart, 'name', '')}</b> · its settings are on the right")
         self.mode.setCurrentIndex(1)
-        self.btn_back.setVisible(getattr(self, "_prev", (None,))[0] is not None)   # a figure to go back to
-        self.editing = None
         try:
             spec = self._live_spec(chart)
         except Exception:
@@ -1114,6 +1170,39 @@ class SinglePlotPage(QtWidgets.QWidget):
         menu.aboutToShow.connect(lambda: self._fill_active(menu))
         b.setMenu(menu)
         return b
+
+    def _close_chart(self) -> None:
+        """The × at the chart's corner: this chart closed (the next one made opens here, if any)."""
+        chart = self.focus_chart
+        if chart is None:
+            return
+        self.leave_focus(switch=False)
+        self.page.canvas.close_chart(chart)
+        left = list(self.page.canvas.here())
+        if left:
+            self.focus(left[0])
+
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        self.page.catch_up()                     # trials or channels changed while another page was up
+
+    def _refresh(self) -> None:
+        """Refresh: the charts worked out again from the trials, ticks and DataPad as they are now."""
+        self.page.canvas.refresh()               # every chart made, the one shown among them
+        self.data_changed()
+
+    def _clear_charts(self) -> None:
+        """Clear charts: every chart made, closed, after asking once."""
+        n = len(self.page.canvas.here())
+        if not n:
+            return
+        B = QtWidgets.QMessageBox.StandardButton
+        if QtWidgets.QMessageBox.question(self, "Clear charts", f"Close {'all ' + str(n) + ' charts' if n > 1 else 'the chart'}?"
+                                          " Their settings go with them; the trials and the DataPad stay.",
+                                          B.Yes | B.Cancel, B.Cancel) != B.Yes:
+            return
+        self.leave_focus(switch=False)
+        self.page.canvas.clear_all()
 
     def _fill_active(self, menu: QtWidgets.QMenu) -> None:
         menu.clear()
@@ -1168,12 +1257,14 @@ class SinglePlotPage(QtWidgets.QWidget):
             return
         if getattr(self, "_hook", None) in getattr(chart, "look_hooks", []):
             chart.look_hooks.remove(self._hook)
+        self._grab(chart, False)
         self.focus_chart = None
         i = self.right.indexOf(self.page.side_scroll)        # the tabs go back to the figure page
         if i >= 0:
             self.right.removeTab(i)
         self.focus_side.removeWidget(self.right)
         self._fig_lay.addWidget(self.right)
+        self.right.hide()
         self.page.side_scroll.setParent(self.page)
         self.chart_box.take()
         home = self._home
@@ -1185,9 +1276,8 @@ class SinglePlotPage(QtWidgets.QWidget):
         self.page.side_scroll.hide()
         self.page.side.look.show()
         self.mode.setCurrentIndex(0)
-        prev = getattr(self, "_prev", (None, {}, None))
-        self.spec, self.data, self.editing = prev[0], prev[1], prev[2]
-        self.show_spec(prev[0])
+        self.data = {}
+        self.show_spec(None)
         if switch:
             self.page.show_sub("analysis")
 
@@ -1195,105 +1285,43 @@ class SinglePlotPage(QtWidgets.QWidget):
         """The chart, as it looks now, straight onto the Plot Canvas (no stop in figure editing)."""
         if self.focus_chart is None:
             return
-        try:
-            spec, data = self.figure_of_chart()
+        n = len(self.focus_chart.plots())
+        try:                                      # stacked plots (each channel, its dV/dt…): a figure of each
+            figures = [F.from_chart(self.focus_chart, plot=k) for k in range(n)] if n > 1 else [self.figure_of_chart()]
         except Exception as e:
             QtWidgets.QMessageBox.information(self, "Send to Canvas", f"Can't make a figure of it: {e}")
             return
-        self.page.plot_canvas.add_panel(spec, data, linked=False)
+        name = getattr(self.focus_chart, "name", "")
+        canvas = self.page.plot_canvas
+        for spec, data in figures:
+            data["live"] = True                   # sent from the chart itself: double-click it there to come back
+            was = next((q for q in self._replacing if q in canvas.panels and q.data.get("chart") == name
+                        and q.data.get("plot") == data.get("plot")), None)
+            if was is not None:                   # opened from the Canvas: sent again, it takes its figure's place
+                spec["w_mm"], spec["h_mm"] = was.spec["w_mm"], was.spec["h_mm"]
+            canvas.add_panel(spec, data, linked=False, edited=was)
         self.page.show_sub("plotcanvas")
 
-    def _chart_figure(self) -> None:
-        if self.focus_chart is None:
-            return
-        try:
-            spec, data = self.figure_of_chart()
-        except Exception as e:
-            QtWidgets.QMessageBox.information(self, "Make a figure", f"Can't make a figure of it: {e}")
-            return
-        self.leave_focus(switch=False)
-        self.editing = None
-        self.data = data
-        self.show_spec(spec)
+    def chart_of(self, panel):
+        """The chart a Canvas figure was sent from, if it's still here."""
+        d = panel.data or {}
+        if not (d.get("live") and d.get("chart")):
+            return None
+        return next((c for c in self.page.canvas.here() if getattr(c, "name", "") == d["chart"]), None)
 
-    def resizeEvent(self, ev):
-        super().resizeEvent(ev)
-        self.draw()
-
-    # -- out --------------------------------------------------------------------------------
-    def _to_canvas(self) -> None:
-        self.editing = self.page.plot_canvas.add_panel(F.clone(self.spec), dict(self.data), edited=self.editing)
-        self.btn_canvas.setText("Update on Canvas")
-        self.page.show_sub("plotcanvas")
-
-    def _save(self) -> None:
-        path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Save the figure", "figure.pdf",
-                                                        "PDF (*.pdf);;SVG (*.svg);;PNG (*.png);;TIFF (*.tif)")
-        if path:
-            F.save(self.spec, self.data, path)
-
-    def _copy(self) -> None:
-        import io
-        buf = io.BytesIO()
-        fig = Figure(figsize=(self.spec["w_mm"] / 25.4, self.spec["h_mm"] / 25.4))
-        F.draw(fig, self.spec, self.data)
-        fig.tight_layout()
-        fig.savefig(buf, format="png", dpi=200, facecolor="white")
-        QtWidgets.QApplication.clipboard().setImage(QtGui.QImage.fromData(buf.getvalue()))
-
-    def state(self) -> dict | None:
-        return F.clone(self.spec) if self.spec else None
-
-
-class _FigureView(QtWidgets.QLabel):
-    """The figure as a picture: grab the plot and drag to move what it shows, scroll over it to
-    zoom where you point (Single Plot does the moving: pan_view, zoom_view)."""
-
-    def __init__(self, page: "SinglePlotPage"):
-        super().__init__()
-        self.page = page
-        self.setMouseTracking(True)
-        self._press: tuple | None = None          # where a drag began, and the view then
-
-    def _grab_on(self) -> bool:
-        return self.page.btn_grab.isChecked() and self.page.spec is not None and not self.page._live()
-
-    def mousePressEvent(self, ev):
-        pos = ev.position()
-        if ev.button() == QtCore.Qt.MouseButton.LeftButton and self._grab_on() and self.page.in_plot(pos):
-            self._press = (pos, dict(self.page._geo))
-            self.setCursor(QtCore.Qt.CursorShape.ClosedHandCursor)
-            ev.accept()
-            return
-        super().mousePressEvent(ev)
-
-    def mouseMoveEvent(self, ev):
-        pos = ev.position()
-        if self._press is not None:
-            start, geo = self._press
-            self.page.pan_view(geo, pos.x() - start.x(), pos.y() - start.y())
-            ev.accept()
-            return
-        self.setCursor(QtCore.Qt.CursorShape.OpenHandCursor if self._grab_on() and self.page.in_plot(pos)
-                       else QtCore.Qt.CursorShape.ArrowCursor)
-        super().mouseMoveEvent(ev)
-
-    def mouseReleaseEvent(self, ev):
-        if self._press is not None:
-            self._press = None
-            self.setCursor(QtCore.Qt.CursorShape.OpenHandCursor)
-            ev.accept()
-            return
-        super().mouseReleaseEvent(ev)
-
-    def wheelEvent(self, ev):
-        pos = ev.position()
-        if self._grab_on() and self.page.in_plot(pos) and ev.angleDelta().y():
-            self.page.zoom_view(0.85 if ev.angleDelta().y() > 0 else 1 / 0.85, pos)
-            ev.accept()
-            return
-        super().wheelEvent(ev)
-
+    def reopen_chart(self, panel) -> bool:
+        """A Canvas figure double-clicked: if it was sent from a chart that's still here, that chart
+        opens, live (Send to Canvas then puts it back in the figure's place). False: no such chart."""
+        d = panel.data or {}
+        chart = self.chart_of(panel)
+        if chart is None:
+            return False
+        self.focus(chart)
+        self._replacing = [q for q in self.page.plot_canvas.panels
+                           if (q.data or {}).get("live") and q.data.get("chart") == d["chart"]]
+        self.focus_title.setText(f"<b>{chart.name}</b> · from the Canvas: Send to Canvas puts it back in its place")
+        self.page.show_sub("singleplot")
+        return True
 
 SHAPES = [("Fill the window", None), ("4 : 3", 0.75), ("3 : 2", 2 / 3), ("16 : 9", 9 / 16),
           ("1 : 1 square", 1.0), ("3 : 4 tall", 4 / 3), ("2 : 3 tall", 1.5)]
@@ -1309,6 +1337,54 @@ class _AspectBox(QtWidgets.QWidget):
         self.child, self.aspect = None, None
         self._size = None                         # (w, h) of the chart, while shaped
         self._steps = 0
+        self.scale = 1.0                          # how much of the room it takes (the wheel, beside the chart)
+        self.on_scale = None                      # f(): it was made bigger or smaller
+        self.on_close = None                      # f(): the × at the chart's corner
+        self.close_btn = QtWidgets.QToolButton(self, text="×")
+        self.close_btn.setToolTip("Close this chart")
+        self.close_btn.setAutoRaise(True)
+        self.close_btn.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+        self.close_btn.setFixedSize(22, 22)
+        self.close_btn.setStyleSheet("QToolButton { font-size: 15px; color: #555; border: none; background: transparent; }"
+                                     "QToolButton:hover { color: #c62828; background: #00000014; border-radius: 4px; }")
+        self.close_btn.clicked.connect(lambda: self.on_close is not None and self.on_close())
+        self.close_btn.hide()
+
+    def _put_close(self) -> None:
+        """The × sits in the chart's top right corner, over it."""
+        if self.child is None:
+            self.close_btn.hide()
+            return
+        g = self.child.geometry()
+        self.close_btn.move(g.right() - self.close_btn.width() - 3, g.top() + 3)
+        self.close_btn.show()
+        self.close_btn.raise_()
+
+    def _room(self) -> QtCore.QRect:
+        r = self.rect()
+        w, h = int(r.width() * self.scale), int(r.height() * self.scale)
+        return QtCore.QRect(r.x() + (r.width() - w) // 2, r.y() + (r.height() - h) // 2, w, h)
+
+    def wheelEvent(self, ev):
+        d = ev.angleDelta().y()
+        if not d or self.child is None:
+            return super().wheelEvent(ev)
+        self.set_scale(self.scale * (1.1 if d > 0 else 1 / 1.1))
+        ev.accept()
+
+    def set_scale(self, scale: float) -> None:
+        scale = min(1.0, max(0.25, float(scale)))
+        if scale != self.scale and self.child is not None:
+            k, self.scale = scale / self.scale, scale
+            if self.aspect and self.child.width() and self.child.height():
+                # the shape it has, bigger or smaller: not found again from scratch (it would jump, then settle)
+                self._size = (max(50, int(self.child.width() * k)), max(50, int(self.child.height() * k)))
+                self._steps = 4                   # (a last small correction, if its plot's share changed)
+                self._place()
+            else:
+                self._restart()
+            if self.on_scale is not None:
+                self.on_scale()
 
     def put(self, w, aspect=None) -> None:
         self.child, self.aspect = w, aspect
@@ -1318,9 +1394,12 @@ class _AspectBox(QtWidgets.QWidget):
 
     def take(self):
         w, self.child = self.child, None
+        self.close_btn.hide()
         return w
 
     def set_aspect(self, aspect) -> None:
+        if aspect == self.aspect:                 # as it is: left where it's settled
+            return
         self.aspect = aspect
         self._restart()
 
@@ -1335,13 +1414,17 @@ class _AspectBox(QtWidgets.QWidget):
     def _place(self) -> None:
         if self.child is None:
             return
-        r = self.rect()
+        r = self._room()
         if not self.aspect:
             self.child.setGeometry(r)
+            self._put_close()
             return
         w, h = self._size or (r.width(), int(r.width() * self.aspect))
-        h = min(h, r.height())
+        if w > r.width() or h > r.height():       # too big for the room: smaller, the same shape
+            k = min(r.width() / w, r.height() / h)
+            w, h = int(w * k), int(h * k)
         self.child.setGeometry(QtCore.QRect(r.x() + (r.width() - w) // 2, r.y() + (r.height() - h) // 2, w, h))
+        self._put_close()
         if self._steps < 6:                       # once its layout has settled, measure the plot
             QtCore.QTimer.singleShot(80, self._settle)
 
@@ -1358,7 +1441,7 @@ class _AspectBox(QtWidgets.QWidget):
             plot = self.child.plots()[self.child.main_plot()]
         except Exception:
             return
-        r = self.rect()
+        r = self._room()
         cw, ch, pw_, ph = self.child.width(), self.child.height(), plot.width(), plot.height()
         if not (cw and ch and pw_ and ph):
             return

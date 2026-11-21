@@ -45,6 +45,24 @@ class ReviewMixin:
             return mon
         return next((n for n in names if "stim" in n.lower()), "")
 
+    def current_stim_channel(self) -> str:
+        """The stimulus channel now: live, the one ticked ⚡ Stimulus; else the session's saved
+        choice; else the default."""
+        names, key = self._panel_channels(), self._stim_key()
+        saved = self.settings.value(key) if key else None
+        monitor = next((r.ch.name for r in self.rows if self.cfg.stim_monitor
+                        and r.ch.physical == self.cfg.stim_monitor), None) if self.mode == LIVE else None
+        return (monitor if monitor is not None else saved if saved is not None
+                else self.default_stim_channel(names))
+
+    def _review_stim_ticked(self, strip, on: bool) -> None:
+        """⚡ Stimulus ticked on a saved trial's channel: it's the session's stimulus channel."""
+        name = strip.row.ch.name
+        if on:
+            self.set_stim_channel(name)
+        elif self.current_stim_channel() == name:
+            self.set_stim_channel("")
+
     def _stim_key(self) -> str | None:
         folder = self._panel_folder()
         return f"stim_channel/{Path(folder).resolve()}" if folder else None
@@ -184,7 +202,7 @@ class ReviewMixin:
         todo = [Path(p) for p in paths
                 if Path(p) != busy and Path(p).exists() and trialfile.stimuli_count(p) > 1]
         if not todo:
-            self.statusBar().showMessage("Nothing to split: each trial highlighted sent one stimulus or none", 8000)
+            self.statusBar().showMessage("Nothing to cut: each trial highlighted sent one stimulus or none", 8000)
             return
         self.split_in_background(todo)
 
@@ -275,7 +293,7 @@ class ReviewMixin:
         if made or failed:
             msg = "; ".join(f"{p.stem}: a trial for each of its {len(new)} stimuli (it's hidden)" for p, new in made)
             if failed:
-                msg += ("; " if msg else "") + f"couldn't split {', '.join(failed)}"
+                msg += ("; " if msg else "") + f"couldn't cut {', '.join(failed)}"
             self.statusBar().showMessage(msg, 10000)
 
     def _split_channel(self, path: Path) -> str | None:
@@ -320,12 +338,13 @@ class ReviewMixin:
         """Show the session in the Blocks panel: Live (or Back to Live), then its blocks
         on their pages, each named after its page: "Baseline 1", "Baseline 2"..."""
         names, key = self._panel_channels(), self._stim_key()
-        saved = self.settings.value(key) if key else None
-        monitor = next((r.ch.name for r in self.rows if self.cfg.stim_monitor
-                        and r.ch.physical == self.cfg.stim_monitor), None) if self.mode == LIVE else None
-        current = (monitor if monitor is not None else saved if saved is not None    # live: the ticked one
-                   else self.default_stim_channel(names))
+        current = self.current_stim_channel()
         self.blocks_panel.set_stim_channels(names, current, key is not None or self.mode == LIVE)
+        if self.mode == REVIEW:                      # a saved trial's ⚡ Stimulus boxes follow it
+            for strip in getattr(self, "review_strips", []):
+                strip.stim.blockSignals(True)
+                strip.stim.setChecked(bool(current) and strip.row.ch.name == current)
+                strip.stim.blockSignals(False)
         self.blocks_panel.set_organize(groupsfile.load(self._panel_folder())["organize"],
                                        self._panel_folder() is not None)
         paths = self._panel_paths()

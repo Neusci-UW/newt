@@ -90,7 +90,7 @@ class AlikePanel(QtWidgets.QWidget):
         self._timer.timeout.connect(self._slid)
         self.slider.valueChanged.connect(self._sliding)
         self.keep = QtWidgets.QPushButton("Keep these groups")
-        self.keep.setToolTip("Make the groups the map joined ordinary groups: rename, split or drag them, and they "
+        self.keep.setToolTip("Make the groups the map joined ordinary groups: rename, unmerge or drag them, and they "
                              "stay when you change the measures. Until then the list follows the map")
         self.keep.clicked.connect(self.keep_requested)
         lay.addWidget(self.keep)
@@ -112,10 +112,10 @@ class AlikePanel(QtWidgets.QWidget):
         self.avg = QtWidgets.QComboBox()
         self.avg.addItem("All its trials", False)
         self.avg.addItem("Each stimulus", True)
-        self.avg.setToolTip("A group holding several stimuli (combined, or joined by the map): one average of all "
+        self.avg.setToolTip("A group holding several stimuli (merged, or joined by the map): one average of all "
                             "its trials, or an average for each stimulus in it, drawn together in its color")
         self.avg.activated.connect(lambda *_: self.avg_each_picked.emit(bool(self.avg.currentData())))
-        form.addRow("Combined average", self.avg)
+        form.addRow("Merged average", self.avg)
         lay.addLayout(form)
         self._n = 0                                # how many stimuli there are
 

@@ -12,7 +12,7 @@ from . import analysis as A
 from . import colors
 from . import style, theme
 from .chartbase import Chart, dot_size
-from .plotzoom import AxisGroup, MultiAxis, OverlayCurve, TraceCurve, plot_widget
+from .plotzoom import AxisGroup, MultiAxis, OverlayCurve, SpikeCuts, TraceCurve, plot_widget
 from .spikecharts import draw_band, draw_step_band
 from .unitbox import UnitSpinBox
 from .viewkit import label_axis, style_plot, with_unit
@@ -31,6 +31,7 @@ def _times_by_block(ev: A.Events | None, units: set[int]) -> dict[int, np.ndarra
 
 class ResponseChart(Chart):
     kind = "Response"
+    time_bars = True
     y = "signal"
     tip = "What did each channel record through the trial, and where are the spikes?"
     link = "time"
@@ -247,9 +248,11 @@ class ResponseChart(Chart):
             color = page.group_color(g)
             if spread:
                 draw_band(p, x, mean, sd if spread == "sd" else sem, color)
+            # averages alone: the Opacity is theirs (over their trials they stay solid, to stand out)
+            line = QtGui.QColor(color) if self.show_trials.isChecked() else page.average_color(g)
             item = TraceCurve()
             item.mode = "peak"
-            item.setPen(pg.mkPen(color, width=2))
+            item.setPen(pg.mkPen(line, width=2))
             item.setZValue(6)
             p.addItem(item)
             item.setData(x, mean)
@@ -387,7 +390,7 @@ class ResponseChart(Chart):
         self.marks = pg.ScatterPlotItem(size=self.mark_size.value(), pen=None)
         self.marks.setZValue(20)
         # the picked units' spikes, drawn over the trace in their color
-        self.event_hl = pg.PlotCurveItem(connect="finite")
+        self.event_hl = SpikeCuts()
         self.event_hl.setZValue(15)
         self.thr_line = pg.InfiniteLine(angle=0, movable=True)
         self.thr_line.setPen(pg.mkPen("#e0524f", width=1.5, style=QtCore.Qt.PenStyle.DashLine))
@@ -454,7 +457,7 @@ class ResponseChart(Chart):
         ev = self.events()
         on = self.units()
         hl = on if ev is not None and len(on) < self.page.events.n_units else set()
-        self.event_hl.setData(np.empty(0), np.empty(0))
+        self.event_hl.set_cuts([])
         for item in self._faded:                          # the picked spikes stand out from them
             item.setOpacity(0.35 if hl else 1.0)
         if ev is None or not len(ev.t):
@@ -485,7 +488,7 @@ class ResponseChart(Chart):
     def _draw_spikes(self, ev: A.Events, which: np.ndarray, hl: set[int]) -> None:
         """Events `which`, drawn over their blocks' traces."""
         which = which[::max(1, -(-len(which) // MAX_MARKED))]
-        xs, ys = [], []
+        cuts = []
         for b in np.unique(ev.block[which]):
             y, fs = self._trace(int(b)), self.data[int(b)]["sample_rate"]
             if y is None:
@@ -495,12 +498,9 @@ class ResponseChart(Chart):
                              int(round(self.finder.post.value() / 1000 * fs)) + 1)
             at = k[:, None] + span
             cut = np.where((at >= 0) & (at < len(y)), y[np.clip(at, 0, len(y) - 1)], np.nan)
-            gap = np.full((len(k), 1), np.nan)
-            xs.append(np.hstack([at / fs, gap]).ravel())
-            ys.append(np.hstack([cut, gap]).ravel())
-        if xs:
-            color = self.finder.qcolor(next(iter(hl))) if len(hl) == 1 else self._fg()
-            self.event_hl.setData(np.concatenate(xs), np.concatenate(ys), pen=pg.mkPen(color, width=2.5))
+            cuts.append((at[:, 0] / fs, fs, cut))
+        color = self.finder.qcolor(next(iter(hl))) if len(hl) == 1 else self._fg()
+        self.event_hl.set_cuts(cuts, pen=pg.mkPen(color, width=2.5))
 
     def events_changed(self) -> None:
         self._fill_units()
@@ -549,8 +549,10 @@ class ResponseChart(Chart):
             pw.getPlotItem().vb.on_drag_select = on_drag
 
     def scale_bars(self) -> list[tuple]:
-        """The stacked traces, each with its own unit and the last with the time too."""
-        return [(pw, unit, "s" if k == len(self._plots) - 1 else None)
+        """The stacked traces, each with its own unit, and the time on the last (or on each, or on
+        none: Time bar)."""
+        how = self.bar_time.currentData() if getattr(self, "bar_time", None) is not None else "last"
+        return [(pw, unit, "s" if how == "each" or (how == "last" and k == len(self._plots) - 1) else None)
                 for k, (pw, unit) in enumerate(zip(self._plots, self._plot_units))]
 
     def apply_theme(self, mode: str) -> None:
@@ -686,13 +688,14 @@ class PsthChart(_AverageChart):
             mean, sd, sem, _ = A.mean_spread(rates)
             edges = np.append(centers - width / 2, centers[-1] + width / 2)
             c = QtGui.QColor(color)
+            solid = c.alpha()                         # the Opacity, on the line (the band and fill: their own)
             if spread:
                 s_ = np.nan_to_num(sd if spread == "sd" else sem)
                 hi = pp.plot(edges, mean + s_, stepMode="center", pen=pg.mkPen(None))
                 lo = pp.plot(edges, np.maximum(mean - s_, 0), stepMode="center", pen=pg.mkPen(None))
                 c.setAlpha(60)
                 pp.addItem(pg.FillBetweenItem(hi, lo, brush=pg.mkBrush(c)))
-                c.setAlpha(255)
+                c.setAlpha(solid)
             fill = QtGui.QColor(color)
             fill.setAlpha(90)
             pp.plot(edges, mean, stepMode="center", pen=pg.mkPen(c, width=2 if name else 1.5), name=name,
@@ -702,7 +705,7 @@ class PsthChart(_AverageChart):
         # the same as the blocks: a picked page's average, a picked block's trial
         averaged, trials = self.plan([k for k in chosen if k in triggers])
         colors = page.trial_colors(trials)
-        sets = [(label, page.group_color(g), blocks) for g, label, blocks in averaged]
+        sets = [(label, page.average_color(g), blocks) for g, label, blocks in averaged]
         sets += [(None, colors[k], [k]) for k in trials]
         self.psth_legend.clear()
         n_trig = 0
@@ -759,14 +762,14 @@ class StaChart(_AverageChart):
         averaged, trials = self.plan(list(traces))
         colors = page.trial_colors(trials)
         total = 0
-        for color, blocks in ([(page.group_color(g), blocks) for g, _, blocks in averaged]
+        for color, blocks in ([(page.average_color(g), blocks) for g, _, blocks in averaged]
                               + [(colors[k], [k]) for k in trials]):
             t, mean, sd, n = A.triggered_average({k: traces[k] for k in blocks}, fs,
                                                  {k: v for k, v in times.items() if k in blocks},
                                                  self.sta_before.value(), self.sta_after.value())
             if n:
                 if spread:
-                    draw_band(sp, t, mean, sd if spread == "sd" else sd / np.sqrt(n), color)
+                    draw_band(sp, t, mean, sd if spread == "sd" else sd / np.sqrt(n), color.name())
                 sp.plot(t, mean, pen=pg.mkPen(color, width=2))
                 total += n
         if total:

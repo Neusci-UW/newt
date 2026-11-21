@@ -13,7 +13,8 @@ The figures are drawn one at a time between what the mouse and keys ask for (dra
 when they changed or a zoom needs more pixels of them, so the window never waits on them.
 
 A figure stays linked to the DataPad (its numbers follow the table) until you freeze it.
-Double-click one to change it in Single Plot. Export saves the whole page as PDF or SVG
+Pick one to change it: its Figure and Fit settings are beside the page (Single Plot's own
+boxes, shown here), and it's drawn again in its place. Export saves the whole page as PDF or SVG
 (every line and label its own object) or PNG.
 
 Add image… puts a picture on the page too (PNG, JPEG, TIFF, SVG or PDF): a diagram of the
@@ -181,10 +182,14 @@ class Panel(QtWidgets.QGraphicsObject):
         return at if at == "se" or self.isSelected() else ""
 
     def hoverMoveEvent(self, ev):
-        at = self._corner(ev.pos())
-        self.setCursor(QtCore.Qt.CursorShape.SizeFDiagCursor if at in ("nw", "se")
-                       else QtCore.Qt.CursorShape.SizeBDiagCursor if at
-                       else QtCore.Qt.CursorShape.OpenHandCursor)
+        """The pointer says what a press would do here: draw (a tool is picked), type (the Text
+        tool), resize (on a corner), else move the figure."""
+        C = QtCore.Qt.CursorShape
+        tool = self.canvas.tool()
+        at = self._corner(ev.pos()) if tool == "select" else ""
+        self.setCursor(C.IBeamCursor if tool == "text" else C.CrossCursor if tool != "select"
+                       else C.SizeFDiagCursor if at in ("nw", "se") else C.SizeBDiagCursor if at
+                       else C.SizeAllCursor)
 
     def mousePressEvent(self, ev):
         left = ev.button() == QtCore.Qt.MouseButton.LeftButton
@@ -220,6 +225,7 @@ class Panel(QtWidgets.QGraphicsObject):
             self._resizing = None
             self.rerender()
             self.canvas.relabel()
+            self.canvas.sync_figure(again=True)       # its Width and Height, in the settings beside the page
             return
         super().mouseReleaseEvent(ev)
         self.canvas.relabel()
@@ -547,7 +553,10 @@ class PlotCanvasPage(QtWidgets.QWidget):
             box.setToolTip(f"The page's {what}")
         self.letters = QtWidgets.QCheckBox("Panel letters")
         self.letters.setChecked(True)
-        self.btn_edit = QtWidgets.QPushButton("Edit in Single Plot")
+        self.btn_edit = QtWidgets.QPushButton("Open its chart")
+        self.btn_edit.setToolTip("The chart this figure was sent from, in Single Plot, to change what it shows "
+                                 "(or double-click the figure). Its fonts, ticks and fits are set here, on the right")
+        self.figure_panel = None                          # the picked figure's settings (sync_figure), made when first shown
         self.btn_freeze = QtWidgets.QPushButton("Freeze")
         self.btn_freeze.setToolTip("Stop following the DataPad: keep the numbers the figure shows now. "
                                    "Again to follow it again")
@@ -569,7 +578,7 @@ class PlotCanvasPage(QtWidgets.QWidget):
                                                 suffix=" pt")
         self.text_pt.setToolTip("The axis labels of every figure on the page, in pt as they print; each "
                                 "figure's numbers and title keep their size against them. Changing one "
-                                "figure's labels in Single Plot changes them all")
+                                "figure's labels (Figure, on the right) changes them all")
         self._text_timer = QtCore.QTimer(self, singleShot=True, interval=200)     # redraw once you stop
         self._text_timer.timeout.connect(lambda: self.set_text(self.text_pt.value()))
         self._quiet = False                               # the box set from here: don't redraw again
@@ -589,8 +598,8 @@ class PlotCanvasPage(QtWidgets.QWidget):
         bar.addWidget(QtWidgets.QLabel("Text"))
         bar.addWidget(text_row)
         bar.addSpacing(12)
-        for b in (self.btn_edit, self.btn_freeze, self.btn_dup, self.btn_del):
-            bar.addWidget(b)
+        bar.addWidget(self.btn_edit)              # (Freeze, Duplicate and Remove are off the bar: a chart's own
+        #                                           "Keep its Canvas figures up to date", and the Delete key)
         bar.addStretch(1)
         bar.addWidget(self.btn_image)
         for w in (self.btn_out, self.zoom_label, self.btn_in):
@@ -676,7 +685,9 @@ class PlotCanvasPage(QtWidgets.QWidget):
         self.drawing: AnnShape | None = None
         self.scene = QtWidgets.QGraphicsScene(self)
         self.view = _View(self.scene, self)
-        lay.addWidget(self.view, 1)
+        self._body = QtWidgets.QHBoxLayout()              # the page, and the picked figure's settings beside it
+        self._body.addWidget(self.view, 1)
+        lay.addLayout(self._body, 1)
         self.sheet = self.scene.addRect(QtCore.QRectF(), QtGui.QPen(QtGui.QColor("#b0b4ba")),
                                         QtGui.QBrush(QtGui.QColor("white")))
         self.sheet.setZValue(-100)
@@ -748,8 +759,40 @@ class PlotCanvasPage(QtWidgets.QWidget):
         self.zoom_label.setText(f"{self.view.transform().m11() / fit * 100:.0f}%")
         self._sharp.start()
 
+    def follow_charts(self) -> None:
+        """Figures sent from a chart that's kept up to date (its Chart tab): made again from the
+        chart as it is now, each in its place, if it's changed."""
+        charts = {getattr(c, "name", ""): c for c in self.page.canvas.here()}
+        changed = False
+        for p in list(self.panels):
+            d = p.data or {}
+            c = charts.get(d.get("chart")) if d.get("live") else None
+            if c is None or not getattr(c, "follow", False):
+                continue
+            try:
+                if c.stale:
+                    c.redraw()
+                spec, data = F.from_chart(c, plot=d.get("plot") if len(c.plots()) > 1 else None)
+            except Exception:
+                continue
+            data["live"] = True
+            spec["w_mm"], spec["h_mm"] = p.spec["w_mm"], p.spec["h_mm"]
+            if data == p.data and getattr(p, "sent", None) == spec:
+                continue
+            new = F.on_page(F.clone(spec), data)          # the page's own look (its linked sections) stays the page's:
+            new.update({k: p.spec[k] for k in self.linked_keys() if k in p.spec})     # a chart following doesn't
+            p.spec, p.data, p.sent = new, data, spec      # change the other figures
+            p.rerender()
+            changed = True
+        if changed:
+            self.relabel()
+            self.changed("add")
+            self.sync_figure(again=True)
+
     def showEvent(self, ev):
         super().showEvent(ev)
+        self._editor()
+        self.follow_charts()
         QtCore.QTimer.singleShot(0, self.fit)
         self._draw_timer.start()                          # what changed while it was out of sight
 
@@ -950,6 +993,7 @@ class PlotCanvasPage(QtWidgets.QWidget):
         self.data_changed()
         self._was = self._now()
         self._picked()
+        self.sync_figure(again=True)
         self._show_undo()
 
     def _fresh(self) -> None:
@@ -1040,7 +1084,9 @@ class PlotCanvasPage(QtWidgets.QWidget):
 
     def _picked(self) -> None:
         n = len(self.picked())
-        self.btn_edit.setEnabled(n == 1)
+        one = self._one()
+        self.btn_edit.setEnabled(one is not None and self.page.single_plot.chart_of(one) is not None)
+        self.sync_figure()
         for b in (self.btn_freeze, self.btn_dup):
             b.setEnabled(n > 0)
         self.btn_del.setEnabled(n > 0 or any(a.isSelected() for a in self.annotations))
@@ -1067,6 +1113,8 @@ class PlotCanvasPage(QtWidgets.QWidget):
             self.page_look.update(F.look_of(charts[0].spec, ("text",)))
         self.scene.update()                               # the panel letters follow
         self.changed("text")
+        if but is None:
+            self.sync_figure(again=True)
 
     # -- the look the figures share: sections linked across the page (figspec.SECTIONS) ----------
     def linked_keys(self) -> list[str]:
@@ -1094,6 +1142,8 @@ class PlotCanvasPage(QtWidgets.QWidget):
                 p.rerender()
         self.scene.update()
         self.changed("look")
+        if but is None:
+            self.sync_figure(again=True)
 
     def set_link(self, section: str, on: bool, look: dict | None = None) -> None:
         """Make a section the same on every figure (from `look`, the figure you're on, else the
@@ -1109,12 +1159,48 @@ class PlotCanvasPage(QtWidgets.QWidget):
             self.set_look(look)
 
     def edit(self, p: Panel | None) -> None:
+        """A figure double-clicked: the chart it was sent from opens in Single Plot, live, if it's
+        still there (to change what it shows; Send to Canvas puts it back in its place). Its look
+        is changed here, in the settings beside the page."""
+        if p is not None:
+            self.page.single_plot.reopen_chart(p)
+
+    def _editor(self):
+        """The Figure and Fit settings, beside the page: Single Plot's own boxes (one more set of
+        them, never shown as a page), working on the figure picked here."""
+        if self.figure_panel is None:
+            from .singleplot import SinglePlotPage
+            ed = SinglePlotPage(self.page)
+            ed.setParent(self)
+            ed.hide()
+            ed._fig_lay.removeWidget(ed.right)
+            self._body.addWidget(ed.right)
+            ed.right.show()
+            ed.right.setEnabled(False)
+            self.figure_panel = ed
+        return self.figure_panel
+
+    def sync_figure(self, again: bool = False) -> None:
+        """The settings beside the page show the one figure picked (none, several or a picture:
+        greyed). `again`: it changed from elsewhere (a resize, Undo, the page's text), so read it anew."""
+        ed = self.figure_panel
+        if ed is None:
+            return
+        p = self._one()
+        if p is not None and p.spec.get("kind") == "image":
+            p = None
+        if p is ed.panel and not again:
+            return
+        if ed._redraw.isActive():                         # a change still on its way to the last figure
+            ed._redraw.stop()
+            ed.to_panel()
+        ed.panel = p
+        ed.right.setEnabled(p is not None)
         if p is None:
             return
-        self.page.single_plot.editing = p
-        self.page.single_plot.data = dict(p.data)
-        self.page.single_plot.show_spec(F.clone(p.spec))
-        self.page.show_sub("singleplot")
+        ed.data = p.data if p.spec.get("kind") == "curves" else dict(p.data)
+        ed.show_spec(F.clone(p.spec))
+        ed._redraw.stop()                                 # only shown: nothing to draw again
 
     def _freeze(self) -> None:
         got = self.picked()
@@ -1150,7 +1236,8 @@ class PlotCanvasPage(QtWidgets.QWidget):
         drawing = self.tool() != "select"
         self.view.setDragMode(QtWidgets.QGraphicsView.DragMode.NoDrag if drawing
                               else QtWidgets.QGraphicsView.DragMode.RubberBandDrag)
-        self.view.viewport().setCursor(QtCore.Qt.CursorShape.CrossCursor if drawing
+        self.view.viewport().setCursor(QtCore.Qt.CursorShape.IBeamCursor if self.tool() == "text"
+                                       else QtCore.Qt.CursorShape.CrossCursor if drawing
                                        else QtCore.Qt.CursorShape.ArrowCursor)
 
     def start_drawing(self, tool: str, at: QtCore.QPointF) -> None:

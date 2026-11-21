@@ -27,16 +27,17 @@ import threading
 
 import numpy as np
 
-from .. import analysisfile, figpage
+from .. import analysisfile, colors, figpage
 from .. import figspec as F
 from . import charts as C
 from .pad import ROW_ORDER
+from .trials import PICK_NAMES
 
 FIGURE, CANVAS = "figure", "plot_canvas"
 logging.getLogger("matplotlib.font_manager").setLevel(logging.ERROR)   # (Arial's stand-ins it doesn't have)
 _DRAW = threading.Lock()            # matplotlib's settings (rc_context) are the whole program's: one at a time
 SAVE_AFTER = 1.5                    # s of quiet before the figures are written: a run of edits, one write (a
-#                                     page of figures is megabytes of analysis.json: a second to write)
+#                                     page of charts' lines takes a moment to check for changes: analysisfile)
 log = logging.getLogger(__name__)
 SPEC_KEYS = set(F.new_spec()) | set(F.LOOK_DEFAULTS) | {"box", "aspect", "points", "auto_size"}
 LEGEND_MAX = 8                      # more groups than this: no legend (it would cover the plot)
@@ -228,7 +229,12 @@ class Figures:
                 info = f"{self.data.get('chart') or 'A chart'} · its lines as they were when the figure was made"
             elif s is not None and s.get("kind") != "image":
                 info = f"{len(self.data.get('rows', []))} trials, linked to the DataPad"
+            looks = self.trials.view().get("looks") or {}     # the Groups setting: the Trials pane's own
+            way = looks.get("page_map") or colors.PALETTE_STYLE
+            group_colors = {"style": way, "styles": list(colors.PAGE_STYLES),
+                            "picks": [[k, PICK_NAMES[k], colors.picked(looks, k)] for k in colors.PICKS.get(way, ())]}
             return _clean({"folder": str(self._folder or ""), "spec": s, "v": self.v, "info": info,
+                           "group_colors": group_colors,
                            "editing": self.editing is not None and any(p["id"] == self.editing for p in self.panels),
                            "copied": self.copied is not None, "links": self.page["links"],
                            "names": self.pad.numbers(), "sources": self._sources(), "fit": self._fit_info(),
@@ -351,6 +357,19 @@ class Figures:
                 self._of_chart(d.get("src"), d.get("id"))
             elif cmd == "clear":
                 self.spec, self.data, self.editing = None, {}, None
+            elif cmd == "group_look":                 # the Groups setting or a color it's made from, set from
+                keys = {"page_map", *PICK_NAMES}      # the Color map: the Trials pane's, the one record
+                self.trials.command({"cmd": "looks", **{k: str(v) for k, v in (d.get("values") or {}).items()
+                                                        if k in keys}})
+                src = self.data.get("src")
+                if self.spec is not None and self.spec.get("kind") == "curves" and src:
+                    spec, editing = self.spec, self.editing        # its lines again, in the new colors; the
+                    try:                                           # figure as you set it
+                        self._of_chart(*src)
+                    except (KeyError, ValueError):
+                        pass
+                    self.spec, self.editing = spec, editing
+                self._pad_seen = None
             elif cmd == "edit":                       # a Canvas figure, to change here
                 p = self._panel(d.get("id"))
                 self.spec, self.data, self.editing = F.clone(p["spec"]), copy.deepcopy(p["data"]), p["id"]
@@ -449,6 +468,7 @@ class Figures:
             raise ValueError("Open a session first")
         spec, data = (self._measure_figure if chart["kind"] == C.MEASURE else self._time_figure)(chart, v, spread)
         data["chart"] = chart.get("name") or chart["id"]
+        data["src"] = [src, cid]                      # to make it again (the groups' colors changed)
         self._take(spec, data)
 
     def _time_figure(self, chart: dict, v: dict, spread: str) -> tuple[dict, dict]:
@@ -478,9 +498,11 @@ class Figures:
                           "hi": _floats(np.asarray(series[a - 1], float) * ky), "color": color, "alpha": round(alpha, 3),
                           "z": 0.5})
         curves.sort(key=lambda c: c["z"])
+        key = {s["g"].split(":")[0]: rgba(s["c"])[0] for s in plot["series"] if s["k"] == "mean"}
         spec = F.new_spec(kind="curves")
         spec.update(w_mm=120.0, h_mm=70.0, xlim=[head["x0"] * kx, head["x1"] * kx], w0_mm=None)
-        data = {"curves": curves, "fills": fills, "marks": [], "bands": [], "lines": [],
+        data = {"key": [[n, c] for n, c in key.items()],      # what the colors stand for (the color map)
+                "curves": curves, "fills": fills, "marks": [], "bands": [], "lines": [],
                 "xlabel": f"Time ({xu})", "ylabel": f"{plot['label']} ({yu})" if yu else plot["label"],
                 "kx": kx, "ky": ky, "plot": 0, "pt_px": PT_PX, "lw0": 1.2}
         return spec, data
@@ -507,7 +529,8 @@ class Figures:
         spec = F.new_spec(kind="curves")
         spec.update(w_mm=80.0, h_mm=80.0, w0_mm=None)          # x against y: square
         lab = lambda a, u: f"{a['label']} ({u})" if u else a["label"]
-        data = {"curves": [], "fills": [], "marks": marks, "errorbars": bars, "bands": [], "lines": [],
+        data = {"key": [[g["name"], rgba(g["c"])[0]] for g in groups],
+                "curves": [], "fills": [], "marks": marks, "errorbars": bars, "bands": [], "lines": [],
                 "xlabel": lab(m["x"], xu), "ylabel": lab(m["y"], yu), "kx": kx, "ky": ky, "plot": 0,
                 "pt_px": PT_PX, "lw0": 1.2, "points": fit}
         return spec, data
@@ -691,7 +714,8 @@ class Figures:
         self._add(spec, data, linked=False)
 
 
-CONSTS = {"styles": F.STYLES, "averages": F.AVERAGES, "legends": F.LEGENDS, "families": F.FAMILIES,
+CONSTS = {"colorbars": F.COLORBARS, "colorbar_labels": F.COLORBAR_LABELS,
+          "styles": F.STYLES, "averages": F.AVERAGES, "legends": F.LEGENDS, "families": F.FAMILIES,
           "fits": F.FITS, "fit_styles": F.FIT_STYLES, "fit_spans": F.FIT_SPANS, "fit_show": F.FIT_SHOW,
           "fit_where": F.FIT_WHERE, "fit_look": F.FIT_LOOK, "palette": F.PALETTE, "presets": F.PRESETS,
           "look_defaults": F.LOOK_DEFAULTS, "sections": {k: list(v) for k, v in F.SECTIONS.items()},

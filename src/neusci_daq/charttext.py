@@ -119,12 +119,35 @@ class _Dialog(QtWidgets.QDialog):
         self.accept()
 
 
+def _plain(text: str) -> str:
+    """The text to type over: as it reads, its sub- and superscripts written I_R and x^2."""
+    text = re.sub(r"<sub>(.*?)</sub>", r"_\1", text or "")
+    text = re.sub(r"<sup>(.*?)</sup>", r"^\1", text)
+    return re.sub(r"<[^>]+>", "", text).replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+
+
+class _Esc(QtCore.QObject):
+    def __init__(self, box, close):
+        super().__init__(box)
+        self.close = close
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == QtCore.QEvent.Type.KeyPress and ev.key() == QtCore.Qt.Key.Key_Escape:
+            self.close()
+            return True
+        return False
+
+
 class TextEditor(QtCore.QObject):
     """Watches a chart's plots for a double-click on text."""
 
     def __init__(self, chart):
         super().__init__(chart)
         self.chart = chart
+        self.direct = False            # one click on a piece of text, and it's typed over where it is (Single Plot)
+        self.on_edit = None            # f(key, value) -> True if it took the change itself (a title the Figure tab has)
+        self._down = None              # where the button went down: a click is a press and release in one place
+        self._box: QtWidgets.QLineEdit | None = None
 
     def watch(self, pw: pg.PlotWidget) -> None:
         if not getattr(pw, "_text_watched", False):
@@ -132,18 +155,81 @@ class TextEditor(QtCore.QObject):
             pw.viewport().installEventFilter(self)
 
     def eventFilter(self, obj, ev):
-        if ev.type() != QtCore.QEvent.Type.MouseButtonDblClick or ev.button() != QtCore.Qt.MouseButton.LeftButton:
+        T = QtCore.QEvent.Type
+        if self.direct and ev.type() in (T.MouseButtonPress, T.MouseButtonRelease):
+            if ev.button() != QtCore.Qt.MouseButton.LeftButton:
+                return False
+            if ev.type() == T.MouseButtonPress:
+                self._down = ev.position()
+                return False
+            down, self._down = self._down, None
+            if down is None or (ev.position() - down).manhattanLength() > 4:
+                return False                              # a drag (the plot grabbed and moved), not a click
+            hit, pw = self._hit(obj, ev)
+            if hit is not None:
+                self.edit_here(pw, hit)
             return False
+        if ev.type() != T.MouseButtonDblClick or ev.button() != QtCore.Qt.MouseButton.LeftButton:
+            return False
+        hit, pw = self._hit(obj, ev)
+        if hit is None:
+            return False
+        if self.direct:
+            return True                                   # (its first click opened it already)
+        self.edit(hit)
+        return True
+
+    def _hit(self, obj, ev):
         pw = obj.parent()
         plots = self.chart.plots()
         if pw not in plots:
-            return False
+            return None, pw
         at = pw.mapToScene(ev.position().toPoint())
-        hit = next((e for e in elements(pw, plots.index(pw)) if e.rect().contains(at)), None)
-        if hit is None:
-            return False
-        self.edit(hit)
-        return True
+        return next((e for e in elements(pw, plots.index(pw)) if e.rect().contains(at)), None), pw
+
+    def edit_here(self, pw: pg.PlotWidget, e: Element) -> None:
+        """A box over the text, to type in: Return (or a click elsewhere) keeps it, Esc leaves it as it
+        was, and nothing in the box takes the text off the chart."""
+        self.close_box()
+        r = pw.mapFromScene(e.rect()).boundingRect()
+        box = self._box = QtWidgets.QLineEdit(_plain(e.text), pw)
+        box.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+        box.setStyleSheet("QLineEdit { background: white; color: black; border: 1px solid #1a73e8; border-radius: 3px; padding: 1px 4px; }")
+        w = min(pw.width() - 8, max(160, box.fontMetrics().horizontalAdvance(box.text()) + 40))
+        h = box.sizeHint().height()
+        x = min(max(4, r.center().x() - w // 2), pw.width() - w - 4)
+        y = min(max(4, r.center().y() - h // 2), pw.height() - h - 4)
+        box.setGeometry(int(x), int(y), int(w), int(h))
+        box._was, box._key, box._apply = box.text(), e.key, e.apply
+        box.installEventFilter(_Esc(box, self.close_box))
+        box.editingFinished.connect(self._keep)
+        box.show()
+        box.setFocus(QtCore.Qt.FocusReason.MouseFocusReason)
+        box.selectAll()
+
+    def close_box(self) -> None:
+        box, self._box = self._box, None
+        if box is not None:
+            box.blockSignals(True)
+            box.hide()
+            box.deleteLater()
+
+    def _keep(self) -> None:
+        box = self._box
+        if box is None:
+            return
+        value, was, key, apply = box.text(), box._was, box._key, box._apply
+        self.close_box()
+        if value == was:
+            return
+        texts = self.chart.look.setdefault("texts", {})
+        if value and self.on_edit is not None and self.on_edit(key, value):
+            texts.pop(key, None)                          # the Figure tab's own title or label: kept there
+        else:
+            texts[key] = value
+            apply(value)
+        self.chart.saved()
+        self.chart.texts_changed()
 
     def edit(self, e: Element) -> None:
         texts = self.chart.look.setdefault("texts", {})

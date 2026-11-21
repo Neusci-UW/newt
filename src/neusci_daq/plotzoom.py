@@ -33,6 +33,8 @@ class WheelViewBox(pg.ViewBox):
     # always as far as 0 (None: stop at the data's edges).
     y_room: float | None = None
     drag_pans_time = False      # a plain left-drag on the plot grabs and pans time (the channels' plots)
+    drag_pans = False           # a plain left-drag grabs the plot and moves it, both ways (Single Plot's chart)
+    pan_room = 0.25             # how far past the data it can then be moved: this much of the data's span, each side
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
@@ -69,6 +71,11 @@ class WheelViewBox(pg.ViewBox):
                     continue
                 pad = (b[1] - b[0]) * self.limit_pad[axis]
                 lim[key] = [b[0] - pad, b[1] + pad]
+        if self.drag_pans:                      # grabbed and moved: a little way past the edges (Single Plot)
+            for key in ("xLimits", "yLimits"):
+                lo, hi = lim[key]
+                if lo is not None and hi is not None:
+                    lim[key] = [lo - (hi - lo) * self.pan_room, hi + (hi - lo) * self.pan_room]
 
     def setRange(self, *a, **kw):
         self._refresh_limits()                  # or the old data's edges would cut the new range short
@@ -158,6 +165,9 @@ class WheelViewBox(pg.ViewBox):
                 return
             # Option-drag: grab and pan, time only (every channel's plot is linked to it)
             super().mouseDragEvent(ev, axis=0)
+            return
+        if axis is None and self.drag_pans and ev.button() == QtCore.Qt.MouseButton.LeftButton:
+            super().mouseDragEvent(ev)          # grab and pan (it stops at the data's edges, as zooming does)
             return
         if axis is None:
             ev.ignore()
@@ -375,6 +385,71 @@ class TraceCurve(pg.PlotDataItem):
             super().setData(np.repeat(xx, 2), np.column_stack([yy.min(1), yy.max(1)]).ravel())
         else:
             super().setData(x[a:a + n * ds].reshape(n, ds).mean(1), y[a:a + n * ds].reshape(n, ds).mean(1))
+
+
+class SpikeCuts(pg.PlotCurveItem):
+    """Spikes cut out of their traces, drawn as one thick curve. Each is drawn only as finely
+    as the screen shows it (its min and max per pixel or so, down to one bar when zoomed
+    out), and only where the view is: thousands of them at every sample take a wide pen
+    tens of ms to paint, every time the plot repaints."""
+
+    def __init__(self, **kw):
+        super().__init__(connect="finite", **kw)
+        self._cuts: list = []                   # (time of each spike's first sample, fs, its samples)
+        self._key = None
+
+    def set_cuts(self, cuts: list, pen=None) -> None:
+        """`cuts`: for each block, (start s of each spike, sample rate, spikes × samples)."""
+        self._cuts = [(np.asarray(t0, float), float(fs), np.asarray(Y, float)) for t0, fs, Y in cuts]
+        if pen is not None:
+            self.setPen(pen)
+        self._key = None
+        self._redisplay()
+
+    def viewRangeChanged(self, *args):
+        self._redisplay()
+
+    def viewTransformChanged(self):
+        super().viewTransformChanged()
+        self._redisplay()
+
+    def _redisplay(self) -> None:
+        vb = self.getViewBox()
+        if vb is None or not self._cuts:
+            lo, hi, per_px = -np.inf, np.inf, 0.0
+        else:
+            (lo, hi), width = vb.viewRange()[0], max(vb.width(), 1.0)
+            per_px = (hi - lo) / width          # s per pixel
+            lo, hi = lo - (hi - lo) / 2, hi + (hi - lo) / 2       # half a view each side: a small pan needs no redo
+        xs, ys, key, seen = [], [], [], []
+        for t0, fs, Y in self._cuts:
+            n = Y.shape[1]
+            g = 1
+            while g < n and g * 2 <= per_px * fs:         # samples per pixel, in powers of two: no shimmer
+                g *= 2
+            see = (t0 + n / fs >= lo) & (t0 <= hi)
+            seen.append(see)
+            key.append((g, see.tobytes()))
+        if key == self._key:                              # the same spikes, as finely: nothing to redo
+            return
+        self._key = key
+        for (t0, fs, Y), (g, _), see in zip(self._cuts, key, seen):
+            t0, Y = t0[see], Y[see]
+            if not len(t0):
+                continue
+            n = Y.shape[1]
+            gap = np.full((len(t0), 1), np.nan)
+            if g == 1:
+                x = t0[:, None] + np.arange(n) / fs
+            else:
+                k = -(-n // g)
+                pad = np.full((len(t0), k * g - n), np.nan)
+                G = np.hstack([Y, pad]).reshape(len(t0), k, g)
+                Y = np.stack([np.fmin.reduce(G, axis=2), np.fmax.reduce(G, axis=2)], axis=2).reshape(len(t0), 2 * k)
+                x = t0[:, None] + np.repeat((np.arange(k) * g + min(g, n) / 2) / fs, 2)
+            xs.append(np.hstack([x, gap]).ravel())
+            ys.append(np.hstack([Y, gap]).ravel())
+        self.setData(np.concatenate(xs) if xs else np.empty(0), np.concatenate(ys) if ys else np.empty(0))
 
 
 class OverlayCurve(TraceCurve):

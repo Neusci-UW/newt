@@ -72,6 +72,14 @@ class Chart(View):
             self.bars.setToolTip("Swap the axes of this chart's plots against time for small scale bars, as in a "
                                  "published figure. Drag a bar to move it; its numbers follow the zoom")
             self.field("bars", "", self.bars, self.show_bars)
+            if self.time_bars:                                    # stacked plots: which of them say how long
+                self.bar_time = QtWidgets.QComboBox()
+                for label, key in (("On the bottom plot", "last"), ("On every plot", "each"), ("On none", "none")):
+                    self.bar_time.addItem(label, key)
+                self.bar_time.setToolTip("Which plots' scale bars have a time bar too: the bottom one (they share "
+                                         "their time), every one, or none")
+                self.field("bar_time", "Time bar", self.bar_time, self.show_bars)
+                self.bar_time.setEnabled(False)
 
     # -- its settings ---------------------------------------------------------------------
     def _make_options(self) -> QtWidgets.QWidget:
@@ -123,6 +131,11 @@ class Chart(View):
         self.pin_note.hide()
         if self.link:
             f.addRow(self.link_box)
+        self.follow_box = QtWidgets.QCheckBox("Keep its Canvas figures up to date")
+        self.follow_box.setToolTip("On: this chart's figures on the Plot Canvas are drawn again from it whenever you "
+                                   "open the Canvas (its trials, its view, its look). Off: they stay as you sent them")
+        self.follow_box.toggled.connect(self._follow_toggled)
+        f.addRow(self.follow_box)
         self._side.addWidget(box)
         if self.uses_units:
             self._side.addWidget(self.units_group)
@@ -165,6 +178,12 @@ class Chart(View):
         """Something the layout remembers changed."""
         self.page.canvas.changed()
 
+    follow = False                    # its figures on the Plot Canvas are drawn again from it (Keep … up to date)
+
+    def _follow_toggled(self, on: bool) -> None:
+        self.follow = bool(on)
+        self.saved()
+
     def state(self) -> dict:
         """What's set on this copy, as plain values."""
         fields = {}
@@ -176,6 +195,7 @@ class Chart(View):
             else:
                 fields[key] = w.value()
         return {"name": self.name, "pin": self.pin, "linked": self.linked, "auto_hide": self.auto_hide,
+                "follow": self.follow,
                 "fields": {**self._wanted, **fields}, "look": self.look,
                 "units": None if self.own_units is None else sorted(self.own_units)}
 
@@ -185,6 +205,10 @@ class Chart(View):
         self.pin = state.get("pin")
         self.linked = state.get("linked", True)
         self.auto_hide = state.get("auto_hide", False)
+        self.follow = bool(state.get("follow", False))
+        self.follow_box.blockSignals(True)
+        self.follow_box.setChecked(self.follow)
+        self.follow_box.blockSignals(False)
         look = state.get("look", {})
         self.look = CS.restore(look)
         units = state.get("units")
@@ -628,7 +652,11 @@ class Chart(View):
         """(plot, y unit, x unit) for each of its plots that can swap its axes for a scale bar."""
         return []
 
+    time_bars = False                 # its scale bars come with a choice of which plots get the time bar
+
     def show_bars(self) -> None:
+        if getattr(self, "bar_time", None) is not None:
+            self.bar_time.setEnabled(self.bars.isChecked())
         for pw, y_unit, x_unit in self.scale_bars():
             show_scale_bar(pw, self.bars.isChecked(), self._fg(), y_unit, x_unit)
 

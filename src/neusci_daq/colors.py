@@ -83,7 +83,11 @@ PALETTE_STYLE, ONE, SHADES, TWO = "Palette", "One color", "Shades of one color",
 PAGE_STYLES = (PALETTE_STYLE, ONE, SHADES, TWO, *MAPS)
 # the colors a Groups setting is made from (saved under these keys), until you pick them
 PICKED = {"base_color": "#0072B2", "first_color": "#0072B2", "last_color": "#D55E00"}
-PICKS = {ONE: ("base_color",), SHADES: ("base_color",), TWO: ("first_color", "last_color")}
+PICKS = {ONE: ("base_color",), SHADES: ("base_color", "light_color", "dark_color"),
+         TWO: ("first_color", "last_color")}
+# Shades of one color: its two ends, made from the color (shade) until you pick them yourself;
+# picking the color again makes them from it again
+SHADE_ENDS = {"light_color": 0.0, "dark_color": 1.0}
 LEVELS = 12
 START = 0.12                       # where a map starts
 
@@ -119,16 +123,28 @@ def sample(name: str, f: float):
 
 
 def picked(looks: dict, key: str) -> str:
-    """The color you picked for a Groups setting (PICKED's keys), or its default."""
+    """The color you picked for a Groups setting (PICKS' keys), or its default: a shade's end
+    (SHADE_ENDS) is made from the color until it's picked."""
+    if key in SHADE_ENDS:
+        return looks.get(key) or shade(picked(looks, "base_color"), SHADE_ENDS[key]).name()
     return looks.get(key) or PICKED[key]
+
+
+def pick(looks: dict, key: str, color: str) -> dict:
+    """What picking a Groups setting's color changes, {key: value}: the color itself, and for
+    the groups' color, its shades' two ends go back to being made from it."""
+    return {key: color, **({k: "" for k in SHADE_ENDS} if key == "base_color" else {})}
 
 
 def along(style: str, f: float, looks: dict):
     """A group's color f (0 to 1) of the way along a Groups setting, as a QColor: pale to deep
-    (Shades of one color), first color to last (From one color to another), or across a color
-    map (Viridis for the settings that don't run from one end to the other)."""
+    (Shades of one color; from the lightest shade to the darkest, once you've picked either),
+    first color to last (From one color to another), or across a color map (Viridis for the
+    settings that don't run from one end to the other)."""
     if style == SHADES:
-        return shade(picked(looks, "base_color"), f)
+        if not any(looks.get(k) for k in SHADE_ENDS):
+            return shade(picked(looks, "base_color"), f)
+        return _mix(picked(looks, "light_color"), picked(looks, "dark_color"), _clamp(f))
     if style == TWO:
         return _mix(picked(looks, "first_color"), picked(looks, "last_color"), _clamp(f))
     return sample(style if style in MAPS else "Viridis", f)

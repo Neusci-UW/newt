@@ -500,12 +500,16 @@ class LiveMixin:
         self.review_color_btns = []
         self.review_strips = []
         widths = {r.ch.name: r.ch.width for r in self.rows}
+        stim = self.current_stim_channel()
         for i, (name, unit, color) in enumerate(zip(names, units, colors)):
             ch = Channel(physical=name, name=name, units=unit, color=color, width=widths.get(name, 1.0))
             strip = ChannelStrip(ChannelRow(ch), [name], False, lambda *_: None, lambda *_: None,
                                  lambda st, c, i=i: self.set_review_color(i, c), can_remove=False,
-                                 on_width=lambda st, w, i=i: self.set_review_width(i, w))
+                                 on_width=lambda st, w, i=i: self.set_review_width(i, w),
+                                 is_stim=bool(stim) and name == stim, on_stim=self._review_stim_ticked)
             strip.set_locked(True)
+            strip.stim.setEnabled(True)       # which channel recorded the stimulus can still be set
+            strip.stim.setToolTip("This channel recorded the stimulus (kept with this session, and used by Analysis)")
             strip.input.setToolTip("Recorded as this channel (can't be changed in a saved trial)")
             strip.color_btn.setToolTip("Change this channel's color in every trial of this session")
             self.review_color_btns.append(strip.color_btn)

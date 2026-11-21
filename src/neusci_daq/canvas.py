@@ -208,9 +208,10 @@ class ChartCanvas(QtWidgets.QWidget):
         self.layouts.blockSignals(False)
 
     def start(self) -> None:
-        """Open the layout last used."""
-        name = self.settings.value("analysis/layout", BOARD)
-        self.show_layout(name if self.layouts.findText(name) >= 0 else BOARD)
+        """Start with an empty board: the charts left open last time aren't brought back (a
+        .newt file brings its own; a layout you saved is still in the menu)."""
+        self.settings.remove(f"analysis/layout/{BOARD}")
+        self.show_layout(BOARD)
 
     def show_layout(self, name: str) -> None:
         if self.space is not None and self.space.name == name:

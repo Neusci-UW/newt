@@ -218,6 +218,38 @@ class TabArea(QtWidgets.QWidget):
             self.shown[0] = pid
         self._place()
 
+    def set_group(self, gid: str, pages: list[tuple[str, str, QtWidgets.QWidget]]) -> list[QtWidgets.QWidget]:
+        """Replace the pages under tab `gid` with `pages` [(id, name, widget)], which must not
+        be empty. Returns the widgets that are no longer under it, for the caller to delete."""
+        gi = next(i for i, g in enumerate(self.groups) if g[0] == gid)
+        _, gname, old = self.groups[gi]
+        new = [pid for pid, _, _ in pages]
+        gone = [self.pages.pop(pid) for pid in old if pid not in new]
+        for pid in old:
+            self.names.pop(pid, None)
+            self.group_of.pop(pid, None)
+        for w in gone:
+            w.hide()
+            w.setParent(None)
+        for pid, name, w in pages:
+            self.names[pid] = name                 # the panes share this dict
+            self.group_of[pid] = gid
+            if pid not in self.pages:
+                self.pages[pid] = w
+                w.setParent(self._hold)
+        self.groups[gi] = (gid, gname, new)        # ... and this list
+        self.ids = [k for _, _, kids in self.groups for k in kids]
+        for pane in self.panes:
+            pane.group_of = dict(self.group_of)
+            pane._sub_ids = []                     # redraw the sub-tabs
+        if self.last[gid] not in new:
+            self.last[gid] = new[0]
+        self.shown = [pid if pid in self.pages else new[-1] for pid in self.shown]
+        if self.shown[0] == self.shown[1]:
+            self.shown[1] = self._second(self.shown[0])
+        self._place()
+        return gone
+
     def _place(self):
         self.splitter.setOrientation(QtCore.Qt.Orientation.Vertical if self.layout_mode == STACKED
                                      else QtCore.Qt.Orientation.Horizontal)

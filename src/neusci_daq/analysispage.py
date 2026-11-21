@@ -141,7 +141,7 @@ class AnalysisPage(QtWidgets.QWidget):
         self.page_map.addItems(colors.PAGE_STYLES)
         self.page_map.setToolTip("Colors every group at once. Palette: a different color each; One color: all "
                                  "the same (Color… picks it); Shades of one color: pale to deep, first group to "
-                                 "last; From one color to another: first group in one color (First…), last in "
+                                 "last (Lightest… and Darkest… set the two ends); From one color to another: first group in one color (First…), last in "
                                  "another (Last…), the ones between in shades of both; a color map: across its "
                                  "colors. A color you give a group (right-click it) stays. Saved with the session")
         self.trial_map = QtWidgets.QComboBox()
@@ -153,12 +153,17 @@ class AnalysisPage(QtWidgets.QWidget):
         self.page_map.currentTextChanged.connect(lambda v: self._set_look("page_map", v))
         # the colors the Groups setting is made from (colors.PICKS), under it: key: (button, what it's for)
         self.color_btns = QtWidgets.QWidget()
-        cbl = QtWidgets.QHBoxLayout(self.color_btns)
+        cbl = QtWidgets.QGridLayout(self.color_btns)       # Color… across; a pair of ends side by side
         cbl.setContentsMargins(0, 0, 0, 0)
         self._pick_btns: dict[str, tuple[QtWidgets.QPushButton, str]] = {}
         for key, text, what, tip in (
                 ("base_color", "Color…", "The groups' color",
-                 "The color every group shares (One color), or whose shades they take"),
+                 "The color every group shares (One color), or whose shades they take (picking it "
+                 "makes the lightest and darkest shade from it again)"),
+                ("light_color", "Lightest…", "The lightest shade",
+                 "The first group's shade; the groups after it blend toward Darkest"),
+                ("dark_color", "Darkest…", "The darkest shade",
+                 "The last group's shade; the groups before it blend back toward Lightest"),
                 ("first_color", "First…", "The first group's color",
                  "The first group's color; the groups after it blend toward Last"),
                 ("last_color", "Last…", "The last group's color",
@@ -166,7 +171,8 @@ class AnalysisPage(QtWidgets.QWidget):
             b = QtWidgets.QPushButton(text)
             b.setToolTip(tip)
             b.clicked.connect(lambda _=False, k=key: self._pick_look_color(k))
-            cbl.addWidget(b)
+            n = len(self._pick_btns)                        # Color…: row 0; then a row for each pair
+            cbl.addWidget(b, *((0, 0, 1, 2) if not n else ((n + 1) // 2, (n + 1) % 2)))
             self._pick_btns[key] = (b, what)
         self.page_map.currentTextChanged.connect(lambda *_: self._show_color_btns())
         self._show_color_btns()
@@ -253,7 +259,8 @@ class AnalysisPage(QtWidgets.QWidget):
         opl.setContentsMargins(0, 0, 0, 0)
         self.opacity_slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal, minimum=0, maximum=100)
         self.opacity_slider.setToolTip("How solid each trial is drawn. All the way left: Auto (fainter the more "
-                                       "trials there are, as the Trials style sets). Saved with the session")
+                                       "trials there are, as the Trials style sets). Averages shown without their "
+                                       "trials take it too. Saved with the session")
         self.opacity_label = QtWidgets.QLabel("Auto")
         self.opacity_label.setMinimumWidth(34)
         opl.addWidget(self.opacity_slider, 1)
@@ -314,12 +321,6 @@ class AnalysisPage(QtWidgets.QWidget):
         self.pad_view.set_quick(on)
         self.btn_quick.setText("Hide quick charts" if on else "Show quick charts")
         self.main.settings.setValue("analysis/quick", "true" if on else "false")
-
-    def open_plot(self, spec: dict) -> None:
-        """A new figure of DataPad columns, in Single Plot."""
-        self.single_plot.editing = None
-        self.single_plot.show_spec(spec)
-        self.show_sub("singleplot")
 
     def show_sub(self, pid: str) -> None:
         self.main.tabs.show_tab(pid)
@@ -432,7 +433,8 @@ class AnalysisPage(QtWidgets.QWidget):
     def source_changed(self) -> None:
         """The session or its blocks changed: reload when next shown."""
         self._dirty = True
-        if self.isVisible():
+        sp = getattr(self, "single_plot", None)
+        if self.isVisible() or (sp is not None and sp.isVisible()):     # Single Plot shows this page's charts
             self.refresh()
 
     def catch_up(self) -> None:
@@ -546,7 +548,7 @@ class AnalysisPage(QtWidgets.QWidget):
 
     def _analysis_state(self) -> dict:
         return {"spikes": self.raw.state(), "pad": self.pad_view.pad.state(),
-                "figure": self.single_plot.state(), "plot_canvas": self.plot_canvas.state(),
+                "figure": getattr(self, "_web_figure", None), "plot_canvas": self.plot_canvas.state(),
                 "baseline": {"on": self.baseline_on,
                              "sel": self.baseline_sel.to_dict() if self.baseline_sel is not None else None}}
 
@@ -580,6 +582,7 @@ class AnalysisPage(QtWidgets.QWidget):
         if folder == self._analysis_from:
             return
         self._analysis_from = folder
+        self._web_figure = None
         if folder is not None and analysisfile.exists(folder):
             try:
                 state, events = analysisfile.load(folder, self._stems())
@@ -591,7 +594,7 @@ class AnalysisPage(QtWidgets.QWidget):
                 from .padmodel import Selection
                 self.baseline_sel = Selection.from_dict(b["sel"]) if b.get("sel") else None
                 self.set_baseline_on(bool(b.get("on")) and self.baseline_sel is not None, refresh=False)
-                self.single_plot.show_spec(state.get("figure"))
+                self._web_figure = state.get("figure")    # the HTML front end's Single Plot figure: kept as it was
                 self.pad_view.restored()
             except (OSError, ValueError, KeyError, TypeError) as e:
                 self.main.statusBar().showMessage(f"Couldn't read the saved analysis: {e}", 10000)
@@ -1305,7 +1308,8 @@ class AnalysisPage(QtWidgets.QWidget):
         c = QtWidgets.QColorDialog.getColor(QtGui.QColor(colors.picked(self._looks, key)), self,
                                             self._pick_btns[key][1])
         if c.isValid():
-            self._set_look(key, c.name())
+            self._looks = {**self._looks, **colors.pick(self._looks, key, c.name())}
+            self._save_looks()
             self._show_color_btns()
 
     def _save_looks(self) -> None:
@@ -1379,6 +1383,13 @@ class AnalysisPage(QtWidgets.QWidget):
         v = int(self._looks.get("trial_opacity", 0) or 0)
         return v / 100 if v > 0 else None
 
+    def average_color(self, g: int) -> QtGui.QColor:
+        """Group g's average, as drawn: its color, as solid as the Opacity says (Auto: solid)."""
+        c = QtGui.QColor(self.group_color(g))
+        if self.trial_opacity() is not None:
+            c.setAlpha(int(colors.alpha(self.trial_opacity())))
+        return c
+
     def _opacity_moved(self, v: int) -> None:
         self.opacity_label.setText("Auto" if v == 0 else f"{v}%")
         self._opacity_timer.start()
@@ -1418,13 +1429,14 @@ class AnalysisPage(QtWidgets.QWidget):
             self.current.setValue(picked[0] + 1)
 
     def tick_highlighted(self, blocks: list[int], pages: list[str], only: bool) -> None:
-        """Tick the highlighted trials and groups; with `only`, untick everything else."""
+        """Tick the highlighted trials and groups; with `only`, untick everything else. A trial
+        you unticked stays unticked when just its group is ticked."""
         looks = dict(self._looks)
         stems = {self._paths[i].stem for i in blocks if i < len(self._paths)}
         whole = set(pages)
         if only:
             looks["hidden_groups"] = [n for n, _ in self.shown if n not in whole]
-            looks["hidden_trials"] = []
+            looks["hidden_trials"] = [s for s in looks["hidden_trials"] if s not in stems]
             looks["shown_trials"] = sorted(stems)
         else:
             looks["hidden_groups"] = [n for n in looks["hidden_groups"] if n not in whole]

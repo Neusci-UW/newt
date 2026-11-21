@@ -172,6 +172,15 @@ details.sec .form{margin:8px 0 4px}
             <span>Where</span><select class="t" data-k="legend"></select>
             <label class="full"><input type="checkbox" data-k="legend_frame"> Box around it</label>
           </div></details>
+        <details class="sec"><summary>Color map</summary>
+          <div class="form">
+            <span>Where</span><select class="t" data-k="colorbar" title="A bar of the groups' colors, first group to last, as a key: beside the plot or inside it. For many groups, where a legend would cover the plot"></select>
+            <span>Labels</span><select class="t" data-k="colorbar_labels" title="Automatic: the groups' names, without the words they share (6 V, 5 V, …), as many as fit; First and last: only the ends; My own: what you type below"></select>
+            <span>My labels</span><input type="text" class="t" data-k="colorbar_text" placeholder="0.1 V, 1 V, 6 V" title="Your own labels, commas between: as many as there are groups for one each, else spread evenly from the first group to the last (two: the ends). I_B gives I with a subscript B">
+            <span>Title</span><input type="text" class="t" data-k="colorbar_title" placeholder="none" title="Above the color map, e.g. Pulse amplitude; blank: none">
+            <span>Colors</span><select class="t" id="gstyle" data-g="page_map" title="The groups' colors: the Trials pane's Groups setting, the same one. Changing it here changes it there, and on every chart"></select>
+            <span></span><div id="gpicks" style="display:flex;flex-wrap:wrap;gap:6px 8px;font-size:13px;color:var(--muted)"></div>
+          </div></details>
         <details class="sec" open><summary>Size</summary>
           <div class="form">
             <span>Width</span><div class="num" data-num="w_mm" data-lo="20" data-hi="400" data-step="1" data-unit="mm" title="How wide the figure prints"></div>

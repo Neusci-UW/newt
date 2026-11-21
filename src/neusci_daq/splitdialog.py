@@ -14,7 +14,7 @@ from . import trialsplit
 class SplitAtRestDialog(QtWidgets.QDialog):
     def __init__(self, parent, rec: dict, stim_channel: str, n_trials: int, before_ms: float, title: str = ""):
         super().__init__(parent)
-        self.setWindowTitle("Split where the stimulus goes back to 0")
+        self.setWindowTitle("Cut where the stimulus goes back to 0")
         names = rec["channel_names"]
         self.fs = float(rec["sample_rate"])
         self.y = np.asarray(rec["data"][names.index(stim_channel)], float)
@@ -78,7 +78,7 @@ class SplitAtRestDialog(QtWidgets.QDialog):
         self.every.toggled.connect(lambda *_: self._timer.start())
         row.addStretch(1)
         buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Cancel)
-        self.go = buttons.addButton("Split", QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
+        self.go = buttons.addButton("Cut", QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         row.addWidget(buttons)
@@ -153,5 +153,5 @@ class SplitAtRestDialog(QtWidgets.QDialog):
                  f"{(c.hi - c.lo) / self.fs:.2f} s"]))
         n = len(cuts)
         self.go.setEnabled(n >= 2 or self.every.isChecked())
-        self.go.setText("Split them" if self.every.isChecked() else f"Split into {n} trials" if n >= 2
-                        else "Only one stimulus: nothing to split")
+        self.go.setText("Cut them" if self.every.isChecked() else f"Cut into {n} trials" if n >= 2
+                        else "Only one stimulus: nothing to cut")

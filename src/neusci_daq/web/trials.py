@@ -33,7 +33,8 @@ from .stimulator import read_settings, update_settings
 
 SPARK = 42                          # columns in a trial's little stimulus picture
 NONE_FOUND = "No stimulus found"
-PICK_NAMES = {"base_color": "Color", "first_color": "First", "last_color": "Last"}   # (colors.PICKS)
+PICK_NAMES = {"base_color": "Color", "light_color": "Lightest", "dark_color": "Darkest",
+              "first_color": "First", "last_color": "Last"}   # (colors.PICKS)
 HAND = (0.0, None)                  # the repeats, as Qt's Repeats box has them until set: found by itself
 QT_SETTINGS = ("neusci", "neusci-daq-visualizer")
 
@@ -369,8 +370,8 @@ class Trials:
             "sorts": d["sorts"], "organize": d["organize"],
             "measures": [[k, name] for k, (name, _) in SM.MEASURES.items()] + [["trials", "Number of trials"]]
                         + ([["pc1", "Place along the map"]] if self._map is not None else []),
-            "looks": {k: d[k] for k in ("page_map", "trial_map", "trial_opacity", "base_color", "first_color",
-                                        "last_color", "color_by", "avg_each")},
+            "looks": {k: d[k] for k in ("page_map", "trial_map", "trial_opacity", "base_color", "light_color",
+                                        "dark_color", "first_color", "last_color", "color_by", "avg_each")},
             "page_styles": list(colors.PAGE_STYLES), "trial_styles": list(colors.TRIAL_STYLES),
             "picks": [[k, PICK_NAMES[k], colors.picked(d, k)] for k in colors.PICKS.get(d["page_map"], ())],
             "changed": bool(d["moved"] or d["renamed"]),
@@ -704,9 +705,12 @@ class Trials:
             if c.get("color"):
                 d["colors"][c["name"]] = c["color"]
         elif cmd == "looks":
-            for k in ("page_map", "trial_map", "base_color", "first_color", "last_color", "color_by"):
+            for k in ("page_map", "trial_map", "color_by"):
                 if k in c:
                     d[k] = str(c[k])
+            for k in PICK_NAMES:                  # a color the Groups setting is made from
+                if k in c:
+                    d.update(colors.pick(d, k, str(c[k])))
             if "trial_opacity" in c:
                 d["trial_opacity"] = int(c["trial_opacity"])
             if "avg_each" in c:

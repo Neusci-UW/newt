@@ -129,11 +129,7 @@ class StimulusChart(SpikeChart):
             Y[r, :len(y)] = y
         rows = {i: r for r, i in enumerate(traces)}
         averaged, trials = self.plan(list(traces))
-        sets = [(QtGui.QColor(self.page.group_color(g)), blocks) for g, _, blocks in averaged]
-        opacity = self.page.trial_opacity()           # the Opacity you set (Auto: solid, as ever)
-        if opacity is not None:
-            for color, _ in sets:
-                color.setAlpha(int(colors.alpha(opacity)))
+        sets = [(self.page.average_color(g), blocks) for g, _, blocks in averaged]     # at the Opacity you set
         sets += [(c, [i]) for i, c in self.page.trial_colors(trials).items()]
         for color, blocks in sets:
             item = OverlayCurve()
@@ -298,8 +294,20 @@ class PcaChart(SpikeChart):
             self.plot.getPlotItem().getAxis(side).enableAutoSIPrefix(False)
         self.apply_theme(self._mode)
 
+    def _colors(self) -> list:
+        ev = self.page.events
+        return [self.finder.qcolor(u).rgba() for u in range(ev.n_units if ev is not None else 0)]
+
+    def units_changed(self) -> None:
+        """It shows every unit whichever are ticked: only new colors are worth drawing it again."""
+        if self.own_units is None:
+            self._fill_units()
+        if self.stale or self._colors() != getattr(self, "_drawn_colors", None):
+            self.refresh()
+
     def draw(self) -> None:
         self._clear()
+        self._drawn_colors = None
         ev = self.events()
         if ev is None or len(ev.t) <= 2:
             return
@@ -309,6 +317,7 @@ class PcaChart(SpikeChart):
             return
         cp.setLabel("bottom", f"PC1 ({share[0]:.0%} of the differences)")
         cp.setLabel("left", f"PC2 ({share[1]:.0%})")
+        self._drawn_colors = self._colors()
         for u in range(self.page.events.n_units):        # always every unit: this map is for comparing them
             m = ev.unit == u
             cp.plot(points[m, 0], points[m, 1], pen=None, symbol="o", symbolSize=5, symbolPen=None,

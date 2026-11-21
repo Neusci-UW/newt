@@ -55,7 +55,7 @@ from .trialstore import TrialStore
 from .ringbuffer import RingBuffer
 from .simpage import SimPage, with_banner
 from .breadpage import BreadboardPage
-from .membranepage import COURSE_PAGE, LESSON_PAGES, MembranePage, course   # imports QtWebEngine, which must come before the QApplication
+from .membranepage import COURSE_PAGE, HOME_PAGE, LESSON_PAGES, LIVE_SITE, MembranePage, course, parse_course   # imports QtWebEngine, which must come before the QApplication
 from .stimwindow import StimPage
 from .protocolspage import ProtocolsPage
 from .stimuluspage import StimulusPage
@@ -505,10 +505,17 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self.board_page = BreadboardPage(self)
         # The lessons: teaching pages, always available, in the course's order (lessons/course.js).
         # Only the lessons the course includes get a tab; Choose lessons picks them and their order.
+        # Newt starts on its own copy; run() then switches to the live site (start_live_lessons).
+        self.lessons_live = False
+        self._live_course = None     # the live site's course list, once fetched (or as last seen)
+        self._live_fetched = 0.0
+        self._net = None
         self.lesson_pages = {c["id"]: MembranePage(self, page=LESSON_PAGES / c["file"], what=c.get("tab") or c["id"])
                              for c in course() if c.get("on")}
         lesson_tabs = [(pid, page.what, page) for pid, page in self.lesson_pages.items()]
         self.course_page = MembranePage(self, page=COURSE_PAGE, what="Choose lessons")
+        # The landing page: the neuron map and the lesson list. Its links show the lesson's tab.
+        self.home_page = MembranePage(self, page=HOME_PAGE, what="Overview", on_link=self._lesson_link)
         placeholder = lambda title, text: self._placeholder(title, text)
         # Record and Stimulus (the stimulator and its protocols) are sub-pages of Acquisition. Either half of
         # a split can show any page, two of Acquisition's included.
@@ -521,12 +528,13 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
             ("plotcanvas", "Plot Canvas", self.analysis_page.plot_canvas),
             ("sim", "Neural network simulator", with_banner(self, self.sim_page)),
             ("board", "Breadboard simulator", with_banner(self, self.board_page)),
+            ("lessonhome", "Overview", self.home_page),
             *lesson_tabs,
             ("course", "Choose lessons", self.course_page)], groups=[
             ("acquisition", "Acquisition", ["acq", "simple", "stim"]),
             ("analysis", "Analysis", ["analysis", "singleplot", "plotcanvas"]),
             ("datasim", "Data Simulation", ["sim", "board"]),   # data sources Acquisition can record
-            ("lessons", "Lessons", [*self.lesson_pages, "course"]),
+            ("lessons", "Lessons", ["lessonhome", *self.lesson_pages, "course"]),
         ])
         self.tabs.changed.connect(self._tabs_changed)
         self.tabs.set_corner(self.tab_corner)
@@ -584,6 +592,15 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self.input_menu = s.addMenu("Input &device")
         self.input_menu.setToolTipsVisible(True)
         self.input_menu.aboutToShow.connect(self._fill_input_menu)
+        s.addSeparator()
+        self.act_live_lessons = s.addAction("Lessons from the &live site")
+        self.act_live_lessons.setCheckable(True)
+        self.act_live_lessons.setChecked(self.settings.value("lessons_live", True, type=bool))
+        self.act_live_lessons.setToolTip("Show the lessons as they are on the lessons website, so newly unlocked lessons "
+                                         "appear without updating Newt (offline, Newt shows its own copy). Untick to "
+                                         "use and edit this computer's copy: Choose lessons and Edit lesson.")
+        self.act_live_lessons.toggled.connect(self.set_live_lessons)
+        s.setToolTipsVisible(True)
 
         av = self.menuBar().addMenu("&Audio/Video")
         self.listen_menu = av.addMenu("&Listen to")
@@ -685,6 +702,128 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
     def _app_mode(self) -> str:
         return style.DARK if self.plot_mode == theme.DARK else style.LIGHT
 
+    def reload_lessons(self) -> None:
+        """The course changed (Choose lessons saved it): show its lessons under the Lessons
+        tab, in its order. Lessons that stay keep their pages as they are."""
+        old = self.lesson_pages
+        self.lesson_pages = {}
+        for c in self._course():
+            if c.get("on"):
+                page = old.get(c["id"])
+                if page is None:
+                    page = MembranePage(self, page=LESSON_PAGES / c["file"], what=c.get("tab") or c["id"])
+                    page.set_live(self.lessons_live)
+                    page.apply_theme(self._app_mode())
+                self.lesson_pages[c["id"]] = page
+        # Choose lessons edits this computer's copy, so it has no tab while the live site is shown
+        choose = [] if self.lessons_live else [("course", "Choose lessons", self.course_page)]
+        for w in self.tabs.set_group("lessons", [("lessonhome", "Overview", self.home_page),
+                                                 *((pid, page.what, page) for pid, page in self.lesson_pages.items()),
+                                                 *choose]):
+            if w is not self.course_page:
+                w.deleteLater()
+        self.home_page.reload_fresh()   # its map and list follow the course too
+
+    def _course(self) -> list[dict]:
+        """The course the Lessons tabs follow: the live site's, or this computer's."""
+        if self.lessons_live and self._live_course is not None:
+            return self._live_course
+        return course()
+
+    def start_live_lessons(self) -> None:
+        """Called once the window is up: follow the live site if Setup says to."""
+        if self.act_live_lessons.isChecked():
+            self.set_live_lessons(True)
+
+    def set_live_lessons(self, on: bool) -> None:
+        """Setup ▸ Lessons from the live site. On: the lesson pages and the course list come
+        from the lessons website (the list as last seen until it has been fetched again, and
+        Newt's own pages when the site can't be reached). Off: this computer's copy."""
+        self.settings.setValue("lessons_live", on)
+        self.lessons_live = on
+        self._live_course = None
+        if on:
+            try:
+                self._live_course = parse_course(self.settings.value("lessons_live_course", "", type=str))
+            except ValueError:
+                pass
+            self._fetch_live_course()
+        for page in (self.home_page, *self.lesson_pages.values(), *getattr(self, "_lesson_windows", {}).values()):
+            page.set_live(on)
+        self.reload_lessons()
+
+    def _fetch_live_course(self) -> None:
+        """Ask the live site for its course list. The answer comes back on the event loop
+        (nothing waits for it), and the Lessons tabs follow it if it has changed."""
+        try:
+            from PyQt6 import QtNetwork
+        except ImportError:
+            return
+        if self._net is None:
+            self._net = QtNetwork.QNetworkAccessManager(self)
+        self._live_fetched = time.monotonic()
+        req = QtNetwork.QNetworkRequest(QtCore.QUrl(LIVE_SITE + "course.js"))
+        req.setAttribute(QtNetwork.QNetworkRequest.Attribute.CacheLoadControlAttribute,
+                         QtNetwork.QNetworkRequest.CacheLoadControl.AlwaysNetwork)
+        req.setTransferTimeout(8000)
+        reply = self._net.get(req)
+        reply.finished.connect(lambda: self._live_course_arrived(reply))
+
+    def _live_course_arrived(self, reply) -> None:
+        reply.deleteLater()
+        if not self.lessons_live or reply.error() != reply.NetworkError.NoError:
+            return
+        text = bytes(reply.readAll()).decode("utf-8", "replace")
+        try:
+            items = parse_course(text)
+        except ValueError:
+            return
+        changed = items != self._course()
+        self._live_course = items
+        self.settings.setValue("lessons_live_course", text)
+        if changed:
+            self.reload_lessons()
+
+    def _lesson_link(self, file: str) -> bool:
+        """A link on the Overview page was clicked: show that page's tab. False for a file
+        that isn't one of Newt's lesson pages (the view then follows the link itself)."""
+        if file == COURSE_PAGE.name:
+            if self.lessons_live:
+                QtWidgets.QMessageBox.information(
+                    self, "Choose lessons", "The lessons are coming from the live site, where the course is already "
+                    "chosen.\n\nTo choose lessons on this computer, untick Setup ▸ Lessons from the live site.")
+            else:
+                self.tabs.show_tab("course")
+            return True
+        return file != HOME_PAGE.name and self.open_lesson(file) == ""
+
+    def open_lesson(self, file: str) -> str:
+        """Choose lessons' Open button: show the lesson's tab, or, for a lesson that isn't in
+        the course, the page in a window of its own. Returns "" or what went wrong."""
+        for c in self._course():
+            if c["file"] == file:
+                break
+        else:
+            return "that lesson isn't in the course list"
+        if c["id"] in self.lesson_pages:
+            self.tabs.show_tab(c["id"])
+            return ""
+        if not hasattr(self, "_lesson_windows"):
+            self._lesson_windows = {}
+        win = self._lesson_windows.get(file)
+        if win is None:
+            win = MembranePage(self, page=LESSON_PAGES / file, what=c.get("tab") or c["id"])
+            win.setWindowFlag(QtCore.Qt.WindowType.Window, True)
+            win.setWindowTitle(f"{win.what} (not in the course)")
+            win.resize(1100, 800)
+            win.set_live(self.lessons_live)
+            win.apply_theme(self._app_mode())
+            self._lesson_windows[file] = win
+        win.show()
+        win.raise_()
+        win.activateWindow()
+        return ""
+
     def _apply_app_theme(self) -> None:
         """The window's own colors (the plots are styled separately)."""
         mode = self._app_mode()
@@ -708,7 +847,8 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
                 page.apply_theme(mode)
                 if getattr(page, "sim_banner", None) is not None:
                     page.sim_banner.apply_theme(mode)
-        for page in (*getattr(self, "lesson_pages", {}).values(), getattr(self, "course_page", None)):
+        for page in (*getattr(self, "lesson_pages", {}).values(), getattr(self, "course_page", None),
+                     getattr(self, "home_page", None)):
             if page is not None:
                 page.apply_theme(mode)
         if hasattr(self, "analysis_page"):
@@ -754,6 +894,10 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
     def _tabs_changed(self):
         self._fit_strips()
         self._update_toolbar()
+        # Looking at the lessons: see whether the live site has unlocked any since last asked
+        if (getattr(self, "lessons_live", False) and time.monotonic() - self._live_fetched > 300
+                and any(self.tabs.is_visible(pid) for pid in ("lessonhome", *self.lesson_pages))):
+            self._fetch_live_course()
 
     def _update_toolbar(self):
         """Show the controls that apply to what's on screen."""
@@ -954,6 +1098,7 @@ def run(cfg: Config, config_path: str | Path | None = None, open_path: str | Non
     if open_path:
         opener.waiting.append(str(Path(open_path).resolve()))
     QtCore.QTimer.singleShot(0, lambda: opener.ready(w))
+    QtCore.QTimer.singleShot(0, w.start_live_lessons)
     left = SPLASH_S - (time.monotonic() - shown)       # long enough to see, on a fast computer too
     QtCore.QTimer.singleShot(max(0, int(left * 1000)), lambda: splash.finish(w))
     code = app.exec()

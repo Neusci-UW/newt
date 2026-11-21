@@ -361,25 +361,26 @@ class TrialsBrowser(QtWidgets.QWidget):
         else:
             self.sort_box.hide()
         self.btn_tick_hl = QtWidgets.QPushButton("Tick highlighted")
-        self.btn_tick_hl.setToolTip("Tick the highlighted groups and trials, leaving the others as they are. "
-                                    "Highlight many with shift-click, or by dragging down the list")
+        self.btn_tick_hl.setToolTip("Tick the highlighted groups and trials, leaving the others as they are. A trial you "
+                                    "unticked stays unticked when its group is ticked: highlight the trial to tick it. "
+                                    "Highlight many with Shift-click or Cmd-click (dragging a group moves it)")
         self.btn_only_hl = QtWidgets.QPushButton("Only highlighted")
         self.btn_only_hl.setToolTip("Tick the highlighted groups and trials and untick everything else, so the "
                                     "charts and the spike search use just those")
         for b, only in ((self.btn_tick_hl, False), (self.btn_only_hl, True)):
             b.setEnabled(False)
             b.clicked.connect(lambda _=False, only=only: self.tick_highlighted.emit(
-                self.selected_blocks(), self.selected_pages(), only))
-        self.btn_select = QtWidgets.QPushButton("Select all")
+                self.highlighted_trials(), self.selected_pages(), only))
+        self.btn_select = QtWidgets.QPushButton("Tick all")
         self.btn_select.setToolTip("Tick every group and trial")
-        self.btn_deselect = QtWidgets.QPushButton("Deselect all")
+        self.btn_deselect = QtWidgets.QPushButton("Untick all")
         self.btn_deselect.setToolTip("Untick every group and trial")
-        self.btn_combine = QtWidgets.QPushButton("Combine")
-        self.btn_combine.setToolTip("Make the highlighted groups one group (Cmd/Shift-click to highlight several). "
-                                    "Each keeps its stimuli inside, so Split puts them back")
+        self.btn_combine = QtWidgets.QPushButton("Merge groups")
+        self.btn_combine.setToolTip("Merge the highlighted groups into one group (Cmd/Shift-click to highlight several). "
+                                    "Each keeps its stimuli inside, so Unmerge puts them back")
         self.btn_combine.clicked.connect(
             lambda: self.later(lambda names=self._pages_highlighted(): self.combine_requested.emit(names)))
-        self.btn_split = QtWidgets.QPushButton("Split")
+        self.btn_split = QtWidgets.QPushButton("Unmerge")
         self.btn_split.clicked.connect(
             lambda: self.later(lambda names=self._pages_highlighted(): self.split_page_requested.emit(names[0])))
         for b in (self.btn_combine, self.btn_split):
@@ -527,7 +528,7 @@ class TrialsBrowser(QtWidgets.QWidget):
             if some:                              # some of its trials ticked: say so, even folded away
                 head.setCheckState(0, QtCore.Qt.CheckState.PartiallyChecked)
             head.setToolTip(0, f"{name}: " + ("joined by Group alike stimuli (Keep these groups to keep it); "
-                                              if kind == "alike" else "groups you combined (Split puts them back); "
+                                              if kind == "alike" else "groups you merged (Unmerge puts them back); "
                                               if kind == "combined" else "")
                             + ("click to see this group's average; double-click to rename it; "
                                               "right-click to change its color" if self.for_analysis else
@@ -658,8 +659,9 @@ class TrialsBrowser(QtWidgets.QWidget):
         self.btn_combine.setEnabled(len(names) >= 2)
         kind = self.page_kinds.get(names[0], "") if len(names) == 1 else ""
         self.btn_split.setEnabled(kind == "combined")
-        self.btn_split.setToolTip("Made by Group alike stimuli: Keep these groups (in Groups) first, then Split"
-                                  if kind == "alike" else "Put a group you combined back into its stimuli")
+        self.btn_split.setToolTip("Made by Group alike stimuli: Keep these groups (in Groups) first, then Unmerge"
+                                  if kind == "alike" else "Put this merged group back into its stimuli" if kind == "combined"
+                                  else "Highlight a merged group to unmerge it")
 
     def _pages_highlighted(self) -> list[str]:
         """The groups highlighted (or whose Average is), once each."""
@@ -676,6 +678,11 @@ class TrialsBrowser(QtWidgets.QWidget):
                 kids = (item.child(c).data(0, ROLE) for c in range(item.childCount()))
                 picked.update(int(d[1]) for d in kids if isinstance(d, tuple) and d[0] == "block")
         return sorted(picked)
+
+    def highlighted_trials(self) -> list[int]:
+        """The trials highlighted themselves (not those of a highlighted group)."""
+        return sorted({int(it.data(0, ROLE)[1]) for it in self.tree.selectedItems()
+                       if isinstance(it.data(0, ROLE), tuple) and it.data(0, ROLE)[0] == "block"})
 
     def selected_pages(self) -> list[str]:
         """The names of the pages selected, or whose Average is (not those with just some
@@ -720,9 +727,9 @@ class TrialsBrowser(QtWidgets.QWidget):
             menu.addSeparator()
             many = [i for i in picked if self.stimuli_of is not None and self.stimuli_of(i) > 1]
             if many:                          # Repeat or Raise sent several: a trial for each
-                menu.addAction("Split into a trial per stimulus",
+                menu.addAction("Cut into a trial per stimulus",
                                lambda: self.later(lambda: self.split_requested.emit(many)))
-            at_rest = menu.addAction("Split where the stimulus goes back to 0…",
+            at_rest = menu.addAction("Cut where the stimulus goes back to 0…",
                                      lambda: self.later(lambda: self.split_rest_requested.emit(picked)))
             at_rest.setEnabled(bool(self.stim_ch.currentData()))
             at_rest.setToolTip("Cut each trial where its stimulus channel goes back to 0: works on any trial, "
@@ -731,10 +738,10 @@ class TrialsBrowser(QtWidgets.QWidget):
             menu.setToolTipsVisible(True)
             names = self._pages_highlighted() if self.for_analysis else []
             if len(names) >= 2:
-                menu.addAction(f"Combine {len(names)} groups",
+                menu.addAction(f"Merge {len(names)} groups",
                                lambda: self.later(lambda: self.combine_requested.emit(names)))
             elif len(names) == 1 and self.page_kinds.get(names[0]) == "combined":
-                menu.addAction("Split into its stimuli",
+                menu.addAction("Unmerge into its stimuli",
                                lambda: self.later(lambda: self.split_page_requested.emit(names[0])))
             menu.addAction(f"Delete {n} trial{'' if n == 1 else 's'}…", self._delete_highlighted)
         menu.exec(self.tree.viewport().mapToGlobal(pos))
@@ -747,7 +754,7 @@ class TrialsBrowser(QtWidgets.QWidget):
         if not boxes:
             return
         if any(it.checkState(0) != QtCore.Qt.CheckState.Checked for it in boxes):
-            blocks, pages = self.selected_blocks(), self._pages_highlighted()
+            blocks, pages = self.highlighted_trials(), self._pages_highlighted()
             self.later(lambda: self.tick_highlighted.emit(blocks, pages, False))
         else:
             for data in [it.data(0, ROLE) for it in boxes]:

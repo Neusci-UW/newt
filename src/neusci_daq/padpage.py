@@ -2269,12 +2269,13 @@ class PadView(QtWidgets.QWidget):
     # -- plotting ---------------------------------------------------------------------------
     def snapshot(self, cols: list[str]) -> dict:
         """The numbers a figure plots: these columns of the ticked rows, their groups and the
-        groups' colors."""
+        groups' colors and opacity."""
         tab = self._included_table()
         groups = [self.src.group(r.trial)[0] for r in tab.rows]
         names = [n for n, _ in self.page.shown]
         colors = {n: self.page.group_color(g) for g, n in enumerate(names)}
         return {"rows": [r.trial + 1 for r in tab.rows], "groups": groups, "colors": colors,
+                "alpha": self.page.trial_opacity() or 1.0,       # the Groups' Opacity (Auto: solid)
                 "cols": {c: [float(v) for v in tab.column(c)] for c in cols if c in tab.values},
                 "units": {c: tab.units.get(c, "") for c in cols}}
 

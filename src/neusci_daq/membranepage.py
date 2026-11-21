@@ -45,11 +45,12 @@ PLAS_PAGE = LESSON_PAGES / "plasticity.html"
 # QtWebEngine has to be imported before the QApplication exists. gui.py imports this
 # module at the top, before run() makes the app, so importing it here is early enough.
 try:
-    from PyQt6.QtWebEngineCore import QWebEngineScript, QWebEngineSettings
+    from PyQt6.QtWebEngineCore import QWebEnginePage, QWebEngineScript, QWebEngineSettings
     from PyQt6.QtWebEngineWidgets import QWebEngineView
     from PyQt6.QtWebChannel import QWebChannel
 except Exception:   # not installed, or imported after the QApplication (as in some tests)
     QWebEngineView = None
+    QWebEnginePage = None
     QWebEngineSettings = None
     QWebEngineScript = None
     QWebChannel = None
@@ -63,6 +64,23 @@ LESSONS = LESSON_PAGES / "questions"
 # Lessons tabs both follow lessons/course.js; its Choose lessons page (course.html) edits it.
 COURSE = LESSON_PAGES / "course.js"
 COURSE_PAGE = LESSON_PAGES / "course.html"
+# The landing page: the neuron map and the list of the course's lessons
+HOME_PAGE = LESSON_PAGES / "index.html"
+# The same pages on the web (GitHub Pages). Newt shows these when it can reach them, so a
+# lesson switched on there reaches every student at once; offline it shows its own copy.
+LIVE_SITE = "https://neusci-uw.github.io/lessons/"
+
+
+def lesson_file(url) -> str:
+    """The lesson page a URL points at, in Newt's copy or on the live site ("" if neither)."""
+    if url.isLocalFile():
+        target = Path(url.toLocalFile())
+        return target.name if target.parent == LESSON_PAGES else ""
+    rest = f"{url.scheme()}://{url.host()}{url.path()}"
+    if not rest.startswith(LIVE_SITE):
+        return ""
+    rest = rest[len(LIVE_SITE):]
+    return "" if "/" in rest else (rest or HOME_PAGE.name)
 _COURSE_FALLBACK = [("membrane", "membrane_potential.html", "Membrane potential"),
                     ("rc", "rc_membrane.html", "Passive properties: time"),
                     ("space", "passive_space.html", "Passive properties: space"),
@@ -104,9 +122,15 @@ class LessonBridge(QtCore.QObject):
 
     editing = QtCore.pyqtSignal(bool)
 
+    _LIVE = ("lessons are coming from the live site; to change this computer's copy, "
+             "untick Setup ▸ Lessons from the live site")
+
     def __init__(self, parent=None, main=None):
         super().__init__(parent)
         self.main = main
+
+    def _live(self) -> bool:
+        return bool(getattr(self.parent(), "live", False))
 
     @QtCore.pyqtSlot(result=bool)
     def hasBreadboard(self) -> bool:
@@ -134,6 +158,8 @@ class LessonBridge(QtCore.QObject):
     @QtCore.pyqtSlot(str, str, result=str)
     def save(self, name: str, text: str) -> str:
         """Write lessons/<name>.js. Returns "" when saved, otherwise what went wrong."""
+        if self._live():
+            return self._LIVE
         if not _LESSON_NAME.fullmatch(name):
             return "the file name can only use lower-case letters, digits, - and _"
         if "ArgusLesson.define(" not in text:
@@ -148,7 +174,9 @@ class LessonBridge(QtCore.QObject):
     @QtCore.pyqtSlot(str, result=str)
     def saveCourse(self, text: str) -> str:
         """Write lessons/course.js from the Choose lessons page. Returns "" when saved,
-        otherwise what went wrong. The Lessons tabs change the next time Newt starts."""
+        otherwise what went wrong. The Lessons tabs follow it straight away."""
+        if self._live():
+            return self._LIVE
         try:
             items = parse_course(text)
         except ValueError as e:
@@ -160,7 +188,17 @@ class LessonBridge(QtCore.QObject):
             COURSE.write_text(text, encoding="utf-8")
         except OSError as e:
             return str(e)
+        if hasattr(self.main, "reload_lessons"):
+            QtCore.QTimer.singleShot(0, self.main.reload_lessons)   # after this call has answered the page
         return ""
+
+    @QtCore.pyqtSlot(str, result=str)
+    def openLesson(self, file: str) -> str:
+        """Choose lessons' Open button. A web view here has no new windows, so a plain link
+        with target=_blank does nothing; Newt shows the lesson itself."""
+        if not hasattr(self.main, "open_lesson"):
+            return "can't open lessons here"
+        return self.main.open_lesson(file)
 
 
 def available() -> bool:
@@ -168,39 +206,89 @@ def available() -> bool:
     return QWebEngineView is not None
 
 
+if QWebEnginePage is not None:
+    class _LinkPage(QWebEnginePage):
+        """A lesson page's web page. With `on_link`, links to other lesson pages are handed
+        to Newt (which shows that lesson's tab) instead of being followed inside this view.
+        Anything that isn't a lesson page opens in the web browser, so only lesson pages
+        ever get the bridge into Newt."""
+
+        def __init__(self, on_link, parent=None):
+            super().__init__(parent)
+            self._on_link = on_link
+
+        def acceptNavigationRequest(self, url, kind, is_main_frame) -> bool:
+            if is_main_frame:
+                name = lesson_file(url)
+                if (name and self._on_link is not None
+                        and kind == QWebEnginePage.NavigationType.NavigationTypeLinkClicked and self._on_link(name)):
+                    return False
+                if not name and url.scheme() in ("http", "https"):
+                    QtGui.QDesktopServices.openUrl(url)
+                    return False
+            return super().acceptNavigationRequest(url, kind, is_main_frame)
+
+
 class MembranePage(QtWidgets.QWidget):
-    def __init__(self, main=None, page: Path = PAGE, what: str = "membrane potential"):
+    def __init__(self, main=None, page: Path = PAGE, what: str = "membrane potential", on_link=None):
         super().__init__()
         self.main = main
         self.page = page
+        self.on_link = on_link   # called with a lesson file name when its link is clicked; True if Newt showed it
         self.what = what      # names the page in the messages shown without WebEngine
+        self.live = False        # show the page from the live site (LIVE_SITE), not Newt's own copy
+        self._fell_back = False  # the live page didn't load, so Newt's copy is showing
         self._mode = style.LIGHT
         self._loaded = False
         self._lay = QtWidgets.QVBoxLayout(self)
         self._lay.setContentsMargins(0, 0, 0, 0)
         self.view = None
+        self._missing = None
         if not (available() and self.page.exists()):
-            self._lay.addWidget(self._fallback())
+            self._missing = self._fallback()
+            self._lay.addWidget(self._missing)
         # Otherwise the web view is made the first time the tab is shown: starting
         # Chromium takes a moment and memory, so it waits until someone opens the page.
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
-        if self.view is None and available() and self.page.exists():
+        if self.view is None and available() and (self.live or self.page.exists()):
+            if self._missing is not None:   # a lesson only the live site has
+                self._missing.setParent(None)
+                self._missing = None
             self._make_view()
+
+    def set_live(self, on: bool) -> None:
+        """Show the page from the live site (falling back to Newt's copy if it can't be
+        reached), or from Newt's copy."""
+        if on != self.live:
+            self.live = on
+            if self.view is not None:
+                self._load()
+
+    def _load(self) -> None:
+        self._fell_back = False
+        self.view.setUrl(QtCore.QUrl(LIVE_SITE + self.page.name) if self.live
+                         else QtCore.QUrl.fromLocalFile(str(self.page)))
+
+    def reload_fresh(self) -> None:
+        """Load the page again, past the browser cache (the course it lists has changed)."""
+        if self.view is not None:
+            self.view.triggerPageAction(QWebEnginePage.WebAction.ReloadAndBypassCache)
 
     def _make_view(self) -> None:
         self.view = QWebEngineView(self)
+        self.view.setPage(_LinkPage(self.on_link, self.view))
         s = self.view.settings()
         # The page is a local file; let it fetch fonts and MathJax online when it has to.
         s.setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessRemoteUrls, True)
         s.setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls, True)
         self.view.loadFinished.connect(self._on_loaded)
         self._connect_lessons()
-        self.view.setUrl(QtCore.QUrl.fromLocalFile(str(self.page)))
+        self._load()
         self.btn_refresh = QtWidgets.QPushButton("Refresh")
         self.btn_refresh.setToolTip("Reload the simulation from the start, with every setting back to its default")
-        self.btn_refresh.clicked.connect(self.view.reload)
+        self.btn_refresh.clicked.connect(lambda: self._load() if self._fell_back else self.view.reload())   # tries the live site again
         # Shown once the page turns out to have lessons (it loads lessons/lesson.js)
         self.btn_lesson = QtWidgets.QPushButton("Edit lesson")
         self.btn_lesson.setCheckable(True)
@@ -278,12 +366,20 @@ class MembranePage(QtWidgets.QWidget):
         self.btn_lesson.blockSignals(False)
 
     def _on_loaded(self, ok: bool) -> None:
+        if not ok and self.live and not self._fell_back and self.page.exists():
+            self._fell_back = True      # offline, or the site is down: Newt's own copy
+            self.view.setUrl(QtCore.QUrl.fromLocalFile(str(self.page)))
+            return
         self._loaded = ok
         self._push_theme()
         # A reload starts outside the editor; offer the button only on pages that have lessons
         self._show_editing(False)
         if ok:
-            self.view.page().runJavaScript("!!window.ArgusLesson", lambda has: self.btn_lesson.setVisible(bool(has)))
+            # ... and only on Newt's own copy: the editor saves into it
+            self.view.page().runJavaScript("!!window.ArgusLesson",
+                                           lambda has: self.btn_lesson.setVisible(bool(has) and not self.live))
+        else:
+            self.btn_lesson.hide()
 
     def apply_theme(self, mode: str) -> None:
         """Follow the app's light/dark mode (the page reads data-theme on its root)."""

@@ -12,6 +12,8 @@ What you change is kept in the session folder, in pages.json:
   colors   {page's name: the color you gave it}
   page_map the color map across the pages (colors.PAGE_STYLES)
   base_color  One color / Shades of one color: the color ("" until picked)
+  light_color, dark_color  Shades of one color: its lightest and darkest shade ("" until
+           picked: made from base_color)
   first_color, last_color  From one color to another: its two ends ("" until picked)
   trial_map how the trials of a page are drawn (colors.TRIAL_STYLES)
   gains    {channel: the amplifier gain its data is divided by when read}
@@ -44,7 +46,8 @@ ALL = "All trials"                # the one group when there's nothing to group 
 ALIKE = {"feats": [], "by": "n", "n": 0, "close": 0}
 OLD_SORTS = {"frequency": [["freq", 1]], "amplitude": [["amp", 1]]}    # older files' "sort"
 # what the Analysis page keeps as it's set and writes back; the rest is changed in the file itself
-LOOKS = ("colors", "page_map", "trial_map", "base_color", "first_color", "last_color", "trial_opacity", "gains",
+LOOKS = ("colors", "page_map", "trial_map", "base_color", "light_color", "dark_color", "first_color", "last_color",
+         "trial_opacity", "gains",
          "stim_fit", "hidden_groups", "hidden_trials", "shown_trials", "order", "sorts", "alike", "color_by",
          "avg_each")
 
@@ -92,7 +95,7 @@ def kinds(auto: list[tuple[str, list[int]]], d: dict) -> dict[str, str]:
 
 def load(folder: str | Path | None) -> dict:
     out = {"renamed": {}, "moved": {}, "colors": {}, "page_map": "", "trial_map": "", "base_color": "",
-           "first_color": "", "last_color": "", "trial_opacity": 0,
+           "light_color": "", "dark_color": "", "first_color": "", "last_color": "", "trial_opacity": 0,
            "gains": {}, "stim_fit": "",
            "hidden_groups": [], "hidden_trials": [], "shown_trials": [], "order": [],
            "sorts": [], "alike": dict(ALIKE), "merged": [], "color_by": "", "avg_each": False,
@@ -105,7 +108,7 @@ def load(folder: str | Path | None) -> dict:
         out["moved"] = {str(k): str(v) for k, v in d.get("moved", {}).items()}
         out["colors"] = {str(k): str(v) for k, v in d.get("colors", {}).items()}
         out["page_map"], out["trial_map"] = str(d.get("page_map", "")), str(d.get("trial_map", ""))
-        for key in ("base_color", "first_color", "last_color"):
+        for key in ("base_color", "light_color", "dark_color", "first_color", "last_color"):
             out[key] = str(d.get(key, ""))
         out["trial_opacity"] = int(d.get("trial_opacity", 0) or 0)
         out["gains"] = {str(k): float(v) for k, v in d.get("gains", {}).items()}

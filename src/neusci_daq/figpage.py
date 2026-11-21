@@ -15,6 +15,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+import functools
+
 from matplotlib.figure import Figure
 
 from . import figspec as F
@@ -44,6 +46,16 @@ def page_of(paper, size=None) -> tuple[str, tuple[float, float]]:
     return next((n for n, s in PAPERS.items() if s == (w, h)), CUSTOM), (w, h)
 
 
+def _one_at_a_time(f):
+    """One figure drawn at a time (figspec.DRAW): Single Plot draws its picture off the GUI thread."""
+    @functools.wraps(f)
+    def g(*args, **kwargs):
+        with F.DRAW:
+            return f(*args, **kwargs)
+    return g
+
+
+@_one_at_a_time
 def png(spec: dict, data: dict, dpi: float) -> bytes:
     """The figure drawn at its size in mm, as PNG (a picture put on the page: as it was)."""
     if spec.get("kind") == "image":
@@ -85,6 +97,7 @@ def pixels(spec: dict, data: dict, dpi: float) -> tuple[bytes, int, int, tuple |
     return bytes(canvas.buffer_rgba()), w, h, axes
 
 
+@_one_at_a_time
 def laid_out_axes(spec: dict, data: dict):
     """Where the axes sit in a figure of this spec's size, laid out tightly: (x0, y0, w, h)
     as fractions of the figure."""
@@ -108,16 +121,21 @@ def _overlap(a, b) -> bool:
 def free_spot(spec: dict, taken: list, paper: tuple[float, float], tries: int = 200) -> tuple[float, float]:
     """The next place along the rows, left to right, top to bottom, clear of the boxes
     `taken` ((x, y, w, h) in mm), looking in 5 mm steps `tries` times (else the top left)."""
-    W, _ = paper
+    W, H = paper
     x, y = MARGIN, MARGIN
-    for _ in range(tries):
+    rows = max(1, int((H - 2 * MARGIN - spec["h_mm"]) // 5) + 1)        # down the whole page, not its top only
+    cols = max(1, int((W - 2 * MARGIN - spec["w_mm"]) // 5) + 2)
+    for _ in range(max(tries, rows * cols)):
         r = (x, y, spec["w_mm"], spec["h_mm"])
         if not any(_overlap(r, t) for t in taken) and x + spec["w_mm"] <= W - MARGIN + 1:
             return x, y
         x += 5
         if x + spec["w_mm"] > W - MARGIN:
             x, y = MARGIN, y + 5
-    return MARGIN, MARGIN
+            if y + spec["h_mm"] > H - MARGIN and y > MARGIN + 5 * rows:
+                break
+    k = sum(1 for t in taken if abs(t[0] - t[1]) < 1e-6 and (t[0] - MARGIN) % 6 < 1e-6)   # no room: each a step
+    return MARGIN + 6 * k, MARGIN + 6 * k                                # further on, so none hides another
 
 
 def letters(places: list[tuple[float, float]]) -> list[str]:
@@ -170,6 +188,7 @@ def draw_annotations(fig, annotations: list[dict], W: float, H: float) -> None:
                                    transform=fig.transFigure, fill=False, edgecolor=d["color"], linewidth=lw))
 
 
+@_one_at_a_time
 def save_page(out, paper: tuple[float, float], panels: list, annotations: list[dict], with_letters: bool,
               dpi: int = 300, fmt: str | None = None) -> None:
     """The whole page into `out` (a path, or a file object with fmt "pdf", "svg" or "png"):
@@ -189,6 +208,7 @@ def save_page(out, paper: tuple[float, float], panels: list, annotations: list[d
     fig.savefig(out, dpi=dpi, facecolor="white", **({"format": fmt} if fmt else {}))
 
 
+@_one_at_a_time
 def figure_bytes(spec: dict, data: dict, fmt: str, dpi: int = 300) -> bytes:
     """One figure on its own (Single Plot's Save figure…), as PDF, SVG or PNG."""
     fig = Figure(figsize=(spec.get("w_mm", 80) / 25.4, spec.get("h_mm", 60) / 25.4))
@@ -242,6 +262,7 @@ def picture_png(raw: bytes, name: str, dpi: int = 300) -> tuple[bytes, int, int]
     return b.getvalue(), img.width, img.height
 
 
+@_one_at_a_time
 def view_png(spec: dict, data: dict, dpi: float, size: tuple[float, float]) -> tuple[bytes, dict | None]:
     """Single Plot's picture of the figure, drawn at `dpi` (sharp on the screen), and where its
     plot sits in it, for grab and zoom: {left, top, w, h} in a picture `size` (w, h) big on the

@@ -93,7 +93,7 @@ class Rail(QtWidgets.QWidget):
 
 
 class GroupColors(QtWidgets.QWidget):
-    """Each group: ticked to show it everywhere, and its color (click to change)."""
+    """The color of each group ticked in the Trials list (click to change)."""
 
     def __init__(self, page):
         super().__init__()
@@ -114,21 +114,27 @@ class GroupColors(QtWidgets.QWidget):
             note.setWordWrap(True)
             self.lay.addWidget(note)
             return
+        out = page.hidden_blocks()
         for g, (name, blocks) in enumerate(page.shown):
+            if name in hidden and all(b in out for b in blocks):
+                continue                       # unticked in the Trials list: nothing of it is drawn
             row = QtWidgets.QWidget()
             h = QtWidgets.QHBoxLayout(row)
             h.setContentsMargins(0, 0, 0, 0)
-            box = NameBox(name, f"Show {name} in every chart that follows the page ({len(blocks)} trial(s))")
-            box.setChecked(name not in hidden)
+            label = QtWidgets.QLabel(name)
+            label.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Fixed)
+            label.setMinimumWidth(60)
+            label.setToolTip(f"{name} ({len(blocks)} trial(s)). Tick or untick it in the Trials list")
             pick = ColorButton(page.group_color(g), lambda c, n=name: page.set_page_color(n, c),
                                f"Pick {name}'s color, used in every chart")
             pick.setFixedWidth(34)
-            pick.setVisible(box.isChecked())
-            box.toggled.connect(pick.setVisible)
-            box.toggled.connect(lambda on, n=name: page.set_hidden(("page", n), not on))
-            h.addWidget(box, 1)
+            h.addWidget(label, 1)
             h.addWidget(pick)
             self.lay.addWidget(row)
+        if not self.lay.count():
+            note = QtWidgets.QLabel("No groups are ticked: tick some in the Trials list.")
+            note.setWordWrap(True)
+            self.lay.addWidget(note)
 
 
 class ChartGroups(QtWidgets.QGroupBox):

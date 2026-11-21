@@ -68,6 +68,8 @@ function opts(sel, items, keep) {           // items: [[value, label]]
 function built(C) {
   opts(side.querySelector('[data-k=family]'), C.families.map((f) => [f, f]));
   opts(side.querySelector('[data-k=legend]'), C.legends.map((f) => [f, f]));
+  opts(side.querySelector('[data-k=colorbar]'), Object.entries(C.colorbars));
+  opts(side.querySelector('[data-k=colorbar_labels]'), Object.entries(C.colorbar_labels));
   opts(side.querySelector('[data-k=fit]'), Object.entries(C.fits));
   opts(side.querySelector('[data-k=fit_style]'), Object.entries(C.fit_styles));
   opts(side.querySelector('[data-k=fit_span]'), Object.entries(C.fit_spans));
@@ -85,6 +87,7 @@ side.addEventListener('change', (e) => {
   const el = e.target;
   if (el.closest('.series') || el.closest('.num')) return;
   if (el.dataset.link) return fcmd({cmd: 'link', section: el.dataset.link, on: el.checked});
+  if (el.dataset.g) return fcmd({cmd: 'group_look', values: {[el.dataset.g]: el.value}});
   if (el.dataset.fs) return setv('fit_show', [...E('fitshow').querySelectorAll('input:checked')].map((x) => x.dataset.fs));
   if (el.id === 'fitline') return setv('fit_line', Math.max(0, el.selectedIndex));
   const k = el.dataset.k;
@@ -140,11 +143,19 @@ function show(st) {
   maker();
   if (!s) { img.hidden = true; P.geo = null; return; }
   fill(s);
+  groupColors(st.group_colors);
   series(s);
   fit(s, st.fit);
   if (st.v !== P.v) { P.v = st.v; render(!!P.drag); }
 }
 const shown = (name) => { const c = (P.st.names || []).find((n) => n.name === name); return c ? c.shown : name; };
+
+function groupColors(g) {          // the Color map's Colors: the Trials pane's Groups setting and its colors
+  if (!g || E('gpicks').contains(document.activeElement)) return;
+  if (E('gstyle') !== document.activeElement) opts(E('gstyle'), g.styles.map((x) => [x, x]), g.style);
+  E('gpicks').innerHTML = g.picks.map(([k, t, c]) =>
+    `<label>${esc(t)} <input type="color" data-g="${k}" value="${esc(c)}" style="width:34px;height:24px;border:1px solid var(--line);border-radius:6px;padding:0;background:none;vertical-align:middle"></label>`).join('');
+}
 
 function fill(s) {
   const C = P.C, look = {...C.look_defaults, ...C.fit_look, ...s};
@@ -173,6 +184,7 @@ function fill(s) {
   E('fromchart').textContent = curves ? 'The lines of a chart, as they were when you made the figure. Make it again from the chart (New figure ▾) to update it.' : '';
   side.querySelector('[data-k=points]').parentElement.hidden = s.kind !== 'bar';
   side.querySelector('[data-k=fit_degree]').disabled = s.fit !== 'poly';
+  side.querySelector('[data-k=colorbar_text]').disabled = look.colorbar_labels !== 'own';
   for (const b of E('fitshow').querySelectorAll('input')) b.checked = (s.fit_show || []).includes(b.dataset.fs);
 }
 

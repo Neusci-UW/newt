@@ -678,8 +678,8 @@ class AnalysisPage(QtWidgets.QWidget):
         selected on the DataPad's preview, or over the first 50 ms; or off (one wherever charts are)."""
         b = QtWidgets.QPushButton()                  # a button like Amplifier gain…, opening its menu
         b.setToolTip("Baseline correction: each trial's mean over the window you pick is taken off its traces, "
-                     "in the quick charts, the DataPad's preview and its measurements (not the stimulus "
-                     "channel). The recordings never change")
+                     "in the quick charts, the DataPad's preview and its measurements (the stimulus "
+                     "channel too). The recordings never change")
         menu = QtWidgets.QMenu(b)
         menu.aboutToShow.connect(lambda m=menu: self._fill_baseline_menu(m))
         b.setMenu(menu)
@@ -760,9 +760,9 @@ class AnalysisPage(QtWidgets.QWidget):
         return w if w is not None and w[1] > w[0] else None
 
     def baseline_offset(self, i: int, name: str) -> float:
-        """What the baseline takes off trial i's channel (0 when it's off, or for the stimulus)."""
+        """What the baseline takes off trial i's channel (0 when it's off)."""
         w = self.baseline_window(i) if 0 <= i < len(self.blocks) and self.blocks[i] is not None else None
-        if w is None or name == self.stim_channel.currentData():
+        if w is None:
             return 0.0
         y = self.trace(i, name)
         if y is None:
@@ -772,9 +772,9 @@ class AnalysisPage(QtWidgets.QWidget):
         return float(np.nanmean(part)) if len(part) else 0.0
 
     def _less_baseline(self, i: int, name: str, y):
-        """y with trial i's mean over the baseline window taken off (not the stimulus channel)."""
+        """y with trial i's mean over the baseline window taken off (the stimulus channel too)."""
         w = self.baseline_window(i)
-        if y is None or w is None or name == self.stim_channel.currentData():
+        if y is None or w is None:
             return y
         fs = self.blocks[i]["sample_rate"]
         part = y[max(0, int(round(w[0] * fs))):int(round(w[1] * fs))]

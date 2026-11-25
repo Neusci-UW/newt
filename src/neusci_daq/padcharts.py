@@ -264,6 +264,18 @@ class PadChart(Chart):
         self._fill_columns()
         self.refresh()
 
+    def column_renamed(self, old: str, new: str) -> None:
+        """A DataPad column got a new name: keep plotting it (the DataPad lists its columns
+        again right after, and _fill_columns ticks these)."""
+        want = self._wanted.get(self.list_key)
+        ticked = [want] if isinstance(want, str) else list(want) if want else self.columns.ticked()
+        if old in ticked:
+            self._wanted[self.list_key] = [new if n == old else n for n in ticked]
+        for e in self.typed + self.removed:
+            for k in ("col", "xcol"):
+                if e.get(k) == old:
+                    e[k] = new
+
     def tick(self, names: list[str]) -> None:
         self._wanted.pop(self.list_key, None)
         self.columns.show_columns(self._numeric(), self._shown(self._numeric()), list(names))
@@ -393,6 +405,17 @@ class PadChart(Chart):
             else:
                 self.page.show_trial(row - 1)
 
+    def _why_empty(self, snap: dict, cols: list[str], log: bool = False) -> str:
+        """Why a chart of these columns has no points: said in its title, never a bare empty plot."""
+        if not snap["rows"]:
+            return "No points: no rows are ticked in the DataPad"
+        for c in cols:
+            if not np.isfinite(np.asarray(snap["cols"].get(c, []), float)).any():
+                return f"No points: {self._html(c)} is blank in every row. Pick it in the DataPad to see why"
+        if log:
+            return "No points: a log scale leaves out rows at zero or below"
+        return "No points: no row has a number in every column chosen"
+
     def _prompt(self, text: str) -> None:
         p = self.plot.getPlotItem()
         self.dots.setData([], [])
@@ -464,6 +487,11 @@ class ScatterChart(PadChart):
         self.xs.blockSignals(False)
         super()._fill_columns()
 
+    def column_renamed(self, old: str, new: str) -> None:
+        super().column_renamed(old, new)
+        if self._wanted.get("x", self.xs.currentData()) == old:
+            self._wanted["x"] = new                      # picked again once the X list holds the new name
+
     def choose(self, x: str, ys) -> None:
         """Plot these columns (the ones the student chose in the DataPad)."""
         self._fill_columns()
@@ -515,7 +543,7 @@ class ScatterChart(PadChart):
         if xk is not None and ys and not self._pad_ready():
             return
         if xk is None or not ys or getattr(self.page, "pad_view", None) is None:
-            self._prompt("Choose Y and X in this chart's settings" if self._numeric()
+            self._prompt("Click this chart, then choose Y and X in its settings beside it" if self._numeric()
                          else "Add columns to the DataPad, then choose Y and X")
             return
         snap = self.page.pad_view.snapshot([c for c in ys + [xk] if c != ROW_ORDER])
@@ -554,6 +582,9 @@ class ScatterChart(PadChart):
                            if e.get("xcol") == xk and e["col"] in ys])
         self._draw_typed([(k, t["x"], t["y"], color_of(t["col"])) for k, t in enumerate(self.typed)
                           if t.get("xcol") == xk and t["col"] in ys])
+        if not X and not self._typed_at:
+            p.setTitle(self._why_empty(snap, [c for c in [xk] + ys if c != ROW_ORDER],
+                                       bool(self.look.get("xlog") or self.look.get("ylog"))))
         self.show_legend()
         p.vb.enableAutoRange()
 
@@ -631,7 +662,8 @@ class BarsChart(PadChart):
         if cols and not self._pad_ready():
             return
         if not cols or getattr(self.page, "pad_view", None) is None:
-            self._prompt("Tick the columns to compare in this chart's settings" if self._numeric()
+            self._prompt("Click this chart, then tick the columns to compare in its settings beside it"
+                         if self._numeric()
                          else "Add columns to the DataPad, then tick them here")
             return
         snap = self.page.pad_view.snapshot(cols)
@@ -687,6 +719,6 @@ class BarsChart(PadChart):
         p.setLabel("bottom", "")
         yl = ", ".join(self._html(c) for c in cols)
         label_axis(p, "left", yl, units.pop() if len(units) == 1 else "")
-        p.setTitle(f"{yl} by group")
+        p.setTitle(f"{yl} by group" if self._items else self._why_empty(snap, cols))
         self.show_legend()
         p.vb.enableAutoRange()

@@ -994,6 +994,10 @@ class Pad:
             missing = sum(w is None for w, r in zip(wins, rows) if r.trial not in self._skip)
             if used and missing == used:
                 raise ValueError(_no_window(c))
+            if used and not spiky and not np.isfinite(out).any() and not any(
+                    src.trace(r.trial, channel) is not None for r in rows if r.trial not in self._skip):
+                raise ValueError(f"These trials have no channel named {channel}. Pick the channel again in "
+                                 "this column's ▾." if channel else "No channel is picked: pick one in this column's ▾.")
             if missing:
                 tab.errors[c.name] = f"{missing} row(s) have no {c.sel.label()}: " + _no_window(c)
             tab.windows[c.name] = wins

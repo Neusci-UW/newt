@@ -1992,8 +1992,15 @@ class PadView(QtWidgets.QWidget):
         self.page.single_plot.focus(chart)
 
     def rename(self, c: P.Column, new: str) -> None:
+        old = c.name
         self.pad.rename(c, new)
+        canvas = getattr(self.page, "canvas", None)
+        for chart in (canvas.every() if canvas is not None else []):   # charts keep plotting it, under its new name
+            if hasattr(chart, "column_renamed"):
+                chart.column_renamed(old, new)
         self.column_edited()
+        if canvas is not None:
+            canvas.changed()                         # the layout remembers the new name
 
     def move_column(self, k: int, d: int) -> bool:
         cols = self.pad.columns
@@ -2282,7 +2289,8 @@ class PadView(QtWidgets.QWidget):
     def plot_dialog(self) -> None:
         names = [c.name for c in self.pad.columns if c.name not in self.tab.text]
         if not names:
-            QtWidgets.QMessageBox.information(self, "Plot", "Add a column or two first.")
+            QtWidgets.QMessageBox.information(self, "Plot", "Nothing to plot yet. Add a column of numbers "
+                                              "first: + Column, then Measure.")
             return
         dlg = QtWidgets.QDialog(self)
         dlg.setWindowTitle("Plot")
@@ -2312,12 +2320,18 @@ class PadView(QtWidgets.QWidget):
                                         | QtWidgets.QDialogButtonBox.StandardButton.Cancel)
         ok = bb.button(QtWidgets.QDialogButtonBox.StandardButton.Ok)
         ok.setText("Open chart")
+        todo = QtWidgets.QLabel()                   # what is still to choose (never what to choose)
+        todo.setObjectName("fxError")
 
         def ready(*_) -> None:
             """Open only once the kind, the Y columns and (for Y against X) the X are chosen."""
             x.setEnabled(kind.currentData() != "bar")
             ticked = any(ys.item(k).checkState() == QtCore.Qt.CheckState.Checked for k in range(ys.count()))
-            ok.setEnabled(kind.currentIndex() >= 0 and ticked and (kind.currentData() == "bar" or x.currentIndex() >= 0))
+            left = (["Kind"] if kind.currentIndex() < 0 else []) \
+                + (["X"] if kind.currentData() != "bar" and x.currentIndex() < 0 else []) \
+                + ([] if ticked else ["Y (tick one or more)"])
+            todo.setText("Still to choose: " + ", ".join(left) if left else "")
+            ok.setEnabled(not left)
 
         kind.currentIndexChanged.connect(ready)
         x.currentIndexChanged.connect(ready)
@@ -2325,6 +2339,7 @@ class PadView(QtWidgets.QWidget):
         ready()
         bb.accepted.connect(dlg.accept)
         bb.rejected.connect(dlg.reject)
+        f.addRow(todo)
         f.addRow(bb)
         if not dlg.exec():
             return

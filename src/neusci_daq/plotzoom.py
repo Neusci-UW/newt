@@ -452,6 +452,41 @@ class SpikeCuts(pg.PlotCurveItem):
         self.setData(np.concatenate(xs) if xs else np.empty(0), np.concatenate(ys) if ys else np.empty(0))
 
 
+class _QuickWide(pg.PlotCurveItem):
+    """An OverlayCurve's line: while the view moves (a drag, the wheel, a resize) a pen wider
+    than 1 is painted 1 wide, and at its own width once it has been still for a moment."""
+
+    SETTLE_MS = 220
+
+    def _shouldUseDrawLineSegments(self, pen):
+        return pen.widthF() > 1.0 and pen.style() == QtCore.Qt.PenStyle.SolidLine and pen.isSolid()
+
+    def moved(self) -> None:
+        pen = self.opts.get("pen")
+        if pen is None or pen.widthF() <= 1.0:
+            return
+        timer = getattr(self, "_settle", None)
+        if timer is None:
+            timer = self._settle = QtCore.QTimer(self)      # this item's: gone with it
+            timer.setSingleShot(True)
+            timer.setInterval(self.SETTLE_MS)
+            timer.timeout.connect(self.update)
+        timer.start()
+
+    def paint(self, p, opt, widget):
+        pen = self.opts.get("pen")
+        timer = getattr(self, "_settle", None)
+        if pen is None or timer is None or not timer.isActive() or pen.widthF() <= 1.0 or self._exportOpts is not False:
+            return super().paint(p, opt, widget)
+        thin = QtGui.QPen(pen)
+        thin.setWidthF(1.0)
+        self.opts["pen"] = thin
+        try:
+            super().paint(p, opt, widget)
+        finally:
+            self.opts["pen"] = pen
+
+
 class OverlayCurve(TraceCurve):
     """Many traces sampled at the same rate, all starting at time 0 (the rows of
     Y; shorter ones padded with NaN), drawn on top of each other as one item and
@@ -459,12 +494,25 @@ class OverlayCurve(TraceCurve):
 
     def set_traces(self, Y: np.ndarray, fs: float) -> None:
         self._Y, self._fs = np.asarray(Y, float), float(fs)
+        if not isinstance(self.curve, _QuickWide):
+            # A pen wider than 1 is slow to paint: ~10x a plain line, and 1000x (tens of seconds
+            # for 50 trials) if it's also see-through, where pyqtgraph strokes all of it as one
+            # outline. So: always as separate segments, and thin while the view is moving.
+            self.curve.__class__ = _QuickWide
+        self._x = None
         self._key = None
         self._redisplay()
 
+    def viewRangeChanged(self, vb=None, ranges=None, changed=None):
+        super().viewRangeChanged(vb, ranges, changed)
+        if isinstance(self.curve, _QuickWide):
+            self.curve.moved()
+
     def getOriginalDataset(self):
         Y = getattr(self, "_Y", np.empty((0, 0)))
-        return np.arange(Y.shape[1]) / getattr(self, "_fs", 1.0), Y
+        if getattr(self, "_x", None) is None:           # (asked for at every move of the view)
+            self._x = np.arange(Y.shape[1]) / getattr(self, "_fs", 1.0)
+        return self._x, Y
 
     def dataBounds(self, ax, frac=1.0, orthoRange=None):
         Y = getattr(self, "_Y", None)

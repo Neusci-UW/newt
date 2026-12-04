@@ -151,6 +151,14 @@ class LessonBridge(QtCore.QObject):
             self.main.tabs.show_tab("board")
         return err
 
+    @QtCore.pyqtSlot(result=bool)
+    def toBristle(self) -> bool:
+        """Show the Bristle simulator (the touch bristle lesson's Record it in Newt button)."""
+        if self.main is None or not hasattr(self.main, "bristle_page"):
+            return False
+        self.main.tabs.show_tab("bristle")
+        return True
+
     @QtCore.pyqtSlot(bool)
     def setEditing(self, on: bool) -> None:
         self.editing.emit(on)

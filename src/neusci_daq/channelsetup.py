@@ -214,6 +214,8 @@ class ChannelSetupMixin:
             self.sim_page.sync()          # inputs and their channel names
         if getattr(self, "board_page", None):
             self.board_page.sync()
+        if getattr(self, "bristle_page", None):
+            self.bristle_page.sync()
         if running and hardware_changed and not self.btn_run.isChecked():
             self.btn_run.setChecked(True)
         if what == "channels":

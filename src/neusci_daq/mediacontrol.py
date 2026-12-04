@@ -345,7 +345,7 @@ class MediaMixin:
         simulator pages' banners, the stimulators (an audio input has no output), the title."""
         from .simpage import show_banner
         self._show_input_mode()
-        for page in (self.sim_page, self.board_page):
+        for page in (self.sim_page, self.board_page, self.bristle_page):
             show_banner(page, self.cfg.backend != "simulated")
         self.set_record_stim(self.settings.value("record_stim", "simple"))
         self.stim_page._show_sim_note()     # "⚡ Simulated: …", or nothing

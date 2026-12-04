@@ -304,6 +304,8 @@ class StimulatorMixin:
             self.sim_page.sync()
         if getattr(self, "board_page", None):
             self.board_page.sync()
+        if getattr(self, "bristle_page", None):
+            self.bristle_page.sync()
         self.trials_page.sync()
         name = next((r.ch.name for r in self.rows if r.ch.physical == phys), "") if phys else ""
         if self.mode == LIVE:                            # the Blocks panel's Stimulus channel follows

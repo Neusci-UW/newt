@@ -17,6 +17,7 @@ from . import session
 from . import trialfile
 from . import protocols as protocolsmod
 from . import breadboard as bb
+from . import bristle
 from . import simulation as sim
 from . import newtfile
 from .channels import ChannelRow
@@ -540,12 +541,13 @@ class SessionFilesMixin:
 
     def app_state(self) -> dict:
         """What's on screen and set, for a .newt file: the tabs, Analysis, the stimulus, the
-        protocol, and the simulated network and breadboard."""
+        protocol, and the simulated network, breadboard and bristle."""
         d = {"version": newtfile.VERSION, "tabs": {"shown": list(self.tabs.shown), "layout": self.tabs.layout_mode},
              "analysis": self.analysis_page.app_state(), "stimulus": self.stimulus.to_dict(),
              "protocol": self.trials_page.protocol.to_dict()}
         d["sim"] = dataclasses.asdict(self.cfg.sim_network)
         d["board"] = dataclasses.asdict(self.cfg.sim_breadboard)
+        d["bristle"] = dataclasses.asdict(self.cfg.sim_bristle)
         return d
 
     def restore_app_state(self, d: dict) -> None:
@@ -576,6 +578,13 @@ class SessionFilesMixin:
                 self.cfg.sim_breadboard = b
                 self.board_page.load()
             part("the breadboard", board)
+        if "bristle" in d:
+            def the_bristle():
+                b = bristle.bristle_from_dict(d["bristle"])
+                bristle.validate(b)
+                self.cfg.sim_bristle = b
+                self.bristle_page.load()
+            part("the bristle", the_bristle)
         part("Analysis", lambda: self.analysis_page.restore_app_state(d["analysis"]))
 
         def tabs():

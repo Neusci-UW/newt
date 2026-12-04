@@ -13,6 +13,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from . import breadboard as bb
+from . import bristle
 from . import simulation as sim
 from .config import Config
 
@@ -93,7 +94,8 @@ class SimulatedBackend(Backend):
     """Fake recordings for developing and teaching without hardware: a small network
     of integrate-and-fire cells, each input recording one of them (see
     simulation.py, and the Neural network simulator page), or a breadboard circuit, an
-    input a probe is set to recording its node (breadboard.py). Settings changed while
+    input a probe is set to recording its node (breadboard.py), or a bristle's sensory
+    neuron on the input it's given (bristle.py). Settings changed while
     running apply from the next chunk."""
 
     _pending = None    # (monitor input, waveform at the input rate, sample fired at) from SimulatedOutput
@@ -104,6 +106,9 @@ class SimulatedBackend(Backend):
     _net_cfg = None    # the settings it was made from
     _board = None      # breadboard.BoardState, made when a probe first records
     _board_cfg = None
+    _bristle = None    # bristle.BristleState, made when an input first records the neuron
+    _bristle_cfg = None
+    watch_bristle = False    # the Bristle page's dynamic mode: step the bristle for its picture, recorded or not
 
     def _setup(self):
         if self._rng is None:
@@ -157,6 +162,18 @@ class SimulatedBackend(Backend):
                 pass
         self._board_cfg = board
         return self._board
+
+    def _bristle_state(self, fs: float) -> bristle.BristleState:
+        cfg = self.cfg.sim_bristle                     # may be replaced while running
+        if self._bristle is None or self._bristle.dt != 1.0 / fs:
+            self._bristle = bristle.BristleState(cfg, 1.0 / fs)
+        elif cfg is not self._bristle_cfg:
+            try:
+                self._bristle.configure(cfg)
+            except ValueError:                         # the page checks first; keep the old bristle
+                pass
+        self._bristle_cfg = cfg
+        return self._bristle
 
     def _record(self, rec: sim.Recording, cell: sim.Cell, v_mv: np.ndarray, spikes_s: list[float],
                 t: np.ndarray, fs: float) -> np.ndarray:
@@ -237,10 +254,17 @@ class SimulatedBackend(Backend):
             if probes:
                 tr = self._breadboard(fs).run(stim, [p.a for p in probes.values()])
                 board_v = dict(zip(probes, tr))
+            # the bristle's neuron: stepped only while an input records it or its page shows it moving,
+            # its actuator driven by the same stimulus
+            bris = self.cfg.sim_bristle
+            bristle_v = self._bristle_state(fs).run(stim) if bris.input or self.watch_bristle else None
             data = np.empty((len(self.cfg.channels), cs))
             for i, ch in enumerate(self.cfg.channels):
                 if ch.physical == self.cfg.stim_monitor:
                     data[i] = 0.002 * self._rng.standard_normal(cs) + stim    # a clean wire
+                    continue
+                if bristle_v is not None and ch.physical == bris.input:
+                    data[i] = bristle_v + bris.noise_v * self._rng.standard_normal(cs)
                     continue
                 if ch.physical in board_v:
                     data[i] = board_v[ch.physical] + probes[ch.physical].noise_v * self._rng.standard_normal(cs)

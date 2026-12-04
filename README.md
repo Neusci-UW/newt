@@ -74,6 +74,7 @@ To try review mode with sample data: `python examples/make_demo_session.py demo`
 - **Recordings never change**: comments and channel colors edited later are kept beside them, in `trial_edits.json`.
 - **Neural network simulator**: a network of up to 10 integrate-and-fire cells with tunable synapses, to practice without an animal.
 - **Breadboard simulator**: build a circuit from an input voltage (the stimulator's output, or fixed), resistors, capacitors and wires on a breadboard, and put probes on it. Each probe records on an input, so Acquisition shows that point of the circuit, an RC charging curve for example.
+- **Bristle simulator**: a touch bristle worked as a lever by a linear actuator that the stimulator's voltage drives, and the sensory neuron under it. Give the neuron an input and Acquisition records its membrane potential: a push gives a burst of spikes that adapts.
 - **Membrane potential** (under Lessons): ions as particles crossing a membrane through selective
   channels, so the Nernst and GHK potentials and the charge layers on the membrane emerge on their own.
   Tunable concentrations and permeabilities, a scripted action potential, the GHK derivation and a

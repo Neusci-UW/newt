@@ -7,7 +7,7 @@ import warnings
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import breadboard, simulation
+from . import breadboard, bristle, simulation
 from .colors import fill_colors
 from .dsp import Calculation
 from .units import whole
@@ -71,6 +71,7 @@ class Config:
     # Simulated backend only: the cells it simulates and what each input records
     sim_network: simulation.Network = field(default_factory=simulation.default_network)
     sim_breadboard: breadboard.Board = field(default_factory=breadboard.default_board)
+    sim_bristle: bristle.Bristle = field(default_factory=bristle.Bristle)
     # Calculated channels (filters, arithmetic: see dsp.py), shown and analyzed, never recorded
     calculations: list = field(default_factory=list)
 
@@ -122,6 +123,7 @@ def load(path: str | Path) -> Config:
         stim_scale=float(st.get("scale", 1.0)),
         sim_network=simulation.from_toml(sim),
         sim_breadboard=breadboard.from_toml(sim),
+        sim_bristle=bristle.from_toml(sim),
         calculations=[Calculation(str(c.get("name", "")).strip(), str(c.get("formula", "")).strip(),
                                   str(c.get("unit", "")).strip()) for c in raw.get("calculations", [])],
     ).with_channels(chans)
@@ -227,6 +229,8 @@ def dumps(cfg: Config) -> str:
         lines += ["", "[simulated]"] + simulation.to_toml_lines(cfg.sim_network)
     if cfg.sim_breadboard != breadboard.default_board():
         lines += breadboard.to_toml_lines(cfg.sim_breadboard)
+    if cfg.sim_bristle != bristle.Bristle():
+        lines += bristle.to_toml_lines(cfg.sim_bristle)
     for c in cfg.channels + cfg.spare_channels:
         lines += ["", "[[channels]]",
                   f"physical = {_s(c.physical)}",

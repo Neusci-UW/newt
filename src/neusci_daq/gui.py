@@ -55,6 +55,7 @@ from .trialstore import TrialStore
 from .ringbuffer import RingBuffer
 from .simpage import SimPage, with_banner
 from .breadpage import BreadboardPage
+from .bristlepage import BristlePage
 from .membranepage import COURSE_PAGE, HOME_PAGE, LESSON_PAGES, LIVE_SITE, MembranePage, course, parse_course   # imports QtWebEngine, which must come before the QApplication
 from .stimwindow import StimPage
 from .protocolspage import ProtocolsPage
@@ -503,6 +504,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         # over each says so and offers to switch.
         self.sim_page = SimPage(self)
         self.board_page = BreadboardPage(self)
+        self.bristle_page = BristlePage(self)
         # The lessons: teaching pages, always available, in the course's order (lessons/course.js).
         # Only the lessons the course includes get a tab; Choose lessons picks them and their order.
         # Newt starts on its own copy; run() then switches to the live site (start_live_lessons).
@@ -528,12 +530,13 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
             ("plotcanvas", "Plot Canvas", self.analysis_page.plot_canvas),
             ("sim", "Neural network simulator", with_banner(self, self.sim_page)),
             ("board", "Breadboard simulator", with_banner(self, self.board_page)),
+            ("bristle", "Bristle simulator", with_banner(self, self.bristle_page)),
             ("lessonhome", "Overview", self.home_page),
             *lesson_tabs,
             ("course", "Choose lessons", self.course_page)], groups=[
             ("acquisition", "Acquisition", ["acq", "simple", "stim"]),
             ("analysis", "Analysis", ["analysis", "singleplot", "plotcanvas"]),
-            ("datasim", "Data Simulation", ["sim", "board"]),   # data sources Acquisition can record
+            ("datasim", "Data Simulation", ["sim", "board", "bristle"]),   # data sources Acquisition can record
             ("lessons", "Lessons", ["lessonhome", *self.lesson_pages, "course"]),
         ])
         self.tabs.changed.connect(self._tabs_changed)
@@ -842,7 +845,8 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
             self.trials_page.apply_theme(mode)
         if hasattr(self, "stimulus_page"):
             self.stimulus_page.apply_theme(mode)
-        for page in (getattr(self, "sim_page", None), getattr(self, "board_page", None)):
+        for page in (getattr(self, "sim_page", None), getattr(self, "board_page", None),
+                     getattr(self, "bristle_page", None)):
             if page is not None:
                 page.apply_theme(mode)
                 if getattr(page, "sim_banner", None) is not None:

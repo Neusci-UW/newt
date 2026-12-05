@@ -54,9 +54,9 @@ def hw(tmp_path):
     """NEWT on the USB-6003: ai0 and the loopback input, the stimulus recorded on the loopback."""
     import pyqtgraph as pg
     from pyqtgraph.Qt import QtCore
-    from neusci_daq import config
-    from neusci_daq.config import Channel
-    from neusci_daq.gui import MainWindow
+    from newt import config
+    from newt.config import Channel
+    from newt.gui import MainWindow
     app = pg.mkQApp()
     cfg = config.Config(backend="nidaqmx", device=DEVICE, sample_rate=20000, chunk_size=400,
                         channels=[Channel("ai0", "Ch1"), Channel(LOOPBACK, "Stim")],
@@ -74,7 +74,7 @@ def hw(tmp_path):
 
 def _protocol(w, gap_s: float, n: int = 4):
     """A 100 ms baseline / 100 ms step / 100 ms baseline stimulus whose step steps per trial."""
-    from neusci_daq import stim as S
+    from newt import stim as S
     levels = ", ".join(f"{0.5 * (k + 1):g}" for k in range(n))
     w.set_stimulus(S.Stimulus.from_dict({"shape": "segments", "parts": [
         {"kind": "base", "level": 0.0, "dur": 100.0},
@@ -109,7 +109,7 @@ def test_the_longest_whole_protocol_output_writes_and_starts(hw):
     """FULL_MAX_SAMPLES of output in one go: it must start (and how long writing it took is
     printed: that's how late the protocol's first stimulus is after Run)."""
     app, w = hw
-    from neusci_daq.protocolspage import FULL_MAX_SAMPLES
+    from newt.protocolspage import FULL_MAX_SAMPLES
     rate = w.cfg.stim_rate
     wave = np.zeros(FULL_MAX_SAMPLES)
     wave[: int(0.1 * rate)] = 1.0                       # a 100 ms pulse first, to see it start

@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Circuits on the breadboard</title>
+<link rel="stylesheet" href="../newt.css">
+<link rel="stylesheet" href="guide.css">
+</head>
+<body>
+<div class="gwrap">
+<aside class="gside"></aside>
+<main class="gmain">
+<h1>Circuits on the breadboard</h1>
+<p class="lede">The ideas behind the getting started quest: a current made from a voltage, a resistor and a
+  capacitor side by side, and how fast a capacitor fills. Each one is Ohm's law, V = I R, used one more way. How to
+  build them is in <a href="breadboard.html">The Breadboard simulator</a>.</p>
+
+<h2 id="ohm">Ohm's law: voltage, current and resistance</h2>
+<p>Voltage is the push, current is the flow, and resistance is how hard a part makes it to flow. Across a resistor
+  they are tied together by <b>Ohm's law</b>:</p>
+<p style="font-size:18px;margin:6px 0 12px 18px">V = I R</p>
+<p>The voltage across the resistor is the current through it times its resistance. Know any two and you have the
+  third: I = V / R, R = V / I. In base units, volts (V) = amperes (A) × ohms (Ω).</p>
+<table class="ref">
+  <tr><th>Written</th><th>Means</th><th>In base units</th></tr>
+  <tr><td>1 kΩ, 1 MΩ</td><td>a thousand, a million ohms</td><td>1,000 Ω, 1,000,000 Ω</td></tr>
+  <tr><td>1 mA, 1 µA</td><td>a thousandth, a millionth of an ampere</td><td>0.001 A, 0.000001 A</td></tr>
+  <tr><td>1 mV</td><td>a thousandth of a volt</td><td>0.001 V</td></tr>
+  <tr><td>1 µF, 1 nF</td><td>a millionth, a billionth of a farad</td><td>0.000001 F, 0.000000001 F</td></tr>
+</table>
+<p class="note">In a formula, keep every number in base units (V, A, Ω, F, s) and the answer comes out in base units
+  too. Mixing kΩ with V, or ms with s, is the most common reason an answer is off by a thousand.</p>
+
+<h2 id="current">A near-constant current from a voltage</h2>
+<p>An input voltage has its own <b>series resistance</b>, R<sub>s</sub>: the current it sends has to go through
+  R<sub>s</sub> first, then through your parts. Ohm's law over the whole path gives the current:</p>
+<p style="margin:6px 0 12px 18px">I = V / (R<sub>s</sub> + R<sub>parts</sub>)</p>
+<p>When R<sub>s</sub> is far bigger than your parts (1 MΩ against 10 kΩ), your parts barely change that sum, so the
+  current is nearly V / R<sub>s</sub> whatever you connect. The input now behaves as a <b>current source</b>: you
+  set the current, and the voltage across your parts is whatever that current makes there.</p>
+<p>That is how a <b>current clamp</b> works. The amplifier sends a set current into a cell through an electrode of
+  high resistance, and what you record is the membrane's voltage in response.</p>
+<details class="more"><summary>How near is "nearly"?</summary>
+  <p>I = V / (R<sub>s</sub> + R) = (V / R<sub>s</sub>) × 1 / (1 + R / R<sub>s</sub>). With R / R<sub>s</sub> = 1%
+    (10 kΩ against 1 MΩ), the current is about 1% less than V / R<sub>s</sub>. With R / R<sub>s</sub> = 10%, about 9%
+    less: no longer near enough to call constant. Try it in the figure under <a href="#charging">Charging</a>.</p>
+</details>
+
+<h2 id="parallel">A resistor and a capacitor side by side</h2>
+<p>With one end of each in the same column and the other on ground, a resistor and a capacitor are <b>in
+  parallel</b>: the same voltage is across both, and the current that arrives splits between them.</p>
+<ul>
+  <li>At first the capacitor is empty and takes most of the current, filling up.</li>
+  <li>As it fills, it takes less and less, and more goes through the resistor.</li>
+  <li>Once it is full it takes none: all the current goes through the resistor, and the voltage stops changing.</li>
+</ul>
+<p>A cell's membrane is this circuit. The ion channels are the resistor, letting charge through; the lipid bilayer
+  is the capacitor, holding charge on its two faces. A step of current into a cell charges the membrane exactly as it
+  charges your capacitor.</p>
+
+<h2 id="charging">Charging: why the voltage levels off</h2>
+<p>Give the circuit a step of current. The voltage rises fast at first, then more slowly, then not at all: it sits on
+  a <b>flat top</b>. On the flat top the capacitor takes no current, so the voltage there is the resistor's alone,
+  set by Ohm's law. That level is <b>V<sub>max</sub></b>.</p>
+<figure class="fig" id="f-rc">
+  <div class="ctl">
+    <label>R<sub>s</sub> <input type="range" id="rc-rs" min="4.3" max="7" step="0.05" value="6"> <output id="rc-rs-o"></output></label>
+    <label>R <input type="range" id="rc-r" min="3.3" max="4.3" step="0.025" value="4"> <output id="rc-r-o"></output></label>
+    <label>C <input type="range" id="rc-c" min="-6.7" max="-5.7" step="0.025" value="-6"> <output id="rc-c-o"></output></label>
+  </div>
+  <svg viewBox="0 0 640 230" aria-label="The voltage across R and C during a 100 ms pulse"></svg>
+  <div class="read" id="rc-read"></div>
+  <figcaption>A 100 ms pulse from the input, through R<sub>s</sub>, into R and C side by side. The input's voltage is
+    set to send 10 µA: V = 10 µA × R<sub>s</sub> (10 V at 1 MΩ). The dashed line is I × R; the shaded stretch is the
+    flat top, from 4 τ on. The axes stay put.</figcaption>
+</figure>
+<ul>
+  <li>Double R: the flat top is twice as high (V<sub>max</sub> = I R), and the charging is slower too.</li>
+  <li>Double C: the charging is slower, but the flat top stays where it was. V<sub>max</sub> does not depend on C.</li>
+  <li>Make R and C both large: 4 τ no longer fits in the pulse, and there is no flat top to measure.</li>
+  <li>Make R<sub>s</sub> small, near R: the flat top falls below the dashed line. Your parts now change the current.</li>
+</ul>
+<p>So measure V<sub>max</sub> over the flat top only. A stretch that starts with the pulse takes in the charging
+  too, and its average comes out lower.</p>
+
+<h2 id="tau">The time constant τ</h2>
+<p>How fast the capacitor fills is set by the <b>time constant</b>, τ = R C (in seconds, with R in Ω and C in F).
+  The bigger either part, the slower. After one τ the voltage has risen 63% of the way to V<sub>max</sub>:</p>
+<table class="ref">
+  <tr><th>Time since the step</th><td>1 τ</td><td>2 τ</td><td>3 τ</td><td>4 τ</td><td>5 τ</td></tr>
+  <tr><th>Of the way to V<sub>max</sub></th><td>63%</td><td>86%</td><td>95%</td><td>98%</td><td>99%</td></tr>
+</table>
+<p>That gives two ways to use it: knowing R and C, how long a pulse must be for the capacitor to fill (5 τ is nearly
+  all the way); or, measuring when the voltage reaches 63% of V<sub>max</sub>, what τ is, and from it R or C.</p>
+<details class="more"><summary>Where 63% comes from, and what R<sub>s</sub> does to τ</summary>
+  <p>While charging, V(t) = V<sub>max</sub> (1 − e<sup>−t/τ</sup>). At t = τ that is 1 − e<sup>−1</sup> = 0.632 of
+    V<sub>max</sub>; at 5 τ, 1 − e<sup>−5</sup> = 0.993.</p>
+  <p>Strictly, the capacitor charges through R and R<sub>s</sub> side by side, so τ = C × R R<sub>s</sub> / (R +
+    R<sub>s</sub>). With R<sub>s</sub> a hundred times R, that is 1% less than R C.</p>
+</details>
+</main>
+</div>
+<script src="guide.js"></script>
+<script>
+'use strict';
+(function rc() {
+  const svg = document.querySelector('#f-rc svg'), I0 = 10e-6;      // the input sends 10 µA: V = I0 × R_s
+  const WIDTH = 0.1, T = 0.15, TOP = 0.25;                          // a 100 ms pulse; the axes: 150 ms, 250 mV
+  const box = {x: 56, y: 12, w: 566, h: 182}, m = Fig.map(box, [0, T], [0, TOP]);
+  const si = (v, u) => {
+    if (v === 0) return '0 ' + u;
+    const P = [[1e6, 'M'], [1e3, 'k'], [1, ''], [1e-3, 'm'], [1e-6, 'µ'], [1e-9, 'n']];
+    const [f, p] = P.find(([f]) => Math.abs(v) >= f * 0.9995) || [1e-12, 'p'];
+    const n = (v / f).toPrecision(3);
+    return (n.includes('.') ? n.replace(/0+$/, '').replace(/\.$/, '') : n) + ' ' + p + u;
+  };
+  const get = id => 10 ** parseFloat(document.getElementById(id).value);
+  function draw() {
+    const rs = get('rc-rs'), r = get('rc-r'), c = get('rc-c'), V = I0 * rs;
+    document.getElementById('rc-rs-o').textContent = si(rs, 'Ω');
+    document.getElementById('rc-r-o').textContent = si(r, 'Ω');
+    document.getElementById('rc-c-o').textContent = si(c, 'F');
+    const vmax = V * r / (r + rs), tau = c * r * rs / (r + rs), ir = I0 * r;
+    Fig.clear(svg);
+    if (4 * tau < WIDTH)
+      Fig.el(svg, 'rect', {x: m.x(4 * tau), y: box.y, width: m.x(WIDTH) - m.x(4 * tau), height: box.h,
+                           fill: 'rgba(245,166,35,.13)'});
+    for (const y of [0, 0.1, 0.2]) {
+      Fig.el(svg, 'line', {class: 'ax', x1: box.x, x2: box.x + box.w, y1: m.y(y), y2: m.y(y)});
+      Fig.el(svg, 'text', {x: box.x - 6, y: m.y(y) + 4, 'text-anchor': 'end'}, si(y, 'V'));
+    }
+    for (const t of [0, 0.05, 0.1, 0.15])
+      Fig.el(svg, 'text', {x: m.x(t), y: 222, 'text-anchor': t ? (t === T ? 'end' : 'middle') : 'start'},
+             t ? si(t, 's') : '0');
+    Fig.el(svg, 'line', {class: 'tr true', x1: box.x, x2: box.x + box.w, y1: m.y(ir), y2: m.y(ir)});
+    Fig.el(svg, 'text', {x: box.x + box.w, y: m.y(ir) - 5, 'text-anchor': 'end'}, 'I × R');
+    const xs = [], ys = [];
+    for (let i = 0; i <= 600; i++) {
+      const t = T * i / 600;
+      let v = vmax * (1 - Math.exp(-Math.min(t, WIDTH) / tau));
+      if (t > WIDTH) v *= Math.exp(-(t - WIDTH) / (r * c));
+      xs.push(t); ys.push(Math.min(v, TOP));
+    }
+    Fig.el(svg, 'path', {class: 'tr acc', d: Fig.path(m, xs, ys)});
+    if (tau < WIDTH) {
+      Fig.el(svg, 'line', {class: 'mark', x1: m.x(tau), x2: m.x(tau), y1: m.y(0), y2: m.y(Math.min(0.632 * vmax, TOP))});
+      Fig.el(svg, 'text', {x: m.x(tau), y: 207, 'text-anchor': 'middle'}, 'τ');
+    }
+    document.getElementById('rc-read').innerHTML =
+      `<span>V <b class="no">${si(V, 'V')}</b></span><span>I = V / R<sub>s</sub> <b class="no">${si(V / rs, 'A')}</b></span>` +
+      `<span>V<sub>max</sub> <b>${si(vmax, 'V')}</b></span><span>I × R <b class="no">${si(ir, 'V')}</b></span>` +
+      `<span>τ <b>${si(tau, 's')}</b></span><span>R C <b class="no">${si(r * c, 's')}</b></span>`;
+  }
+  for (const id of ['rc-rs', 'rc-r', 'rc-c']) document.getElementById(id).addEventListener('input', draw);
+  draw();
+})();
+</script>
+</body>
+</html>

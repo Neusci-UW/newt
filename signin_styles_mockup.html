@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Newt sign-in: three styles</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#e9ebee;font:15px -apple-system,system-ui,sans-serif;color:#1f2328;padding:28px}
+h2{font-size:15px;color:#4a5058;margin:0 0 10px;font-weight:600;letter-spacing:.02em}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:26px}
+.opt{display:flex;flex-direction:column}
+.opt p.why{font-size:13px;color:#5c6370;margin:10px 2px 0;line-height:1.45}
+.card{border-radius:14px;overflow:hidden;height:560px;position:relative;box-shadow:0 8px 28px rgba(0,0,0,.12)}
+input{font:inherit;width:100%;padding:10px 12px;border-radius:8px;outline:none}
+button{font:inherit;cursor:pointer}
+
+/* A — Trace header */
+.A{background:#fff;border:1px solid #d9dce1}
+.A .head{height:150px;background:linear-gradient(135deg,#1a5fd0,#2d7be8);position:relative;padding:22px 26px;color:#fff}
+.A .head svg{position:absolute;left:0;right:0;bottom:0;width:100%;height:80px}
+.A .head path{fill:none;stroke:rgba(255,255,255,.85);stroke-width:2;stroke-dasharray:1400;stroke-dashoffset:1400;animation:draw 3.2s ease-out forwards}
+@keyframes draw{to{stroke-dashoffset:0}}
+.A .logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:20px}
+.A .logo img{width:34px;height:34px;border-radius:8px;background:#fff;padding:3px}
+.A .body{padding:22px 26px}
+.A h1{font-size:22px;margin:0 0 4px}
+.A .sub{color:#5c6370;margin:0 0 18px;font-size:14px}
+.A .who{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid #e3e6ea;border-radius:10px;margin-bottom:8px;transition:.15s}
+.A .who:hover{border-color:#1a5fd0;background:#eef3fb;transform:translateX(3px)}
+.A .av{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:700;font-size:13px}
+.A .who small{margin-left:auto;color:#6b7280;font-size:12px}
+.A .new{display:flex;gap:8px;margin-top:14px}
+.A input{border:1px solid #c9ced6}
+.A .go{background:#1a5fd0;color:#fff;border:0;border-radius:8px;padding:0 18px}
+.A .guest{margin-top:12px;font-size:13px;color:#1a5fb4;text-align:center}
+
+/* B — Dark scope */
+.B{background:#14171c;color:#e6e8eb;border:1px solid #2b2e34}
+.B .grid-bg{position:absolute;inset:0;background-image:linear-gradient(#ffffff08 1px,transparent 1px),linear-gradient(90deg,#ffffff08 1px,transparent 1px);background-size:28px 28px}
+.B svg.trace{position:absolute;left:0;top:92px;width:100%;height:90px}
+.B svg.trace path{fill:none;stroke:#4ade80;stroke-width:2;filter:drop-shadow(0 0 4px #4ade80);stroke-dasharray:1600;animation:sweep 4s linear infinite}
+@keyframes sweep{from{stroke-dashoffset:1600}to{stroke-dashoffset:0}}
+.B .inner{position:relative;padding:26px 28px}
+.B .tag{font:600 11px ui-monospace,Menlo,monospace;letter-spacing:.18em;color:#4ade80}
+.B h1{font-size:26px;margin:6px 0 0;font-weight:700}
+.B .spacer{height:110px}
+.B .who{display:flex;justify-content:space-between;align-items:center;padding:11px 14px;border:1px solid #2f333a;border-radius:8px;margin-bottom:8px;background:#1b1e24;transition:.15s}
+.B .who:hover{border-color:#4ade80;box-shadow:0 0 0 1px #4ade8055,0 0 18px #4ade8022}
+.B .who small{font:12px ui-monospace,Menlo,monospace;color:#8b929c}
+.B input{background:#1b1e24;border:1px solid #3f444c;color:#e6e8eb}
+.B .new{display:flex;gap:8px;margin-top:14px}
+.B .go{background:#4ade80;color:#0d1a12;border:0;border-radius:8px;padding:0 18px;font-weight:700}
+.B .guest{margin-top:12px;font-size:13px;color:#8b929c;text-align:center}
+
+/* C — Name cards */
+.C{background:#f3f4f6;border:1px solid #d9dce1;padding:30px 26px;text-align:center}
+.C img{width:64px;height:64px;filter:drop-shadow(0 4px 10px rgba(26,95,208,.3));animation:bob 3s ease-in-out infinite}
+@keyframes bob{50%{transform:translateY(-5px)}}
+.C h1{font-size:24px;margin:10px 0 4px}
+.C .sub{color:#5c6370;font-size:14px;margin:0 0 20px}
+.C .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.C .tile{background:#fff;border:1px solid #e3e6ea;border-radius:14px;padding:16px 6px 12px;transition:.18s}
+.C .tile:hover{transform:translateY(-4px);box-shadow:0 10px 20px rgba(0,0,0,.08);border-color:#1a5fd0}
+.C .av{width:52px;height:52px;border-radius:50%;margin:0 auto 8px;display:grid;place-items:center;color:#fff;font-weight:700;font-size:18px}
+.C .nm{font-weight:600;font-size:14px}
+.C .lv{font-size:11px;color:#6b7280;margin-top:2px}
+.C .plus .av{background:#fff;border:2px dashed #c9ced6;color:#6b7280}
+.C .guest{margin-top:22px;font-size:13px;color:#1a5fb4}
+.C .note{position:absolute;bottom:16px;left:0;right:0;font-size:12px;color:#8a9099}
+</style></head><body>
+<div class="grid">
+
+<div class="opt"><h2>A · Trace header</h2>
+<div class="card A">
+  <div class="head">
+    <div class="logo"><img src="src/newt/icons/logo.png">Newt</div>
+    <svg viewBox="0 0 460 80" preserveAspectRatio="none"><path d="M0 50 H70 L78 50 82 12 88 70 94 46 H170 L178 50 182 8 188 72 194 46 H270 L278 50 282 14 288 68 294 46 H370 L378 50 382 10 388 70 394 46 H460"/></svg>
+  </div>
+  <div class="body">
+    <h1>Welcome back</h1>
+    <p class="sub">Pick your name to pick up where you left off.</p>
+    <div class="who"><div class="av" style="background:#1a5fd0">KS</div>Kyobi<small>Level 2 · today</small></div>
+    <div class="who"><div class="av" style="background:#c2410c">AR</div>Alex Rivera<small>Level 1 · Tue</small></div>
+    <div class="who"><div class="av" style="background:#0f766e">SO</div>Sam Okafor<small>Done · 2 Dec</small></div>
+    <div class="new"><input placeholder="New here? Your name"><button class="go">Start</button></div>
+    <div class="guest">Use as guest</div>
+  </div>
+</div>
+<p class="why">Light, matches the app. A spike train draws itself across the blue header on open. Coloured initials per person.</p></div>
+
+<div class="opt"><h2>B · Dark scope</h2>
+<div class="card B"><div class="grid-bg"></div>
+  <svg class="trace" viewBox="0 0 460 90" preserveAspectRatio="none"><path d="M0 55 H60 L66 55 70 10 76 82 82 50 H150 L156 55 160 14 166 80 172 50 H240 L246 55 250 8 256 84 262 50 H330 L336 55 340 12 346 82 352 50 H460"/></svg>
+  <div class="inner">
+    <div class="tag">NEWT · CH 1 · READY</div>
+    <h1>Who's recording?</h1>
+    <div class="spacer"></div>
+    <div class="who">Kyobi<small>LVL 2 · today</small></div>
+    <div class="who">Alex Rivera<small>LVL 1 · Tue</small></div>
+    <div class="who">Sam Okafor<small>DONE · 2 Dec</small></div>
+    <div class="new"><input placeholder="Your name"><button class="go">Start</button></div>
+    <div class="guest">Guest · keeps nothing</div>
+  </div>
+</div>
+<p class="why">Oscilloscope look: dark grid, a glowing green trace that sweeps on a loop. Feels like walking up to a rig.</p></div>
+
+<div class="opt"><h2>C · Name cards</h2>
+<div class="card C">
+  <img src="src/newt/icons/logo.png">
+  <h1>Who's using Newt?</h1>
+  <p class="sub">Your quests and charts are kept under your name.</p>
+  <div class="tiles">
+    <div class="tile"><div class="av" style="background:#1a5fd0">K</div><div class="nm">Kyobi</div><div class="lv">Level 2 of 3</div></div>
+    <div class="tile"><div class="av" style="background:#c2410c">A</div><div class="nm">Alex</div><div class="lv">Level 1 of 3</div></div>
+    <div class="tile"><div class="av" style="background:#0f766e">S</div><div class="nm">Sam</div><div class="lv">All done ✓</div></div>
+    <div class="tile"><div class="av" style="background:#7c3aed">J</div><div class="nm">Jordan</div><div class="lv">Not started</div></div>
+    <div class="tile plus"><div class="av">+</div><div class="nm">Add me</div><div class="lv">&nbsp;</div></div>
+  </div>
+  <div class="guest">Use as guest</div>
+  <div class="note">Not a password: anyone here can pick any name.</div>
+</div>
+<p class="why">Profile tiles with the bobbing logo. Big targets, quest level on each card; "Add me" asks for a name.</p></div>
+
+</div></body></html>

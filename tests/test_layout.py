@@ -4,9 +4,9 @@ import pytest
 import pyqtgraph as pg
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
-from neusci_daq import config, style, theme
-from neusci_daq.stim import Stimulus
-from neusci_daq.tabs import ONE, SIDE, STACKED
+from newt import config, style, theme
+from newt.stim import Stimulus
+from newt.tabs import ONE, SIDE, STACKED
 
 from test_channels import app, make_cfg, pump, win  # noqa: F401  (fixtures)
 
@@ -314,7 +314,7 @@ def scaled_win(request, tmp_path, app):
     """A window built after widening the app font by request.param. It has to be
     built after: widgets that already exist keep their size hints."""
     from pyqtgraph.Qt import QtCore
-    from neusci_daq.gui import MainWindow
+    from newt.gui import MainWindow
     old_font = app.font()
     f = QtGui.QFont(old_font)
     f.setPointSizeF(old_font.pointSizeF() * request.param)
@@ -484,7 +484,7 @@ def test_window_can_never_be_longer_than_the_data(app, win):
 
 
 def test_a_plot_with_no_data_has_nothing_to_zoom_out_to(app):
-    from neusci_daq.plotzoom import plot_widget
+    from newt.plotzoom import plot_widget
     vb = plot_widget().getPlotItem().vb
     before = vb.viewRange()
     vb.zoom_time(2.0)
@@ -622,7 +622,7 @@ def test_wheel_zoom_never_gets_stuck(app, win):
 
 
 def test_trials_and_stimulator_plots_use_the_same_wheel_rules(app, win):
-    from neusci_daq.plotzoom import WheelViewBox
+    from newt.plotzoom import WheelViewBox
     win.resize(1024, 640)
     win.show()
     tp = win.trials_page
@@ -650,7 +650,7 @@ def test_trials_and_stimulator_plots_use_the_same_wheel_rules(app, win):
 def test_zoomed_out_traces_average_without_shimmer(app):
     import numpy as np
     import pyqtgraph as pg
-    from neusci_daq.plotzoom import TraceCurve
+    from newt.plotzoom import TraceCurve
     pw = pg.PlotWidget()
     pw.resize(600, 300)
     pw.show()
@@ -689,8 +689,8 @@ def test_zoomed_out_traces_average_without_shimmer(app):
 
 
 def test_zoomed_out_trace_mode_is_a_remembered_menu_choice(app, win, tmp_path):
-    from neusci_daq.gui import MainWindow
-    from neusci_daq.plotzoom import TraceCurve
+    from newt.gui import MainWindow
+    from newt.plotzoom import TraceCurve
     assert win.act_trace_mode["peak"].isChecked()            # min and max by default: spikes show
     win.act_trace_mode["mean"].trigger()
     assert TraceCurve.mode == "mean" and win.settings.value("trace_mode") == "mean"
@@ -705,7 +705,7 @@ def test_zoomed_out_trace_mode_is_a_remembered_menu_choice(app, win, tmp_path):
 def test_zooming_time_out_doesnt_shrink_the_auto_scaled_voltage_axis(app, win):
     """Averaging shrinks noise when zoomed out; auto-scale must follow the samples,
     or the voltage axis zooms along with time."""
-    from neusci_daq import simulation as sim
+    from newt import simulation as sim
     win.resize(1200, 700)
     win.show()
     win.cfg.sim_network = sim.default_network()
@@ -773,7 +773,7 @@ def _box_drag(vb, a, b, mods=QtCore.Qt.KeyboardModifier.ControlModifier):
 
 
 def test_ctrl_drag_zooms_to_a_box_and_ctrl_click_goes_back(app):
-    from neusci_daq.plotzoom import plot_widget
+    from newt.plotzoom import plot_widget
     pw = plot_widget()
     pw.resize(600, 400)
     pw.show()
@@ -834,7 +834,7 @@ def test_stacked_plots_line_up(app, win):
 
 
 def test_charts_stop_at_the_edges_of_their_data(app):
-    from neusci_daq.plotzoom import TraceCurve, plot_widget
+    from newt.plotzoom import TraceCurve, plot_widget
     pw = plot_widget()
     pw.resize(600, 400)
     pw.show()
@@ -871,7 +871,7 @@ def test_tall_tabs_fit_a_short_laptop_screen(app, tmp_path, tab, scale):
     Built as NEWT starts (font and stylesheet first, then the window): styling a window
     that already exists leaves some sizes as they were, and hid that."""
     from pyqtgraph.Qt import QtCore
-    from neusci_daq.gui import MainWindow
+    from newt.gui import MainWindow
     old_sheet, old_pal, old_font = app.styleSheet(), app.palette(), app.font()
     f = QtGui.QFont(old_font)
     f.setPointSizeF(old_font.pointSizeF() * scale)

@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Quests &amp; Rewards browser (mock-up)</title>
+<style>
+  body { font: 13px -apple-system, "Helvetica Neue", sans-serif; color: #1d2330; background: #ececec; margin: 20px; }
+  button { font: inherit; color: inherit; }
+  .opts { display: flex; gap: 8px; align-items: center; margin: 0 0 6px; color: #555; flex-wrap: wrap; }
+  .b { padding: 5px 10px; border: 1px solid #c3c7cf; border-radius: 6px; background: #fff; cursor: pointer; white-space: nowrap; }
+  .b.on { background: #dfe8ff; border-color: #7d9cf0; }
+  .why { color: #5c6270; margin: 0 0 14px; max-width: 1180px; min-height: 18px; }
+  .stage { display: flex; gap: 22px; align-items: flex-start; }
+  .dim { color: #7b8190; } .muted { color: #5c6270; }
+  .em { font-family: "Apple Color Emoji", "Segoe UI Emoji", sans-serif; }
+
+  /* the toolbar corner and its menu */
+  .corner { width: 290px; flex: none; }
+  .bar { display: flex; align-items: center; justify-content: flex-end; gap: 16px; background: #f4f5f7; border: 1px solid #d3d6dc; border-radius: 10px 10px 0 0; padding: 10px 12px; }
+  .sun { font-size: 30px; line-height: 1; color: #222; }
+  .menu { background: #fafafa; border: 1px solid #c9ccd3; border-top: 0; border-radius: 0 0 8px 8px; box-shadow: 0 8px 22px rgba(0,0,0,.14); padding: 6px 0; font-size: 15px; }
+  .mi { padding: 6px 16px; display: flex; align-items: center; gap: 8px; }
+  .mi.head { color: #7b8190; }
+  .mi.hover { background: #1a5fd0; color: #fff; border-radius: 5px; margin: 0 5px; padding: 6px 11px; cursor: pointer; }
+  .mi.hover .chip { background: #fff; color: #1a5fd0; }
+  .sep { border-top: 1px solid #dcdfe5; margin: 6px 0; }
+  .chip { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 10px; background: #1a5fd0; color: #fff; margin-left: auto; }
+  .rankline { padding: 0 16px 6px; font-size: 12px; color: #5c6270; }
+  .mini { height: 5px; background: #e3e6ea; border-radius: 3px; margin-top: 4px; overflow: hidden; }
+  .mini i { display: block; height: 100%; background: #f5a623; }
+  .note { font-size: 12px; color: #5c6270; margin-top: 12px; line-height: 1.45; }
+
+  /* avatar (card) with an optional frame */
+  .av { position: relative; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; flex: none; }
+  .av .em { line-height: 1; }
+  .ring { position: absolute; inset: -4px; border-radius: 50%; pointer-events: none; }
+
+  /* logos and badges */
+  .lg { position: relative; display: inline-flex; align-items: center; justify-content: center; border-radius: 22%; overflow: hidden; flex: none; box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
+  .lg img { width: 100%; height: 100%; object-fit: contain; }
+  .lg .tr { position: absolute; left: 0; right: 0; bottom: 4%; width: 100%; height: 42%; }
+  .lg.off { filter: grayscale(1) opacity(.35); }
+
+  /* the window */
+  .win { width: 920px; background: #f6f7f9; border: 1px solid #c9ccd3; border-radius: 10px; overflow: hidden; box-shadow: 0 14px 40px rgba(0,0,0,.18); transition: box-shadow .3s; }
+  .win.flash { box-shadow: 0 0 0 4px #7d9cf0, 0 14px 40px rgba(0,0,0,.18); }
+  .title { height: 30px; display: flex; align-items: center; justify-content: center; position: relative; background: #e6e8ed; font-weight: 600; color: #4a5060; }
+  .lights { position: absolute; left: 12px; display: flex; gap: 7px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; } .lights i:nth-child(2) { background: #febc2e; } .lights i:nth-child(3) { background: #28c840; }
+  .who { display: flex; align-items: center; gap: 14px; padding: 14px 20px 12px; background: #fff; border-bottom: 1px solid #e1e4e9; }
+  .who .name { font-size: 16px; font-weight: 700; }
+  .who .ttl { color: #7b8190; font-style: italic; margin-left: 6px; font-weight: 400; }
+  .xpbox { flex: 1; margin-left: 10px; }
+  .xpbar { height: 9px; background: #e9ebef; border-radius: 5px; overflow: hidden; margin: 5px 0 3px; }
+  .xpbar i { display: block; height: 100%; background: linear-gradient(90deg, #f5a623, #f7c55a); }
+  .xpnums { display: flex; justify-content: space-between; font-size: 12px; color: #5c6270; }
+  .wtabs { display: flex; gap: 4px; padding: 0 20px; background: #fff; border-bottom: 1px solid #e1e4e9; }
+  .wtab { padding: 8px 14px; border: 0; background: none; cursor: pointer; color: #5c6270; border-bottom: 2px solid transparent; }
+  .wtab.on { color: #1d2330; font-weight: 600; border-bottom-color: #1a5fd0; }
+  .body { height: 470px; display: flex; }
+  .pane { overflow: auto; }
+
+  /* shared detail pane */
+  .detail { width: 300px; flex: none; background: #fff; border-left: 1px solid #e1e4e9; padding: 16px 18px; overflow: auto; }
+  .kind { font-size: 11px; font-weight: 700; letter-spacing: .06em; color: #7b8190; }
+  .kind.main { color: #b97a0c; } .kind.side { color: #0f766e; }
+  .detail h2 { font-size: 16px; margin: 4px 0 8px; }
+  .steps { list-style: none; padding: 0; margin: 8px 0 12px; }
+  .steps li { padding: 3px 0 3px 22px; position: relative; color: #3b4150; }
+  .steps li::before { content: "○"; position: absolute; left: 2px; color: #a3a9b5; }
+  .steps li.ok { color: #7b8190; } .steps li.ok::before { content: "✓"; color: #1f8a4c; font-weight: 700; }
+  .gain { display: flex; align-items: center; gap: 10px; background: #fbf7ee; border: 1px solid #f0e2c0; border-radius: 8px; padding: 8px 10px; margin: 10px 0 12px; }
+  .gain b { color: #b97a0c; }
+  .go { display: inline-block; padding: 7px 16px; border-radius: 8px; background: #1a5fd0; color: #fff; font-weight: 600; border: 0; cursor: pointer; }
+  .crit { font-size: 12px; color: #5c6270; background: #f4f6f8; border-radius: 6px; padding: 7px 9px; margin: 8px 0 12px; }
+
+  /* A: journal */
+  .log { flex: 1; padding: 10px 0; }
+  .chap { padding: 7px 18px 5px; display: flex; align-items: center; gap: 9px; cursor: pointer; font-weight: 600; }
+  .chap .n { width: 20px; text-align: center; color: #7b8190; font-weight: 400; }
+  .chap .tot { margin-left: auto; font-weight: 400; font-size: 12px; color: #7b8190; }
+  .row { padding: 4px 18px 4px 56px; display: flex; gap: 8px; align-items: center; cursor: pointer; color: #3b4150; }
+  .row:hover, .chap:hover { background: #eef1f6; }
+  .row.sel, .chap.sel { background: #dfe8ff; }
+  .st { width: 14px; text-align: center; flex: none; }
+  .st.ok { color: #1f8a4c; font-weight: 700; } .st.half { color: #f5a623; } .st.no { color: #a3a9b5; }
+  .tag { font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 4px; background: #fbf1dc; color: #b97a0c; }
+  .tag.lab { background: #e2f3f0; color: #0f766e; }
+  .row .xp { margin-left: auto; font-size: 12px; color: #a3a9b5; }
+
+  /* B: trail */
+  .trailwrap { flex: 1; display: flex; flex-direction: column; overflow: auto; }
+  .trail { background: linear-gradient(#f3f6f2, #eef2ea); border-bottom: 1px solid #e1e4e9; }
+  .trail svg { display: block; }
+  .stop { cursor: pointer; }
+  .stop:hover circle.big { stroke: #1a5fd0; }
+  .labdot { cursor: pointer; }
+  .trailfoot { flex: 1; display: flex; }
+  .trailfoot .detail { width: auto; flex: 1; border-left: 0; display: flex; gap: 22px; }
+  .trailfoot .detail > div { flex: 1; }
+
+  /* C: board */
+  .board { flex: 1; padding: 12px 16px; }
+  .brow { display: grid; grid-template-columns: 210px 1fr 74px; gap: 12px; align-items: center; padding: 8px 10px; border-radius: 9px; background: #fff; border: 1px solid #e1e4e9; margin-bottom: 7px; }
+  .brow.now { border-color: #7d9cf0; box-shadow: 0 0 0 2px #dfe8ff; }
+  .lcard { cursor: pointer; }
+  .lcard .t { font-weight: 600; }
+  .lcard .pbar { height: 5px; background: #eceef2; border-radius: 3px; margin-top: 5px; overflow: hidden; }
+  .lcard .pbar i { display: block; height: 100%; background: #f5a623; }
+  .labs { display: flex; gap: 6px; flex-wrap: wrap; }
+  .lab { cursor: pointer; padding: 4px 9px; border-radius: 14px; border: 1px solid #d7dbe2; font-size: 12px; background: #fafbfc; }
+  .lab.ok { background: #e2f3f0; border-color: #a9d8cf; color: #0f5f59; }
+  .lab.sel, .lcard.sel { outline: 2px solid #1a5fd0; outline-offset: 1px; border-radius: 8px; }
+  .lab.sel { border-radius: 14px; }
+  .bdg { text-align: center; font-size: 10px; color: #7b8190; }
+
+  /* D: rewards */
+  .prev { width: 230px; flex: none; background: #fff; border-right: 1px solid #e1e4e9; padding: 18px; text-align: center; }
+  .prev .name { font-weight: 700; font-size: 16px; margin-top: 12px; }
+  .prev .ttl { color: #7b8190; font-style: italic; }
+  .minibar { margin: 18px auto 0; display: flex; justify-content: flex-end; align-items: center; gap: 12px; background: #f4f5f7; border: 1px solid #d3d6dc; border-radius: 8px; padding: 7px 10px; width: fit-content; }
+  .rw { flex: 1; padding: 14px 18px; }
+  .track { position: relative; height: 58px; margin: 0 14px 12px; }
+  .track .line { position: absolute; left: 0; right: 0; top: 13px; height: 6px; background: #e3e6ea; border-radius: 3px; }
+  .track .fill { position: absolute; left: 0; top: 13px; height: 6px; background: #f5a623; border-radius: 3px; }
+  .track .tk { position: absolute; top: 4px; transform: translateX(-50%); text-align: center; font-size: 11px; color: #7b8190; white-space: nowrap; }
+  .track .tk i { display: block; width: 22px; height: 22px; margin: 0 auto 3px; border-radius: 50%; background: #fff; border: 2px solid #d3d6dc; font-style: normal; line-height: 22px; font-size: 12px; }
+  .track .tk.got i { border-color: #f5a623; background: #fff7e6; }
+  .track .tk.got { color: #1d2330; font-weight: 600; }
+  .cats { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .tile { background: #fff; border: 1px solid #e1e4e9; border-radius: 10px; padding: 12px 8px 10px; text-align: center; position: relative; min-height: 118px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .tile.owned { cursor: pointer; } .tile.owned:hover { border-color: #7d9cf0; }
+  .tile.on { border-color: #1a5fd0; box-shadow: 0 0 0 2px #dfe8ff; }
+  .tile .nm { font-weight: 600; font-size: 12px; }
+  .tile .how { font-size: 11px; color: #7b8190; line-height: 1.3; }
+  .tile.locked .icon { filter: grayscale(1) opacity(.35); }
+  .tile .new { position: absolute; top: 6px; right: 6px; font-size: 10px; font-weight: 700; background: #1a5fd0; color: #fff; border-radius: 8px; padding: 1px 6px; }
+  .swatch { display: flex; gap: 3px; } .swatch i { width: 14px; height: 30px; border-radius: 3px; }
+  .titletile { font-style: italic; font-size: 14px; color: #3b4150; height: 44px; display: flex; align-items: center; }
+  .fact { font-size: 12px; color: #5c6270; margin-top: 10px; min-height: 32px; }
+</style></head><body>
+
+<div class="opts"><b>Quests tab layout:</b>
+  <button class="b" data-lay="A">A · Quest journal</button>
+  <button class="b" data-lay="B">B · Course trail</button>
+  <button class="b" data-lay="C">C · Chapter board</button>
+  <span class="dim">&nbsp; The Rewards tab is the same for all three. Click quests, lab experiments and rewards; owned rewards can be put on.</span>
+</div>
+<div class="why" id="why"></div>
+
+<div class="stage">
+  <div class="corner">
+    <div class="bar"><span class="sun">☀︎</span><span id="barAv"></span><span id="barLogo"></span></div>
+    <div class="menu">
+      <div class="mi head">Signed in as Kyobi</div>
+      <div class="rankline"><span style="font-size:15px;color:#1d2330"><b id="mRank"></b></span> · <span id="mXp"></span> XP<div class="mini"><i id="mBar"></i></div><span id="mNext" style="font-size:11px"></span></div>
+      <div class="sep"></div>
+      <div class="mi hover" onclick="flash()">Quests &amp; Rewards…<span class="chip">1 new</span></div>
+      <div class="mi">Edit My Card…</div>
+      <div class="mi">Switch User…</div>
+      <div class="sep"></div>
+      <div class="mi">Log Out</div>
+    </div>
+    <div class="note">New in the menu: your rank, points and what is left to the next rank under your name, and <b>Quests &amp; Rewards…</b> with a count of rewards you have not looked at yet. The logo top right is whichever badge you put on.<br><br>
+      The same window opens from a lesson (a “Chapter 2 · 4/7” pill in the lesson’s top bar, opening at that chapter) and from the Start tab’s rank line.</div>
+  </div>
+
+  <div class="win" id="win">
+    <div class="title"><span class="lights"><i></i><i></i><i></i></span>Quests &amp; Rewards</div>
+    <div class="who">
+      <span id="whoAv"></span>
+      <div><div class="name">Kyobi <span class="ttl" id="whoTtl"></span></div><div class="dim" id="whoRank"></div></div>
+      <div class="xpbox"><div class="xpnums"><span id="xpNow"></span><span id="xpNext"></span></div><div class="xpbar"><i id="xpFill"></i></div>
+        <div class="xpnums"><span>Lessons are main quests · lab experiments are side quests · guides are side reading</span><span>Your course: 6 of 21 lessons</span></div></div>
+    </div>
+    <div class="wtabs"><button class="wtab" data-tab="q">Quests</button><button class="wtab" data-tab="r">Rewards</button></div>
+    <div class="body" id="body"></div>
+  </div>
+</div>
+
+<script>
+const TRACE = `<svg class="tr" viewBox="0 0 40 16" preserveAspectRatio="none"><polyline points="1,12 13,12 16,12 18.5,1.5 21,15 23.5,12 39,12" fill="none" stroke="#7c3aed" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
+const LOGOS = {
+  classic: { name: "Classic newt", img: 1, bg: "#fff", filter: "none", how: "Yours from the start", fact: "The newt you started with." },
+  night:   { name: "Night newt", img: 1, bg: "#151a24", filter: "invert(1) hue-rotate(180deg)", ch: 1, fact: "Chapter 1’s badge. Looks best with the dark theme." },
+  lobster: { name: "Lobster axon", emoji: "🦞", bg: "#fff0ea", ch: 2, fact: "Hodgkin and Rushton measured the cable constants of lobster nerve fibres (1946)." },
+  squid:   { name: "Squid giant axon", emoji: "🦑", bg: "#f2edff", ch: 3, fact: "Hodgkin and Huxley’s axon: up to about half a millimetre across." },
+  worm:    { name: "Earthworm", emoji: "🪱", bg: "#fdeff4", ch: 4, fact: "Its giant fibres give a compound action potential you can record from outside the worm." },
+  fly:     { name: "Fly bristle", emoji: "🪰", bg: "#edf6ed", ch: 5, fact: "One bristle, one mechanosensory neuron at its base." },
+  frog:    { name: "Frog NMJ", emoji: "🐸", bg: "#e9f7e9", ch: 6, fact: "Fatt and Katz found quantal release at the frog neuromuscular junction (1952)." },
+  owl:     { name: "Barn owl", emoji: "🦉", bg: "#f6f0e6", guides: 1, fact: "For reading every guide. Barn owls place a sound by timing differences of millionths of a second." },
+  gold:    { name: "Golden newt", img: 1, bg: "linear-gradient(135deg,#fff4c9,#f0c24a)", filter: "sepia(1) saturate(2.4) hue-rotate(-8deg)", rank: 4, fact: "For reaching Electrophysiologist." },
+};
+const RANKS = [["Apprentice", 0, "🌱"], ["Builder", 300, "🔧"], ["Experimenter", 800, "🧪"], ["Investigator", 1500, "🔬"], ["Electrophysiologist", 2400, "⚡"]];
+const FRAMES = {
+  none:   { name: "No frame", css: "none", rank: 0 },
+  bronze: { name: "Bronze ring", css: "0 0 0 3px #b0793c", rank: 1 },
+  silver: { name: "Silver ring", css: "0 0 0 3px #a9b1bd, 0 0 0 5px #e7eaee", rank: 2 },
+  gold:   { name: "Gold ring", css: "0 0 0 3px #e0b030, 0 0 10px 3px rgba(240,194,74,.6)", rank: 3 },
+  spike:  { name: "Spike ring", css: "0 0 0 2px #7c3aed, 0 0 0 5px #efe8ff, 0 0 0 6px #7c3aed", rank: 4 },
+};
+// Chapters: a lesson (the main quest) and its lab's experiments (side quests). Lab names are placeholders.
+const CH = [
+  { n: "P", title: "Getting started", logo: "classic", in: "Newt", lesson: { name: "Getting started quests", xp: 450, got: 3, of: 3,
+      steps: ["Your first circuit (100)", "Sweep and I–V (150)", "Find R and C (200)"] }, labs: [] },
+  { n: 1, title: "Passive Properties: Time", logo: "night", lab: "Lab 1", lesson: { xp: 100, got: 6, of: 6 },
+    labs: [["Sine waves through the cell", 1, "Send sines of a few frequencies through the model cell and record each.", "A recording for each frequency in your .newt file."],
+           ["τ from a pulse", 1, "Step a pulse into the cell and measure the time constant over repeats.", "τ with its standard error in the DataPad."],
+           ["Where the sine fades", 0, "Sweep the frequency and find where the amplitude falls to 71% of its slow value.", "That frequency, with its error, and τ worked out from it."]] },
+  { n: 2, title: "Passive Properties: Space", logo: "lobster", lab: "Lab 2", now: 1, lesson: { xp: 100, got: 4, of: 7 },
+    labs: [["Pulses at two distances", 1, "Inject a pulse and record it at two distances along the cable.", "Two recordings, with the peak at each measured with its error."],
+           ["Find λ", 0, "Record at three or more distances and fit an exponential to the peaks.", "λ from a fit, with its standard error."],
+           ["A thicker cable", 0, "Swap in the thicker cable. Did λ change?", "A significance test comparing λ for the two cables."]] },
+  { n: 3, title: "The Action Potential Travels", logo: "squid", lab: "Lab 3", lesson: { xp: 100, got: 0, of: 8 },
+    labs: [["Threshold", 0], ["The refractory period", 0], ["Conduction velocity", 0]] },
+  { n: 4, title: "Extracellular Recording", logo: "worm", lab: "Lab 4", lesson: { xp: 100, got: 0, of: 6 },
+    labs: [["The earthworm CAP", 0], ["Two electrodes, one delay", 0], ["More stimulus, more fibres", 0]] },
+  { n: 5, title: "Sensory Receptors", logo: "fly", lab: "Lab 5", lesson: { xp: 100, got: 0, of: 7 },
+    labs: [["Spikes against force", 0], ["Adaptation", 0], ["Fast and slow pushes", 0]] },
+  { n: 6, title: "The Chemical Synapse", logo: "frog", lab: "Lab 6", lesson: { xp: 100, got: 0, of: 9 },
+    labs: [["Quantal steps", 0], ["Paired pulses", 0], ["Calcium matters", 0]] },
+];
+const LESSON_STEPS = ["Read the opening", "Run the simulation", "Measure it on the simulation", "Checkpoint questions", "How to read the charts", "Flashcards", "Closing question", "Quiz", "Wrap-up"];
+const LAB_XP = 50, GUIDE_XP = 10;
+// The help pages (the Start tab's guides) are side reading: a guide counts once read to its end.
+const SHELVES = [
+  { name: "Using Newt", title: "Power user", pages: [["Recording", 1], ["DataPad recipes", 1], ["Plots and figures", 1]] },
+  { name: "Recording well", title: "Clean signal", pages: [["Choosing a sampling rate", 1], ["Signal size and the USB-6003", 0], ["Low-pass and high-pass filters", 0], ["A-M Systems 1600 and 1700", 0]] },
+  { name: "Statistics", title: "Error-bar keeper", pages: [["Comparing groups", 1], ["Trends and relationships", 0], ["Parametric or non-parametric?", 0]] },
+];
+const GUIDES = SHELVES.flatMap((sh, s) => sh.pages.map(([name, read]) => ({ s, name, read })));
+const shelfDone = s => SHELVES[s].pages.every(p => p[1]);
+const xpOf = c => (c.lesson.got === c.lesson.of ? c.lesson.xp : 0) + c.labs.filter(l => l[1]).length * LAB_XP;
+const XP = CH.reduce((a, c) => a + xpOf(c), 0) + GUIDES.filter(g => g.read).length * GUIDE_XP;
+const RK = RANKS.reduce((k, r, i) => XP >= r[1] ? i : k, 0);
+const lessonDone = c => c.lesson.got === c.lesson.of;
+const fullClear = c => lessonDone(c) && c.labs.every(l => l[1]);
+
+// rewards in the Rewards tab
+const REWARDS = [
+  ...Object.entries(LOGOS).map(([id, L]) => ({ cat: "Badges & logos", id, kind: "logo", name: L.name, fact: L.fact,
+      own: L.guides ? GUIDES.every(g => g.read) : L.ch ? lessonDone(CH[L.ch]) : L.rank ? RK >= L.rank : true,
+      how: L.guides ? "Read every guide" : L.ch ? `Finish chapter ${L.ch}’s lesson` : L.rank ? `Reach ${RANKS[L.rank][0]}` : L.how, isNew: id === "night" })),
+  ...Object.entries(FRAMES).map(([id, F]) => ({ cat: "Card frames", id, kind: "frame", name: F.name, own: RK >= F.rank, how: `Reach ${RANKS[F.rank][0]}`,
+      fact: "A ring around your card, wherever it shows." })),
+  ...[["Apprentice", 0], ["Builder", 1], ["Ohm’s apprentice", "Finish Getting started", () => lessonDone(CH[0])], ["Time-constant tamer", "Every chapter 1 experiment", () => fullClear(CH[1])],
+      ["Cable layer", "Every chapter 2 experiment", () => fullClear(CH[2])],
+      ...SHELVES.map((sh, s) => [sh.title, `Read the ${sh.name} guides`, () => shelfDone(s)]), ["Experimenter", 2], ["Investigator", 3], ["Electrophysiologist", 4]]
+    .map(([t, r, f]) => ({ cat: "Titles", id: t, kind: "title", name: t, own: f ? f() : RK >= r, how: f ? r : `Reach ${RANKS[r][0]}`, fact: "Shown beside your name in the menu and on your card." })),
+  { cat: "Lab looks", id: "traces", kind: "swatch", name: "Trace colours", own: RK >= 1, how: "Reach Builder", cols: ["#1a5fd0", "#c2410c", "#0f766e", "#7c3aed"], fact: "Colour themes for traces and charts, picked on the Record page." },
+  { cat: "Lab looks", id: "board", kind: "swatch", name: "Board colours", own: RK >= 3, how: "Reach Investigator", cols: ["#2f6b3a", "#e9dfc9", "#b91c1c", "#334155"], fact: "Colour themes for the breadboard." },
+  { cat: "Lab looks", id: "dance", kind: "emoji", em: "💃", name: "Choose who dances", own: RK >= 4, how: "Reach Electrophysiologist", fact: "Pick which parts dance when a quest is done." },
+  { cat: "Lab looks", id: "sheet", kind: "emoji", em: "📜", name: "Badge sheet", own: RK >= 4, how: "Reach Electrophysiologist", fact: "A page listing your quests and badges, to save or print." },
+  ...[["Mystery part I", 2, "A sealed resistor. Find its resistance, with its error."], ["Mystery part II", 3, "A sealed resistor and capacitor. Find both."],
+      ["Mystery part III", 4, "A sealed small circuit. Work out what is joined to what, and the values."]]
+    .map(([t, r, f]) => ({ cat: "Mystery parts", id: t, kind: "emoji", em: "📦", name: t, own: RK >= r, how: `Reach ${RANKS[r][0]}`, fact: f + " It appears in the breadboard’s parts." })),
+];
+const CATS = ["Badges & logos", "Card frames", "Titles", "Lab looks", "Mystery parts"];
+
+let lay = "A", tab = "q", cat = CATS[0], sel = { c: 2, l: -1 }, wear = { logo: "classic", frame: "bronze", title: "Ohm’s apprentice" }, picked = "night";
+
+const logo = (id, px, off) => { const L = LOGOS[id];
+  return `<span class="lg ${off ? "off" : ""}" style="width:${px}px;height:${px}px;background:${L.bg}">` + (L.img
+    ? `<img src="src/newt/icons/logo.png" style="filter:${L.filter}" onerror="this.outerHTML='<span class=em style=font-size:${px * .6}px>🦎</span>'">`
+    : `<span class="em" style="font-size:${px * .52}px;margin-top:-${px * .18}px">${L.emoji}</span>${TRACE}`) + `</span>`; };
+const avatar = (px, frame) => `<span class="av" style="width:${px}px;height:${px}px;background:#c2410c"><span class="em" style="font-size:${px * .55}px">🐌</span><span class="ring" style="box-shadow:${FRAMES[frame].css}"></span></span>`;
+
+function chrome() {
+  const nx = RANKS[RK + 1], at = RANKS[RK][1];
+  document.getElementById("barAv").innerHTML = avatar(48, wear.frame);
+  document.getElementById("barLogo").innerHTML = logo(wear.logo, 48);
+  document.getElementById("whoAv").innerHTML = avatar(52, wear.frame);
+  document.getElementById("whoTtl").textContent = "“" + wear.title + "”";
+  document.getElementById("whoRank").textContent = `${RANKS[RK][2]} ${RANKS[RK][0]}`;
+  document.getElementById("mRank").textContent = `${RANKS[RK][2]} ${RANKS[RK][0]}`;
+  document.getElementById("mNext").textContent = `${nx[1] - XP} XP to ${nx[0]}`;
+  document.getElementById("mXp").textContent = XP;
+  const f = (XP - at) / (nx[1] - at) * 100;
+  document.getElementById("mBar").style.width = document.getElementById("xpFill").style.width = f + "%";
+  document.getElementById("xpNow").innerHTML = `<b>${XP} XP</b>`;
+  document.getElementById("xpNext").textContent = `${nx[1] - XP} to ${nx[0]} ${nx[2]}`;
+}
+
+function stateIcon(ok, half) { return ok ? `<span class="st ok">✓</span>` : half ? `<span class="st half">◐</span>` : `<span class="st no">○</span>`; }
+
+function detail() {
+  if (sel.c === "g") { const g = GUIDES[sel.l], sh = SHELVES[g.s], n = sh.pages.filter(p => p[1]).length;
+    return `<div class="kind side" style="color:#7c3aed">SIDE READING · GUIDE</div><h2>${g.name}</h2>
+      <div class="muted">From the ${sh.name} guides (${n} of ${sh.pages.length} read).</div>
+      <div class="crit"><b>Counts as read when</b> you reach the end of the page. Once only.</div>
+      <div class="gain"><span class="em" style="font-size:26px">${g.read ? "✅" : "📖"}</span><div><b>+${GUIDE_XP} XP</b><br>All ${sh.pages.length}: the title “${sh.title}”<br><span class="dim">Every guide: the Barn owl badge</span></div></div>
+      <button class="go">${g.read ? "Read again" : "Open guide"}</button>`; }
+  const c = CH[sel.c];
+  if (sel.l < 0) {
+    const L = c.lesson, steps = L.steps || LESSON_STEPS.slice(0, L.of);
+    return `<div class="kind main">MAIN QUEST · ${c.in ? "IN NEWT" : "LESSON"}</div><h2>${c.lesson.name || c.title}</h2>
+      <div class="muted">${c.in ? "Three quests that teach the app on one RC circuit." : `Chapter ${c.n}. ${L.got} of ${L.of} parts done.`}</div>
+      <ul class="steps">${steps.map((s, i) => `<li class="${i < L.got ? "ok" : ""}">${s}</li>`).join("")}</ul>
+      <div class="gain">${logo(c.logo, 38, !lessonDone(c))}<div><b>+${L.xp} XP</b><br>Badge: ${LOGOS[c.logo].name}${c.labs.length ? `<br><span class="dim">Gold edge when all ${c.labs.length} experiments are done too</span>` : ""}</div></div>
+      <button class="go">${c.in ? "Open the quest log" : L.got ? "Continue lesson" : "Open lesson"}</button>`;
+  }
+  const [name, ok, tryit, crit] = c.labs[sel.l];
+  return `<div class="kind side">SIDE QUEST · ${c.lab.toUpperCase()} EXPERIMENT</div><h2>${name}</h2>
+    <div class="muted">${tryit || "As in your lab handout."}</div>
+    <div class="crit"><b>Counts as done when</b> your file has: ${crit || "the recording and the measure, with its error."}</div>
+    <div class="gain"><span class="em" style="font-size:26px">${ok ? "✅" : "🧪"}</span><div><b>+${LAB_XP} XP</b><br>${ok ? "Done" : `Towards ${LOGOS[c.logo].name}’s gold edge`}</div></div>
+    <button class="go">${ok ? "Open my recording" : "Set up in Newt"}</button>`;
+}
+const pick = (c, l) => { sel = { c, l }; draw(); };
+
+const LAYS = {
+  A: { why: "A · Quest journal: the RPG quest log. Chapters fold open to their lesson and lab experiments; the detail on the right says what counts and what it earns. Plainest to build in Qt (a tree and a panel) and grows to any number of lessons.",
+    html: () => `<div class="pane log">` + CH.map((c, i) => {
+      const lab = c.labs.filter(l => l[1]).length, open = i <= 3;
+      return `<div class="chap ${sel.c === i && sel.l < 0 && !c.labs.length ? "sel" : ""}" onclick="pick(${i},-1)"><span class="n">${c.n}</span>${logo(c.logo, 22, !lessonDone(c))} ${c.title}${c.now ? ` <span class="tag">NOW</span>` : ""}
+        <span class="tot">${xpOf(c)} XP${fullClear(c) ? " · ★" : ""}</span></div>` + (open ? (c.labs.length ? `<div class="row ${sel.c === i && sel.l < 0 ? "sel" : ""}" onclick="pick(${i},-1)">${stateIcon(lessonDone(c), c.lesson.got)}<span class="tag">LESSON</span> ${c.lesson.got}/${c.lesson.of} parts<span class="xp">${c.lesson.xp}</span></div>` : "")
+        + c.labs.map((l, j) => `<div class="row ${sel.c === i && sel.l === j ? "sel" : ""}" onclick="pick(${i},${j})">${stateIcon(l[1])}<span class="tag lab">${c.lab.toUpperCase()}</span> ${l[0]}<span class="xp">${LAB_XP}</span></div>`).join("") : "");
+    }).join("") + `<div class="chap dim" style="cursor:default"><span class="n">⋯</span> 15 more lessons in your course</div>`
+    + `<div class="chap" style="margin-top:8px;cursor:default"><span class="n">📖</span>Guides <span class="tot">${GUIDES.filter(g => g.read).length * GUIDE_XP} XP</span></div>`
+    + GUIDES.map((g, k) => `<div class="row ${sel.c === "g" && sel.l === k ? "sel" : ""}" onclick="pick('g',${k})">${stateIcon(g.read)}<span class="tag" style="background:#efe8ff;color:#7c3aed">${SHELVES[g.s].name.toUpperCase()}</span> ${g.name}<span class="xp">${GUIDE_XP}</span></div>`).join("")
+    + `</div><div class="detail">${detail()}</div>` },
+
+  B: { why: "B · Course trail: the course as a path. Each stop is a lesson with its badge; its lab’s experiments hang off it as small stops; rank flags sit where in-order play would reach them. Most game-like; a custom-drawn view in Qt.",
+    html: () => {
+      const W = 920, xs = CH.map((_, i) => 62 + i * 118), ys = CH.map((_, i) => i % 2 ? 176 : 150);
+      let d = `M 10 ${ys[0]}`; xs.forEach((x, i) => d += ` S ${x - 40} ${ys[i]} ${x} ${ys[i]}`); d += ` S ${W - 40} 182 ${W} 182`;
+      const flags = [[0, 1], [2, 2], [5, 3]].map(([i, r]) => { const got = RK >= r, x = xs[i] + 44;
+        return `<g><line x1="${x}" y1="${ys[i] + 12}" x2="${x}" y2="${ys[i] + 58}" stroke="#8a6a2a" stroke-width="2"/><path d="M ${x} ${ys[i] + 14} l 22 7 l -22 7 z" fill="${got ? "#f5a623" : "#fff"}" stroke="#f5a623"/>
+          <text x="${x + 5}" y="${ys[i] + 74}" font-size="11" fill="${got ? "#1d2330" : "#7b8190"}" font-weight="${got ? 600 : 400}">${RANKS[r][2]} ${RANKS[r][0]}</text></g>`; }).join("");
+      const stops = CH.map((c, i) => { const x = xs[i], y = ys[i], done = lessonDone(c), gold = fullClear(c);
+        const labs = c.labs.map((l, j) => { const lx = x - 30 + j * 30, ly = y - 62 - (j === 1 ? 12 : 0);
+          return `<g class="labdot" onclick="pick(${i},${j})"><line x1="${x}" y1="${y - 26}" x2="${lx}" y2="${ly + 9}" stroke="#a9d8cf" stroke-width="2" stroke-dasharray="3 3"/>
+            <circle cx="${lx}" cy="${ly}" r="9" fill="${l[1] ? "#0f766e" : "#fff"}" stroke="${sel.c === i && sel.l === j ? "#1a5fd0" : "#0f766e"}" stroke-width="${sel.c === i && sel.l === j ? 3 : 1.5}"/>
+            ${l[1] ? `<text x="${lx}" y="${ly + 4}" text-anchor="middle" font-size="11" fill="#fff">✓</text>` : ""}</g>`; }).join("");
+        return `${labs}<g class="stop" onclick="pick(${i},-1)"><circle class="big" cx="${x}" cy="${y}" r="27" fill="#fff" stroke="${gold ? "#e0b030" : done ? "#a9b1bd" : "#d3d6dc"}" stroke-width="${sel.c === i && sel.l < 0 ? 4 : 3}"/>
+          <foreignObject x="${x - 18}" y="${y - 18}" width="36" height="36">${logo(c.logo, 36, !done)}</foreignObject>
+          <text x="${x}" y="${y + 44}" text-anchor="middle" font-size="11" fill="#3b4150">${c.n === "P" ? "Start" : "Ch. " + c.n}</text>
+          ${c.now ? `<foreignObject x="${x + 14}" y="${y - 40}" width="30" height="30">${avatar(26, wear.frame)}</foreignObject>` : ""}</g>`; }).join("");
+      return `<div class="trailwrap"><div class="trail"><svg width="${W}" height="262">
+        <path d="${d}" fill="none" stroke="#d8cfb8" stroke-width="12" stroke-linecap="round"/><path d="${d}" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="6 8"/>
+        ${flags}${stops}<defs><linearGradient id="fog"><stop offset="0" stop-color="#eef2ea" stop-opacity="0"/><stop offset=".5" stop-color="#e9ece6"/></linearGradient></defs>
+        <rect x="${W - 110}" y="0" width="110" height="262" fill="url(#fog)"/><text x="${W - 12}" y="150" text-anchor="end" font-size="12" fill="#7b8190">15 more lessons ›</text>
+        <text x="${W - 12}" y="168" text-anchor="end" font-size="12" fill="#7b8190">⚡ Electrophysiologist</text></svg></div>
+        <div style="padding:8px 16px;border-bottom:1px solid #e1e4e9;display:flex;gap:6px;align-items:center;flex-wrap:wrap;background:#faf8ff">
+          <span style="font-weight:600;margin-right:4px">📖 Guides</span>${GUIDES.map((g, k) => `<span class="lab ${g.read ? "ok" : ""} ${sel.c === "g" && sel.l === k ? "sel" : ""}" style="${g.read ? "background:#efe8ff;border-color:#cdbcf5;color:#5b21b6" : ""}" onclick="pick('g',${k})">${g.read ? "✓ " : ""}${g.name}</span>`).join("")}</div>
+        <div class="trailfoot"><div class="detail"><div>${detail()}</div></div></div></div>`;
+    } },
+
+  C: { why: "C · Chapter board: one row per chapter, lesson on the left, its experiments as chips, its badge on the right (grey, silver when the lesson is done, gold when every experiment is too). The most at-a-glance; easy in Qt.",
+    html: () => `<div class="pane board">` + CH.map((c, i) => { const L = c.lesson, done = lessonDone(c), gold = fullClear(c);
+      return `<div class="brow ${c.now ? "now" : ""}"><div class="lcard ${sel.c === i && sel.l < 0 ? "sel" : ""}" onclick="pick(${i},-1)"><div class="t">${c.n === "P" ? "" : c.n + " · "}${c.title}</div>
+          <div class="dim" style="font-size:12px">${c.in ? "Quests in Newt" : "Lesson"} · ${L.got}/${L.of}</div><div class="pbar"><i style="width:${L.got / L.of * 100}%"></i></div></div>
+        <div class="labs">${c.labs.map((l, j) => `<span class="lab ${l[1] ? "ok" : ""} ${sel.c === i && sel.l === j ? "sel" : ""}" onclick="pick(${i},${j})">${l[1] ? "✓ " : ""}${l[0]}</span>`).join("") || `<span class="dim" style="font-size:12px">No lab: practice on the simulated board</span>`}</div>
+        <div class="bdg"><span style="display:inline-block;border-radius:24%;box-shadow:0 0 0 3px ${gold ? "#e0b030" : done ? "#a9b1bd" : "transparent"}">${logo(c.logo, 40, !done)}</span><br>${xpOf(c)} XP</div></div>`; }).join("")
+      + `<div class="dim" style="padding:0 10px 7px">⋯ 15 more lessons in your course</div>`
+      + `<div class="brow" style="background:#faf8ff"><div><div class="t" style="font-weight:600">📖 Guides</div><div class="dim" style="font-size:12px">Side reading · ${GUIDES.filter(g => g.read).length}/${GUIDES.length}</div></div>
+        <div class="labs">${GUIDES.map((g, k) => `<span class="lab ${sel.c === "g" && sel.l === k ? "sel" : ""}" style="${g.read ? "background:#efe8ff;border-color:#cdbcf5;color:#5b21b6" : ""}" onclick="pick('g',${k})">${g.read ? "✓ " : ""}${g.name}</span>`).join("")}</div>
+        <div class="bdg">${logo("owl", 40, !GUIDES.every(g => g.read))}<br>${GUIDES.filter(g => g.read).length * GUIDE_XP} XP</div></div>`
+      + `</div><div class="detail">${detail()}</div>` },
+};
+
+function rewards() {
+  const nx = RANKS[RK + 1], f = r => RANKS[r][1] / RANKS[4][1] * 100;
+  const track = RANKS.map((r, i) => `<span class="tk ${RK >= i ? "got" : ""}" style="left:${f(i)}%"><i>${r[2]}</i>${r[0]}<br><span class="dim" style="font-weight:400">${r[1]}</span></span>`).join("");
+  const R = REWARDS.find(r => r.id === picked);
+  const tiles = REWARDS.filter(r => r.cat === cat).map(r => {
+    const on = (r.kind === "logo" && wear.logo === r.id) || (r.kind === "frame" && wear.frame === r.id) || (r.kind === "title" && wear.title === r.id);
+    const icon = r.kind === "logo" ? logo(r.id, 46) : r.kind === "frame" ? avatar(40, r.id) : r.kind === "title" ? `<span class="titletile">“${r.name}”</span>`
+      : r.kind === "swatch" ? `<span class="swatch">${r.cols.map(c => `<i style="background:${c}"></i>`).join("")}</span>` : `<span class="em" style="font-size:34px">${r.em}</span>`;
+    return `<div class="tile ${r.own ? "owned" : "locked"} ${on ? "on" : ""}" onclick="wearIt('${r.kind}','${r.id}')">${r.isNew ? `<span class="new">NEW</span>` : ""}
+      <span class="icon">${icon}</span>${r.kind === "title" ? "" : `<span class="nm">${r.name}</span>`}
+      <span class="how">${on ? "<b style='color:#1a5fd0'>Wearing</b>" : r.own ? (["logo", "frame", "title"].includes(r.kind) ? "Click to put on" : "Yours") : "🔒 " + r.how}</span></div>`; }).join("");
+  return `<div class="prev">${avatar(84, wear.frame)}<div class="name">Kyobi</div><div class="ttl">“${wear.title}”</div><div class="dim">${RANKS[RK][2]} ${RANKS[RK][0]}</div>
+      <div class="minibar"><span style="font-size:20px">☀︎</span>${avatar(32, wear.frame)}${logo(wear.logo, 32)}</div><div class="dim" style="font-size:11px;margin-top:5px">your toolbar</div>
+      <div class="fact">${R ? `<b>${R.name}.</b> ${R.fact}` : ""}</div></div>
+    <div class="pane rw"><div class="track"><div class="line"></div><div class="fill" style="width:${XP / RANKS[4][1] * 100}%"></div>${track}</div>
+      <div class="cats">${CATS.map(c => `<button class="b ${c === cat ? "on" : ""}" onclick="cat='${c}';draw()">${c}</button>`).join("")}</div>
+      <div class="grid">${tiles}</div>
+      <div class="dim" style="margin-top:12px;font-size:12px">Badges come from chapters; frames, lab looks and mystery parts come from rank, so points from any mix of lessons and experiments count. Nothing here locks a tool a lab needs.</div></div>`;
+}
+function wearIt(kind, id) {
+  picked = id; const r = REWARDS.find(x => x.id === id);
+  if (r.own && ["logo", "frame", "title"].includes(kind)) wear[kind] = id;
+  if (r.isNew) r.isNew = false;
+  draw();
+}
+
+function draw() {
+  document.querySelectorAll("[data-lay]").forEach(b => b.classList.toggle("on", b.dataset.lay === lay));
+  document.querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
+  document.getElementById("why").textContent = tab === "q" ? LAYS[lay].why : "Rewards: your card and toolbar on the left show what you have on; the rank track runs along the top; tiles are owned (click to put on) or locked with how to get them.";
+  document.getElementById("body").innerHTML = tab === "q" ? LAYS[lay].html() : rewards();
+  chrome();
+}
+function flash() { const w = document.getElementById("win"); w.classList.add("flash"); setTimeout(() => w.classList.remove("flash"), 600); }
+document.querySelectorAll("[data-lay]").forEach(b => b.onclick = () => { lay = b.dataset.lay; tab = "q"; draw(); });
+document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { tab = b.dataset.tab; draw(); });
+draw();
+</script>
+</body></html>

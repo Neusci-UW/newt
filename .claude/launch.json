@@ -11,7 +11,7 @@
         "--bind",
         "127.0.0.1",
         "--directory",
-        "src/neusci_daq"
+        "src/newt"
       ],
       "url": "http://localhost:18473",
       "port": 18473
@@ -26,7 +26,7 @@
         "--bind",
         "127.0.0.1",
         "--directory",
-        "src/neusci_daq/lessons"
+        "src/newt/lessons"
       ],
       "url": "http://localhost:18491",
       "port": 18491
@@ -51,7 +51,7 @@
         "--bind",
         "127.0.0.1",
         "--directory",
-        "src/neusci_daq/lessons"
+        "src/newt/lessons"
       ],
       "url": "http://localhost:18493",
       "port": 18493
@@ -71,7 +71,7 @@
       "runtimeExecutable": "sh",
       "runtimeArgs": [
         "-c",
-        "PYTHONPATH=src exec .venv/bin/python -m neusci_daq.web --serve --port 18560 --key dev --data /private/tmp/claude-501/-Users-kyobi--claude-spares-spare-xQJ7I5/2acaec2b-9812-4439-a0f0-5788969995c6/scratchpad/data"
+        "PYTHONPATH=src exec .venv/bin/python -m newt.web --serve --port 18560 --key dev --data /private/tmp/claude-501/-Users-kyobi--claude-spares-spare-xQJ7I5/2acaec2b-9812-4439-a0f0-5788969995c6/scratchpad/data"
       ],
       "url": "http://127.0.0.1:18560",
       "port": 18560
@@ -81,7 +81,7 @@
       "runtimeExecutable": "sh",
       "runtimeArgs": [
         "-c",
-        "PYTHONPATH=src exec .venv/bin/python -m neusci_daq.web --serve --backend simulated --port 18580 --key dev --data /private/tmp/claude-501/-Users-kyobi--claude-spares-spare-GYTtFo/0b30b303-aa94-4a33-8d79-9850151e56fc/scratchpad/webdata"
+        "PYTHONPATH=src exec .venv/bin/python -m newt.web --serve --backend simulated --port 18580 --key dev --data /private/tmp/claude-501/-Users-kyobi--claude-spares-spare-GYTtFo/0b30b303-aa94-4a33-8d79-9850151e56fc/scratchpad/webdata"
       ],
       "url": "http://127.0.0.1:18580",
       "port": 18580

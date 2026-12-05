@@ -6,8 +6,8 @@ import zipfile
 import numpy as np
 import pytest
 
-from neusci_daq import argusfile, session
-from neusci_daq.argusfile import ArgusError
+from newt import argusfile, session
+from newt.argusfile import ArgusError
 
 from test_channels import app, make_cfg, pump, win  # noqa: F401  (fixtures)
 
@@ -73,8 +73,8 @@ def test_bad_files_say_so(tmp_path):
 
 
 def test_save_reopens_argus_as_it_was(app, win, tmp_path):
-    from neusci_daq.gui import MainWindow
-    from neusci_daq.stim import Stimulus
+    from newt.gui import MainWindow
+    from newt.stim import Stimulus
     from test_analysis import stim_session
     stim_session(app, win)
     win.show()
@@ -88,7 +88,7 @@ def test_save_reopens_argus_as_it_was(app, win, tmp_path):
     place = ap.chart("Response").dock.place.topLeft()
     ap.canvas.here()[-1]._renamed()
     win.set_stimulus(Stimulus(shape="sine", amplitude_v=0.5, freq_hz=7, duration_ms=300))
-    from neusci_daq.tabs import SIDE
+    from newt.tabs import SIDE
     win.tabs.set_layout(SIDE)
     path = tmp_path / "lab.newt"
     win.save_argus(path)

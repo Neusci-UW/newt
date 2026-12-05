@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mock-up: stimulus units from Ohm's law</title>
+<style>
+  body { margin: 0; padding: 28px; background: #e9ecf1; font: 13px/1.45 -apple-system, "Segoe UI", sans-serif; color: #1f2430; }
+  h1 { font-size: 17px; margin: 0 0 4px; }
+  .lede { color: #5b6270; margin: 0 0 22px; max-width: 900px; }
+  .row { display: flex; gap: 28px; align-items: flex-start; flex-wrap: wrap; }
+  .tag { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #8b929c; margin: 0 0 6px; }
+  .win { background: #fff; border: 1px solid #c9ced8; border-radius: 10px; box-shadow: 0 8px 28px rgba(20,30,50,.14); width: 470px; overflow: hidden; }
+  .bar { background: #f3f4f7; border-bottom: 1px solid #dde1e8; padding: 7px 12px; font-weight: 600; display: flex; gap: 8px; align-items: center; }
+  .dot { width: 11px; height: 11px; border-radius: 50%; background: #e0e3e9; display: inline-block; }
+  .body { padding: 14px 16px 12px; }
+  .grid { display: grid; grid-template-columns: 96px 1fr; gap: 9px 10px; align-items: center; }
+  label { color: #3c4352; }
+  input[type=text], select { font: inherit; padding: 4px 7px; border: 1px solid #c3c9d3; border-radius: 5px; background: #fff; }
+  input.err { border-color: #d64545; background: #fff5f5; }
+  .formula { display: flex; align-items: center; gap: 6px; }
+  .formula b { font-family: "SF Mono", Menlo, monospace; font-size: 13px; }
+  .formula input { width: 150px; font-family: "SF Mono", Menlo, monospace; }
+  .seg button { font: inherit; padding: 3px 12px; border: 1px solid #c3c9d3; background: #f6f7f9; margin-right: -5px; }
+  .seg button:first-child { border-radius: 5px 0 0 5px; } .seg button:last-child { border-radius: 0 5px 5px 0; }
+  .seg button.on { background: #2a6fd6; color: #fff; border-color: #2a6fd6; }
+  .btn { font: inherit; padding: 4px 11px; border: 1px solid #c3c9d3; border-radius: 5px; background: #f6f7f9; cursor: pointer; }
+  .btn.primary { background: #2a6fd6; color: #fff; border-color: #2a6fd6; }
+  .hint { color: #6b7280; font-size: 12px; }
+  .live { margin-top: 12px; padding: 8px 10px; background: #f4f7fc; border: 1px solid #dbe4f3; border-radius: 6px; }
+  .live b { font-size: 14px; }
+  .live.bad { background: #fff5f5; border-color: #f1caca; color: #a32b2b; }
+  .from { color: #2f9a5d; font-size: 12px; }
+  .foot { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 16px; border-top: 1px solid #e6e9ee; background: #fafbfc; }
+  .menu { width: 250px; background: #fff; border: 1px solid #c9ced8; border-radius: 8px; box-shadow: 0 6px 20px rgba(20,30,50,.12); padding: 5px 0; }
+  .menu div { padding: 4px 16px; } .menu .hi { background: #2a6fd6; color: #fff; } .menu hr { border: 0; border-top: 1px solid #e3e6ec; margin: 4px 0; }
+  .page { width: 470px; background: #fff; border: 1px solid #c9ced8; border-radius: 10px; padding: 12px 14px; }
+  .fields { display: flex; gap: 18px; margin-top: 6px; }
+  .fields div span { display: block; color: #5b6270; font-size: 12px; }
+  .fields div input { width: 92px; }
+  .note { max-width: 980px; margin-top: 26px; color: #3c4352; }
+  .note li { margin: 3px 0; }
+  .ann { color: #b0640c; font-size: 12px; margin-top: 6px; }
+</style>
+</head>
+<body>
+<h1>Mock-up: show the stimulus as a current, by Ohm's law</h1>
+<p class="lede">Setup ▸ Stimulus units… One setting for the whole app: Simple and Complex Stimulus, the run bar, the
+  DataPad's stimulus all show the level in the new units. Levels are still sent and saved in volts. Try typing a formula,
+  changing R, or pressing Import.</p>
+
+<div class="row">
+  <div>
+    <p class="tag">Where it lives</p>
+    <div class="menu">
+      <div>Input wiring ▸</div><div>Input device ▸</div>
+      <div class="hi">Stimulus units…</div>
+      <hr><div>Lessons from the live site</div>
+    </div>
+    <p class="ann">Setup menu: one home for it.</p>
+  </div>
+
+  <div>
+    <p class="tag">The dialog</p>
+    <div class="win">
+      <div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span>&nbsp; Stimulus units</div>
+      <div class="body">
+        <div class="grid">
+          <label>Show it as</label>
+          <div class="seg"><button id="m-v">Voltage</button><button id="m-i" class="on">Current</button></div>
+
+          <label>Formula</label>
+          <div class="formula"><b>I =</b> <input type="text" id="f" value="V / R">
+            <select id="u"><option>A</option><option>mA</option><option selected>µA</option><option>nA</option><option>pA</option></select></div>
+
+          <label>R</label>
+          <div class="formula"><input type="text" id="r" value="1 MΩ" style="width:90px">
+            <button class="btn" id="imp">Import from breadboard</button></div>
+          <div></div><div class="hint" id="rfrom">The resistance the current goes through. Your own value, or the
+            breadboard's.</div>
+        </div>
+        <div class="live" id="live"></div>
+        <p class="hint" style="margin:10px 0 0">V is the stimulator's output, in volts. A formula may use V, R, numbers
+          (<code>10k</code>, <code>1M</code>), + − × ÷ and brackets, and must be a straight line through 0: so many units per
+          volt.</p>
+      </div>
+      <div class="foot"><button class="btn">Cancel</button><button class="btn primary">OK</button></div>
+    </div>
+  </div>
+
+  <div>
+    <p class="tag">Simple Stimulus after OK</p>
+    <div class="page">
+      <b>Single pulse</b>
+      <div class="fields">
+        <div><span>Pre-stim</span><input type="text" value="0 ms"></div>
+        <div><span>Amplitude</span><input type="text" id="amp" value="10 µA"></div>
+        <div><span>Width</span><input type="text" value="100 ms"></div>
+      </div>
+      <p class="hint" style="margin:8px 0 0" id="ampnote">Sends 10 V through 1 MΩ.</p>
+    </div>
+    <p class="ann">Amplitude is typed in µA; the run bar says "Start sends 1 pulse, 10 µA".</p>
+  </div>
+</div>
+
+<div class="note">
+  <b>How it works</b>
+  <ul>
+    <li><b>Import from breadboard</b> fills R with the series resistance of the Input voltage on the Breadboard
+      simulator (1 MΩ in the quest), and says so under it ("From the breadboard's Input voltage, a4"). Greyed when
+      the board has no input with one.</li>
+    <li>R is copied, not linked: change the board later and the units stay until you import again.</li>
+    <li>The formula is worked out once into units per volt (V / 1 MΩ → 1 µA per V), which is what Newt already stores
+      (<code>[stimulus] units, scale</code> in config.toml). The formula and R are kept with it, so the dialog opens as
+      you left it.</li>
+    <li>A formula that isn't a straight line through 0 (V², V + 1) is refused, in red, with why.</li>
+  </ul>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const PRE = { "": 1, k: 1e3, M: 1e6, G: 1e9, m: 1e-3, "µ": 1e-6, u: 1e-6, n: 1e-9, p: 1e-12 };
+const UNIT = { A: 1, mA: 1e-3, "µA": 1e-6, nA: 1e-9, pA: 1e-12 };
+function num(s) {
+  const m = String(s).trim().match(/^([-+]?\d*\.?\d+(?:e[-+]?\d+)?)\s*([kMGmµunp]?)\s*Ω?$/);
+  return m ? parseFloat(m[1]) * PRE[m[2]] : NaN;
+}
+function scale(f, r) {                    // units-per-volt (in A), or an error
+  const js = f.replace(/(\d*\.?\d+)\s*([kMGmµunp])(?![a-zA-Z])/g, (_, a, p) => `(${a}*${PRE[p]})`)
+              .replace(/×/g, "*").replace(/÷/g, "/").replace(/−/g, "-").replace(/\^/g, "**");
+  if (/[^0-9VR+\-*/(). e]/.test(js)) throw "Only V, R, numbers, + − × ÷ and brackets";
+  const at = v => Function("V", "R", `return (${js});`)(v, r);
+  const a = at(1), z = at(0), b = at(2);
+  if (![a, z, b].every(Number.isFinite)) throw "It can't be worked out";
+  if (Math.abs(z) > 1e-15 || Math.abs(b - 2 * a) > 1e-9 * Math.abs(a)) throw "Not a straight line through 0: it must be so many units per volt";
+  return a;
+}
+function si(v) { return (+v.toPrecision(3)).toString(); }
+function draw() {
+  const cur = $("m-i").classList.contains("on");
+  for (const id of ["f", "r", "u", "imp"]) $(id).disabled = !cur;
+  const live = $("live");
+  if (!cur) { live.className = "live"; live.innerHTML = "Levels are shown and typed in <b>V</b>."; $("amp").value = "10 V";
+    $("ampnote").textContent = ""; return; }
+  const r = num($("r").value), u = $("u").value;
+  $("r").classList.toggle("err", !(r > 0));
+  try {
+    if (!(r > 0)) throw "R must be a resistance above 0, like 1M or 10 kΩ";
+    const perV = scale($("f").value, r) / UNIT[u];
+    $("f").classList.remove("err");
+    live.className = "live";
+    live.innerHTML = `<b>1 V → ${si(perV)} ${u}</b> &nbsp;·&nbsp; 10 V → ${si(10 * perV)} ${u}` +
+      `<div class="hint">So an Amplitude of 10 ${u} sends ${si(10 / perV)} V.</div>`;
+    $("amp").value = `${si(10 * perV)} ${u}`;
+    $("ampnote").textContent = `Sends 10 V through ${$("r").value}.`;
+  } catch (e) {
+    $("f").classList.toggle("err", r > 0);
+    live.className = "live bad"; live.textContent = e;
+  }
+}
+$("m-v").onclick = () => { $("m-v").classList.add("on"); $("m-i").classList.remove("on"); draw(); };
+$("m-i").onclick = () => { $("m-i").classList.add("on"); $("m-v").classList.remove("on"); draw(); };
+$("imp").onclick = () => { $("r").value = "1 MΩ"; $("rfrom").innerHTML = '<span class="from">✓ From the breadboard\'s Input voltage, a4: 1 MΩ series resistance.</span>'; draw(); };
+for (const id of ["f", "r", "u"]) $(id).addEventListener("input", () => { if (id === "r") $("rfrom").textContent = "Your own value."; draw(); });
+draw();
+</script>
+</body>
+</html>

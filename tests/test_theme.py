@@ -1,9 +1,9 @@
 """Dark / light plot backgrounds."""
 from pyqtgraph.Qt import QtCore, QtGui
 
-from neusci_daq import config, theme, trialfile
-from neusci_daq import colors
-from neusci_daq.colors import PALETTE
+from newt import config, theme, trialfile
+from newt import colors
+from newt.colors import PALETTE
 
 from test_channels import app, make_cfg, pump, win  # noqa: F401  (fixtures)
 from test_colors import pen_hex, record_block
@@ -31,7 +31,7 @@ def test_starts_dark_and_toggles_to_light_and_back(win):
 
 
 def test_choice_is_remembered(win, tmp_path, app):
-    from neusci_daq.gui import MainWindow
+    from newt.gui import MainWindow
     win.set_plot_theme(theme.LIGHT)
     w2 = MainWindow(make_cfg(tmp_path), settings=win.settings)
     assert w2.plot_mode == theme.LIGHT and bg(w2) == "#ffffff"
@@ -60,7 +60,7 @@ def test_light_mode_changes_drawing_not_the_saved_color(app, win):
 
 
 def session_colors(path):
-    from neusci_daq import session
+    from newt import session
     return trialfile.read_block(path)["colors"]
 
 
@@ -109,8 +109,8 @@ def test_icon_is_drawn_at_full_resolution_when_scaled(app):
 def test_every_analysis_plot_follows_the_theme(app, win):
     """The stimulus strip under Spike Sorting's overlay stayed black in light mode."""
     import pyqtgraph as pg
-    from neusci_daq import theme
-    from neusci_daq.canvas import KINDS
+    from newt import theme
+    from newt.canvas import KINDS
     win.tabs.pick(0, "analysis")
     for kind in KINDS:                                               # the board starts empty: every chart
         win.analysis_page.canvas.add(kind)

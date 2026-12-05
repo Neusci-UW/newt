@@ -6,8 +6,8 @@ import zipfile
 import numpy as np
 import pytest
 
-from neusci_daq import newtfile, session
-from neusci_daq.newtfile import NewtError
+from newt import newtfile, session
+from newt.newtfile import NewtError
 
 from test_channels import app, make_cfg, pump, win  # noqa: F401  (fixtures)
 
@@ -76,8 +76,8 @@ def test_design_file_and_bad_files(tmp_path):
 
 
 def test_save_reopens_newt_as_it_was(app, win, tmp_path):
-    from neusci_daq.gui import MainWindow
-    from neusci_daq.stim import Stimulus
+    from newt.gui import MainWindow
+    from newt.stim import Stimulus
     from test_analysis import stim_session
     stim_session(app, win)
     win.show()
@@ -91,7 +91,7 @@ def test_save_reopens_newt_as_it_was(app, win, tmp_path):
     place = ap.chart("Response").dock.place.topLeft()
     ap.canvas.here()[-1]._renamed()
     win.set_stimulus(Stimulus(shape="sine", amplitude_v=0.5, freq_hz=7, duration_ms=300))
-    from neusci_daq.tabs import SIDE
+    from newt.tabs import SIDE
     win.tabs.set_layout(SIDE)
     path = tmp_path / "lab.newt"
     win.save_newt(path)

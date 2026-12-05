@@ -1,5 +1,5 @@
 # A MOSFET used as a switch, run in the simulator.
-# Open it with:  python -m neusci_daq --config examples/mosfet.toml
+# Open it with:  python -m newt --config examples/mosfet.toml
 #
 # The stimulator drives the gate. A 5 V battery feeds the drain through a 1 kΩ resistor (the load),
 # and the source goes to ground. Ch1 records the gate and Ch2 the drain.

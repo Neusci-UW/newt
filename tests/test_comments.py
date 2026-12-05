@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 from pyqtgraph.Qt import QtCore
 
-from neusci_daq import session, style, trialfile
+from newt import session, style, trialfile
 
 from test_channels import app, pump, win  # noqa: F401  (fixtures)
 
@@ -85,7 +85,7 @@ def test_c_shortcut_jumps_to_the_box_only_when_usable(app, win):
 
 # ---------------------------------------------------------------- the panel
 def test_panel_toggles_and_is_remembered(win, tmp_path):
-    from neusci_daq.gui import MainWindow
+    from newt.gui import MainWindow
     from test_channels import make_cfg
     win.show()
     assert win.comments_panel.isVisible()

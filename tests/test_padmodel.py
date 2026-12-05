@@ -1,7 +1,7 @@
 """The DataPad's table model (padmodel.py): what it measures again, and what it keeps."""
 import numpy as np
 
-from neusci_daq import padmodel as P
+from newt import padmodel as P
 from test_analysis import _FakeSource
 
 

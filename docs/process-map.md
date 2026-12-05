@@ -1,6 +1,6 @@
 # NEWT process map
 
-Mermaid diagrams (render on GitHub or in any Mermaid viewer). Module names are files in `src/neusci_daq/`.
+Mermaid diagrams (render on GitHub or in any Mermaid viewer). Module names are files in `src/newt/`.
 
 ## 1. Big picture: from signal to figure
 
@@ -159,4 +159,4 @@ flowchart LR
 | Demo data | `examples/make_demo_session.py` |
 | Tests | `tests/` (run with `.venv/bin/python`) |
 | Docs | `docs/feature-ideas.md`, `docs/response-chart-plan.md` |
-| Lessons | `src/neusci_daq/lessons` (submodule, Neusci-UW/lessons) |
+| Lessons | `src/newt/lessons` (submodule, Neusci-UW/lessons) |

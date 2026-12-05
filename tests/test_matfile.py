@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from scipy.io import savemat
 
-from neusci_daq import matfile, session, trialfile
+from newt import matfile, session, trialfile
 
 from test_channels import app, make_cfg, pump, win  # noqa: F401  (fixtures)
 
@@ -185,7 +185,7 @@ def test_comments_added_in_review_go_to_the_copy_not_the_mat(app, win, tmp_path)
 
 
 def test_a_bad_file_is_refused_with_a_message(win, tmp_path):
-    from neusci_daq.session import SessionError
+    from newt.session import SessionError
     p = tmp_path / "x.mat"
     savemat(p, {"x": 1})
     with pytest.raises(SessionError, match="isn't a LabChart export"):

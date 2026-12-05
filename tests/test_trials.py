@@ -6,9 +6,9 @@ import h5py
 import numpy as np
 import pytest
 
-from neusci_daq import protocols as T
-from neusci_daq import session
-from neusci_daq.stim import Stimulus
+from newt import protocols as T
+from newt import session
+from newt.stim import Stimulus
 
 from test_channels import app, make_cfg, pump, win  # noqa: F401  (fixtures)
 
@@ -272,6 +272,7 @@ def test_protocols_are_part_of_the_complex_stimulus_page(win):
 
 def test_run_records_the_stimulus_and_starts_acquiring_itself(app, win):
     tp = win.trials_page
+    win.set_stimulus(Stimulus.from_dict({}))                         # a pulse (Complex Stimulus starts empty)
     tp._load_protocol_into_widgets(T.Protocol(a=T.Variable("amplitude_v", "range", 0.5, 1, 0.5), repeats=1,
                                               gap_s=0.2))
     assert not win.cfg.stim_monitor and tp.btn_run.isEnabled()       # nothing to set up first
@@ -436,7 +437,7 @@ def test_range_or_list_for_each_variable_and_b_can_be_added_and_removed(win):
 def test_protocol_is_remembered(win, tmp_path):
     tp = win.trials_page
     tp.repeats.setValue(7)
-    from neusci_daq.protocolspage import ProtocolsPage
+    from newt.protocolspage import ProtocolsPage
     again = ProtocolsPage(win)
     assert again.protocol.repeats == 7
 
@@ -460,7 +461,7 @@ def test_settings_rows_have_space_between_their_parts(app, win):
 
 
 # ---------------------------------------------------------------- a second output
-from neusci_daq import stim  # noqa: E402
+from newt import stim  # noqa: E402
 
 RATE = 5000.0
 

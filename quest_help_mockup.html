@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quest step help links: mock-up</title>
+<style>
+  :root{
+    --bg:#f3f4f1; --surface:#fff; --ink:#1c2220; --muted:#5b6662; --line:#d6dcd8; --accent:#0d6b7c;
+    --night:#1d2330; --amber:#f5a623; --calltext:#cfd5df;
+    --font:"IBM Plex Sans","Helvetica Neue",Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--font);padding:26px 28px 60px}
+  h1{font-size:26px;font-weight:600;margin:0 0 4px;letter-spacing:-.01em}
+  .lede{color:var(--muted);margin:0 0 26px;max-width:92ch}
+  h2{font-size:19px;font-weight:600;margin:34px 0 4px}
+  .sub{color:var(--muted);margin:0 0 14px;max-width:92ch}
+  .pick{display:inline-block;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;
+        color:var(--accent);margin-bottom:6px}
+
+  /* the step switcher */
+  .steps{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 16px}
+  .steps button{font:inherit;font-size:14px;border:1px solid var(--line);background:var(--surface);border-radius:18px;
+                padding:5px 13px;cursor:pointer;color:var(--ink)}
+  .steps button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+
+  /* variants */
+  .variants{display:grid;grid-template-columns:repeat(3,minmax(270px,1fr));gap:18px}
+  .variant{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px 16px 20px}
+  .variant h3{margin:0 0 2px;font-size:15px}
+  .variant p.why{margin:0 0 14px;color:var(--muted);font-size:13.5px}
+  .variant.rec{outline:2px solid var(--accent);outline-offset:-1px}
+  .rec-tag{float:right;font-size:11px;font-weight:600;color:#fff;background:var(--accent);border-radius:10px;padding:1px 8px}
+
+  /* the ringed widget and the dark callout, as the quest draws them */
+  .target{display:inline-flex;align-items:center;gap:8px;border:2px solid var(--amber);border-radius:8px;
+          box-shadow:0 0 0 5px rgba(245,166,35,.25);padding:5px 9px;background:#fff;font-size:14px;margin:0 0 12px 8px}
+  .target .box{border:1px solid #b9c0bc;border-radius:4px;padding:1px 8px;min-width:90px;color:#888;background:#fff}
+  .callout{position:relative;background:var(--night);color:var(--calltext);border-radius:12px;padding:14px 16px 14px;
+           font-size:14px;line-height:1.45;max-width:340px}
+  .callout:before{content:"";position:absolute;top:-7px;left:34px;border:7px solid transparent;border-top:0;
+                  border-bottom-color:var(--night)}
+  .callout .q{color:var(--amber);font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+  .callout .t{color:#fff;font-weight:700;font-size:15px;margin:3px 0 4px}
+  .callout .x{margin:0}
+  /* A: a line of links */
+  .callout .links{border-top:1px solid #343c4d;margin-top:11px;padding-top:9px;display:flex;flex-direction:column;gap:3px}
+  .callout .links a{color:#ffd68a;text-decoration:none;font-size:13.5px;cursor:pointer}
+  .callout .links a:hover{text-decoration:underline}
+  .callout .links a .k{color:#8c96a8;font-size:12px;margin-right:5px}
+  /* B: a ? in the corner */
+  .callout .qmark{position:absolute;top:10px;right:10px;width:22px;height:22px;border-radius:50%;border:1px solid #59627a;
+                  color:#ffd68a;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center;cursor:pointer}
+  .callout .qmark:hover{background:#2c3446}
+  /* C: two chips */
+  .callout .chips{display:flex;gap:7px;margin-top:11px}
+  .callout .chips a{border:1px solid #4a5468;border-radius:14px;padding:2px 10px;color:#ffd68a;font-size:12.5px;
+                    cursor:pointer;text-decoration:none}
+  .callout .chips a:hover{background:#2c3446}
+
+  /* Next: greyed until the step is done; the step moves on only when it is pressed */
+  .callout .foot{display:flex;align-items:center;gap:8px;margin-top:12px}
+  .callout .state{font-size:12.5px;color:#8c96a8;margin-right:auto}
+  .callout .state.ok{color:#8fd19e}
+  .callout .next{font:inherit;font-size:13px;font-weight:600;border:none;border-radius:14px;padding:4px 14px;
+                 background:#353c4c;color:#717b8f;cursor:not-allowed}
+  .callout .next.ready{background:var(--amber);color:var(--night);cursor:pointer}
+  .demo{display:flex;align-items:center;gap:10px;margin:0 0 14px;font-size:14px;color:var(--muted)}
+  .demo button{font:inherit;font-size:13.5px;border:1px solid var(--line);background:var(--surface);border-radius:6px;padding:4px 11px;cursor:pointer}
+  .demo button.on{border-color:#2e7d4a;color:#1f6b3a;background:#e8f5ec}
+
+  /* the window: page on the left, guide drawer on the right */
+  .window{display:grid;grid-template-columns:1fr 470px;border:1px solid var(--line);border-radius:12px;overflow:hidden;
+          background:var(--surface);height:640px;box-shadow:0 1px 3px rgba(0,0,0,.05)}
+  .page{position:relative;background:#eef0ed;padding:14px;overflow:hidden}
+  .tabsbar{display:flex;gap:4px;margin:-14px -14px 14px;padding:6px 10px;background:#e3e6e2;border-bottom:1px solid var(--line);font-size:13px}
+  .tabsbar span{padding:3px 10px;border-radius:6px;color:var(--muted)}
+  .tabsbar span.on{background:#fff;color:var(--ink);font-weight:600}
+  .sketch{background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px;font-size:13px;color:var(--muted)}
+  .sketch b{color:var(--ink)}
+  .sketch .row{display:flex;justify-content:space-between;align-items:center;padding:4px 0;border-bottom:1px dashed #e4e7e4}
+  .board{height:170px;margin:10px 0;border-radius:6px;
+         background:radial-gradient(circle,#c6cbc7 1.4px,transparent 1.6px) 0 0/14px 14px,#f7f8f6;border:1px solid #e1e4e1}
+  .trace{height:160px;margin:8px 0;border:1px solid #e1e4e1;border-radius:6px;background:#fbfcfb}
+  .page .callout{position:absolute;max-width:330px}
+  .drawer{border-left:1px solid var(--line);display:flex;flex-direction:column;min-width:0}
+  .dhead{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);font-size:13px;color:var(--muted)}
+  .dhead b{color:var(--ink)}
+  .dhead .close{margin-left:auto;cursor:default}
+  .dbody{overflow:auto;padding:20px 24px 40px;scroll-behavior:smooth}
+  .dbody h1{font-size:22px;margin:0 0 4px}
+  .dbody .glede{color:var(--muted);margin:0 0 14px}
+  .dbody h2{font-size:17px;margin:26px 0 8px;padding:8px 0 0 10px;border-top:1px solid var(--line);border-left:3px solid transparent;
+            transition:border-color .4s, background .4s}
+  .dbody section.lit h2{border-left-color:var(--amber);background:linear-gradient(90deg,rgba(245,166,35,.14),transparent 70%)}
+  .dbody p,.dbody li{font-size:14.5px}
+  .dbody details{border:1px solid var(--line);border-radius:8px;padding:6px 12px;margin:8px 0 12px;background:#fafbfa}
+  .dbody summary{cursor:pointer;font-weight:600;font-size:14px;color:var(--accent)}
+  .dbody .ui{font-weight:600}
+  .dbody .path{font-weight:600;color:var(--accent)}
+  .dbody table{border-collapse:collapse;font-size:13.5px;margin:6px 0 12px}
+  .dbody td,.dbody th{border:1px solid var(--line);padding:3px 10px;text-align:center}
+  .dbody .note{font-size:13px;color:var(--muted)}
+  .pages{display:none}
+  .pages.on{display:block}
+
+  /* the table of every step */
+  table.map{border-collapse:collapse;background:var(--surface);font-size:13.5px;width:100%;max-width:1180px}
+  table.map th,table.map td{border:1px solid var(--line);padding:5px 9px;text-align:left;vertical-align:top}
+  table.map th{background:#e9ece8;font-weight:600}
+  .new{display:inline-block;font-size:11px;font-weight:600;color:#8a5a00;background:#fff1d6;border-radius:8px;padding:0 6px;margin-left:4px}
+  .have{display:inline-block;font-size:11px;font-weight:600;color:#1f6b3a;background:#e2f3e7;border-radius:8px;padding:0 6px;margin-left:4px}
+  .q-list{max-width:92ch;margin:6px 0 0;padding-left:20px}
+  .q-list li{margin:5px 0}
+</style>
+</head>
+<body>
+<h1>Quest steps with help links</h1>
+<p class="lede">Each step's callout gets a link to the help that fits it: the <b>idea</b> behind the step (why a big
+  series resistance, why the voltage levels off) and/or <b>how</b> the feature works (the part's settings, a
+  Formula column). A link opens the guide in the drawer on the right of the window, where the Start page's guides
+  already open, scrolled to that section, with the quest still on screen. Pick a step to see its links.</p>
+
+<div class="steps" id="steps">
+  <button data-step="rs" class="on">Set its Series resistance</button>
+  <button data-step="flat">Drag across the flat top</button>
+  <button data-step="r">Add a Formula column for R</button>
+</div>
+
+<h2>Where the link goes on the callout</h2>
+<p class="sub">Three ways to show it. Click any link: the window below opens that page at that section.
+  Each callout ends with <b>Next</b>, greyed until the step is done, so the callout and its links stay up until the
+  student moves on.</p>
+<div class="demo">The step's requirement: <button id="meet">Not met yet: do it</button>
+  <span id="meetnote"></span></div>
+<div class="variants">
+  <div class="variant rec">
+    <span class="rec-tag">My pick</span>
+    <span class="pick">A</span>
+    <h3>A line of links under the text</h3>
+    <p class="why">Says what each link is about before you click it; a step shows only the links it has (one or two).</p>
+    <div class="target"><span data-f="label">Series resistance</span><span class="box">&nbsp;</span></div>
+    <div class="callout" data-v="A"></div>
+  </div>
+  <div class="variant">
+    <span class="pick">B</span>
+    <h3>A ? in the corner</h3>
+    <p class="why">Quietest. Opens the idea; that section links on to the how-to. You can't tell what it opens until you do.</p>
+    <div class="target"><span data-f="label">Series resistance</span><span class="box">&nbsp;</span></div>
+    <div class="callout" data-v="B"></div>
+  </div>
+  <div class="variant">
+    <span class="pick">C</span>
+    <h3>Two chips: Idea · How to</h3>
+    <p class="why">Compact, and always the same two places. A step with only one kind of help shows one chip.</p>
+    <div class="target"><span data-f="label">Series resistance</span><span class="box">&nbsp;</span></div>
+    <div class="callout" data-v="C"></div>
+  </div>
+</div>
+
+<h2>What opens</h2>
+<p class="sub">The guide drawer, at the section the link names, its heading lit for a moment. The ring and the callout
+  stay where they are; closing the drawer gives the page its room back.</p>
+<div class="window">
+  <div class="page" id="page"></div>
+  <div class="drawer">
+    <div class="dhead">📖 <b id="dtitle">Circuits on the breadboard</b> <span id="dsec"></span><span class="close">✕</span></div>
+    <div class="dbody" id="dbody">
+
+      <!-- NEW: the idea -->
+      <div class="pages" data-page="circuits">
+        <h1>Circuits on the breadboard</h1>
+        <p class="glede">The ideas behind the Breadboard quest: current from a voltage, a resistor and a capacitor
+          side by side, and how fast a capacitor charges. Each is Ohm's law, V = I R, used one more way.</p>
+
+        <section id="current">
+          <h2>A near-constant current from a voltage</h2>
+          <p>The input pushes a current through its own series resistance, R<sub>s</sub>, and then through your parts.
+            Ohm's law gives the current: I = V / (R<sub>s</sub> + R<sub>parts</sub>).</p>
+          <p>When R<sub>s</sub> is far bigger than your parts (1 MΩ against 10 kΩ), your parts hardly change the sum,
+            so the current is nearly V / R<sub>s</sub> whatever you connect. The input now acts as a
+            <b>current source</b>. A current-clamp amplifier works the same way: it sends a set current into a cell
+            through a large resistance, and you record the voltage that current makes.</p>
+          <details><summary>How near is "nearly"?</summary>
+            <p>I = V / (R<sub>s</sub> + R) = (V / R<sub>s</sub>) · 1 / (1 + R / R<sub>s</sub>). With R / R<sub>s</sub> = 1%,
+              the current is about 1% below V / R<sub>s</sub>. Ten times the resistance, ten times the error.</p>
+          </details>
+          <p class="note">How to set it: <a class="go" data-page="breadboard" data-sec="settings">Breadboard › Selected part</a></p>
+        </section>
+
+        <section id="parallel">
+          <h2>A resistor and a capacitor side by side</h2>
+          <p>Both have one end in the same column and the other on ground, so both have the same voltage across
+            them. The current splits between them. At first the empty capacitor takes most of it; as it fills it
+            takes less and less, and once it is full it takes none: then all of the current flows through the
+            resistor.</p>
+          <p>A cell's membrane is this circuit: ion channels are the resistor, the lipid bilayer is the capacitor,
+            side by side.</p>
+        </section>
+
+        <section id="charging">
+          <h2>Charging: why the voltage levels off</h2>
+          <p>The voltage rises fast, then slower, then not at all: the flat top. On the flat top the capacitor takes
+            no current, so the voltage there is set by the resistor alone. That level is V<sub>max</sub>.</p>
+          <svg viewBox="0 0 400 150" width="100%" style="max-width:400px;display:block;margin:6px 0 10px">
+            <rect x="215" y="16" width="160" height="104" fill="rgba(245,166,35,.13)"/>
+            <text x="295" y="34" font-size="11" text-anchor="middle" fill="#8a5a00">flat top: V<tspan baseline-shift="sub" font-size="8">max</tspan></text>
+            <line x1="30" y1="120" x2="390" y2="120" stroke="#9aa39f"/>
+            <line x1="30" y1="10" x2="30" y2="120" stroke="#9aa39f"/>
+            <path d="M30 120 C 60 60, 100 44, 150 40 S 250 36, 375 36" fill="none" stroke="#0d6b7c" stroke-width="2.2"/>
+            <line x1="30" y1="36" x2="390" y2="36" stroke="#0d6b7c" stroke-dasharray="3 3" opacity=".5"/>
+            <line x1="72" y1="120" x2="72" y2="68" stroke="#c0392b" stroke-dasharray="3 3"/>
+            <text x="72" y="134" font-size="11" text-anchor="middle" fill="#c0392b">τ (63%)</text>
+            <text x="215" y="134" font-size="11" text-anchor="middle" fill="#5b6662">4 τ</text>
+            <text x="14" y="40" font-size="11" fill="#5b6662">V</text>
+          </svg>
+          <p>Measure V<sub>max</sub> over the flat top only. A stretch that starts with the pulse takes in the
+            charging too, and comes out lower.</p>
+          <p class="note">How to pick a stretch: <a class="go" data-page="recipes" data-sec="measures">DataPad recipes › The measurements</a></p>
+        </section>
+
+        <section id="tau">
+          <h2>The time constant τ</h2>
+          <p>How fast it charges is set by τ = R C: the bigger either part, the slower. After one τ the capacitor has
+            charged 63% of the way to V<sub>max</sub>.</p>
+          <table><tr><th>time</th><td>1 τ</td><td>2 τ</td><td>3 τ</td><td>4 τ</td><td>5 τ</td></tr>
+                 <tr><th>charged</th><td>63%</td><td>86%</td><td>95%</td><td>98%</td><td>99%</td></tr></table>
+          <details><summary>Where 63% comes from</summary>
+            <p>V(t) = V<sub>max</sub> (1 − e<sup>−t/τ</sup>). At t = τ that is 1 − e<sup>−1</sup> = 0.63 of V<sub>max</sub>.</p>
+          </details>
+        </section>
+      </div>
+
+      <!-- NEW: how the Breadboard page works -->
+      <div class="pages" data-page="breadboard">
+        <h1>The Breadboard simulator</h1>
+        <p class="glede">Build a circuit from parts, probe it, and record it in Acquisition as you would a real one.</p>
+        <section id="holes"><h2>Holes, strips and rails</h2>
+          <p>In a column, holes a–e are joined, and so are f–j. The − rails along the edges are ground.</p></section>
+        <section id="settings"><h2>A part's settings</h2>
+          <p>Pick <span class="ui">Select</span>, then click a part: its settings show under
+            <span class="path">Selected part</span>. An <span class="ui">Input voltage</span> has its
+            <span class="ui">Source</span> (the stimulator's output, or a fixed voltage) and its
+            <span class="ui">Series resistance</span>: 0 for an ideal source, or a large value for a near-constant
+            current.</p>
+          <p class="note">Why a large value: <a class="go" data-page="circuits" data-sec="current">Circuits › A near-constant current</a></p></section>
+        <section id="probes"><h2>Probes</h2>
+          <p>A probe is a recording site. Give it an input under <span class="ui">Records on</span>, and Acquisition
+            shows that point of the circuit on that input.</p></section>
+      </div>
+
+      <!-- EXISTING: DataPad recipes (sections shown by title only) -->
+      <div class="pages" data-page="recipes">
+        <h1>DataPad recipes</h1>
+        <p class="glede">(The guide as it is now: only its headings shown here.)</p>
+        <section id="idea"><h2>How the DataPad thinks</h2><p class="note">…</p></section>
+        <section id="measures"><h2>The measurements</h2>
+          <p class="note">… already says how to measure over a segment, part of one, or a stretch dragged on the
+            preview. One line would be added here: drag on the preview, then click a value under a channel.</p></section>
+        <section id="rows"><h2>What makes a row</h2><p class="note">…</p></section>
+        <section id="formulas"><h2>Formulas</h2>
+          <p class="note">… already covers Formula columns and Variable names.</p></section>
+        <section id="problems"><h2>When a column is blank or wrong</h2><p class="note">…</p></section>
+      </div>
+    </div>
+  </div>
+</div>
+
+<h2>The links for every step of the quest</h2>
+<p class="sub">Idea pages explain why; they never give the step's answer (the formula for R stays the student's).
+  <span class="have">have</span> a guide that exists now, <span class="new">new</span> one to write.</p>
+<table class="map">
+  <tr><th>Objective</th><th>Idea</th><th>How to</th></tr>
+  <tr><td>Switch to Simulated cells</td><td>—</td><td>Recording › The one idea <span class="have">have</span></td></tr>
+  <tr><td>Clear the board · Place an input voltage</td><td>—</td><td>Breadboard › Holes, strips and rails <span class="new">new</span></td></tr>
+  <tr><td>Give it a series resistance</td><td>Circuits › A near-constant current <span class="new">new</span></td><td>Breadboard › A part's settings <span class="new">new</span></td></tr>
+  <tr><td>Add a resistor · Add a capacitor beside it</td><td>Circuits › Side by side <span class="new">new</span></td><td>Breadboard › Holes, strips and rails <span class="new">new</span></td></tr>
+  <tr><td>Probe them</td><td>—</td><td>Breadboard › Probes <span class="new">new</span></td></tr>
+  <tr><td>Set the pulse (Level, Width)</td><td>Circuits › Charging; The time constant <span class="new">new</span></td><td>Recording › Stimulating <span class="have">have</span></td></tr>
+  <tr><td>Record the stimulus too · Record · Start · Stop</td><td>—</td><td>Recording › Stimulating; The one idea <span class="have">have</span></td></tr>
+  <tr><td>Untick the earlier trials</td><td>—</td><td>Recording › Looking at what you recorded <span class="have">have</span></td></tr>
+  <tr><td>Measure V<sub>max</sub> (drag the flat top)</td><td>Circuits › Charging <span class="new">new</span></td><td>DataPad recipes › The measurements <span class="have">have</span></td></tr>
+  <tr><td>Find τ</td><td>Circuits › The time constant <span class="new">new</span></td><td>DataPad recipes › The measurements <span class="have">have</span></td></tr>
+  <tr><td>Solve for R · Solve for C</td><td>Circuits › A near-constant current; The time constant <span class="new">new</span></td><td>DataPad recipes › Formulas <span class="have">have</span></td></tr>
+</table>
+
+<h2>To decide</h2>
+<ul class="q-list">
+  <li><b>Which callout:</b> A, B or C.</li>
+  <li><b>Two new guides:</b> <i>Circuits on the breadboard</i> (the ideas) and <i>The Breadboard simulator</i> (how to),
+    listed on the Start page with the others. Or one guide holding both.</li>
+  <li><b>Next on every step, or once per objective?</b> My pick: once per objective. The steps inside one
+    (Pick Resistor, First end, Second end) still move on by themselves, as now, and Next waits at the end of the
+    objective: 17 presses in the quest, not about 45. The help links belong to the objective, so they stay up through
+    its steps.</li>
+  <li><b>Points:</b> a guide opened from a quest counts toward its "read" points only once read to its end, as now.</li>
+  <li><b>The quest list too:</b> a small 📖 beside each objective in the list, for going back to a step's help after
+    it's done. Or only on the live callout.</li>
+</ul>
+
+<script>
+const STEPS = {
+  rs: {label: "Series resistance", q: "Quest · 5 of 17", t: "Set its Series resistance to 1 MΩ",
+       x: "Far more than the parts you will add, so they barely change the current it sends: I = V / R<sub>s</sub>, its voltage over its series resistance.",
+       idea: ["circuits", "current", "Why a big resistance makes a near-constant current"],
+       how: ["breadboard", "settings", "A part's settings, on the Breadboard"],
+       page: "board"},
+  flat: {label: "Preview", q: "Quest · 14 of 17", t: "Drag across the flat top",
+       x: "On the trace above, drag across the flat top: after the capacitor has finished charging, before the pulse ends.",
+       idea: ["circuits", "charging", "Why the voltage levels off, and what V<sub>max</sub> is"],
+       how: ["recipes", "measures", "Measuring over a stretch, in the DataPad"],
+       page: "pad"},
+  r: {label: "+ Column", q: "Quest · 16 of 17", t: "Add a Formula column for R",
+       x: "+ Column ▸ Formula. The input sends I = V / R<sub>s</sub>. Once the capacitor has charged, all of I flows through the resistor, so V<sub>max</sub> = I R. Solve for R, in Ω.",
+       idea: ["circuits", "current", "Current, voltage and resistance: Ohm's law"],
+       how: ["recipes", "formulas", "Formula columns and Variable names"],
+       page: "pad"},
+};
+const TITLES = {circuits: "Circuits on the breadboard", breadboard: "The Breadboard simulator", recipes: "DataPad recipes"};
+let cur = "rs", met = false;
+const ORDER = ["rs", "flat", "r"];
+
+function link(cls, [page, sec, text], kind) {
+  return `<a class="go ${cls}" data-page="${page}" data-sec="${sec}"><span class="k">${kind}</span>${text} ›</a>`;
+}
+function foot() {
+  return `<div class="foot"><span class="state ${met ? "ok" : ""}">${met ? "✓ Done" : "Not done yet"}</span>` +
+         `<button class="next ${met ? "ready" : ""}" ${met ? "" : "disabled"}>Next ›</button></div>`;
+}
+function callout(v, s) {
+  const head = `<div class="q">${s.q}</div><div class="t">${s.t}</div><p class="x">${s.x}</p>`;
+  if (v === "A") return head + `<div class="links">${link("", s.idea, "Idea")}${link("", s.how, "How to")}</div>` + foot();
+  if (v === "B") return `<span class="qmark go" data-page="${s.idea[0]}" data-sec="${s.idea[1]}" title="Help for this step">?</span>` + head + foot();
+  return head + `<div class="chips"><a class="go" data-page="${s.idea[0]}" data-sec="${s.idea[1]}">📖 Idea</a>` +
+                `<a class="go" data-page="${s.how[0]}" data-sec="${s.how[1]}">How to</a></div>` + foot();
+}
+function setMet(on) {
+  met = on;
+  const b = document.getElementById("meet");
+  b.textContent = met ? "Met ✓ (undo)" : "Not met yet: do it";
+  b.classList.toggle("on", met);
+  document.getElementById("meetnote").textContent = met ? "Next lights up; nothing moves until it is pressed." : "";
+}
+function pageSketch(s) {
+  const tabs = s.page === "board"
+    ? `<span>Acquisition</span><span class="on">Breadboard</span><span>Analysis</span>`
+    : `<span>Acquisition</span><span>Breadboard</span><span class="on">Analysis › DataPad</span>`;
+  const body = s.page === "board"
+    ? `<div class="sketch"><b>Breadboard</b><div class="board"></div>
+         <div class="row"><b>Selected part</b><span>Input voltage (a4 to t-4)</span></div>
+         <div class="row"><span>Source</span><span>Stimulator output</span></div>
+         <div class="row"><span>Series resistance</span><span class="target" style="margin:0;padding:2px 8px">0 Ω</span></div></div>`
+    : `<div class="sketch"><b>Preview</b> · trial 1<div class="trace">
+         <svg viewBox="0 0 400 150" width="100%" height="100%" preserveAspectRatio="none">
+           <path d="M0 130 L60 130 C 80 70, 110 46, 160 42 S 260 38, 330 38 L 330 38 C 345 80, 360 110, 400 126" fill="none" stroke="#0d6b7c" stroke-width="2"/>
+         </svg></div>
+         <div class="row"><span class="${s === STEPS.r ? "target" : ""}" style="margin:0">+ Column</span><span>V_max · t_tau</span></div></div>`;
+  const top = s.page === "board" ? 236 : (s === STEPS.r ? 250 : 216);
+  return `<div class="tabsbar">${tabs}</div>${body}<div class="callout" style="left:${s.page === "board" ? 150 : 40}px;top:${top}px">${callout("A", s)}</div>`;
+}
+function openHelp(page, sec) {
+  document.querySelectorAll(".pages").forEach(p => p.classList.toggle("on", p.dataset.page === page));
+  document.getElementById("dtitle").textContent = TITLES[page];
+  const el = document.querySelector(`.pages[data-page="${page}"] #${sec}`);
+  document.getElementById("dsec").textContent = el ? "› " + el.querySelector("h2").textContent : "";
+  document.querySelectorAll("section.lit").forEach(x => x.classList.remove("lit"));
+  if (el) {
+    const body = document.getElementById("dbody");
+    body.scrollTop = el.offsetTop - body.offsetTop - 8;
+    el.classList.add("lit");
+    setTimeout(() => el.classList.remove("lit"), 1600);
+  }
+}
+function render(keepHelp) {
+  const s = STEPS[cur];
+  document.querySelectorAll(".callout[data-v]").forEach(c => c.innerHTML = callout(c.dataset.v, s));
+  document.querySelectorAll("[data-f=label]").forEach(e => e.textContent = s.label);
+  document.getElementById("page").innerHTML = pageSketch(s);
+  if (!keepHelp) openHelp(...s.idea.slice(0, 2));
+}
+function go(step) {
+  cur = step;
+  document.querySelectorAll("#steps button").forEach(x => x.classList.toggle("on", x.dataset.step === step));
+  setMet(false);
+  render();
+}
+document.getElementById("meet").addEventListener("click", () => { setMet(!met); render(true); });
+document.getElementById("steps").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  go(b.dataset.step);
+});
+document.addEventListener("click", e => {
+  const n = e.target.closest(".next.ready");
+  if (n) { go(ORDER[(ORDER.indexOf(cur) + 1) % ORDER.length]); return; }
+  const a = e.target.closest(".go"); if (!a) return;
+  e.preventDefault();
+  openHelp(a.dataset.page, a.dataset.sec);
+  document.querySelector(".window").scrollIntoView({behavior: "smooth", block: "nearest"});
+});
+setMet(false);
+render();
+</script>
+</body>
+</html>

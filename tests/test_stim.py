@@ -6,10 +6,10 @@ import types
 import numpy as np
 import pytest
 
-from neusci_daq import config, session, trialfile
-from neusci_daq import stim as stimmod
+from newt import config, session, trialfile
+from newt import stim as stimmod
 from pyqtgraph.Qt import QtWidgets
-from neusci_daq.stim import Stimulus, check_limit, load_wave_file
+from newt.stim import Stimulus, check_limit, load_wave_file
 
 from test_channels import app, make_cfg, pump, win  # noqa: F401  (fixtures)
 
@@ -74,18 +74,26 @@ def test_problems_are_explained():
     with pytest.raises(ValueError, match="limit is 60"):
         Stimulus(shape="step", duration_ms=61000).waveform(RATE)
     with pytest.raises(ValueError, match="5 V limit"):
-        check_limit(Stimulus(amplitude_v=6).waveform(RATE), 5.0)
-    assert Stimulus(width_ms=0.3).rounding_notes(RATE) == \
+        check_limit(Stimulus(shape="pulse", amplitude_v=6).waveform(RATE), 5.0)
+    assert Stimulus(shape="pulse", width_ms=0.3).rounding_notes(RATE) == \
         ["Width 0.3 ms rounds to 0.4 ms (output steps are 0.2 ms)."]
-    assert len(Stimulus(width_ms=0.3).waveform(RATE)) == 2 + 1     # notes match what's sent
-    assert len(Stimulus(width_ms=0.5).waveform(RATE)) == 3 + 1     # halves round up, not to even
+    assert len(Stimulus(shape="pulse", width_ms=0.3).waveform(RATE)) == 2 + 1     # notes match what's sent
+    assert len(Stimulus(shape="pulse", width_ms=0.5).waveform(RATE)) == 3 + 1     # halves round up, not to even
+    seg = Stimulus(parts=[stimmod.new_part("pulse", 6, 0.3)])                     # the same, as segments
+    with pytest.raises(ValueError, match="5 V limit"):
+        check_limit(seg.waveform(RATE), 5.0)
+    assert seg.rounding_notes(RATE) == ["A's width 0.3 ms rounds to 0.4 ms (output steps are 0.2 ms)."]
+    assert len(seg.waveform(RATE)) == 2 + 1
 
 
 def test_save_load_and_describe(tmp_path):
     s = Stimulus(shape="pulse", amplitude_v=2, width_ms=1, count=5, interval_ms=100)
     assert s.describe() == "Pulse 2 V, 1 ms ×5 every 100 ms"
     back = Stimulus.load(s.save(tmp_path / "s.json"))
-    assert back == s
+    assert back == stimmod.to_segments(s) and back.shape == "segments"   # an older shape loads as segments
+    assert back.describe() == "Baseline 0 ms · Pulse 2 V, 1 ms ×5 every 100 ms"
+    np.testing.assert_array_equal(back.waveform(RATE), s.waveform(RATE))  # the same samples
+    assert Stimulus.load(back.save(tmp_path / "seg.json")) == back        # segments load as saved
     (tmp_path / "junk.json").write_text("not json")
     with pytest.raises(ValueError, match="isn't a saved stimulus"):
         Stimulus.load(tmp_path / "junk.json")
@@ -154,11 +162,11 @@ def fake_nidaqmx(monkeypatch):
 
 
 def test_nidaqmx_output_sends_a_finite_hardware_timed_task(fake_nidaqmx, tmp_path):
-    from neusci_daq.stimout import NidaqmxOutput
+    from newt.stimout import NidaqmxOutput
     cfg = make_cfg(tmp_path)
     cfg.device, cfg.stim_output = "Dev1", "ao1"
     out = NidaqmxOutput(cfg)
-    wave = Stimulus(amplitude_v=2, width_ms=1).waveform(RATE)
+    wave = Stimulus(shape="pulse", amplitude_v=2, width_ms=1).waveform(RATE)
     out.fire(wave, RATE)
     deadline = time.time() + 2
     while out.busy and time.time() < deadline:
@@ -173,7 +181,7 @@ def test_nidaqmx_output_sends_a_finite_hardware_timed_task(fake_nidaqmx, tmp_pat
 
 
 def test_nidaqmx_stop_cuts_it_short_and_sets_zero(fake_nidaqmx, tmp_path):
-    from neusci_daq.stimout import NidaqmxOutput
+    from newt.stimout import NidaqmxOutput
     out = NidaqmxOutput(make_cfg(tmp_path))
     out.fire(Stimulus(shape="step", amplitude_v=1, duration_ms=5000).waveform(RATE), RATE)
     time.sleep(0.1)
@@ -185,7 +193,7 @@ def test_nidaqmx_stop_cuts_it_short_and_sets_zero(fake_nidaqmx, tmp_path):
 
 
 def test_nidaqmx_error_is_reported_and_output_zeroed(fake_nidaqmx, tmp_path, monkeypatch):
-    from neusci_daq.stimout import NidaqmxOutput
+    from newt.stimout import NidaqmxOutput
     monkeypatch.setattr(FakeTask, "start", lambda self: (_ for _ in ()).throw(RuntimeError("DAQmx -200xxx")))
     out = NidaqmxOutput(make_cfg(tmp_path))
     out.fire(Stimulus().waveform(RATE), RATE)
@@ -215,7 +223,7 @@ def test_record_stimulus_on_adds_and_removes_a_stim_channel(app, win):
 
 
 def test_an_existing_channel_can_record_the_stimulus_from_acquisition(app, win):
-    from neusci_daq.channels import ChannelStrip
+    from newt.channels import ChannelStrip
     strips = [s for s in win.strips if isinstance(s, ChannelStrip)]
     assert [s.stim.isVisible() or not s.stim.isHidden() for s in strips] == [True, True]
     assert not any(s.stim.isChecked() for s in strips)
@@ -244,6 +252,9 @@ def test_an_existing_channel_can_record_the_stimulus_from_acquisition(app, win):
 
 
 def test_fired_stimulus_is_recorded_on_the_stim_channel_and_logged(app, win):
+    from newt import simulation as sim
+    win.set_record_stim("none")                             # Start sends nothing itself: only Fire's goes out
+    win.cfg.sim_network.recordings = [sim.Recording("ai0", 0, "intracellular", gain=10)]   # Ch1 records cell 1
     win.set_stim_monitor("ai3")
     win.set_stimulus(Stimulus(shape="step", amplitude_v=3, duration_ms=100, delay_ms=20))
     win.btn_run.setChecked(True)
@@ -264,10 +275,11 @@ def test_fired_stimulus_is_recorded_on_the_stim_channel_and_logged(app, win):
 
 
 def test_limit_and_busy_are_refused_with_a_message(app, win):
+    win.set_record_stim("none")                             # Start sends nothing itself
     win.cfg.stim_max_v = 5                                  # an instructor's lower limit
     win.btn_run.setChecked(True)
     pump(app, 0.2)
-    win.set_stimulus(Stimulus(amplitude_v=9))
+    win.set_stimulus(Stimulus(shape="pulse", amplitude_v=9))
     assert not win.fire_stimulus() and "limit" in win.statusBar().currentMessage()
     win.set_stimulus(Stimulus(shape="step", amplitude_v=1, duration_ms=1000))
     assert win.fire_stimulus()
@@ -278,8 +290,9 @@ def test_limit_and_busy_are_refused_with_a_message(app, win):
 
 
 def test_repeat_fires_until_stopped(app, win):
+    win.set_record_stim("none")                             # Start sends nothing itself
     win.stim_repeat_s = 0.15
-    win.set_stimulus(Stimulus(amplitude_v=1, width_ms=1))
+    win.set_stimulus(Stimulus(shape="pulse", amplitude_v=1, width_ms=1))
     win.btn_run.setChecked(True)
     pump(app, 0.2)
     win.stim_page.btn_repeat.click()                       # the Repeat button on the tab
@@ -293,40 +306,77 @@ def test_repeat_fires_until_stopped(app, win):
 
 
 def test_output_choice_and_stimulus_are_remembered(win, tmp_path):
-    from neusci_daq.gui import MainWindow
+    from newt.gui import MainWindow
     win.set_stim_output("ao1")
     assert win.cfg.stim_output == "ao1" and win.stim_page.output.currentText() == "ao1"
     win.set_stimulus(Stimulus(shape="ramp", end_v=2))
     w2 = MainWindow(make_cfg(tmp_path), settings=win.settings)
-    assert w2.stimulus.shape == "ramp" and w2.stimulus.end_v == 2
+    ramp = w2.stimulus.parts[1]                              # kept as segments: A its delay, B the ramp
+    assert w2.stimulus == win.stimulus and (ramp["kind"], ramp["level"]) == ("ramp", 2)
     w2.close()
 
 
 # ---------------------------------------------------------------- the window
+# The Stimulator shows each output's stimulus as a row of segments (segmenteditor.py): a
+# column per segment, with its level in row 1, its duration in row 3, a "per trial" box
+# under each, and whatever else its kind needs (a train's Pulses and Every, a ramp's From,
+# a sine's Freq) in a form at the bottom. An older shape (pulse, step…) shows as a baseline
+# for its delay (A), then the shape (B).
+def seg_box(page, col, row="level", out=0):
+    """Segment `col`'s (0 = A) level or duration box, in output `out`'s table."""
+    return page.editors[out].grid.itemAtPosition({"level": 1, "dur": 3}[row], col + 1).widget()
+
+
+def seg_field(page, col, label, out=0):
+    """A box at the bottom of segment `col`, by its label (Pulses, Every, From, Freq)."""
+    form = page.editors[out].grid.itemAtPosition(5, col + 1).widget().layout()
+    role = QtWidgets.QFormLayout.ItemRole
+    for r in range(form.rowCount()):
+        lab = form.itemAt(r, role.LabelRole)
+        if lab is not None and lab.widget().text() == label:
+            return form.itemAt(r, role.FieldRole).widget()
+    raise KeyError(label)
+
+
+def preview_xy(page):
+    """The preview's bold line (drawn last): the samples Fire would send."""
+    return page.preview.getPlotItem().listDataItems()[-1].getData()
+
+
+def out_names(page):
+    """The outputs whose segment tables show, by the name over each."""
+    return [h.findChild(QtWidgets.QLabel, "outName").text().replace("<b>", "").replace("</b>", "")
+            for h in page.out_heads if not h.isHidden()]
+
+
 def test_window_fields_build_the_stimulus_and_preview(app, win):
     sw = win.open_stim_window()
-    sw.shape.setCurrentIndex(sw.shape.findData("pulse"))
-    sw.p_amp.setValue(2.5)
-    sw.p_width.setValue(2)
-    sw.p_count.setValue(3)
-    sw.p_interval.setValue(10)
-    s = win.stimulus
-    assert (s.shape, s.amplitude_v, s.width_ms, s.count, s.interval_ms) == ("pulse", 2.5, 2, 3, 10)
-    x, y = sw.curve.getData()
-    assert y.max() == pytest.approx(2.5) and "Peak 2.5 V" in sw.message.text()
+    win.set_stimulus(Stimulus())                           # baseline, pulse, baseline
+    seg_box(sw, 1).setValue(2.5)                           # B, the pulse: its height
+    seg_box(sw, 1, "dur").setValue(2)                      # and width
+    seg_field(sw, 1, "Pulses").setValue(3)
+    seg_field(sw, 1, "Every").setValue(10)
+    s, p = win.stimulus, win.stimulus.parts[1]
+    assert (s.shape, p["kind"], p["level"], p["dur"], p["count"], p["interval"]) == \
+        ("segments", "pulse", 2.5, 2, 3, 10)
+    x, y = preview_xy(sw)
+    assert y.max() == pytest.approx(2.5) and "Pulse 2.5 V, 2 ms ×3 every 10 ms" in sw.message.text()
 
 
-def test_window_custom_table_and_errors(app, win):
+def test_window_segment_table_and_errors(app, win):
     sw = win.open_stim_window()
-    sw.shape.setCurrentIndex(sw.shape.findData("custom"))
-    sw._add_segment()
-    assert win.stimulus.shape == "custom" and len(win.stimulus.segments) == 4
-    sw.table.item(0, 0).setText("abc")
-    assert "must be a number" in sw.message.text()
-    sw.table.item(0, 0).setText("5")
-    sw.shape.setCurrentIndex(sw.shape.findData("pulse"))
+    win.set_stimulus(Stimulus())
+    ed = sw.editors[0]
+    next(b for b in ed.add_buttons if b.text() == "+ Step").click()
+    assert [p["kind"] for p in win.stimulus.parts] == ["base", "pulse", "base", "step"]
+    box = ed.grid.itemAtPosition(2, 2).widget()            # B's "per trial" box for its level
+    box.setText("abc")
+    box.editingFinished.emit()
+    assert "isn't a step like +0.5" in sw.message.text()
+    box.setText("")
+    box.editingFinished.emit()
     win.cfg.stim_max_v = 5
-    sw.p_amp.setValue(8)                                   # over a 5 V limit
+    seg_box(sw, 1).setValue(8)                             # over a 5 V limit
     assert "limit" in sw.message.text()
 
 
@@ -334,10 +384,14 @@ def test_loading_a_stimulus_updates_preview_and_what_fire_sends(app, win, tmp_pa
     sw = win.open_stim_window()
     custom = Stimulus(shape="custom", segments=[{"duration_ms": 10, "start_v": 0, "end_v": 3},
                                                 {"duration_ms": 10, "start_v": -1, "end_v": -1}])
-    sw.set_stimulus(custom)
-    assert win.stimulus.shape == "custom" and win.stimulus.segments == custom.segments
-    x, y = sw.curve.getData()
-    assert y.min() == pytest.approx(-1) and y.max() < 3
+    win.set_stimulus(custom)                                # what Load does
+    assert win.stimulus == stimmod.to_segments(custom)      # shown, and sent, as segments
+    assert [p["kind"] for p in win.stimulus.parts] == ["base", "ramp", "step"]
+    sent = win.stimulus_waves()[1]
+    assert len(sent) == len(custom.waveform(win.cfg.stim_rate))
+    x, y = preview_xy(sw)
+    assert y.min() == sent.min() == pytest.approx(-1)       # the preview is what Fire sends
+    assert y.max() == sent.max() == pytest.approx(3)        # (a ramp segment reaches its end level)
 
 
 # ---------------------------------------------------------------- units
@@ -368,21 +422,22 @@ def test_stimulator_fields_show_units_but_stimulus_stays_in_volts(win):
     page = win.stim_page
     page.sync()                                            # picks up the new units
     win.set_stimulus(Stimulus(shape="pulse", amplitude_v=2, width_ms=1))
-    assert page.p_amp.value() == pytest.approx(200) and page.p_amp.text() == "200 µA"
-    assert page.p_amp.maximum() == pytest.approx(1000)     # ±10 V at the output
-    page.p_amp.setValue(150)
-    assert win.stimulus.amplitude_v == pytest.approx(1.5)  # sent in volts
+    amp = seg_box(page, 1)                                 # B, the pulse
+    assert amp.value() == pytest.approx(200) and amp.text() == "200 µA"
+    assert amp.maximum() == pytest.approx(1000)            # ±10 V at the output
+    amp.setValue(150)
+    assert win.stimulus.parts[1]["level"] == pytest.approx(1.5)   # sent in volts
     assert "150 µA" in page.message.text() and "(500 µA)" in page.info.text()
     win.set_stimulus(Stimulus(shape="custom", segments=[{"duration_ms": 5, "start_v": 0, "end_v": 0.5}]))
-    assert page.table.item(0, 2).text() == "50"
-    assert page.table.horizontalHeaderItem(1).text() == "Start (µA)"
-    page.table.item(0, 2).setText("80")
-    assert win.stimulus.segments[0]["end_v"] == pytest.approx(0.8)
+    to, start = seg_box(page, 1), seg_field(page, 1, "From")      # B is a ramp now: From 0 to 50 µA
+    assert to.text() == "50 µA" and start.text() == "0 µA"
+    to.setValue(80)
+    assert win.stimulus.parts[1]["level"] == pytest.approx(0.8)
 
 
 # ---------------------------------------------------------------- typed units
 def test_parse_quantity_and_unit_factor():
-    from neusci_daq.units import _same_kind, parse_quantity, unit_factor
+    from newt.units import _same_kind, parse_quantity, unit_factor
     assert unit_factor("s", "ms") == 1000 and unit_factor("us", "ms") == pytest.approx(0.001)
     assert unit_factor("mV", "V") == pytest.approx(0.001) and unit_factor("mA", "µA") == pytest.approx(1000)
     assert unit_factor("V", "ms") is None
@@ -401,37 +456,43 @@ def type_into(box, text):
 
 def test_stimulator_fields_take_typed_units(win):
     page = win.stim_page
-    win.set_stimulus(Stimulus(shape="pulse", amplitude_v=1, width_ms=1))
-    type_into(page.p_amp, "500 mV")
-    type_into(page.p_width, "0.002 s")
-    type_into(page.p_interval, "50ms")
-    assert page.p_amp.text() == "500 mV" and page.p_width.text() == "2 ms"   # best prefix
-    s = win.stimulus
-    assert (s.amplitude_v, s.width_ms, s.interval_ms) == pytest.approx((0.5, 2, 50))   # kept in V, ms
-    type_into(page.p_amp, "3 kg")                            # not a unit here: unchanged
-    assert win.stimulus.amplitude_v == pytest.approx(0.5)
+    win.set_stimulus(Stimulus(shape="pulse", amplitude_v=1, width_ms=1, count=2))
+    amp, width, every = seg_box(page, 1), seg_box(page, 1, "dur"), seg_field(page, 1, "Every")   # B, the pulses
+    type_into(amp, "500 mV")
+    type_into(width, "0.002 s")
+    type_into(every, "50ms")
+    assert amp.text() == "500 mV" and width.text() == "2 ms"   # best prefix
+    p = win.stimulus.parts[1]
+    assert (p["level"], p["dur"], p["interval"]) == pytest.approx((0.5, 2, 50))   # kept in V, ms
+    type_into(amp, "3 kg")                                   # not a unit here: unchanged
+    assert win.stimulus.parts[1]["level"] == pytest.approx(0.5)
     type_into(page.repeat, "500 ms")
     assert win.stim_repeat_s == pytest.approx(0.5) and page.repeat.text() == "500 ms"
     win.set_stimulus(Stimulus(shape="sine", freq_hz=10))
-    type_into(page.n_freq, "1.5 kHz")
-    assert win.stimulus.freq_hz == pytest.approx(1500) and page.n_freq.text() == "1.5 kHz"
+    freq = seg_field(page, 1, "Freq")
+    type_into(freq, "1.5 kHz")
+    assert win.stimulus.parts[1]["freq"] == pytest.approx(1500)
+    assert freq.text() == "1500 Hz"                          # k only for a whole number (2 kHz)
 
 
 def test_fields_keep_the_typed_unit(win):
     page = win.stim_page
     win.set_stimulus(Stimulus(shape="step", amplitude_v=1, duration_ms=100))
-    type_into(page.s_dur, "1s")
-    assert page.s_dur.text() == "1 s" and win.stimulus.duration_ms == pytest.approx(1000)
-    type_into(page.s_dur, "2")                               # a bare number is in the unit shown
-    assert page.s_dur.text() == "2 s" and win.stimulus.duration_ms == pytest.approx(2000)
-    page.s_dur.stepBy(1)                                     # arrows step in that unit: 10 ms -> 10 s
-    assert win.stimulus.duration_ms == pytest.approx(12000)
+    dur = seg_box(page, 1, "dur")                            # B, the step
+    step_ms = lambda: win.stimulus.parts[1]["dur"]
+    type_into(dur, "1s")
+    assert dur.text() == "1 s" and step_ms() == pytest.approx(1000)
+    type_into(dur, "2")                                      # a bare number is in the unit shown
+    assert dur.text() == "2 s" and step_ms() == pytest.approx(2000)
+    dur.stepBy(1)                                            # arrows step in that unit: 10 ms -> 10 s
+    assert step_ms() == pytest.approx(12000)
     win.set_stimulus(Stimulus(shape="step", amplitude_v=0.25, duration_ms=50))
-    assert page.s_dur.text() == "50 ms" and page.s_amp.text() == "250 mV"   # loaded values too
-    type_into(page.s_amp, "300 mv")                          # tidied: mv -> mV
-    assert page.s_amp.text() == "300 mV"
-    type_into(page.s_dur, "250 us")
-    assert page.s_dur.text() == "250 µs" and win.stimulus.duration_ms == pytest.approx(0.25)
+    amp, dur = seg_box(page, 1), seg_box(page, 1, "dur")     # (new boxes for a new stimulus)
+    assert dur.text() == "50 ms" and amp.text() == "250 mV"  # loaded values too
+    type_into(amp, "300 mv")                                 # tidied: mv -> mV
+    assert amp.text() == "300 mV"
+    type_into(dur, "250 us")
+    assert dur.text() == "250 µs" and step_ms() == pytest.approx(0.25)
 
 
 def test_typed_units_with_converted_stimulator_units(win):
@@ -439,17 +500,16 @@ def test_typed_units_with_converted_stimulator_units(win):
     page = win.stim_page
     page.sync()
     win.set_stimulus(Stimulus(shape="step", amplitude_v=1, duration_ms=10))
-    type_into(page.s_amp, "0.05 mA")                         # 50 µA
-    assert page.s_amp.text() == "50 µA" and win.stimulus.amplitude_v == pytest.approx(0.5)
-    type_into(page.s_amp, "2 V")                             # volts at the output: 200 µA
-    assert win.stimulus.amplitude_v == pytest.approx(2)
+    amp = seg_box(page, 1)                                   # B, the step
+    type_into(amp, "0.05 mA")                                # 50 µA
+    assert amp.text() == "50 µA" and win.stimulus.parts[1]["level"] == pytest.approx(0.5)
+    type_into(amp, "2 V")                                    # volts at the output: 200 µA
+    assert win.stimulus.parts[1]["level"] == pytest.approx(2)
     win.set_stimulus(Stimulus(shape="custom", segments=[{"duration_ms": 5, "start_v": 0, "end_v": 0.5}]))
-    page.table.item(0, 0).setText("0.01 s")
-    page.table.item(0, 2).setText("300 mV")                  # 0.3 V
-    seg = win.stimulus.segments[0]
-    assert seg["duration_ms"] == pytest.approx(10) and seg["end_v"] == pytest.approx(0.3)
-    page._add_segment()                                      # copies "300 mV" as 30 µA
-    assert win.stimulus.segments[1]["start_v"] == pytest.approx(0.3)
+    type_into(seg_box(page, 1, "dur"), "0.01 s")             # B is a ramp now
+    type_into(seg_box(page, 1), "300 mV")                    # 0.3 V
+    ramp = win.stimulus.parts[1]
+    assert ramp["dur"] == pytest.approx(10) and ramp["level"] == pytest.approx(0.3)
 
 
 def test_start_runs_the_run_bar_stimulus(app, win):
@@ -462,7 +522,6 @@ def test_start_runs_the_run_bar_stimulus(app, win):
     sp = win.simple_page
     win.set_record_stim("simple")                            # Simple: one stimulus, a buffer each side
     sp.mode_buttons["single"].setChecked(True)
-    sp.ramp.setChecked(False)
     sp._changed()
     buf = sp.buffer_ms() / 1000
     win.btn_run.setChecked(True)
@@ -487,21 +546,22 @@ def test_start_runs_the_run_bar_stimulus(app, win):
 def test_fields_show_numbers_under_1000_with_a_prefix(win):
     page = win.stim_page
     win.set_stimulus(Stimulus(shape="step", amplitude_v=0.0004, duration_ms=10000))
-    assert page.s_dur.text() == "10 s" and page.s_amp.text() == "400 µV"
-    type_into(page.s_dur, "2500 ms")
-    assert page.s_dur.text() == "2.5 s"
-    type_into(page.s_dur, "0.0003 s")
-    assert page.s_dur.text() == "300 µs" and win.stimulus.duration_ms == pytest.approx(0.3)
-    type_into(page.s_amp, "0.75 V")
-    assert page.s_amp.text() == "750 mV"
+    amp, dur = seg_box(page, 1), seg_box(page, 1, "dur")     # B, the step
+    assert dur.text() == "10 s" and amp.text() == "400 µV"
+    type_into(dur, "2500 ms")
+    assert dur.text() == "2.5 s"
+    type_into(dur, "0.0003 s")
+    assert dur.text() == "300 µs" and win.stimulus.parts[1]["dur"] == pytest.approx(0.3)
+    type_into(amp, "0.75 V")
+    assert amp.text() == "750 mV"
     win.set_stimulus(Stimulus(shape="sine", freq_hz=2000))
-    assert page.n_freq.text() == "2 kHz"
+    assert seg_field(page, 1, "Freq").text() == "2 kHz"
     type_into(page.repeat, "3600 s")                         # no bigger prefix than s: stays in s
     assert page.repeat.text() == "3600 s"
 
 
 def test_the_preview_fits_a_stimulus_that_changes_its_scale(app, win):
-    from neusci_daq.stim import Stimulus
+    from newt.stim import Stimulus
     page = win.stim_page
     vb = page.preview.getPlotItem().vb
     win.set_stimulus(Stimulus(shape="pulse", amplitude_v=1, width_ms=1))
@@ -510,13 +570,16 @@ def test_the_preview_fits_a_stimulus_that_changes_its_scale(app, win):
     win.set_stimulus(Stimulus(shape="pulse", amplitude_v=1, width_ms=1, biphasic=True))
     page._update_preview()
     vb.updateAutoRange()
-    end = page.curve.getData()[0][-1]
+    end = preview_xy(page)[0][-1]
     assert vb.viewRange()[0][1] >= end * 0.99
 
 
 def test_a_block_saves_the_stimulus_sent(app, win):
+    win.set_record_stim("none")                             # Start sends nothing itself
     s = Stimulus(shape="sine", amplitude_v=1, freq_hz=20, duration_ms=200)
     win.set_stimulus(s)
+    sent = win.stimulus                                     # as segments: A its delay, B the sine
+    assert sent == stimmod.to_segments(s)
     win.btn_run.setChecked(True)
     pump(app, 0.2)
     win.btn_rec.setChecked(True)
@@ -529,18 +592,18 @@ def test_a_block_saves_the_stimulus_sent(app, win):
     block = trialfile.read_block(session.list_blocks(win.session_dir)[-1])
     saved = block["stimuli"][0]
     assert saved["rate"] == win.cfg.stim_rate and 0 <= saved["t"] < block["duration_s"] + 0.1
-    assert Stimulus.from_dict(saved["settings"]) == s
-    assert s.repeat() == (0.05, 0.0, 4)
+    assert Stimulus.from_dict(saved["settings"]) == sent
+    assert s.repeat() == sent.repeat() == (0.05, 0.0, 4)
     assert Stimulus(shape="pulse", count=3, interval_ms=100, delay_ms=20).repeat() == (0.1, 0.02, 3)
     assert Stimulus(shape="step").repeat() == (0.0, 0.0, 0)
 
 
 # ---------------------------------------------------------------- a second output
 def test_both_outputs_go_in_one_task_from_one_clock(fake_nidaqmx, tmp_path):
-    from neusci_daq.stimout import NidaqmxOutput
+    from newt.stimout import NidaqmxOutput
     out = NidaqmxOutput(make_cfg(tmp_path))
     chans, wave = stimmod.combine({"ao1": Stimulus(shape="step", amplitude_v=-2, duration_ms=4).waveform(RATE),
-                                   "ao0": Stimulus(amplitude_v=3, width_ms=1).waveform(RATE)})
+                                   "ao0": Stimulus(shape="pulse", amplitude_v=3, width_ms=1).waveform(RATE)})
     assert chans == ["ao0", "ao1"] and wave.shape[0] == 2 and wave[:, -1].tolist() == [0, 0]
     out.fire(wave, RATE, chans)
     out._thread.join(2)
@@ -560,19 +623,19 @@ def test_default_limit_is_the_outputs_ten_volts(tmp_path):
 
 
 def test_add_a_second_output_edit_it_fire_both_and_remove_it(app, win):
+    win.set_record_stim("none")                             # Start sends nothing itself
     page = win.open_stim_window()
-    assert page.out_tabs.count() == 1 and page.btn_add_out.isVisibleTo(page)
+    assert out_names(page) == ["ao0"] and not page.btn_add_out.isHidden()
     assert page.btn_add_out.text() == "+ Add second output (ao1)"
     win.set_stimulus(Stimulus(shape="pulse", amplitude_v=4, width_ms=2))
     page.btn_add_out.click()
-    assert win.stimulus2 is not None and page.editing == 1 and page.out_tabs.count() == 2
-    assert [page.out_tabs.tabText(i) for i in range(2)] == ["ao0", "ao1"] and page.btn_fire.text() == "Fire both"
-    page.shape.setCurrentIndex(page.shape.findData("step"))
-    page.s_amp.setValue(-3)
-    assert win.stimulus2.shape == "step" and win.stimulus2.amplitude_v == -3
-    assert win.stimulus.shape == "pulse" and win.stimulus.amplitude_v == 4    # ao0 untouched
-    page.out_tabs.setCurrentIndex(0)
-    assert page.shape.currentData() == "pulse" and page.p_amp.value() == 4     # the fields follow the tab
+    assert win.stimulus2 is not None and out_names(page) == ["ao0", "ao1"]     # a table each, both showing
+    assert page.btn_add_out.isHidden() and page.btn_fire.text() == "Fire both"
+    assert [p["kind"] for p in win.stimulus2.parts] == ["base", "step", "base"]
+    seg_box(page, 1, out=1).setValue(-3)                    # ao1's step
+    assert win.stimulus2.parts[1]["level"] == -3
+    pulse = win.stimulus.parts[1]                           # ao0 untouched
+    assert (pulse["kind"], pulse["level"]) == ("pulse", 4) and seg_box(page, 1).value() == 4
     assert "ao0:" in page.message.text() and "ao1:" in page.message.text()
     win.btn_run.setChecked(True)
     pump(app, 0.2)
@@ -581,21 +644,22 @@ def test_add_a_second_output_edit_it_fire_both_and_remove_it(app, win):
     win.btn_run.setChecked(False)
     page.btn_remove_out.click()
     pump(app, 0.05)                                         # removed once the click has finished
-    assert win.stimulus2 is None and page.out_tabs.count() == 1 and page.btn_fire.text() == "Fire"
+    assert win.stimulus2 is None and out_names(page) == ["ao0"] and page.btn_fire.text() == "Fire"
 
 
 def test_second_output_follows_the_first_and_both_are_saved(app, win, tmp_path, monkeypatch):
     page = win.open_stim_window()
     win.set_stimulus2(Stimulus(shape="step", amplitude_v=2))
     win.set_stim_output("ao1")                               # the first moves: the second takes ao0
-    assert win.second_output == "ao0" and page.out_tabs.tabText(1) == "ao0"
+    assert win.second_output == "ao0" and out_names(page) == ["ao1", "ao0"]
     path = tmp_path / "pair.json"
     monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *a, **k: (str(path), ""))
     page._save()
     win.set_stimulus2(None)
     monkeypatch.setattr(QtWidgets.QFileDialog, "getOpenFileName", lambda *a, **k: (str(path), ""))
     page._load()
-    assert win.stimulus2 is not None and win.stimulus2.shape == "step" and page.out_tabs.count() == 2
+    step = win.stimulus2.parts[1]                            # as segments: A its delay, B the step
+    assert (step["kind"], step["level"]) == ("step", 2) and out_names(page) == ["ao1", "ao0"]
     win.set_stimulus2(None)
     win.set_stim_output("ao0")
 

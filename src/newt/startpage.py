@@ -1,0 +1,308 @@
+"""The Start page, and the drawer the guides open in.
+
+Start is the first tab: the getting started quests as cards with their progress, and the
+guides under them. Newt opens on it until the first quest is finished; after that it opens
+on Record, and the tab stays. A card starts its quest (or goes back to the one that is on);
+a guide opens in the GuideDrawer, on the right of the window, so it's read beside the work.
+
+The page is plain widgets and reads the quest only when something about it changes, so it
+costs nothing while a recording runs.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
+
+from . import style
+from .membranepage import MembranePage
+from .quest import AMBER
+from .ranks import RANKS, guides_read, rank_of, to_next
+
+# The guides: tutorials and background, as pages (shared with the HTML front end)
+GUIDE_PAGES = Path(__file__).with_name("web") / "static" / "guides"
+GUIDES = (
+    ("Using Newt", (("recording.html", "Recording"), ("recipes.html", "DataPad recipes"),
+                    ("plots.html", "Plots and figures"), ("breadboard.html", "The Breadboard simulator"))),
+    ("Circuits", (("circuits.html", "Circuits on the breadboard"),)),
+    ("Recording well", (("sampling.html", "Choosing a sampling rate"),
+                        ("signal-size.html", "Signal size and the USB-6003"),
+                        ("filtering.html", "Low-pass and high-pass filters"),
+                        ("amplifiers.html", "A-M Systems 1600 and 1700"))),
+    ("Statistics", (("stats-groups.html", "Comparing groups"),
+                    ("stats-relationships.html", "Trends and relationships"),
+                    ("stats-tests.html", "Parametric or non-parametric?"))),
+)
+
+
+def _label(text: str, name: str, wrap: bool = False, size: float = 1.0, bold: bool = False) -> QtWidgets.QLabel:
+    lab = QtWidgets.QLabel(text)
+    lab.setObjectName(name)
+    lab.setWordWrap(wrap)
+    f = lab.font()
+    f.setPointSizeF(f.pointSizeF() * size)
+    f.setBold(bold)
+    lab.setFont(f)
+    return lab
+
+
+class _LevelCard(QtWidgets.QFrame):
+    """One quest: its name, what it is, how far along it is, and the button that starts it."""
+
+    def __init__(self, number: int, title: str, blurb: str):
+        super().__init__()
+        self.setObjectName("startCard")
+        v = QtWidgets.QVBoxLayout(self)
+        v.setContentsMargins(14, 12, 14, 12)
+        v.setSpacing(6)
+        v.addWidget(_label(f"Level {number}", "startDim"))
+        v.addWidget(_label(title, "startTitle", size=1.25, bold=True))
+        text = _label(blurb.replace("<br>", " "), "startBlurb", wrap=True)
+        text.setTextFormat(QtCore.Qt.TextFormat.RichText)          # V<sub>max</sub>
+        text.setAlignment(QtCore.Qt.AlignmentFlag.AlignTop | QtCore.Qt.AlignmentFlag.AlignLeft)
+        v.addWidget(text, 1)
+        self.bar = QtWidgets.QProgressBar()
+        self.bar.setObjectName("startBar")
+        self.bar.setTextVisible(False)
+        self.bar.setFixedHeight(4)
+        v.addWidget(self.bar)
+        self.state, self.points = _label("", "startDim"), _label("", "startPoints", bold=True)
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(self.state, 1)
+        row.addWidget(self.points)
+        v.addLayout(row)
+        self.button = QtWidgets.QPushButton()
+        self.button.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+        v.addWidget(self.button)
+
+    def show_progress(self, done: int, of: int, state: str, button: str, now: bool, points: str = "") -> None:
+        self.bar.setRange(0, max(1, of))
+        self.bar.setValue(done)
+        self.state.setText(state)
+        self.points.setText(points)
+        self.button.setText(button)
+        if self.property("now") != now:             # the quest to do next has the outline
+            self.setProperty("now", now)
+            self.style().unpolish(self)
+            self.style().polish(self)
+
+
+class StartPage(QtWidgets.QWidget):
+    def __init__(self, main):
+        super().__init__()
+        self.main = main
+        self.quest = None
+        self.cards: list[_LevelCard] = []
+        self.setObjectName("startPage")
+        outer = QtWidgets.QHBoxLayout(self)
+        outer.setContentsMargins(24, 22, 24, 24)
+        column = QtWidgets.QWidget()
+        column.setMaximumWidth(1040)
+        outer.addStretch(1)
+        outer.addWidget(column, 20)
+        outer.addStretch(1)
+        v = QtWidgets.QVBoxLayout(column)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(10)
+        # experience: the rank and the points, on one line; the ranks and rewards are in Quests & Rewards
+        box = QtWidgets.QFrame()
+        box.setObjectName("startXp")
+        b = QtWidgets.QVBoxLayout(box)
+        b.setContentsMargins(16, 10, 10, 10)
+        head = QtWidgets.QHBoxLayout()
+        head.setSpacing(10)
+        self.rank, self.pts, self.to_next = _label("", "startRank", size=1.25), _label("", "startBlurb"), _label("", "startBlurb")
+        self.rank.setTextFormat(QtCore.Qt.TextFormat.RichText)
+        head.addWidget(self.rank)
+        head.addWidget(self.pts)
+        head.addStretch(1)
+        head.addWidget(self.to_next)
+        book = QtWidgets.QPushButton("Quests && Rewards…")
+        book.setObjectName("startBook")
+        book.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+        book.setToolTip("Every quest, what each one gives, and the logos, frames and titles to win")
+        book.clicked.connect(lambda: self.main.open_quests())
+        head.addSpacing(8)
+        head.addWidget(book)
+        b.addLayout(head)
+        v.addWidget(box)
+        v.addSpacing(8)
+        v.addWidget(_label("Getting started quests", "startDim"))
+        self.levels = QtWidgets.QHBoxLayout()
+        self.levels.setSpacing(12)
+        v.addLayout(self.levels)
+        v.addSpacing(16)
+        v.addWidget(_label("Guides", "startDim"))
+        guides = QtWidgets.QHBoxLayout()
+        guides.setSpacing(24)
+        for group, pages in GUIDES:
+            g = QtWidgets.QVBoxLayout()
+            g.setSpacing(0)
+            g.addWidget(_label(group, "startGroup", bold=True))
+            g.addSpacing(4)
+            for file, name in pages:
+                b = QtWidgets.QPushButton(name)
+                b.setObjectName("startLink")
+                b.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+                b.setToolTip("Opens beside your work, on the right of the window")
+                b.clicked.connect(lambda _=False, file=file: self.main.open_guide(file))
+                g.addWidget(b)
+            g.addStretch(1)
+            guides.addLayout(g, 1)
+        v.addLayout(guides)
+        v.addStretch(1)
+        self.apply_theme(style.LIGHT)
+
+    def set_quest(self, quest) -> None:
+        """The quests' cards (the quest is made after the tabs, so it arrives here)."""
+        self.quest = quest
+        for i, lv in enumerate(quest.levels):
+            card = _LevelCard(i + 1, lv.title, lv.blurb)
+            card.button.clicked.connect(lambda _=False, i=i: self.press(i))
+            self.levels.addWidget(card, 1)
+            self.cards.append(card)
+        quest.moved.connect(self.refresh)
+        self.refresh()
+
+    def press(self, level: int) -> None:
+        """A quest's button (here or in Quests & Rewards): start it, or go back to it if it is on."""
+        q = self.quest
+        if q.state == "on" and q.level == level:        # Continue: back to the list, and the step's page
+            q.unfold()
+            page = q.steps[q.step].page if q.step < len(q.steps) else ""
+            if page:
+                self.main.tabs.show_tab(page)
+        else:
+            q.start(level)
+
+    def refresh(self) -> None:
+        q = self.quest
+        if q is None:
+            return
+        done = q.done_levels()
+        xp = q.xp(done)
+        k = rank_of(xp)
+        self.rank.setText(f"<span style='color:{AMBER}'>◆</span> <b>{RANKS[k][0]}</b>")
+        self.pts.setText(f"{xp} XP")
+        self.to_next.setText(to_next(xp))
+        on = q.level if q.state == "on" else None
+        nxt = on if on is not None else next((i for i, lv in enumerate(q.levels) if lv.key not in done), None)
+        for i, (card, lv) in enumerate(zip(self.cards, q.levels)):
+            n = len(lv.objectives)
+            if i == on:
+                k = lv.steps[q.step].obj if q.step < len(lv.steps) else n
+                card.show_progress(k, n, f"Objective {min(k + 1, n)} of {n}", "Continue", i == nxt,
+                                   f"✓ {lv.xp} XP" if lv.key in done else f"+{lv.xp} XP")
+            elif lv.key in done:
+                card.show_progress(n, n, "Done", "Play again", i == nxt, f"✓ {lv.xp} XP")
+            else:
+                card.show_progress(0, n, "Not started", "Start", i == nxt, f"+{lv.xp} XP")
+
+    def apply_theme(self, mode: str) -> None:
+        t = style.tokens(mode)
+        self._mode = mode
+        self.setStyleSheet(f"""
+#startCard, #startXp {{ background: {t['panel']}; border: 1px solid {t['line']}; border-radius: 10px; }}
+QLabel#startRank {{ color: {t['ink']}; }}
+QLabel#startPoints {{ color: {AMBER if mode == style.DARK else '#b97a0c'}; }}
+#startCard[now="true"] {{ border: 2px solid {t['focus']}; }}
+QLabel#startDim {{ color: {t['subtle']}; }}
+QLabel#startBlurb {{ color: {t['muted']}; }}
+QProgressBar#startBar {{ background: {t['line']}; border: none; border-radius: 2px; }}
+QProgressBar#startBar::chunk {{ background: {t['focus']}; border-radius: 2px; }}
+QPushButton#startLink {{ text-align: left; background: transparent; border: none;
+    border-bottom: 1px solid {t['line']}; border-radius: 0; padding: 7px 2px; color: {t['ink']}; }}
+QPushButton#startLink:hover {{ color: {t['link']}; }}
+QPushButton#startBook {{ background: {t['button']}; border: 0; border-radius: 7px; padding: 5px 12px; color: {t['ink']}; }}
+QPushButton#startBook:hover {{ background: {t['button_hover']}; }}
+""")
+
+
+class GuideDrawer(QtWidgets.QWidget):
+    """The guides, on the right of the window: one page, reused. Links between the guides
+    are followed inside it. Chromium starts the first time a guide is opened, not before."""
+
+    def __init__(self, main):
+        super().__init__()
+        self.main = main
+        self.page: MembranePage | None = None
+        self._mode = style.LIGHT
+        self.setMinimumWidth(360)
+        v = QtWidgets.QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(0)
+        head = QtWidgets.QHBoxLayout()
+        head.setContentsMargins(10, 4, 6, 4)
+        head.addWidget(_label("Guides", "guideHead", bold=True))
+        self.read_note = _label("", "guideRead")
+        self.read_note.setTextFormat(QtCore.Qt.TextFormat.RichText)
+        head.addSpacing(8)
+        head.addWidget(self.read_note)
+        head.addStretch(1)
+        every = QtWidgets.QPushButton("All guides")
+        every.setToolTip("The list of every guide")
+        every.clicked.connect(lambda: self.open("index.html"))
+        head.addWidget(every)
+        close = QtWidgets.QToolButton()
+        close.setText("×")
+        close.setToolTip("Close the guide")
+        close.clicked.connect(self.hide)
+        head.addWidget(close)
+        v.addLayout(head)
+        self._body = v
+        self._shown = ""                        # the guide on show (links are followed inside the page)
+        self._files = {f for _, pages in GUIDES for f, _ in pages}
+        self._watch = QtCore.QTimer(self)       # is the guide read to its end? asked now and then, only while open
+        self._watch.setInterval(1500)
+        self._watch.timeout.connect(self._ask_end)
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        self._watch.start()
+
+    def hideEvent(self, e) -> None:
+        super().hideEvent(e)
+        self._watch.stop()
+
+    _END_JS = ("(function(){var e=document.scrollingElement||document.documentElement;"
+               "return (e.scrollTop+window.innerHeight>=e.scrollHeight-60)?'1:'+location.pathname.split('/').pop()"
+               ":'0:'+location.pathname.split('/').pop();})()")
+
+    def _ask_end(self) -> None:
+        view = getattr(self.page, "view", None)
+        if view is not None and getattr(self.main, "quest", None) is not None:
+            view.page().runJavaScript(self._END_JS, self._at_end)
+
+    def _at_end(self, answer) -> None:
+        end, _, file = str(answer or "").partition(":")
+        if file not in self._files:
+            self.read_note.setText("")
+            return
+        amber = AMBER if self._mode == style.DARK else "#b97a0c"
+        if file != self._shown:                 # a new guide on show: say whether it is already read
+            self._shown = file
+            self.read_note.setText("✓ Read" if file in guides_read(self.main.settings) else "")
+        if end == "1":
+            got, rank = self.main.quest.read_guide(file)
+            if got:
+                self.read_note.setText(f"✓ Read · <b style='color:{amber}'>+{got} XP</b>"
+                                       + (f" · New rank: <b>{rank}</b>" if rank else ""))
+
+    def open(self, file: str) -> None:
+        """A guide; "circuits.html#tau" opens it at that section."""
+        file, _, part = file.partition("#")
+        path = GUIDE_PAGES / file
+        if self.page is None:
+            self.page = MembranePage(self.main, page=path, what="Newt guides")
+            self.page.apply_theme(self._mode)
+            self._body.addWidget(self.page, 1)
+            if part:
+                self.page.show_part(part)
+        else:
+            self.page.open_at(path, part)
+        self.show()
+
+    def apply_theme(self, mode: str) -> None:
+        self._mode = mode
+        if self.page is not None:
+            self.page.apply_theme(mode)

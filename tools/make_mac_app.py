@@ -15,7 +15,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-ICONS = ROOT / "src" / "neusci_daq" / "icons"
+ICONS = ROOT / "src" / "newt" / "icons"
 
 
 def icns(to: Path) -> None:
@@ -60,7 +60,7 @@ def main() -> None:
     backend = f" --backend {shlex.quote(args.backend)}" if args.backend else ""
     run = app / "Contents" / "MacOS" / "NEWT"
     run.write_text(f"#!/bin/sh\ncd {shlex.quote(str(ROOT))}\n"
-                   f"exec .venv/bin/python -m neusci_daq -c config.toml{backend} \"$@\"\n")
+                   f"exec .venv/bin/python -m newt -c config.toml{backend} \"$@\"\n")
     run.chmod(0o755)
     print(f"Made {app}")
 

@@ -1,0 +1,929 @@
+"""Who's using Newt: a name picked at launch (no password), so each person's quests, chart
+layouts and windows are their own. Guest keeps nothing. The computer's own settings (the
+DAQ setup, the board folder, the theme, each session's stimulus channel) stay shared."""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+import time
+
+from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
+
+from . import ranks
+
+ORG, APP = "neusci", "neusci-daq-visualizer"
+GUEST = ""                     # the guest's name: nothing kept
+ENV = "NEWT_USER"              # set by Switch User for the relaunch, so it doesn't ask again
+# Keys that belong to the computer, not the person (a key, or a prefix ending in /).
+MACHINE = ("daq_setup", "board_folder", "plot_theme", "live_input", "lessons_live",
+           "lessons_live_course", "users", "stim_channel/", "instructor_pw")
+INSTRUCTOR = "Instructor"      # the one name signed in with the instructor password
+
+
+def _machine(key: str) -> bool:
+    return any(key == k or (k.endswith("/") and key.startswith(k)) for k in MACHINE)
+
+
+def _slug(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "user"
+
+
+class UserSettings(QtCore.QSettings):
+    """The computer's settings, with every key but MACHINE's kept in the person's own store."""
+
+    def __init__(self, name: str):
+        super().__init__(ORG, APP)
+        self.user = name
+        self.admin = False         # set by sign_in once the instructor password was right
+        if name == GUEST:
+            self._dir = tempfile.mkdtemp(prefix="newt-guest-")
+            self._own = QtCore.QSettings(os.path.join(self._dir, "guest.ini"), QtCore.QSettings.Format.IniFormat)
+        else:
+            self._dir = None
+            self._own = QtCore.QSettings(ORG, f"{APP}.user.{_slug(name)}")
+
+    def value(self, key, default=None, type=None):   # noqa: A002 (QSettings' own name)
+        store = self if _machine(key) else self._own
+        args = (key, default) if type is None else (key, default, type)
+        return QtCore.QSettings.value(store, *args)
+
+    def setValue(self, key, value):
+        (QtCore.QSettings.setValue(self, key, value) if _machine(key) else self._own.setValue(key, value))
+
+    def remove(self, key):
+        (QtCore.QSettings.remove(self, key) if _machine(key) else self._own.remove(key))
+
+    def sync(self):
+        QtCore.QSettings.sync(self)
+        self._own.sync()
+        if self._dir:
+            shutil.rmtree(self._dir, ignore_errors=True)
+
+
+# -- the list of people on this computer ---------------------------------------------------------
+def people(s: QtCore.QSettings) -> list[dict]:
+    try:
+        v = json.loads(str(s.value("users", "[]") or "[]"))
+        return [p for p in v if isinstance(p, dict) and p.get("name")]
+    except ValueError:
+        return []
+
+
+def _used(s: QtCore.QSettings, name: str) -> None:
+    ps = people(s)
+    me = next((p for p in ps if p["name"].lower() == name.lower()), {})
+    rest = [p for p in ps if p is not me]
+    s.setValue("users", json.dumps([{**me, "name": name, "used": time.time()}, *rest]))   # (keeps their look)
+
+
+PALETTE = ("#1a5fd0", "#c2410c", "#0f766e", "#7c3aed", "#b91c1c", "#a16207", "#0369a1", "#be185d",
+           "#4d7c0f", "#334155")
+SHAPES = ("circle", "squircle", "hexagon", "diamond")
+EMOJI = ("🦎", "🐸", "🐙", "🦑", "🐌", "🪲", "🦗", "🐝", "🦀", "🐟", "🐭", "🪱",
+         "🧠", "🔬", "⚡", "🧪", "🌱", "🦠", "👁️", "🫀")
+LOGO = os.path.join(os.path.dirname(__file__), "icons", "logo.png")
+# Card frames, won by rank (questbook.py): the ring's colour, and a soft halo outside it.
+FRAME_PENS = {"bronze": ("#b0793c", None), "silver": ("#9aa3af", "#e3e7ec"),
+              "gold": ("#d9a420", "#f6df92"), "spike": ("#7c3aed", "#e4d9ff")}
+AMBER = "#f5a623"
+
+
+def _colour(name: str) -> str:
+    return PALETTE[sum(map(ord, name.lower())) % 8]
+
+
+def look_of(name: str) -> dict:
+    """A person's card: colour, shape and what's inside ("" for their initial)."""
+    saved = next((p.get("look") for p in people(QtCore.QSettings(ORG, APP))
+                  if p["name"].lower() == name.lower()), None) or {}
+    return {"colour": saved.get("colour") if saved.get("colour") in PALETTE else _colour(name),
+            "shape": saved.get("shape") if saved.get("shape") in SHAPES else "circle",
+            "emoji": saved.get("emoji") if saved.get("emoji") in EMOJI else "",
+            "frame": saved.get("frame") if saved.get("frame") in FRAME_PENS else ""}
+
+
+def set_look(name: str, look: dict) -> None:
+    s = QtCore.QSettings(ORG, APP)
+    ps = people(s)
+    for p in ps:
+        if p["name"].lower() == name.lower():
+            p["look"] = dict(look)
+    s.setValue("users", json.dumps(ps))
+    s.sync()
+
+
+def shape_path(shape: str, r: QtCore.QRectF) -> QtGui.QPainterPath:
+    path = QtGui.QPainterPath()
+    if shape == "squircle":
+        path.addRoundedRect(r, r.width() * 0.27, r.height() * 0.27)
+    elif shape in ("hexagon", "diamond"):
+        x, y, w, h = r.x(), r.y(), r.width(), r.height()
+        pts = ([(0.25, 0.04), (0.75, 0.04), (1, 0.5), (0.75, 0.96), (0.25, 0.96), (0, 0.5)] if shape == "hexagon"
+               else [(0.5, 0), (1, 0.5), (0.5, 1), (0, 0.5)])
+        path.addPolygon(QtGui.QPolygonF([QtCore.QPointF(x + a * w, y + b * h) for a, b in pts]))
+        path.closeSubpath()
+    else:
+        path.addEllipse(r)
+    return path
+
+
+def paint_avatar(p: QtGui.QPainter, r: QtCore.QRectF, name: str, look: dict) -> None:
+    """The person's shape in their colour, with their emoji or initial, and their frame if they wear one."""
+    p.save()
+    p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+    ring = FRAME_PENS.get(look.get("frame", ""))
+    if ring:
+        p.setBrush(QtCore.Qt.BrushStyle.NoBrush)
+        edge = r.adjusted(1.5, 1.5, -1.5, -1.5)
+        if ring[1]:
+            p.setPen(QtGui.QPen(QtGui.QColor(ring[1]), 3))
+            p.drawPath(shape_path(look["shape"], edge))
+        p.setPen(QtGui.QPen(QtGui.QColor(ring[0]), 1.8))
+        p.drawPath(shape_path(look["shape"], edge.adjusted(1.2, 1.2, -1.2, -1.2)))
+        r = r.adjusted(4.5, 4.5, -4.5, -4.5)
+    p.setPen(QtCore.Qt.PenStyle.NoPen)
+    p.setBrush(QtGui.QColor(look["colour"]))
+    p.drawPath(shape_path(look["shape"], r))
+    f = QtGui.QFont(p.font())
+    if look["emoji"]:
+        f.setFamilies(["Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji"])
+        f.setPixelSize(max(8, int(r.height() * 0.5)))
+        text = look["emoji"]
+    else:
+        f.setBold(True)
+        f.setPixelSize(max(8, int(r.height() * 0.42)))
+        text = (name[:1] or "?").upper()
+    p.setFont(f)
+    p.setPen(QtGui.QColor("#ffffff"))
+    p.drawText(r, QtCore.Qt.AlignmentFlag.AlignCenter, text)
+    p.restore()
+
+
+class _Avatar(QtWidgets.QWidget):
+    """A person's card at any size (the editor's preview)."""
+
+    def __init__(self, name: str, look: dict, size: int, parent=None):
+        super().__init__(parent)
+        self.name, self.look = name, look
+        self.setFixedSize(size, size)
+
+    def paintEvent(self, _e):
+        p = QtGui.QPainter(self)
+        paint_avatar(p, QtCore.QRectF(1, 1, self.width() - 2, self.height() - 2), self.name, self.look)
+
+
+class _Choice(QtWidgets.QAbstractButton):
+    """One choice in the editor: a colour swatch, a shape, or an emoji; ringed when chosen."""
+
+    def __init__(self, kind: str, value: str, editor, parent=None):
+        super().__init__(parent)
+        self.kind, self.value, self.editor = kind, value, editor
+        self.setFixedSize(38, 38)
+        self.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+        self.setToolTip({"colour": "Colour", "shape": value.capitalize(), "emoji": "Your initial" if not value else ""}
+                        .get(kind, ""))
+
+    def paintEvent(self, _e):
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        on = self.editor.look[self.kind] == self.value
+        r = QtCore.QRectF(5, 5, 28, 28)
+        if self.kind == "colour":
+            p.setPen(QtCore.Qt.PenStyle.NoPen)
+            p.setBrush(QtGui.QColor(self.value))
+            p.drawEllipse(r)
+            if on:
+                p.setPen(QtGui.QPen(QtGui.QColor("#1f2328"), 2.5))
+                p.setBrush(QtCore.Qt.BrushStyle.NoBrush)
+                p.drawEllipse(r.adjusted(-3.5, -3.5, 3.5, 3.5))
+            return
+        if on or self.underMouse():
+            p.setPen(QtGui.QPen(QtGui.QColor("#1a5fd0" if on else "#c9ced6"), 1.5))
+            p.setBrush(QtGui.QColor("#eef3fb" if on else "#ffffff"))
+            p.drawRoundedRect(QtCore.QRectF(1, 1, 36, 36), 8, 8)
+        if self.kind == "shape":
+            p.setPen(QtCore.Qt.PenStyle.NoPen)
+            p.setBrush(QtGui.QColor(self.editor.look["colour"] if on else "#aab0b8"))
+            p.drawPath(shape_path(self.value, r.adjusted(2, 2, -2, -2)))
+        else:                                      # the emoji alone, large; "" is their initial
+            f = QtGui.QFont(p.font())
+            if self.value:
+                f.setFamilies(["Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji"])
+                f.setPixelSize(23)
+            else:
+                f.setBold(True)
+                f.setPixelSize(18)
+            p.setFont(f)
+            p.setPen(QtGui.QColor("#1f2328"))
+            p.drawText(QtCore.QRectF(0, 0, 38, 38), QtCore.Qt.AlignmentFlag.AlignCenter,
+                       self.value or (self.editor.name[:1] or "?").upper())
+
+
+class CardEditor(QtWidgets.QDialog):
+    """Make it yours: the colour, shape and emoji of a person's card."""
+
+    def __init__(self, name: str, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Your card")
+        self.name, self.look = name, look_of(name)
+        self.setObjectName("card")
+        self.setStyleSheet("""
+            #card { background: #ffffff; }
+            #card QLabel { color: #1f2328; background: transparent; }
+            #card QLabel#lab { color: #5c6370; font-weight: 600; }
+            #card QPushButton { background: #e3e6ea; color: #1f2328; border: 0; border-radius: 8px; padding: 7px 16px; }
+            #card QPushButton#ok { background: #1a5fd0; color: #fff; font-weight: 600; }""")
+        v = QtWidgets.QVBoxLayout(self)
+        v.setContentsMargins(26, 22, 26, 18)
+        v.setSpacing(6)
+        top = QtWidgets.QHBoxLayout()
+        self.preview = _Avatar(name, self.look, 76)
+        top.addWidget(self.preview)
+        title = QtWidgets.QLabel(f"Make it yours, {name}")
+        f = title.font()
+        f.setPointSizeF(18)
+        f.setBold(True)
+        title.setFont(f)
+        top.addSpacing(12)
+        top.addWidget(title, 1)
+        v.addLayout(top)
+        self.choices: list[_Choice] = []
+        for label, kind, values, per_row in (("COLOUR", "colour", PALETTE, 10), ("SHAPE", "shape", SHAPES, 10),
+                                             ("INSIDE", "emoji", ("", *EMOJI), 11)):
+            v.addSpacing(8)
+            v.addWidget(QtWidgets.QLabel(label, objectName="lab"))
+            g = QtWidgets.QGridLayout()
+            g.setSpacing(4)
+            for i, val in enumerate(values):
+                c = _Choice(kind, val, self)
+                c.clicked.connect(lambda _=False, k=kind, x=val: self._choose(k, x))
+                g.addWidget(c, i // per_row, i % per_row)
+                self.choices.append(c)
+            g.setColumnStretch(per_row, 1)
+            v.addLayout(g)
+        btns = QtWidgets.QHBoxLayout()
+        btns.addStretch(1)
+        cancel = QtWidgets.QPushButton("Cancel")
+        cancel.clicked.connect(self.reject)
+        ok = QtWidgets.QPushButton("Save", objectName="ok")
+        ok.setDefault(True)
+        ok.clicked.connect(self._save)
+        btns.addWidget(cancel)
+        btns.addWidget(ok)
+        v.addSpacing(14)
+        v.addLayout(btns)
+
+    def _choose(self, kind: str, value: str) -> None:
+        self.look[kind] = value
+        self.preview.update()
+        for c in self.choices:
+            c.update()
+
+    def _save(self) -> None:
+        set_look(self.name, self.look)
+        self.accept()
+
+
+class _RankRow(QtWidgets.QWidget):
+    """In the card's menu: the rank and points, a bar to the next rank, and what is left."""
+
+    def __init__(self):
+        super().__init__()
+        v = QtWidgets.QVBoxLayout(self)
+        v.setContentsMargins(14, 0, 14, 6)
+        v.setSpacing(3)
+        self.top, self.left = QtWidgets.QLabel(), QtWidgets.QLabel()
+        self.top.setTextFormat(QtCore.Qt.TextFormat.RichText)
+        f = self.left.font()
+        f.setPointSizeF(max(8.0, f.pointSizeF() * 0.85))
+        self.left.setFont(f)
+        self.bar = QtWidgets.QProgressBar()
+        self.bar.setRange(0, 1000)
+        self.bar.setTextVisible(False)
+        self.bar.setFixedHeight(5)
+        self.bar.setStyleSheet(f"QProgressBar {{ background: rgba(128,128,128,0.22); border: 0; border-radius: 2px; }}"
+                               f"QProgressBar::chunk {{ background: {AMBER}; border-radius: 2px; }}")
+        for w in (self.top, self.bar, self.left):
+            v.addWidget(w)
+
+    def show_xp(self, xp: int) -> None:
+        self.top.setText(f"<span style='color:{AMBER}'>◆</span> <b>{ranks.RANKS[ranks.rank_of(xp)][0]}</b> · {xp} XP")
+        self.bar.setValue(round(ranks.fraction(xp) * 1000))
+        self.left.setText(ranks.to_next(xp))
+
+
+class UserBadge(QtWidgets.QToolButton):
+    """The signed-in person's card at the top right; its menu edits the card, manages the
+    people on this computer, switches user or logs out."""
+
+    def __init__(self, settings, switch, log_out, parent=None):
+        super().__init__(parent)
+        self.settings = settings
+        self.name = getattr(settings, "user", "")
+        self.setFixedSize(45, 45)
+        self.setAutoRaise(True)
+        self.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+        self.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.setStyleSheet("QToolButton { border: 0; background: transparent; } "
+                           "QToolButton::menu-indicator { image: none; width: 0; }")
+        self.open_quests = None                 # set by the window: opens Quests & Rewards
+        m = QtWidgets.QMenu(self)
+        self.head = m.addAction("")
+        self.head.setEnabled(False)
+        self.rank_row = _RankRow()
+        rank = QtWidgets.QWidgetAction(m)
+        rank.setDefaultWidget(self.rank_row)
+        m.addAction(rank)
+        m.addSeparator()
+        self.act_quests = m.addAction("Quests && Rewards…", lambda: self.open_quests and self.open_quests())
+        self.act_edit = m.addAction("Edit My Card…", self._edit)
+        self.act_manage = m.addAction("Manage Users…", self._manage)
+        self.act_pw = m.addAction("Change Instructor Password…", self._change_pw)
+        m.addAction("Switch User…", switch)
+        m.addSeparator()
+        m.addAction("Log Out", log_out)
+        self.setMenu(m)
+        m.aboutToShow.connect(self.show_rank)
+        self._named()
+
+    def show_rank(self) -> None:
+        """The rank line under the name, and how many rewards are new (read as the menu opens)."""
+        xp = ranks.xp_of(self.settings)
+        self.rank_row.show_xp(xp)
+        try:
+            from .questbook import new_rewards
+            n = new_rewards(self.settings, self.name)
+        except Exception:
+            n = 0
+        self.act_quests.setText("Quests && Rewards…" + (f"   ({n} new)" if n else ""))
+        title = str(self.settings.value("wear_title", "") or "")
+        self.head.setText(f"Signed in as {self.name}" + (f" · “{title}”" if title else "") if self.name
+                          else "Guest (nothing is kept)")
+        self.setToolTip((f"Signed in as {self.name}" if self.name else "Using Newt as a guest: nothing is kept")
+                        + f" · {ranks.RANKS[ranks.rank_of(xp)][0]}")
+
+    def _named(self) -> None:
+        self.head.setText(f"Signed in as {self.name}" if self.name else "Guest (nothing is kept)")
+        self.act_edit.setVisible(bool(self.name))
+        self.act_manage.setVisible(is_admin(self.settings))     # the instructor's only
+        self.act_pw.setVisible(is_admin(self.settings))
+        self.setToolTip(f"Signed in as {self.name}" if self.name else "Using Newt as a guest: nothing is kept")
+        self.update()
+
+    def _change_pw(self) -> None:
+        if instructor_check(self.window()) and new_password(self.window(), "Change instructor password"):
+            QtWidgets.QMessageBox.information(self.window(), "Newt", "The instructor password is changed.")
+
+    def _manage(self) -> None:
+        ManageUsers(self.settings, self.window()).exec()
+        self.name = getattr(self.settings, "user", "")
+        self._named()
+
+    def _edit(self) -> None:
+        if CardEditor(self.name, self.window()).exec():
+            self.update()
+
+    def paintEvent(self, _e):
+        p = QtGui.QPainter(self)
+        r = QtCore.QRectF(2, 2, self.width() - 4, self.height() - 4)
+        if self.name:
+            paint_avatar(p, r, self.name, look_of(self.name))
+        else:
+            paint_avatar(p, r, "?", {"colour": "#8a9099", "shape": "circle", "emoji": ""})
+        if self.underMouse():
+            p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+            p.setPen(QtGui.QPen(QtGui.QColor("#1a5fd0"), 1.5))
+            p.setBrush(QtCore.Qt.BrushStyle.NoBrush)
+            p.drawEllipse(r.adjusted(-1, -1, 1, 1))
+
+
+def _progress(name: str) -> str:
+    """This person's rank and points, from their own settings ("◆ Builder · 180 XP")."""
+    xp = ranks.xp_of(QtCore.QSettings(ORG, f"{APP}.user.{_slug(name)}"))
+    return f"◆ {ranks.RANKS[ranks.rank_of(xp)][0]} · {xp} XP"
+
+
+class _Tile(QtWidgets.QAbstractButton):
+    """A person's card: a coloured initial, their name and quest level; lifts when hovered."""
+    W, H, LIFT = 128, 132, 4
+
+    def __init__(self, name: str, sub: str, look: dict | None, parent=None):
+        super().__init__(parent)
+        self.name, self.sub, self.look = name, sub, look   # look None: the dashed "Add me"
+        self.setFixedSize(self.W, self.H + self.LIFT)
+        self.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+        self.setToolTip(name)
+        self._lift = 0.0
+        self._anim = QtCore.QVariantAnimation(self, duration=140)
+        self._anim.valueChanged.connect(self._lifted)
+
+    def _lifted(self, v) -> None:
+        self._lift = float(v)
+        self.update()
+
+    def _to(self, end: float) -> None:
+        self._anim.stop()
+        self._anim.setStartValue(self._lift)
+        self._anim.setEndValue(end)
+        self._anim.start()
+
+    def enterEvent(self, e):
+        self._to(float(self.LIFT))
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self._to(0.0)
+        super().leaveEvent(e)
+
+    def paintEvent(self, _e):
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        top = self.LIFT - self._lift
+        card = QtCore.QRectF(1, top + 1, self.W - 2, self.H - 2)
+        k = self._lift / self.LIFT
+        if k > 0:                                  # a soft shadow as it lifts
+            for i in range(4):
+                p.setPen(QtCore.Qt.PenStyle.NoPen)
+                p.setBrush(QtGui.QColor(0, 0, 0, int(10 * k)))
+                p.drawRoundedRect(card.adjusted(-i, 2 + i, i, 2 + i), 14, 14)
+        p.setBrush(QtGui.QColor("#f7f8fa"))             # a light grey card on the white window
+        p.setPen(QtGui.QPen(QtGui.QColor("#1a5fd0" if self.underMouse() else "#e3e6ea"), 1.2))
+        p.drawRoundedRect(card, 14, 14)
+        disc = QtCore.QRectF((self.W - 52) / 2, top + 16, 52, 52)
+        f = self.font()
+        if self.look is None:
+            pen = QtGui.QPen(QtGui.QColor("#c9ced6"), 2, QtCore.Qt.PenStyle.DashLine)
+            p.setPen(pen)
+            p.setBrush(QtGui.QColor("#f7f8fa"))
+            p.drawEllipse(disc.adjusted(1, 1, -1, -1))
+            f.setPointSizeF(17)
+            f.setBold(True)
+            p.setFont(f)
+            p.setPen(QtGui.QColor("#6b7280"))
+            p.drawText(disc, QtCore.Qt.AlignmentFlag.AlignCenter, "+")
+        else:
+            paint_avatar(p, disc, self.name, self.look)
+        f.setBold(True)
+        f.setPointSizeF(13)
+        p.setFont(f)
+        p.setPen(QtGui.QColor("#1f2328"))
+        nm = QtGui.QFontMetrics(f).elidedText(self.name, QtCore.Qt.TextElideMode.ElideRight, self.W - 14)
+        p.drawText(QtCore.QRectF(0, top + 76, self.W, 20), QtCore.Qt.AlignmentFlag.AlignCenter, nm)
+        f.setPointSizeF(11)
+        f.setBold(False)
+        p.setFont(f)
+        fm, sub = QtGui.QFontMetrics(f), self.sub
+        if fm.horizontalAdvance(sub) > self.W - 10:              # a long rank: its name without the points
+            sub = sub.split(" · ")[0]
+        if sub.startswith("◆ "):                                  # the rank's diamond in amber
+            x = (self.W - fm.horizontalAdvance(sub)) / 2
+            p.setPen(QtGui.QColor(AMBER))
+            p.drawText(QtCore.QPointF(x, top + 98 + fm.ascent() + 1), "◆")
+            p.setPen(QtGui.QColor("#6b7280"))
+            p.drawText(QtCore.QPointF(x + fm.horizontalAdvance("◆ "), top + 98 + fm.ascent() + 1), sub[2:])
+        else:
+            p.setPen(QtGui.QColor("#6b7280"))
+            p.drawText(QtCore.QRectF(0, top + 98, self.W, 18), QtCore.Qt.AlignmentFlag.AlignCenter, sub)
+
+
+class _Logo(QtWidgets.QWidget):
+    """Newt's full logo, with its title, standing still."""
+
+    S = 360                                            # side of the square logo
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.pix = QtGui.QPixmap(LOGO)
+        self.setFixedSize(self.S + 10, self.S + 10)
+
+    def paintEvent(self, _e):
+        if self.pix.isNull():
+            return
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.RenderHint.SmoothPixmapTransform)
+        p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        r = QtCore.QRectF(5, 5, self.S, self.S)
+        clip = QtGui.QPainterPath()
+        clip.addRoundedRect(r, 36, 36)                 # its white square, with soft corners
+        p.setClipPath(clip)
+        p.drawPixmap(r.toRect(), self.pix)
+
+
+class SignInDialog(QtWidgets.QDialog):
+    """Who's using Newt? A card for each person here, Add me for someone new, or Guest."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Newt")
+        self.name: str | None = None
+        self.setObjectName("signin")
+        self.setStyleSheet("""
+            #signin { background: #ffffff; }                 /* the logo's own white */
+            #signin QLabel { color: #1f2328; background: transparent; }
+            #signin QLabel#sub { color: #5c6370; }
+            #signin QLabel#note { color: #8a9099; }
+            #signin QLineEdit { background: #fff; color: #1f2328; border: 1px solid #c9ced6;
+                                border-radius: 8px; padding: 8px 10px; }
+            #signin QLineEdit:focus { border-color: #1a5fd0; }
+            #signin QPushButton#go { background: #1a5fd0; color: #fff; border: 0; border-radius: 8px;
+                                     padding: 8px 18px; font-weight: 600; }
+            #signin QPushButton#go:hover { background: #2d6fe0; }
+            #signin QPushButton#guest { background: transparent; color: #1a5fb4; border: 0; padding: 4px; }
+            #signin QPushButton#guest:hover { text-decoration: underline; }""")
+        v = QtWidgets.QVBoxLayout(self)
+        v.setContentsMargins(30, 22, 30, 16)
+        v.setSpacing(6)
+        v.addWidget(_Logo(), 0, QtCore.Qt.AlignmentFlag.AlignHCenter)
+        title = QtWidgets.QLabel("Who's using Newt?")
+        f = title.font()
+        f.setPointSizeF(22)
+        f.setBold(True)
+        title.setFont(f)
+        v.addWidget(title, 0, QtCore.Qt.AlignmentFlag.AlignHCenter)
+        sub = QtWidgets.QLabel("Your quests and charts are kept under your name.", objectName="sub")
+        v.addWidget(sub, 0, QtCore.Qt.AlignmentFlag.AlignHCenter)
+        v.addSpacing(14)
+        grid = QtWidgets.QGridLayout()
+        grid.setSpacing(12)
+        known = [p for p in people(QtCore.QSettings(ORG, APP)) if p["name"] != INSTRUCTOR][:11]
+        tiles = [_Tile(p["name"], _progress(p["name"]), look_of(p["name"])) for p in known]
+        for t in tiles:
+            t.clicked.connect(lambda _=False, n=t.name: self._pick(n))
+        add = _Tile("Add me", "", None)
+        add.clicked.connect(self._add_me)
+        for i, t in enumerate([*tiles, add]):
+            grid.addWidget(t, i // 3, i % 3)
+        v.addLayout(grid)
+        grid.setAlignment(QtCore.Qt.AlignmentFlag.AlignHCenter)
+        self.new_row = QtWidgets.QWidget()
+        row = QtWidgets.QHBoxLayout(self.new_row)
+        row.setContentsMargins(0, 10, 0, 0)
+        self.edit = QtWidgets.QLineEdit(placeholderText="Your name")
+        self.edit.returnPressed.connect(self._typed)
+        go = QtWidgets.QPushButton("Start", objectName="go")
+        go.clicked.connect(self._typed)
+        row.addWidget(self.edit, 1)
+        row.addWidget(go)
+        v.addWidget(self.new_row)
+        self.new_row.setVisible(not known)          # nobody yet: the name box straight away
+        guest = QtWidgets.QPushButton("Use as guest", objectName="guest")
+        guest.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+        guest.setToolTip("Starts fresh and keeps nothing")
+        guest.clicked.connect(lambda: self._pick(GUEST))
+        v.addSpacing(8)
+        v.addWidget(guest, 0, QtCore.Qt.AlignmentFlag.AlignHCenter)
+        teacher = QtWidgets.QPushButton("Instructor sign-in", objectName="guest")
+        teacher.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+        teacher.setToolTip("Needs the instructor password")
+        teacher.clicked.connect(lambda: self._pick(INSTRUCTOR))
+        v.addWidget(teacher, 0, QtCore.Qt.AlignmentFlag.AlignHCenter)
+        v.addSpacing(10)
+        note = QtWidgets.QLabel("Not a password: anyone here can pick any name. "
+                                "Switch later from your card at the top right.", objectName="note")
+        v.addWidget(note, 0, QtCore.Qt.AlignmentFlag.AlignHCenter)
+        if not known:
+            self.edit.setFocus()
+
+    def _add_me(self) -> None:
+        self.new_row.show()
+        self.edit.setFocus()
+
+    def _typed(self) -> None:
+        name = " ".join(self.edit.text().split())
+        if name.lower() == INSTRUCTOR.lower():
+            QtWidgets.QMessageBox.information(self, "Newt", f"{INSTRUCTOR} is kept for the instructor: "
+                                              "use Instructor sign-in, or pick another name.")
+            return
+        if name:
+            known = {p["name"].lower(): p["name"] for p in people(QtCore.QSettings(ORG, APP))}
+            self._pick(known.get(name.lower(), name))
+
+    def _pick(self, name: str) -> None:
+        self.name = name
+        self.accept()
+
+
+def sign_in(parent=None) -> UserSettings | None:
+    """Ask who's using Newt (unless Switch User already did); None if the window was closed."""
+    name = os.environ.pop(ENV, None)
+    while True:
+        if name is None:
+            d = SignInDialog(parent)
+            if d.exec() != QtWidgets.QDialog.DialogCode.Accepted or d.name is None:
+                return None
+            name = d.name
+        if name != INSTRUCTOR or instructor_check(parent):   # (checked here, so a relaunch asks too)
+            break
+        name = None                                          # wrong or cancelled: back to the cards
+    s = UserSettings(name)
+    s.admin = name == INSTRUCTOR
+    if name != GUEST:
+        _used(s, name)
+    return s
+
+
+def is_admin(settings) -> bool:
+    """Whether the instructor is signed in: for anything only the instructor may do."""
+    return bool(getattr(settings, "admin", False))
+
+
+# -- the instructor password: only a salted hash is kept -------------------------------------------
+def _hash(pw: str, salt: bytes) -> str:
+    return hashlib.pbkdf2_hmac("sha256", pw.encode(), salt, 200_000).hex()
+
+
+def _stored() -> dict | None:
+    try:
+        d = json.loads(str(QtCore.QSettings(ORG, APP).value("instructor_pw", "") or ""))
+        return d if isinstance(d, dict) and d.get("salt") and d.get("hash") else None
+    except ValueError:
+        return None
+
+
+def password_right(pw: str) -> bool:
+    d = _stored()
+    return d is not None and hmac.compare_digest(_hash(pw, bytes.fromhex(d["salt"])), d["hash"])
+
+
+def set_password(pw: str) -> None:
+    salt = os.urandom(16)
+    s = QtCore.QSettings(ORG, APP)
+    s.setValue("instructor_pw", json.dumps({"salt": salt.hex(), "hash": _hash(pw, salt)}))
+    s.sync()
+
+
+def _ask(parent, title: str, label: str) -> str | None:
+    pw, ok = QtWidgets.QInputDialog.getText(parent, title, label, QtWidgets.QLineEdit.EchoMode.Password)
+    return pw if ok else None
+
+
+def new_password(parent, title: str = "Instructor password") -> bool:
+    """Ask for a new instructor password, twice. True once it's set."""
+    while True:
+        pw = _ask(parent, title, "Choose an instructor password (at least 6 characters):")
+        if pw is None:
+            return False
+        if len(pw) < 6:
+            QtWidgets.QMessageBox.information(parent, title, "Use at least 6 characters.")
+            continue
+        if _ask(parent, title, "Type it again:") != pw:
+            QtWidgets.QMessageBox.information(parent, title, "Those weren't the same. Try again.")
+            continue
+        set_password(pw)
+        return True
+
+
+def instructor_check(parent=None) -> bool:
+    """The instructor password, asked for (or made, the first time). True if it was right."""
+    if _stored() is None:
+        QtWidgets.QMessageBox.information(parent, "Instructor sign-in",
+                                          "No instructor password on this computer yet: choose one now.")
+        return new_password(parent)
+    for _ in range(3):
+        pw = _ask(parent, "Instructor sign-in", "Instructor password:")
+        if pw is None:
+            return False
+        if password_right(pw):
+            return True
+        QtWidgets.QMessageBox.information(parent, "Instructor sign-in", "That isn't the instructor password.")
+    return False
+
+
+def relaunch_as(name: str | None) -> None:
+    """Start a new Newt for `name` (this one is closing); None: at the sign-in window."""
+    args = [*sys.argv[1:]] if getattr(sys, "frozen", False) else ["-m", "newt", *sys.argv[1:]]
+    env = QtCore.QProcessEnvironment.systemEnvironment()
+    if name is not None:
+        env.insert(ENV, name)
+    else:
+        env.remove(ENV)
+    p = QtCore.QProcess()
+    p.setProgram(sys.executable)
+    p.setArguments(args)
+    p.setProcessEnvironment(env)
+    p.startDetached()
+
+
+def pick_other(parent) -> str | None:
+    """Switch User: the name picked, or None if cancelled."""
+    d = SignInDialog(parent)
+    return d.name if d.exec() == QtWidgets.QDialog.DialogCode.Accepted else None
+
+
+class AboutCard(QtWidgets.QFrame):
+    """NEWT's logo, version and publication date, in a small card that closes on a click away."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent, QtCore.Qt.WindowType.Popup)
+        from . import __published__, __version__
+        self.setObjectName("about")
+        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose)
+        self.setStyleSheet("#about { background: #ffffff; border: 1px solid #d9dce1; border-radius: 10px; }"
+                           "#about QLabel { color: #1f2328; background: transparent; }"
+                           "#about QLabel#dim { color: #5c6370; }")
+        v = QtWidgets.QVBoxLayout(self)
+        v.setContentsMargins(22, 16, 22, 16)
+        v.setSpacing(4)
+        logo = QtWidgets.QLabel()
+        logo.setPixmap(QtGui.QPixmap(LOGO).scaledToWidth(150, QtCore.Qt.TransformationMode.SmoothTransformation))
+        v.addWidget(logo, 0, QtCore.Qt.AlignmentFlag.AlignHCenter)
+        ver = QtWidgets.QLabel(f"Version {__version__}")
+        f = ver.font()
+        f.setBold(True)
+        f.setPointSizeF(f.pointSizeF() * 1.15)
+        ver.setFont(f)
+        v.addWidget(ver, 0, QtCore.Qt.AlignmentFlag.AlignHCenter)
+        try:
+            day = time.strftime("%-d %B %Y", time.strptime(__published__, "%Y-%m-%d"))
+        except ValueError:
+            day = __published__
+        v.addWidget(QtWidgets.QLabel(f"Published {day}", objectName="dim"), 0, QtCore.Qt.AlignmentFlag.AlignHCenter)
+
+
+# -- Manage Users ----------------------------------------------------------------------------------
+def _own_store(name: str) -> QtCore.QSettings:
+    return QtCore.QSettings(ORG, f"{APP}.user.{_slug(name)}")
+
+
+def _wipe(store: QtCore.QSettings) -> None:
+    path = store.fileName()
+    store.clear()
+    store.sync()
+    if path.endswith(".plist") and os.path.exists(path):
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+
+def rename_person(old: str, new: str, current=None) -> str | None:
+    """Rename someone, keeping everything kept under their name. A problem, or None."""
+    new = " ".join(new.split())
+    if not new:
+        return "Type a name."
+    if new.lower() == INSTRUCTOR.lower() or old == INSTRUCTOR:
+        return f"{INSTRUCTOR} is kept for the instructor."
+    if new.lower() != old.lower() and any(p["name"].lower() == new.lower() for p in people(QtCore.QSettings(ORG, APP))):
+        return f"Someone here is already called {new}."
+    if _slug(new) != _slug(old):
+        src, dst = _own_store(old), _own_store(new)
+        for k in src.allKeys():
+            dst.setValue(k, src.value(k))
+        dst.sync()
+        _wipe(src)
+        if current is not None and getattr(current, "user", None) == old:
+            current._own = dst                    # the one signed in keeps going, under the new name
+    if current is not None and getattr(current, "user", None) == old:
+        current.user = new
+    s = QtCore.QSettings(ORG, APP)
+    ps = people(s)
+    for p in ps:
+        if p["name"] == old:
+            p["name"] = new
+    s.setValue("users", json.dumps(ps))
+    s.sync()
+    return None
+
+
+def reset_person(name: str) -> None:
+    """Clear their quests, chart layouts and windows; their name and card stay."""
+    _wipe(_own_store(name))
+
+
+def remove_person(name: str) -> None:
+    """Their name, card and everything kept under it."""
+    _wipe(_own_store(name))
+    s = QtCore.QSettings(ORG, APP)
+    s.setValue("users", json.dumps([p for p in people(s) if p["name"] != name]))
+    s.sync()
+
+
+def _when(t: float) -> str:
+    days = int((time.time() - t) // 86400)
+    return ("today" if days < 1 else "yesterday" if days < 2 else
+            time.strftime("%A", time.localtime(t)) if days < 7 else time.strftime("%-d %b %Y", time.localtime(t)))
+
+
+class ManageUsers(QtWidgets.QDialog):
+    """Everyone on this computer: rename, reset their progress, or remove them."""
+
+    def __init__(self, settings=None, parent=None):
+        super().__init__(parent)
+        self.settings = settings
+        self.me = getattr(settings, "user", None)
+        self.setWindowTitle("Manage Users")
+        self.setObjectName("manage")
+        self.setStyleSheet("""
+            #manage { background: #ffffff; }
+            #manage QLabel { color: #1f2328; background: transparent; }
+            #manage QLabel#dim { color: #6b7280; }
+            #manage QScrollArea, #manage #rows { background: #ffffff; border: 0; }
+            #manage QPushButton { background: #eef0f3; color: #1f2328; border: 0; border-radius: 7px; padding: 5px 12px; }
+            #manage QPushButton:hover { background: #e1e4e8; }
+            #manage QPushButton:disabled { color: #b0b5bc; background: #f5f6f8; }
+            #manage QPushButton#danger { color: #b42318; }
+            #manage QPushButton#danger:disabled { color: #e0b4b0; }""")
+        v = QtWidgets.QVBoxLayout(self)
+        v.setContentsMargins(24, 20, 24, 16)
+        title = QtWidgets.QLabel("People on this computer")
+        f = title.font()
+        f.setPointSizeF(18)
+        f.setBold(True)
+        title.setFont(f)
+        v.addWidget(title)
+        v.addWidget(QtWidgets.QLabel("Only the instructor sees this.", objectName="dim"))
+        v.addSpacing(8)
+        self.rows = QtWidgets.QWidget(objectName="rows")
+        self.list = QtWidgets.QVBoxLayout(self.rows)
+        self.list.setContentsMargins(0, 0, 0, 0)
+        self.list.setSpacing(0)
+        scroll = QtWidgets.QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(self.rows)
+        scroll.setMinimumSize(620, 320)
+        v.addWidget(scroll, 1)
+        done = QtWidgets.QPushButton("Done")
+        done.clicked.connect(self.accept)
+        row = QtWidgets.QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(done)
+        v.addLayout(row)
+        self._fill()
+
+    def _fill(self) -> None:
+        while self.list.count():
+            it = self.list.takeAt(0)
+            if it.widget():
+                it.widget().deleteLater()
+        everyone = [p for p in people(QtCore.QSettings(ORG, APP)) if p["name"] != INSTRUCTOR]
+        if not everyone:
+            self.list.addWidget(QtWidgets.QLabel("Nobody yet: names are added at sign-in.", objectName="dim"))
+        for p in everyone:
+            self.list.addWidget(self._row(p))
+        self.list.addStretch(1)
+
+    def _row(self, p: dict) -> QtWidgets.QWidget:
+        name = p["name"]
+        me = name == self.me
+        w = QtWidgets.QWidget()
+        w.setStyleSheet("border-bottom: 1px solid #eceef0;")
+        h = QtWidgets.QHBoxLayout(w)
+        h.setContentsMargins(4, 10, 4, 10)
+        h.addWidget(_Avatar(name, look_of(name), 38))
+        h.addSpacing(8)
+        text = QtWidgets.QVBoxLayout()
+        text.setSpacing(1)
+        nm = QtWidgets.QLabel(name + ("  (you)" if me else ""))
+        f = nm.font()
+        f.setBold(True)
+        nm.setFont(f)
+        nm.setStyleSheet("border: 0;")
+        sub = QtWidgets.QLabel(f"{_progress(name)} · last signed in {_when(float(p.get('used', 0)))}", objectName="dim")
+        sub.setStyleSheet("border: 0;")
+        text.addWidget(nm)
+        text.addWidget(sub)
+        h.addLayout(text, 1)
+        busy = "You're signed in as this person: switch user first." if me else ""
+        for label, fn, danger, mine_ok in (("Rename…", self._rename, False, True),
+                                           ("Reset progress…", self._reset, False, False),
+                                           ("Remove…", self._remove, True, False)):
+            b = QtWidgets.QPushButton(label, objectName="danger" if danger else "")
+            b.setStyleSheet("")
+            b.clicked.connect(lambda _=False, n=name, fn=fn: fn(n))
+            if me and not mine_ok:
+                b.setEnabled(False)
+                b.setToolTip(busy)
+            h.addWidget(b)
+        return w
+
+    def _rename(self, name: str) -> None:
+        new, ok = QtWidgets.QInputDialog.getText(self, "Rename", f"New name for {name}:", text=name)
+        if not ok or new.strip() == name:
+            return
+        problem = rename_person(name, new, self.settings)
+        if problem:
+            QtWidgets.QMessageBox.information(self, "Rename", problem)
+        if self.me == name and getattr(self.settings, "user", name) != name:
+            self.me = self.settings.user
+        self._fill()
+
+    def _reset(self, name: str) -> None:
+        if QtWidgets.QMessageBox.question(
+                self, "Reset progress", f"Clear {name}'s quests, chart layouts and windows?\n\n"
+                "Their name and card stay. This can't be undone.") == QtWidgets.QMessageBox.StandardButton.Yes:
+            reset_person(name)
+            self._fill()
+
+    def _remove(self, name: str) -> None:
+        if QtWidgets.QMessageBox.question(
+                self, "Remove", f"Remove {name} and everything kept under their name: quests, chart layouts, "
+                "windows and card?\n\nRecordings and .newt files aren't touched. This can't be undone."
+        ) == QtWidgets.QMessageBox.StandardButton.Yes:
+            remove_person(name)
+            self._fill()

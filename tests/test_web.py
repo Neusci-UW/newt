@@ -1,4 +1,4 @@
-"""The HTML front end, end to end without a browser: the app wired as `python -m neusci_daq.web`
+"""The HTML front end, end to end without a browser: the app wired as `python -m newt.web`
 wires it (web.__main__.build), on a real local server, asked what the pages ask.
 
 A smoke test: the window's own address and every tab from it, every page and what it loads,
@@ -18,8 +18,8 @@ from urllib.parse import urljoin
 
 import pytest
 
-from neusci_daq import trialfile
-from neusci_daq.web import server
+from newt import trialfile
+from newt.web import server
 
 KEY = "smoke"
 STATIC = Path(server.STATIC)
@@ -62,7 +62,7 @@ class Client:
 @pytest.fixture
 def web(tmp_path, monkeypatch):
     from pyqtgraph.Qt import QtCore
-    from neusci_daq.web import __main__ as app_main, stimulator, trials
+    from newt.web import __main__ as app_main, stimulator, trials
     monkeypatch.setattr(stimulator, "SETTINGS", tmp_path / "web.json")        # not your own settings
     st = QtCore.QSettings(str(tmp_path / "s.ini"), QtCore.QSettings.Format.IniFormat)
     monkeypatch.setattr(trials, "_qt_settings", lambda: st)                   # nor the Qt app's
@@ -163,9 +163,9 @@ def test_every_route_in_the_servers_notes_answers(web):
 
 # ---------------------------------------------------------------- shared with the Qt app
 def test_groups_are_colored_by_the_one_function_both_front_ends_use():
-    from neusci_daq import colors, groupsfile
-    from neusci_daq.analysispage import AnalysisPage
-    from neusci_daq.web.trials import Trials
+    from newt import colors, groupsfile
+    from newt.analysispage import AnalysisPage
+    from newt.web.trials import Trials
     assert Trials.group_color is colors.page_color                 # the HTML side
     assert "colors.page_color(" in Path(AnalysisPage.group_color.__code__.co_filename).read_text()   # the Qt tab
     names = ["a", "b", "c"]

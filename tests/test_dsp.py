@@ -6,8 +6,8 @@ import numpy as np
 import pytest
 from scipy import signal
 
-from neusci_daq import config, dsp, simulation as sim
-from neusci_daq.dsp import Calculation
+from newt import config, dsp, simulation as sim
+from newt.dsp import Calculation
 
 from test_channels import app, make_cfg, pump, win  # noqa: F401  (fixtures)
 
@@ -184,7 +184,7 @@ def test_analysis_channels_can_use_the_ones_above():
 
 
 def test_the_dialog_writes_and_reads_back_each_kind():
-    from neusci_daq.analysischannel import KINDS, formula_of, spec_of
+    from newt.analysischannel import KINDS, formula_of, spec_of
     defaults = {k: {key: d for key, (_, d, _, _) in settings} for k, (_, _, settings, _) in KINDS.items()}
     defaults["combine"]["other"] = "Ch2"
     for kind, v in defaults.items():
@@ -199,7 +199,7 @@ def test_the_dialog_writes_and_reads_back_each_kind():
 
 
 def test_add_edit_and_delete_an_analysis_channel_from_acquisition(app, win):
-    from neusci_daq.analysischannel import AnalysisChannelDialog
+    from newt.analysischannel import AnalysisChannelDialog
     seen = []
 
     def drive(edit):
@@ -255,7 +255,7 @@ def test_add_edit_and_delete_an_analysis_channel_from_acquisition(app, win):
 
 
 def test_names_clash_and_bad_settings_stop_ok(app, win):
-    from neusci_daq.analysischannel import AnalysisChannelDialog
+    from newt.analysischannel import AnalysisChannelDialog
     d = AnalysisChannelDialog(win, ["Ch1", "Ch2"], {"Ch1": "V"}, 2000.0, taken={"Ch1 band-pass"})
     assert d.name.text() == "Ch1 band-pass 2" and d.unit.text() == "V"    # a free name, the source's unit
     d._widgets["hi"].setValue(5000)                                   # above Nyquist at 2 kHz
@@ -268,7 +268,7 @@ def test_names_clash_and_bad_settings_stop_ok(app, win):
 
 
 def test_dialog_settings_take_typed_units(app, win):
-    from neusci_daq.analysischannel import AnalysisChannelDialog
+    from newt.analysischannel import AnalysisChannelDialog
 
     def type_in(w, text):
         w.lineEdit().setText(text)
@@ -291,7 +291,7 @@ def test_dialog_settings_take_typed_units(app, win):
 
 
 def test_cyclic_measurements_start_from_the_spike_sorting_settings(app, win):
-    from neusci_daq.analysischannel import AnalysisChannelDialog
+    from newt.analysischannel import AnalysisChannelDialog
     sorter = {"channel": "Ch2", "level": -0.12, "dir": "below", "dead": 2.0}
     d = AnalysisChannelDialog(win, ["Ch1", "Ch2"], {"Ch1": "V", "Ch2": "V"}, 20000.0, sorter=sorter)
     d.source.setCurrentText("Ch2")
@@ -324,7 +324,7 @@ def test_spike_sorting_gives_its_threshold_as_a_level(app, win):
 
 
 def test_custom_formula_shows_how_to_write_one(app, win):
-    from neusci_daq.analysischannel import AnalysisChannelDialog
+    from newt.analysischannel import AnalysisChannelDialog
     d = AnalysisChannelDialog(win, ["Ch1", "Ch2"], {"Ch1": "V"}, 2000.0)
     d.kind.setCurrentIndex(d.kind.findData("custom"))
     assert d.formula_help.isVisibleTo(d) and "lowpass" in d.formula_help.text()

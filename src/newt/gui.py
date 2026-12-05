@@ -1,0 +1,1432 @@
+"""Chart-recorder window (pyqtgraph) with live and review modes.
+
+Live mode: acquire, display, record blocks, add comments.
+Review mode: open a saved session and scroll through its blocks.
+
+File menu:
+  New        start a blank session (asks first if the current one is unsaved)
+  Open…      review a saved session
+  Open .mat File…  review a LabChart export (or one of ours); the file isn't changed
+  Append…    keep recording new blocks into a saved session
+  Save       first time: choose a name and location; afterwards: update the .mat
+  Save As…   save a copy under a new name and continue with the copy
+  Export…    write the session's blocks to a .mat file anywhere
+  Recent Sessions
+
+Setup menu:
+  Input wiring   RSE (8 inputs vs AI GND) or DIFF (4 inputs, aiN minus ai(N+4))
+  Input device   the NI DAQ, the simulation, or a USB audio input (audio.py)
+
+Audio/Video menu: listen to a channel, play the shown part of a recorded block (Space),
+the output device, and the Camera panel (video.py): a USB camera, recorded with each
+block and played back in step in review.
+
+The toolbar's Sampling rate box sets samples per second per channel. The
+status bar always shows the wiring mode.
+
+Recording always writes blocks to disk immediately. Until a session is saved,
+its blocks live in <data_dir>/unsaved/<session>/, so nothing is lost if the
+program crashes or someone chooses Don't Save.
+"""
+from __future__ import annotations
+
+import json
+import os
+import queue
+import sys
+import time
+from pathlib import Path
+
+import pyqtgraph as pg
+from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
+
+from . import config as cfgmod
+from . import simulation as sim
+from . import style, theme, trialfile
+from .backends import Backend, make_backend, preload_daq
+from .channels import ChannelRow, ChannelStrip, ColorButton
+from .comments import CommentsPanel
+from .config import Config
+from .plotzoom import AxisGroup, TraceCurve
+from .recorder import Recorder
+from .stimout import make_output
+from .analysispage import AnalysisPage
+from .trialsbrowser import TrialsBrowser
+from .trialstore import TrialStore
+from .ringbuffer import RingBuffer
+from .simpage import SimPage, with_banner
+from .breadpage import BreadboardPage
+from .quest import Quest
+from .startpage import GuideDrawer, StartPage
+from .bristlepage import BristlePage
+from .membranepage import COURSE_PAGE, HOME_PAGE, LESSON_PAGES, LIVE_SITE, MembranePage, course, parse_course   # imports QtWebEngine, which must come before the QApplication
+from .stimwindow import StimPage
+from .protocolspage import ProtocolsPage
+from .stimuluspage import StimulusPage
+from .simplestim import SimpleStimPage, TimeSpin
+from .simplestimulus import time_text
+from .dockstim import NOUNS, DockedDesign, DockedStimulator, DockedTimed, complex_plan, simple_plan
+from .windowsaver import WindowSaver
+from .ministim import MiniStimulator
+from .tabs import TabArea
+from . import colors
+from .channelsetup import ChannelSetupMixin
+from .commentcontrol import CommentsMixin
+from .codeview import ShowTheCode
+from .liveview import LiveMixin
+from .mainparts import LIVE, REVIEW, WINDOW_MAX, PlotArea, WindowBox, _CommentEdit  # noqa: F401 (LIVE, REVIEW: for importers)
+from .mediacontrol import MediaMixin
+from .reviewview import ReviewMixin
+from .sessionfiles import SessionFilesMixin
+from .stimcontrol import StimulatorMixin
+from .units import whole
+
+
+
+class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, StimulatorMixin, CommentsMixin,
+                 MediaMixin, QtWidgets.QMainWindow):
+    """The window. Its parts are in their own modules: live view (liveview.py), channels
+    (channelsetup.py), sessions and files (sessionfiles.py), review (reviewview.py), the
+    stimulator (stimcontrol.py), comments (commentcontrol.py), and audio, video and devices
+    (mediacontrol.py). Here: building the window, its menus and tabs, the theme, closing."""
+
+    def __init__(self, cfg: Config, settings: QtCore.QSettings | None = None,
+                 config_path: str | Path | None = None):
+        super().__init__()
+        self.cfg = cfg   # shared with the backend and recorder; channel changes update it in place
+        self.config_path = Path(config_path) if config_path else None
+        self.settings = settings or QtCore.QSettings("neusci", "neusci-daq-visualizer")
+        self.store = TrialStore()    # recorded blocks, read once for review, Blocks and Analysis
+        self._axis_group = AxisGroup()   # the plots' left axes, one width, so the plots line up
+        preload_daq()            # the NI driver loads in the background, ready for a switch to it
+        self.backend: Backend = make_backend(cfg)
+        self.display_q: queue.Queue = self.backend.subscribe()
+        self.recorder = Recorder(self.backend)
+        self.markers: list[tuple[float, list[pg.InfiniteLine]]] = []
+        self.mode = LIVE
+        # Live session: each Record press is one block, like LabChart.
+        self.session_dir: Path | None = None
+        self.session_saved = False   # False while it lives in data/unsaved/
+        self.newt_path: Path | None = None       # the .newt file this session was saved in or opened from
+        self._newt_folder: Path | None = None    # ...for this session folder
+        self._newt_files: dict | None = None     # what the folder held when it was saved (newtfile.files_of)
+        self.blocks: list[Path] = []
+        self._exported_n = 0
+        # Review session.
+        self.review_dir: Path | None = None
+        self._review_source: Path | None = None   # the .mat an imported session came from
+        self._live_state = None              # the live session, while browsing its own blocks
+        self._t_shift, self._joins = 0.0, []   # live: a run's stretches end to end (resume_acquiring)
+        self._bounds: list[tuple[float, str]] = []   # live: where acquisitions and trials start
+        self._sent_bars: list = []           # live: (time, lines) of trials sent but not saved yet
+        self._run_window: float | None = None    # live: Window while a run of a known length goes on
+        self._overlay_sel: list[int] = []    # blocks overlaid on the review plots (2 or more)
+        self._mirrors: list = []             # other channels' copies in the first plot (Overlay channels)
+        self._calcs: list = []               # (Calculation, Formula or None, problem) for the plots shown
+        self.calc_ring: RingBuffer | None = None   # live calculated values, beside the ring buffer
+        self._plot_names: list[str] = []     # what each plot shows: channels, then calculations
+        self._overlay_items: list = []
+        self.review_blocks: list[Path] = []
+        self.review_block: dict | None = None
+        self.review_color_btns: list[ColorButton] = []
+        # "Recolor recorded blocks?" answer remembered for this session: None (ask), True, False.
+        self._recolor_policy: bool | None = None
+        self._live_comments_dirty = False    # a saved session's .mat needs re-exporting
+        self._review_mat_stale = False
+        self._shown_comments: list[dict] = []
+        # Live time axis: stream time shown as 0. It's the start of the block
+        # being (or last) recorded, so live times match the saved comment times.
+        self._axis_zero = 0.0
+        self._block_on_screen = False      # is the last block's data in this run?
+        self._popup = None
+        # The channel setup the user edits in the strips next to each plot.
+        colors.fill_colors(cfg.channels + cfg.spare_channels)
+        self.rows = [ChannelRow(c) for c in cfg.channels + cfg.spare_channels]
+
+        # Stimulator
+        self._load_stim_units()
+        self.stim_out = make_output(cfg, self.backend)
+        self.stimulus = self._saved_stimulus()
+        self.stimulus2: Stimulus | None = self._saved_stimulus("stimulus2")   # on the other output
+        self.stim_repeat_s = float(self.settings.value("stim_repeat_s", 1.0))
+        self.repeating = False
+        self.stim_timer = QtCore.QTimer(self, timeout=self._repeat_fire)
+        self.stim_timer.setTimerType(QtCore.Qt.TimerType.PreciseTimer)   # coarse timers wander ±5%
+        self._compact_strips = False     # True while Acquisition shares the screen (split view)
+
+        mode = self.settings.value("plot_theme", theme.DARK)
+        self.plot_mode = mode if mode in theme.THEMES else theme.DARK
+        # Off: each plot keeps its voltage range (fitted once when it first gets data).
+        self.auto_scale_y = self.settings.value("auto_scale_y", True, type=bool)
+        mode = self.settings.value("trace_mode", "peak")
+        TraceCurve.mode = mode if mode in ("mean", "peak") else "peak"
+        self._unfitted: set = set()      # plots still waiting for that first fit
+        self._build_ui()
+        self._build_menu()
+        self._build_live_plots()
+        self._apply_app_theme()
+        self._alloc_buffers()
+        self.timer = QtCore.QTimer(self, interval=33, timeout=self._refresh)
+        self._rate_busy = False
+        self._set_mode(LIVE)
+        self._sync_setup_controls()
+        self._fill_recorded()
+        open_ = self.settings.value("comments_open", True, type=bool)
+        self.btn_comments.setChecked(open_)
+        self.comments_panel.setVisible(open_)
+        self.refresh_comments()
+
+    # ======================================================================
+    # UI construction
+    # ======================================================================
+    def _build_ui(self):
+        # No toolbar row: what it held sits at the right end of the tab row (tab_corner).
+        tb = QtWidgets.QToolBar("Controls")
+        tb.setMovable(False)
+        self.btn_run = QtWidgets.QPushButton("Start", checkable=True)
+        self.btn_run.setObjectName("start")
+        self.btn_run.toggled.connect(self._toggle_run)
+        self.btn_rec = QtWidgets.QPushButton("Record: Off", checkable=True)   # on/off: Start records while on
+        self.btn_rec.setObjectName("record")
+        self.btn_rec.setIcon(style.dot_icon(style.RECORDING))
+        self.btn_rec.toggled.connect(self._toggle_rec)
+        # Editable: pick a preset or type any rate, then press Enter.
+        self.rate_box = QtWidgets.QComboBox(editable=True)
+        self.rate_box.setInsertPolicy(QtWidgets.QComboBox.InsertPolicy.NoInsert)
+        self.rate_box.addItems([whole(r) for r in cfgmod.RATE_PRESETS])
+        self.rate_box.setMinimumContentsLength(8)
+        self.rate_box.lineEdit().editingFinished.connect(self._rate_entered)
+        self.rate_box.activated.connect(lambda *_: self._rate_entered())
+        self.window_box = WindowBox(minimum=0.01, maximum=WINDOW_MAX, value=self.cfg.window_s,
+                                    suffix=" s", decimals=4)    # 4: wheel zoom at 0.01 s needs 0.0135
+        self.window_box.setToolTip("How many seconds the plots show")
+        self.window_box.setMinimumWidth(76)
+        self.window_box.valueChanged.connect(self._window_changed)
+        self._window_wanted = None               # Window before the data's length cut it short
+        self._fitting_window = False
+        # Only usable while recording, because that's when a comment can be saved.
+        self.comment_edit = _CommentEdit()
+        self.comment_edit.setAccessibleName("Comment")
+        self.comment_edit.setToolTip("Shortcut: press C to jump here")
+        self.comment_edit.setMinimumWidth(260)
+        self.comment_edit.returnPressed.connect(self._add_comment)
+        self._set_comment_box(False)
+        # Typed while recording: C opens it in a small box over the plots; Enter saves it there and then.
+        self.comment_pop = QtWidgets.QFrame(self, QtCore.Qt.WindowType.Popup)
+        self.comment_pop.setObjectName("commentPopup")
+        cpl = QtWidgets.QVBoxLayout(self.comment_pop)
+        cpl.setContentsMargins(10, 8, 10, 10)
+        cpl.setSpacing(6)
+        cpl.addWidget(QtWidgets.QLabel("New comment, saved when you press Enter"))
+        cpl.addWidget(self.comment_edit)
+        self.block_combo = QtWidgets.QComboBox()
+        self.block_combo.setMinimumContentsLength(18)
+        self.block_combo.currentIndexChanged.connect(self._show_review_block)
+        self.btn_comments = QtWidgets.QPushButton("Comments (0)", checkable=True)
+        self.btn_comments.setToolTip("Show or hide this trial's comments")
+        self.btn_comments.toggled.connect(self._toggle_comments)
+
+        # Toolbar groups: shown per mode (live/review) and per visible tab.
+        self.toolbar = tb
+        self.lbl_rate, self.lbl_window = QtWidgets.QLabel("Sampling rate"), QtWidgets.QLabel("Window")
+        self.rate_box.setToolTip("Sampling rate: samples per second, per channel")
+        self._short_rec = False          # "0:12" instead of "Stop recording · 0:12" when space is short
+        # Start, Record, the rate and which stimulator shows sit in the run bar under the
+        # channels (built below). Window isn't on a bar: the time bar's readout mirrors it.
+        self._tb_live = []
+        # The block shown is picked in the Blocks panel (↑ ↓); block_combo just holds which.
+        self._tb_review = []
+        self._tb_acq = []
+        self._tb_acq_live = []
+        # Shown on every tab while a stimulus is going, so it can always be stopped.
+        self.stim_chip = QtWidgets.QWidget()
+        self.stim_chip.setObjectName("stimChip")
+        self.stim_chip.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
+        cl = QtWidgets.QHBoxLayout(self.stim_chip)
+        cl.setContentsMargins(10, 2, 4, 2)
+        cl.setSpacing(6)
+        dot = QtWidgets.QLabel()
+        dot.setPixmap(style.dot_icon(style.START).pixmap(10, 10))
+        self.stim_chip_text = QtWidgets.QLabel("Stimulating")
+        self.stim_chip_text.setObjectName("stimChipText")
+        self.btn_chip_stop = QtWidgets.QPushButton("Stop")
+        self.btn_chip_stop.setToolTip("Stop the stimulus and set the output to 0 V (Esc)")
+        self.btn_chip_stop.clicked.connect(self.stop_stimulus)
+        cl.addWidget(dot); cl.addWidget(self.stim_chip_text); cl.addWidget(self.btn_chip_stop)
+        self._tb_chip = self.stim_chip
+        self.stim_chip.hide()
+        self.btn_theme = QtWidgets.QToolButton()
+        self.btn_theme.setAutoRaise(True)
+        self.btn_theme.setIconSize(QtCore.QSize(20, 20))
+        self.btn_theme.clicked.connect(self.toggle_plot_theme)
+        # The stimulus chip (while stimulating), the light/dark
+        # toggle and the logo sit at the right end of the tab row, on every tab.
+        self.tab_corner = QtWidgets.QWidget()
+        cl2 = QtWidgets.QHBoxLayout(self.tab_corner)
+        cl2.setContentsMargins(0, 2, 0, 2)
+        cl2.setSpacing(6)
+        cl2.addWidget(self.stim_chip, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
+        # The light/dark switch, your card and the logo, together in one soft box.
+        self.corner_box = QtWidgets.QFrame(objectName="cornerBox")
+        cb2 = QtWidgets.QHBoxLayout(self.corner_box)
+        cb2.setContentsMargins(10, 0, 8, 0)
+        cb2.setSpacing(8)
+        self.btn_theme.setIconSize(QtCore.QSize(32, 32))
+        cb2.addWidget(self.btn_theme)
+        from .users import UserBadge
+        self.user_badge = UserBadge(self.settings, self.switch_user, self.log_out)
+        self.user_badge.setVisible(hasattr(self.settings, "user"))     # (not when tests hand in plain settings)
+        cb2.addWidget(self.user_badge)
+        self.logo = QtWidgets.QToolButton()
+        self.logo.setIcon(app_icon())
+        self.logo.setIconSize(QtCore.QSize(43, 43))
+        self.logo.setAutoRaise(True)
+        self.logo.setStyleSheet("QToolButton { border: 0; background: transparent; padding: 0; }")
+        self.logo.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+        self.logo.setToolTip("About NEWT")
+        self.logo.clicked.connect(self._show_about)
+        cb2.addWidget(self.logo)
+        cl2.addWidget(self.corner_box)
+        self._update_theme_button()
+        sc = QtGui.QShortcut(QtGui.QKeySequence("C"), self)
+        sc.activated.connect(self._focus_comment)
+        QtGui.QShortcut(QtGui.QKeySequence("Ctrl+F"), self, activated=lambda: self.fire_stimulus())
+        QtGui.QShortcut(QtGui.QKeySequence("Esc"), self, activated=self._escape)
+        # Text boxes keep their own arrow keys (Qt lets them claim the key first).
+        # ← → step Analysis's block; ↑ ↓ step through the Acquisition Blocks panel.
+        QtGui.QShortcut(QtGui.QKeySequence("Left"), self, activated=lambda: self.analysis_step(-1))
+        QtGui.QShortcut(QtGui.QKeySequence("Right"), self, activated=lambda: self.analysis_step(1))
+        QtGui.QShortcut(QtGui.QKeySequence("Up"), self, activated=lambda: self.step_block(-1))
+        QtGui.QShortcut(QtGui.QKeySequence("Down"), self, activated=lambda: self.step_block(1))
+        QtGui.QShortcut(QtGui.QKeySequence("Shift+Up"), self, activated=lambda: self.step_block(-1, extend=True))
+        QtGui.QShortcut(QtGui.QKeySequence("Shift+Down"), self, activated=lambda: self.step_block(1, extend=True))
+
+        central = QtWidgets.QWidget()
+        lay = QtWidgets.QVBoxLayout(central)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        self.plot_area = PlotArea()
+        self.plot_area.resized.connect(self._fit_strips)
+        self.plot_layout = QtWidgets.QVBoxLayout(self.plot_area)
+        self.plot_layout.setContentsMargins(0, 0, 0, 0)
+        self.plot_layout.setSpacing(2)
+        self.plots, self.curves, self.strips = [], [], []
+        self.plot_units, self._readout_items, self._readout_at = [], [], None   # click/highlight readout
+        self.plot_widgets, self.curve_colors, self.curve_widths = [], [], []
+        self.row_widgets = []
+
+        self.channel_bar = QtWidgets.QWidget()
+        cb = QtWidgets.QHBoxLayout(self.channel_bar)
+        cb.setContentsMargins(4, 2, 4, 2)
+        self.btn_add_ch = QtWidgets.QPushButton("+ Add channel")
+        self.btn_add_ch.clicked.connect(lambda: QtCore.QTimer.singleShot(0, self.add_channel))
+        self.btn_save_setup = QtWidgets.QPushButton("Save channel setup…")
+        self.btn_save_setup.setToolTip("Save these channels to a config file to reuse later")
+        self.btn_save_setup.clicked.connect(self.save_setup_dialog)
+        cb.addWidget(self.btn_add_ch)
+        cb.addWidget(self.btn_save_setup)
+        cb.addStretch(1)
+        # Bottom of the Acquisition page: channel buttons (live only) on the left,
+        # Comments on the right (live and review). It lives here rather than in the
+        # toolbar so it's on screen whenever Acquisition is, even in a split.
+        self.bottom_bar = QtWidgets.QWidget()
+        bb = QtWidgets.QHBoxLayout(self.bottom_bar)
+        bb.setContentsMargins(0, 0, 4, 0)
+        bb.setSpacing(0)
+        bb.addWidget(self.channel_bar, 1)
+        bb.addStretch(0)
+        self.btn_calc = QtWidgets.QPushButton("ƒ Analysis channels")
+        self.btn_calc.setToolTip("Channels calculated from the others, like LabChart's channel calculations: "
+                                 "digital filters, smoothing, RMS, derivative, integral, arithmetic, and "
+                                 "cyclic measurements (rate meter, period, cyclic height, event count)")
+        menu = QtWidgets.QMenu(self.btn_calc)
+        self.act_add_calc = menu.addAction("Add analysis channel…", lambda: self.analysis_channel_dialog())
+        self.act_add_calc.setToolTip("Pick a source channel and a calculation; it can use other analysis "
+                                     "channels too")
+        self.btn_calc.setMenu(menu)
+        bb.addWidget(self.btn_calc)
+        bb.addSpacing(6)
+        # Overlay channels: a tool on the time bar, beside the zoom box.
+        self.btn_overlay_ch = QtWidgets.QToolButton(checkable=True)
+        self.btn_overlay_ch.setObjectName("tool")               # accent blue while on
+        self.btn_overlay_ch.setToolTip("Overlay channels: draw the channels in one plot, each scaled to "
+                                       "fill its height. The arrow picks which channels are overlaid")
+        self.btn_overlay_ch.setAccessibleName("Overlay channels")
+        self.btn_overlay_ch.setFixedSize(42, 26)                 # room for the menu arrow
+        self.btn_overlay_ch.setChecked(self.settings.value("overlay_channels", False, type=bool))
+        self.btn_overlay_ch.toggled.connect(self.set_channel_overlay)
+        # Its arrow: which channels are in the overlay (the others keep their own plots).
+        self.overlay_out = {n for n in self.settings.value("overlay_excluded", "", type=str).split("\n") if n}
+        menu = QtWidgets.QMenu(self.btn_overlay_ch)
+        menu.aboutToShow.connect(lambda: self.overlay_menu(menu))
+        self.btn_overlay_ch.setMenu(menu)
+        self.btn_overlay_ch.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.MenuButtonPopup)
+        bb.addWidget(self.btn_comments)
+        bb.addSpacing(6)
+        self.btn_mini_stim = QtWidgets.QPushButton("Stimulator", checkable=True)
+        self.btn_mini_stim.setToolTip("A small stimulator over the plots: run, fire, stop and the level")
+        self.btn_mini_stim.setVisible(False)      # replaced by the stimulator docked under Trials
+        bb.addWidget(self.btn_mini_stim)
+        # Time scale, at the bottom right like LabChart's: newest data, all the data,
+        # zoom out, Window (the toolbar's, mirrored) and zoom in.
+        self.time_bar = QtWidgets.QWidget()
+        tl = QtWidgets.QHBoxLayout(self.time_bar)
+        tl.setContentsMargins(12, 2, 0, 2)
+        tl.setSpacing(4)
+        self._time_buttons = {}
+        for kind, tip, slot in (("end", "Show the newest data", self._time_to_end),
+                                ("fit_x", "Show all the data", self._time_fit_all),
+                                ("out", "Zoom out in time (twice the Window)", lambda: self._zoom_time(2.0)),
+                                ("in", "Zoom in in time (half the Window)", lambda: self._zoom_time(0.5))):
+            b = QtWidgets.QToolButton()
+            b.setToolTip(tip)
+            b.setAccessibleName(tip.split(" (")[0])
+            b.setFixedSize(30, 26)
+            b.clicked.connect(slot)
+            self._time_buttons[kind] = b
+        # The zoom box tool (LabChart's magnifier): a plain drag draws the box.
+        self._zoom_stack = []                    # plots box-zoomed, newest last, for Back
+        self.btn_box_zoom = QtWidgets.QToolButton(checkable=True)
+        self.btn_box_zoom.setToolTip("Zoom box: drag a box on a plot to zoom to it (every channel "
+                                     "follows in time); double-click shows all the data. "
+                                     "Without it, Cmd+drag does the same")
+        self.btn_box_zoom.setAccessibleName("Zoom box")
+        self.btn_box_zoom.setObjectName("tool")               # accent blue while on
+        self.btn_box_zoom.setFixedSize(30, 26)
+        self.btn_box_zoom.setChecked(self.settings.value("box_zoom", False, type=bool))
+        self.btn_box_zoom.toggled.connect(lambda on: (self.settings.setValue("box_zoom", on),
+                                                      self.set_box_tool(on)))
+        self._time_buttons["box"] = self.btn_box_zoom
+        self._time_buttons["overlay"] = self.btn_overlay_ch
+        b = QtWidgets.QToolButton()
+        b.setToolTip("Back: undo the last box zoom (or Cmd+click on the plot)")
+        b.setAccessibleName("Back a zoom")
+        b.setFixedSize(30, 26)
+        b.clicked.connect(self._zoom_back)
+        self._time_buttons["back"] = b
+        self.window_readout = WindowBox(minimum=0.01, maximum=WINDOW_MAX, value=self.cfg.window_s,
+                                        suffix=" s", decimals=4)
+        # No arrows: zoom out/in are beside it. (NoButtons collapses the text to nothing
+        # under the app's stylesheet, so the arrows are there but take no room.)
+        self.window_readout.setStyleSheet(
+            "QAbstractSpinBox { padding-right: 4px; }"
+            " QAbstractSpinBox::up-button, QAbstractSpinBox::down-button { width: 0px; border: none; }"
+            " QAbstractSpinBox::up-arrow, QAbstractSpinBox::down-arrow { image: none; width: 0px; }")
+        self.window_readout.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+        self.window_readout.setKeyboardTracking(False)
+        self.window_readout.setToolTip("Window: how many seconds the plots show")
+        self.window_readout.valueChanged.connect(
+            lambda v: v != self.window_box.value() and self.window_box.setValue(v))
+        self.window_box.valueChanged.connect(lambda *_: self._sync_time_bar())
+        tb_ = self._time_buttons
+        for w in (tb_["box"], tb_["back"], tb_["overlay"], None, tb_["end"], tb_["fit_x"], None,
+                  tb_["out"], self.window_readout, tb_["in"]):
+            tl.addSpacing(6) if w is None else tl.addWidget(w)
+        bb.addWidget(self.time_bar)
+        self._update_theme_button()                 # the time bar's icons
+
+        self.scroll = QtWidgets.QScrollBar(QtCore.Qt.Orientation.Horizontal)
+        self.scroll.valueChanged.connect(self._scrolled)
+        self.comments_panel = CommentsPanel()
+        self.comments_panel.edited.connect(self.edit_comment)
+        self.comments_panel.deleted.connect(self.delete_comment)
+        self.comments_panel.jump.connect(self.jump_to)
+        self.comments_panel.closed.connect(lambda: self.btn_comments.setChecked(False))
+        # Blocks, always on screen: Live and every block recorded (or, in review, the
+        # session's blocks), on their stimulus pages. Clicking one shows it.
+        self.blocks_panel = TrialsBrowser()
+        self.blocks_panel.activated.connect(self._activate)
+        self.blocks_panel.selection.connect(self.overlay_blocks)
+        self.blocks_panel.rename_requested.connect(self._rename_dialog)
+        self.blocks_panel.move_requested.connect(
+            lambda i, page: self.move_block(i, page) if page else self._new_page_dialog(i))
+        self.blocks_panel.stim_channel_picked.connect(self.set_stim_channel)
+        self.blocks_panel.organize_picked.connect(lambda k: self.set_organize(k, self._panel_folder()))
+        self.trial_label = str(self.settings.value("trial_label", "") or "")
+        self.blocks_panel.label_box.setText(self.trial_label)
+        self.blocks_panel.label_changed.connect(self.set_trial_label)
+        self.blocks_panel.step_requested.connect(self.step_trials)
+        self.blocks_panel.step_extend_requested.connect(lambda d: self.step_trials(d, extend=True))
+        self.blocks_panel.regroup_requested.connect(self.regroup)
+        self.blocks_panel.delete_requested.connect(
+            lambda idx: self.delete_trials([p for i, p in enumerate(self._panel_paths()) if i in idx]))
+        self.blocks_panel.split_requested.connect(
+            lambda idx: self.split_trials([p for i, p in enumerate(self._panel_paths()) if i in idx]))
+        self.blocks_panel.split_rest_requested.connect(
+            lambda idx: self.split_at_rest_dialog([p for i, p in enumerate(self._panel_paths()) if i in idx]))
+        self.blocks_panel.stimuli_of = lambda i: (trialfile.stimuli_count(ps[i])
+                                                  if 0 <= i < len(ps := self._panel_paths()) else 0)
+        self.blocks_panel.reset_requested.connect(self._reset_pages_dialog)
+        row = QtWidgets.QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+        # Trials, and under it the stimulator (built once the Simple Stimulus page exists)
+        left_box = QtWidgets.QWidget()
+        self.left_column = QtWidgets.QVBoxLayout(left_box)
+        self.left_column.setContentsMargins(0, 0, 0, 0)
+        self.left_column.setSpacing(0)
+        # Above Trials: between a real input device and the simulators' cells
+        sim_box = QtWidgets.QWidget()
+        sb = QtWidgets.QVBoxLayout(sim_box)
+        sb.setContentsMargins(8, 8, 8, 6)
+        self.btn_input_mode = QtWidgets.QPushButton()
+        self.btn_input_mode.clicked.connect(self._input_mode_clicked)
+        self._show_input_mode()
+        sb.addWidget(self.btn_input_mode)
+        self.left_column.addWidget(sim_box)
+        self.left_column.addWidget(self.blocks_panel, 1)
+        # In a scroll area: on a short screen the column scrolls instead of making the
+        # window taller than the screen. As wide as the column, plus the bar while it shows.
+        left_scroll = QtWidgets.QScrollArea()
+        left_scroll.setWidget(left_box)
+        left_scroll.setWidgetResizable(True)
+        left_scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
+        left_scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        left_scroll.setSizePolicy(QtWidgets.QSizePolicy.Policy.Fixed, QtWidgets.QSizePolicy.Policy.Ignored)
+        bar = left_scroll.style().pixelMetric(QtWidgets.QStyle.PixelMetric.PM_ScrollBarExtent)
+        fit_left = lambda *_: left_scroll.setFixedWidth(
+            left_box.minimumSizeHint().width() + (bar if left_scroll.verticalScrollBar().maximum() else 0))
+        left_scroll.verticalScrollBar().rangeChanged.connect(fit_left)
+        row.addWidget(left_scroll)
+        row.addWidget(self.plot_area, 1)
+        row.addWidget(self.comments_panel)
+        from .video import CameraPanel
+        self.camera_panel = CameraPanel()
+        self.camera_panel.closed.connect(lambda: self.show_camera(False))
+        self.camera_panel.hide()
+        row.addWidget(self.camera_panel)
+        lay.addLayout(row, 1)
+        lay.addWidget(self._build_run_bar())
+        lay.addWidget(self.bottom_bar)
+        lay.addWidget(self.scroll)
+        self.stim_page = StimPage(self)
+        self.trials_page = ProtocolsPage(self)
+        self.stimulus_page = StimulusPage(self, self.stim_page, self.trials_page)   # the two, as one page
+        self.simple_page = SimpleStimPage(self)       # a pulse, pair or train, for teaching labs
+        self.window_saver = WindowSaver(self)         # its "save just around each stimulus"
+        self.dock_stim = DockedStimulator(self, self.simple_page)    # its main controls, under Trials
+        self.left_column.addWidget(self.dock_stim)
+        self.dock_design = DockedDesign(self)                        # or Complex Stimulus's Run
+        self.left_column.addWidget(self.dock_design)
+        self.dock_timed = DockedTimed(self)                          # or, with no stimulus, timed runs
+        self.left_column.addWidget(self.dock_timed)
+        self._wire_save_box()
+        self.set_record_stim(self.settings.value("record_stim", "none"))
+        fit_left()
+        # A small stimulator floating over the Record page's plots.
+        self.mini_stim = MiniStimulator(self, self.plot_area)
+        self.mini_stim.hide()
+        self.btn_mini_stim.toggled.connect(self.set_mini_stim)
+        self.analysis_page = AnalysisPage(self)
+        self.blocks_panel.color_requested.connect(self.analysis_page.pick_color)
+        self.blocks_panel.color_cleared.connect(lambda name: self.analysis_page.set_page_color(name, None))
+        # What the simulated backend records. Always editable; with a real input device a banner
+        # over each says so and offers to switch.
+        self.sim_page = SimPage(self)
+        self.board_page = BreadboardPage(self)
+        self.bristle_page = BristlePage(self)
+        # The lessons: teaching pages, always available, in the course's order (lessons/course.js).
+        # Only the lessons the course includes get a tab; Choose lessons picks them and their order.
+        # Newt starts on its own copy; run() then switches to the live site (start_live_lessons).
+        self.lessons_live = False
+        self._live_course = None     # the live site's course list, once fetched (or as last seen)
+        self._live_fetched = 0.0
+        self._net = None
+        self.lesson_pages = {c["id"]: MembranePage(self, page=LESSON_PAGES / c["file"], what=c.get("tab") or c["id"],
+                                                   on_link=self._lesson_link)
+                             for c in course() if c.get("on")}
+        lesson_tabs = [(pid, page.what, page) for pid, page in self.lesson_pages.items()]
+        self.course_page = MembranePage(self, page=COURSE_PAGE, what="Choose lessons")
+        # The landing page: the neuron map and the lesson list. Its links show the lesson's tab.
+        self.home_page = MembranePage(self, page=HOME_PAGE, what="Overview", on_link=self._lesson_link)
+        placeholder = lambda title, text: self._placeholder(title, text)
+        # Record and Stimulus (the stimulator and its protocols) are sub-pages of Acquisition. Either half of
+        # a split can show any page, two of Acquisition's included.
+        # Start: the getting started quests and the guides. Last in the list of pages (Record is still
+        # what a split or a plain start shows first), first along the tabs.
+        self.start_page = StartPage(self)
+        self.tabs = TabArea([
+            ("acq", "Record", central),
+            ("simple", "Simple Stimulus", self.simple_page),
+            ("stim", "Complex Stimulus", self.stimulus_page),
+            ("analysis", "DataPad", self.analysis_page),
+            ("singleplot", "Single Plot", self.analysis_page.single_plot),
+            ("plotcanvas", "Plot Canvas", self.analysis_page.plot_canvas),
+            ("sim", "Neural network simulator", with_banner(self, self.sim_page)),
+            ("board", "Breadboard simulator", with_banner(self, self.board_page)),
+            ("bristle", "Bristle simulator", with_banner(self, self.bristle_page)),
+            ("lessonhome", "Overview", self.home_page),
+            *lesson_tabs,
+            ("course", "Choose lessons", self.course_page),
+            ("start", "Start", self.start_page)], groups=[
+            ("start", "Start", ["start"]),
+            ("acquisition", "Acquisition", ["acq", "simple", "stim"]),
+            ("analysis", "Analysis", ["analysis", "singleplot", "plotcanvas"]),
+            ("datasim", "Data Simulation", ["sim", "board", "bristle"]),   # data sources Acquisition can record
+            ("lessons", "Lessons", ["lessonhome", *self.lesson_pages, "course"]),
+        ])
+        self.tabs.changed.connect(self._tabs_changed)
+        self.tabs.set_corner(self.tab_corner)
+        # A guide opens in a drawer on the right, beside the work (hidden until one is asked for)
+        self.guide_drawer = GuideDrawer(self)
+        self.guide_drawer.hide()
+        self.body_split = QtWidgets.QSplitter(QtCore.Qt.Orientation.Horizontal)
+        self.body_split.setChildrenCollapsible(False)
+        self.body_split.addWidget(self.tabs)
+        self.body_split.addWidget(self.guide_drawer)
+        self.body_split.setStretchFactor(0, 1)
+        self.setCentralWidget(self.body_split)
+        self.quest = Quest(self)       # the getting started quest: nothing is made until it is offered
+        self.start_page.set_quest(self.quest)
+        self.questbook = None          # Quests & Rewards: made the first time it is opened
+        self.user_badge.open_quests = self.open_quests
+        if self.settings.value("wear_logo", ""):
+            self.wear_logo(str(self.settings.value("wear_logo", "")))
+
+        self.status = QtWidgets.QLabel()
+        self.statusBar().addPermanentWidget(self.status)
+        # Always visible, so a wrong wiring mode can't go unnoticed.
+        self.wiring_label = QtWidgets.QLabel()
+        self.wiring_label.setToolTip("Input wiring mode. Change it under Setup → Input wiring.")
+        self.statusBar().addPermanentWidget(self.wiring_label)
+
+    def _build_menu(self):
+        m = self.menuBar().addMenu("&File")
+        self.act_new = m.addAction("&New", self.new_session)
+        self.act_new.setShortcut(QtGui.QKeySequence.StandardKey.New)
+        self.act_open = m.addAction("&Open…", self.open_file_dialog)
+        self.act_open.setShortcut(QtGui.QKeySequence.StandardKey.Open)
+        self.act_open_folder = m.addAction("Open Session &Folder…", self.open_session_dialog)
+        self.act_open_mat = m.addAction("Open .&mat File…", self.open_mat_dialog)
+        self.act_open_mat.setToolTip("Review a LabChart export, or a .mat this app exported. "
+                                     "The file itself is never changed.")
+        self.act_append = m.addAction("&Append…", self.append_session_dialog)
+        m.addSeparator()
+        self.act_save = m.addAction("&Save", self.save)
+        self.act_save.setShortcut(QtGui.QKeySequence.StandardKey.Save)
+        self.act_save.setToolTip("Save everything in one .newt file, which reopens NEWT as it is now")
+        self.act_save_as = m.addAction("Save &As…", self.save_file_dialog)
+        self.act_save_as.setShortcut(QtGui.QKeySequence("Ctrl+Shift+S"))
+        self.act_save_folder = m.addAction("Save Session F&older As…", self.save_as_dialog)
+        self.act_export = m.addAction("&Export…", self.export_dialog)
+        self.act_export.setShortcut(QtGui.QKeySequence("Ctrl+E"))
+        m.addSeparator()
+        self.recent_menu = m.addMenu("&Recent Sessions")
+        self.recent_menu.aboutToShow.connect(self._fill_recent_menu)
+        m.aboutToShow.connect(self._update_menu_state)
+
+        s = self.setup_menu = self.menuBar().addMenu("&Setup")
+        self.wiring_menu = s.addMenu("Input &wiring")
+        group = QtGui.QActionGroup(self)
+        self.act_wiring = {}
+        for mode, text, tip in (
+                ("RSE", "RSE — up to 8 inputs (aiN vs AI GND)",
+                 "Each input is measured against AI GND. Every input you use must have a "
+                 "connection to AI GND, or it picks up mains hum."),
+                ("DIFF", "DIFF — up to 4 inputs (aiN minus ai(N+4))",
+                 "Each input is measured against its partner: ai0−ai4, ai1−ai5, ai2−ai6, ai3−ai7. "
+                 "Rejects hum common to both wires.")):
+            a = self.wiring_menu.addAction(text, lambda mode=mode: self.apply_setup(terminal_config=mode))
+            a.setCheckable(True)
+            a.setToolTip(tip)
+            group.addAction(a)
+            self.act_wiring[mode] = a
+        self.wiring_menu.setToolTipsVisible(True)
+        self.input_menu = s.addMenu("Input &device")
+        self.input_menu.setToolTipsVisible(True)
+        self.input_menu.aboutToShow.connect(self._fill_input_menu)
+        self.act_stim_units = s.addAction("&Stimulus units…", self.stim_units_dialog)
+        self.act_stim_units.setToolTip("Show the stimulus as a current, worked out by Ohm's law")
+        s.addSeparator()
+        self.act_live_lessons = s.addAction("Lessons from the &live site")
+        self.act_live_lessons.setCheckable(True)
+        self.act_live_lessons.setChecked(self.settings.value("lessons_live", True, type=bool))
+        self.act_live_lessons.setToolTip("Show the lessons as they are on the lessons website, so newly unlocked lessons "
+                                         "appear without updating Newt (offline, Newt shows its own copy). Untick to "
+                                         "use and edit this computer's copy: Choose lessons and Edit lesson.")
+        self.act_live_lessons.toggled.connect(self.set_live_lessons)
+        s.setToolTipsVisible(True)
+
+        av = self.menuBar().addMenu("&Audio/Video")
+        self.listen_menu = av.addMenu("&Listen to")
+        self.listen_menu.setToolTipsVisible(True)
+        self.listen_menu.aboutToShow.connect(self._fill_listen_menu)
+        self.act_play = av.addAction("&Play the shown part", self.toggle_playback)
+        self.act_play.setShortcut(QtGui.QKeySequence("Space"))
+        self.act_play.setToolTip("Review: play the channel listened to (or the first) from the left of the "
+                                 "plots, with a cursor, and the trial's video in step. Space stops it")
+        self.output_menu = av.addMenu("&Output device")
+        self.output_menu.aboutToShow.connect(self._fill_output_menu)
+        av.addSeparator()
+        self.act_camera = av.addAction("&Camera panel", lambda: self.show_camera(self.act_camera.isChecked()))
+        self.act_camera.setCheckable(True)
+        av.setToolTipsVisible(True)
+        self._listen = ""                      # the channel listened to ("" = none)
+        self._audio_out = self.settings.value("audio_output", "")
+        self._monitor = None
+        self._player = None
+        self._cursor_lines: list = []
+        self._play_start = 0.0
+        self._play_timer = QtCore.QTimer(self, interval=30, timeout=self._play_tick)
+
+        v = self.menuBar().addMenu("&View")
+        self.act_auto_y = v.addAction("&Auto-scale voltage")
+        self.act_auto_y.setCheckable(True)
+        self.act_auto_y.setChecked(self.auto_scale_y)
+        self.act_auto_y.toggled.connect(self.set_auto_scale_y)
+        self.act_auto_y.setToolTip("On: each plot's voltage axis keeps resizing to fit its trace. "
+                                   "Off: it stays where it is (Cmd+scroll to zoom it, or Ctrl+drag a box; Ctrl+click goes back).")
+        self.act_separate_y = v.addAction("Overlaid channels on &separate axes")
+        self.act_separate_y.setCheckable(True)
+        self.act_separate_y.setChecked(self.settings.value("overlay_separate_axes", True, type=bool))
+        self.act_separate_y.toggled.connect(self.set_overlay_axes)
+        self.act_separate_y.setToolTip("With Overlay channels: each channel gets its own y axis (in its "
+                                       "color) and is scaled to fill the plot. Off: one shared axis.")
+        tm = v.addMenu("&Zoomed-out traces")
+        group = QtGui.QActionGroup(self)
+        self.act_trace_mode = {}
+        for key, text, tip in (
+                ("peak", "&Min and max (keeps spikes)",
+                 "Each pixel shows the lowest and highest sample it covers, so spikes stay visible."),
+                ("mean", "&Average (smooth)",
+                 "Each pixel shows the average of the samples it covers, a moving average. "
+                 "Smooth, but spikes shrink when zoomed out.")):
+            a = tm.addAction(text, lambda key=key: self.set_trace_mode(key))
+            a.setCheckable(True)
+            a.setChecked(TraceCurve.mode == key)
+            a.setToolTip(tip)
+            group.addAction(a)
+            self.act_trace_mode[key] = a
+        tm.setToolTipsVisible(True)
+        v.setToolTipsVisible(True)
+
+    def open_quests(self, tab: int = 0) -> None:
+        """Quests & Rewards (questbook.py): the quest journal, and the logos, frames and titles to win."""
+        from .questbook import QuestBook
+        if self.questbook is None:
+            self.questbook = QuestBook(self)
+        self.questbook.open_at(tab)
+
+    def lesson_progress(self, page: str, lesson: str, title: str, done: int, total: int) -> None:
+        """A lesson page says how many of a lesson's checkpoint questions this person has
+        answered: kept in their settings for the quest journal (questbook.py)."""
+        from .ranks import lesson_progress
+        rows = lesson_progress(self.settings)
+        row = [str(title)[:120], max(0, int(done)), max(0, int(total))]
+        if rows.get(page, {}).get(lesson) == row:
+            return
+        rows.setdefault(page, {})[lesson] = row
+        self.settings.setValue("lesson_progress", json.dumps(rows))
+        self.quest.moved.emit()                  # the Start tab's rank and the journal follow
+
+    def wear_logo(self, key: str) -> None:
+        """The logo at the top right: the app's own newt, or one won in Quests & Rewards."""
+        from .questbook import logo_icon
+        icon = logo_icon(key)
+        self.logo.setIcon(icon if icon is not None else app_icon())
+
+    def open_guide(self, file: str) -> None:
+        """A guide (the Start page lists them), in the drawer on the right of the window. The
+        first one opened gives the drawer about two fifths of the window."""
+        d = self.guide_drawer
+        first = d.page is None
+        d.apply_theme(self._app_mode())
+        d.open(file)
+        if first:
+            w = self.body_split.width()
+            side = max(d.minimumWidth(), min(620, int(w * 0.4)))
+            self.body_split.setSizes([max(1, w - side), side])
+
+    # -- dark / light plots ------------------------------------------------
+    def _set_curve_color(self, k: int, color: str) -> None:
+        """Draw trace k in `color` (adjusted for contrast on the current background)."""
+        self.curve_colors[k] = color
+        self.curves[k].setPen(pg.mkPen(colors.display_color(color, self.plot_mode), width=self.curve_widths[k]))
+
+    def _channel_width(self, strip: ChannelStrip, width: float) -> None:
+        self.set_channel_width(self.rows.index(strip.row), width)
+
+    def set_channel_width(self, index: int, width: float) -> None:
+        """Change a channel's line thickness (display only; allowed while recording)."""
+        from .channels import LINE_MAX, LINE_MIN
+        width = min(LINE_MAX, max(LINE_MIN, float(width)))
+        ch = self.rows[index].ch
+        ch.width = width
+        if ch in self.cfg.channels:
+            k = self.cfg.channels.index(ch)
+            if self.mode == LIVE and k < len(self.curves):
+                self.curve_widths[k] = width
+                self._set_curve_color(k, self.curve_colors[k])
+
+    def _style_plot(self, pw: pg.PlotWidget) -> None:
+        th = theme.THEMES[self.plot_mode]
+        pw.setBackground(th.background)
+        for name in ("left", "bottom"):
+            ax = pw.getPlotItem().getAxis(name)
+            ax.setPen(th.foreground)
+            ax.setTextPen(th.foreground)
+
+    def _update_theme_button(self) -> None:
+        t = style.tokens(self._app_mode())
+        ink = t["ink"]
+        if hasattr(self, "corner_box"):          # solid, so the line between the rows doesn't show through
+            self.corner_box.setStyleSheet(f"#cornerBox {{ border: 1px solid {t['line']}; border-radius: 12px; "
+                                          f"background: {t['tabbar']}; }}")
+        self.btn_theme.setIcon(theme.toggle_icon(self.plot_mode, ink))
+        self.btn_theme.setToolTip("Dark mode: click for light mode" if self.plot_mode == theme.DARK
+                                  else "Light mode: click for dark mode")
+        for kind, b in getattr(self, "_time_buttons", {}).items():
+            icon = style.scale_icon(kind, ink)
+            if kind in ("box", "overlay"):          # white on the accent blue while on
+                on = style.scale_icon(kind, "#ffffff").pixmap(QtCore.QSize(16, 16), 2.0)
+                icon.addPixmap(on, QtGui.QIcon.Mode.Normal, QtGui.QIcon.State.On)
+            b.setIcon(icon)
+        for strip in getattr(self, "strips", []):
+            if hasattr(strip, "set_ink"):
+                strip.set_ink(ink)
+
+    def _app_mode(self) -> str:
+        return style.DARK if self.plot_mode == theme.DARK else style.LIGHT
+
+    def reload_lessons(self) -> None:
+        """The course changed (Choose lessons saved it): show its lessons under the Lessons
+        tab, in its order. Lessons that stay keep their pages as they are."""
+        old = self.lesson_pages
+        self.lesson_pages = {}
+        for c in self._course():
+            if c.get("on"):
+                page = old.get(c["id"])
+                if page is None:
+                    page = MembranePage(self, page=LESSON_PAGES / c["file"], what=c.get("tab") or c["id"],
+                                        on_link=self._lesson_link)
+                    page.set_live(self.lessons_live)
+                    page.apply_theme(self._app_mode())
+                self.lesson_pages[c["id"]] = page
+        # Choose lessons edits this computer's copy, so it has no tab while the live site is shown
+        choose = [] if self.lessons_live else [("course", "Choose lessons", self.course_page)]
+        for w in self.tabs.set_group("lessons", [("lessonhome", "Overview", self.home_page),
+                                                 *((pid, page.what, page) for pid, page in self.lesson_pages.items()),
+                                                 *choose]):
+            if w is not self.course_page:
+                w.deleteLater()
+        self.home_page.reload_fresh()   # its map and list follow the course too
+
+    def _course(self) -> list[dict]:
+        """The course the Lessons tabs follow: the live site's, or this computer's."""
+        if self.lessons_live and self._live_course is not None:
+            return self._live_course
+        return course()
+
+    def start_live_lessons(self) -> None:
+        """Called once the window is up: follow the live site if Setup says to."""
+        if self.act_live_lessons.isChecked():
+            self.set_live_lessons(True)
+
+    def set_live_lessons(self, on: bool) -> None:
+        """Setup ▸ Lessons from the live site. On: the lesson pages and the course list come
+        from the lessons website (the list as last seen until it has been fetched again, and
+        Newt's own pages when the site can't be reached). Off: this computer's copy."""
+        self.settings.setValue("lessons_live", on)
+        self.lessons_live = on
+        self._live_course = None
+        if on:
+            try:
+                self._live_course = parse_course(self.settings.value("lessons_live_course", "", type=str))
+            except ValueError:
+                pass
+            self._fetch_live_course()
+        for page in (self.home_page, *self.lesson_pages.values(), *getattr(self, "_lesson_windows", {}).values()):
+            page.set_live(on)
+        self.reload_lessons()
+
+    def _fetch_live_course(self) -> None:
+        """Ask the live site for its course list. The answer comes back on the event loop
+        (nothing waits for it), and the Lessons tabs follow it if it has changed."""
+        try:
+            from PyQt6 import QtNetwork
+        except ImportError:
+            return
+        if self._net is None:
+            self._net = QtNetwork.QNetworkAccessManager(self)
+        self._live_fetched = time.monotonic()
+        req = QtNetwork.QNetworkRequest(QtCore.QUrl(LIVE_SITE + "course.js"))
+        req.setAttribute(QtNetwork.QNetworkRequest.Attribute.CacheLoadControlAttribute,
+                         QtNetwork.QNetworkRequest.CacheLoadControl.AlwaysNetwork)
+        req.setTransferTimeout(8000)
+        reply = self._net.get(req)
+        reply.finished.connect(lambda: self._live_course_arrived(reply))
+
+    def _live_course_arrived(self, reply) -> None:
+        reply.deleteLater()
+        if not self.lessons_live or reply.error() != reply.NetworkError.NoError:
+            return
+        text = bytes(reply.readAll()).decode("utf-8", "replace")
+        try:
+            items = parse_course(text)
+        except ValueError:
+            return
+        changed = items != self._course()
+        self._live_course = items
+        self.settings.setValue("lessons_live_course", text)
+        if changed:
+            self.reload_lessons()
+
+    def _lesson_link(self, file: str, part: str = "") -> bool:
+        """A link to another lesson page was clicked on the Overview or a lesson: show that
+        page's tab. A link to the Overview with a part of its neuron map after # (a lesson's
+        strip: index.html#dend) opens the map at that part. False for a file that isn't one of
+        Newt's lesson pages (the view then follows the link itself)."""
+        if file == HOME_PAGE.name:
+            self.home_page.show_part(part)
+            self.tabs.show_tab("lessonhome")
+            return True
+        if file == COURSE_PAGE.name:
+            if self.lessons_live:
+                QtWidgets.QMessageBox.information(
+                    self, "Choose lessons", "The lessons are coming from the live site, where the course is already "
+                    "chosen.\n\nTo choose lessons on this computer, untick Setup ▸ Lessons from the live site.")
+            else:
+                self.tabs.show_tab("course")
+            return True
+        return self.open_lesson(file) == ""
+
+    def open_lesson(self, file: str) -> str:
+        """Choose lessons' Open button: show the lesson's tab, or, for a lesson that isn't in
+        the course, the page in a window of its own. Returns "" or what went wrong."""
+        for c in self._course():
+            if c["file"] == file:
+                break
+        else:
+            return "that lesson isn't in the course list"
+        if c["id"] in self.lesson_pages:
+            self.tabs.show_tab(c["id"])
+            return ""
+        if not hasattr(self, "_lesson_windows"):
+            self._lesson_windows = {}
+        win = self._lesson_windows.get(file)
+        if win is None:
+            win = MembranePage(self, page=LESSON_PAGES / file, what=c.get("tab") or c["id"], on_link=self._lesson_link)
+            win.setWindowFlag(QtCore.Qt.WindowType.Window, True)
+            win.setWindowTitle(f"{win.what} (not in the course)")
+            win.resize(1100, 800)
+            win.set_live(self.lessons_live)
+            win.apply_theme(self._app_mode())
+            self._lesson_windows[file] = win
+        win.show()
+        win.raise_()
+        win.activateWindow()
+        return ""
+
+    def _apply_app_theme(self) -> None:
+        """The window's own colors (the plots are styled separately)."""
+        mode = self._app_mode()
+        style.restyle(mode)
+        self.comments_panel.link_color = style.tokens(mode)["link"]
+        self.stim_page.apply_theme(mode)
+        if hasattr(self, "mini_stim"):
+            self.mini_stim.apply_theme(mode)
+        if hasattr(self, "simple_page"):
+            self.simple_page.apply_theme(mode)
+        if hasattr(self, "dock_stim"):
+            self.dock_stim.apply_theme(mode)
+            self.dock_design.apply_theme(mode)
+            self.dock_timed.apply_theme(mode)
+        if hasattr(self, "trials_page"):
+            self.trials_page.apply_theme(mode)
+        if hasattr(self, "stimulus_page"):
+            self.stimulus_page.apply_theme(mode)
+        for page in (getattr(self, "sim_page", None), getattr(self, "board_page", None),
+                     getattr(self, "bristle_page", None)):
+            if page is not None:
+                page.apply_theme(mode)
+                if getattr(page, "sim_banner", None) is not None:
+                    page.sim_banner.apply_theme(mode)
+        for page in (*getattr(self, "lesson_pages", {}).values(), getattr(self, "course_page", None),
+                     getattr(self, "home_page", None), getattr(self, "guide_drawer", None),
+                     getattr(self, "start_page", None), getattr(self, "questbook", None)):
+            if page is not None:
+                page.apply_theme(mode)
+        if hasattr(self, "analysis_page"):
+            self.analysis_page.apply_theme(mode)
+        self._update_theme_button()
+        self.refresh_comments(redraw_markers=False)
+
+    def toggle_plot_theme(self) -> None:
+        self.set_plot_theme(theme.LIGHT if self.plot_mode == theme.DARK else theme.DARK)
+
+    def set_plot_theme(self, mode: str) -> None:
+        """Switch the whole app, plots included, between dark and light. Remembered on this computer."""
+        self.plot_mode = mode
+        self.settings.setValue("plot_theme", mode)
+        for pw in self.plot_widgets:
+            self._style_plot(pw)
+        for k, color in enumerate(self.curve_colors):
+            self._set_curve_color(k, color)
+        if self._multi is not None:
+            self._multi.recolor()
+        mc = theme.THEMES[mode].marker
+        for _, lines in self.markers:
+            for ln in lines:
+                ln.setPen(pg.mkPen(mc, style=QtCore.Qt.PenStyle.DashLine))
+                if getattr(ln, "label", None) is not None:   # only the top plot's line has one
+                    ln.label.setColor(mc)
+        self._apply_app_theme()
+
+    # -- tabs ----------------------------------------------------------------
+    def _placeholder(self, title: str, text: str) -> QtWidgets.QWidget:
+        w = QtWidgets.QWidget()
+        v = QtWidgets.QVBoxLayout(w)
+        v.addStretch(1)
+        for t, big in ((title, True), (text, False)):
+            lab = QtWidgets.QLabel(t)
+            lab.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+            if big:
+                f = lab.font(); f.setPointSizeF(f.pointSizeF() * 1.4); f.setBold(True); lab.setFont(f)
+            v.addWidget(lab)
+        v.addStretch(1)
+        return w
+
+    def _tabs_changed(self):
+        self._fit_strips()
+        self._update_toolbar()
+        # Looking at the lessons: see whether the live site has unlocked any since last asked
+        if (getattr(self, "lessons_live", False) and time.monotonic() - self._live_fetched > 300
+                and any(self.tabs.is_visible(pid) for pid in ("lessonhome", *self.lesson_pages))):
+            self._fetch_live_course()
+
+    def _update_toolbar(self):
+        """Show the controls that apply to what's on screen."""
+        if not hasattr(self, "tabs"):
+            return
+        live, acq = self.mode == LIVE, self.tabs.is_visible("acq")
+        for a in self._tb_live:
+            a.setVisible(live)
+        for a in self._tb_review:
+            a.setVisible(not live and acq)
+        for a in self._tb_acq:
+            a.setVisible(acq)
+        for a in self._tb_acq_live:
+            a.setVisible(live and acq)
+        if hasattr(self, "run_bar"):
+            self.run_bar.setVisible(acq)        # also while looking at trials: Start goes back to live
+        self._update_stim_chip()
+        self._fit_toolbar()
+
+    def _build_run_bar(self) -> QtWidgets.QWidget:
+        """Under the channels: which stimulus Start sends (none, Simple Stimulus's, or Complex
+        Stimulus's) and, in words, what Start will do; then Start, Record, what Record saves
+        (around each stimulus, or everything) and the sampling rate."""
+        self.run_bar = bar = QtWidgets.QWidget()
+        bar.setObjectName("runBar")
+        bar.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
+        col = QtWidgets.QVBoxLayout(bar)
+        col.setContentsMargins(8, 6, 8, 6)
+        col.setSpacing(6)
+        top = QtWidgets.QHBoxLayout()              # which stimulator, right above Start/Record
+        top.setSpacing(8)
+        top.addWidget(QtWidgets.QLabel("Stimulus"))
+        rl = QtWidgets.QHBoxLayout()
+        rl.setSpacing(8)
+        col.addLayout(top)
+        col.addLayout(rl)
+
+        def sep():
+            f = QtWidgets.QFrame()
+            f.setFrameShape(QtWidgets.QFrame.Shape.VLine)
+            return f
+        for w in (self.btn_run, self.btn_rec, self._build_save_box(), sep(), self.lbl_rate, self.rate_box):
+            rl.addWidget(w)
+        self.stim_mode_group = QtWidgets.QButtonGroup(self)
+        self.stim_mode_buttons = {}
+        seg = QtWidgets.QHBoxLayout()
+        seg.setSpacing(2)
+        for key, name, tip in (("none", "None", "No stimulator on the Record page"),
+                               ("simple", "Simple", "Simple Stimulus's pulse, pair, train or wave"),
+                               ("complex", "Complex", "Run what's set up on Complex Stimulus")):
+            b = QtWidgets.QPushButton(name, checkable=True)
+            b.setToolTip(tip)
+            self.stim_mode_group.addButton(b)
+            self.stim_mode_buttons[key] = b
+            seg.addWidget(b)
+        top.addLayout(seg)
+        # What Start will send and what will be saved, said before it's pressed; how far it is,
+        # while it runs. Cut short rather than making the window wider.
+        self.run_plan = QtWidgets.QLabel()
+        self.run_plan.setTextFormat(QtCore.Qt.TextFormat.RichText)
+        self.run_plan.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Preferred)
+        self.run_plan.setMinimumWidth(0)
+        top.addWidget(self.run_plan, 1)
+        self._run_result = ""                      # what the last run sent and saved, until the next
+        self._plan_timer = QtCore.QTimer(self, interval=400, timeout=self._show_run_plan)
+        self.btn_run.toggled.connect(self._run_toggled)
+        self.btn_rec.toggled.connect(lambda *_: self._show_run_plan())
+        rl.addStretch(1)
+        self.window_box.hide()                     # kept for its value; the time bar shows it
+        self.stim_mode_group.buttonClicked.connect(
+            lambda b: self.set_record_stim(next(k for k, x in self.stim_mode_buttons.items() if x is b)))
+        return bar
+
+    def _build_save_box(self) -> QtWidgets.QWidget:
+        """Beside Record: what it saves when stimuli are sent. Around each stimulus (a trial
+        for each, from Before it starts to After it ends, nothing in between) or everything.
+        The values are Simple Stimulus's (its `windows`, `before`, `after`: see _wire_save_box);
+        Complex Stimulus always saves around each stimulus, with the same Before and After."""
+        self.save_box = box = QtWidgets.QWidget()
+        lay = QtWidgets.QHBoxLayout(box)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(6)
+        lay.addWidget(QtWidgets.QLabel("Save"))
+        self.save_group = QtWidgets.QButtonGroup(self)
+        self.save_buttons = {}
+        seg = QtWidgets.QHBoxLayout()
+        seg.setSpacing(2)
+        for key, name in (("each", "Each stimulus"), ("all", "Everything")):     # short: the page is no wider for it
+            b = QtWidgets.QPushButton(name, checkable=True)
+            self.save_group.addButton(b)
+            self.save_buttons[key] = b
+            seg.addWidget(b)
+        self.save_buttons["each"].setToolTip("With Record on, each stimulus is saved as a trial of its own, from "
+                                             "Before it starts to After it ends. Nothing in between is saved")
+        lay.addLayout(seg)
+        self.save_win = QtWidgets.QWidget()
+        wl = QtWidgets.QHBoxLayout(self.save_win)
+        wl.setContentsMargins(0, 0, 0, 0)
+        wl.setSpacing(6)
+        # one buffer, the same before each stimulus starts and after it ends
+        self.save_before = TimeSpin(0, 60000, 1, "ms", "Acquired and kept before each stimulus starts, "
+                                    "and the same after it ends")
+        self.save_before.setMinimumWidth(64)
+        wl.addWidget(self.save_before)
+        wl.addWidget(QtWidgets.QLabel("before and after"))
+        self.save_before.setAccessibleName("Buffer before and after each stimulus")
+        lay.addWidget(self.save_win)
+        return box
+
+    def _wire_save_box(self) -> None:
+        """The Save box shows and changes Simple Stimulus's values (made once that page exists)."""
+        sp = self.simple_page
+        sp.changed.connect(self._show_save_box)
+        self.save_before.valueChanged.connect(lambda v: (sp.before.setValue(v), self.use_save_window()))
+        self.save_group.buttonClicked.connect(lambda b: sp.windows.setChecked(b is self.save_buttons["each"]))
+        sp.changed.connect(self._show_run_plan)
+        sp.state_changed.connect(self._show_run_plan)
+        self.trials_page.placed.connect(self._show_run_plan)
+        self._show_save_box()
+
+    def _show_save_box(self) -> None:
+        sp = self.simple_page
+        mode = self.settings.value("record_stim", "none")
+        running = self.btn_run.isChecked()
+        self.save_box.setVisible(self.stim_out is not None and mode != "none")   # None: a trial per acquisition
+        box = self.save_before
+        if box.value() != sp.before.value() and not box.hasFocus():
+            box.blockSignals(True)
+            box.setValue(sp.before.value())
+            box.blockSignals(False)
+        each = mode == "complex" or sp.windows.isChecked()
+        self.save_buttons["each" if each else "all"].setChecked(True)
+        self.save_buttons["all"].setEnabled(mode != "complex")
+        self.save_buttons["all"].setToolTip(
+            "Complex Stimulus saves each stimulus as a trial of its own" if mode == "complex" else
+            "With Record on, everything from Start to Stop is saved, then cut into a trial for each stimulus")
+        self.save_win.setVisible(each or mode == "simple")     # Simple: the buffer is acquired either way
+        self.save_box.setEnabled(not running)      # what a run saves is set before it starts
+
+    def use_save_window(self) -> None:
+        """Complex Stimulus's trials are saved with the Save box's Before and After."""
+        tp, sp = getattr(self, "trials_page", None), getattr(self, "simple_page", None)
+        if tp is None or sp is None or tp.running:
+            return
+        for box, v in ((tp.before, sp.before.value()), (tp.after, sp.after.value())):
+            v = min(max(v, box.minimum()), box.maximum())
+            if abs(box.value() - v) > 1e-9:
+                box.setValue(v)
+
+    def _run_toggled(self, on: bool) -> None:
+        """Start or Stop (after liveview's _toggle_run): the run bar follows, and when a run
+        ends, says whether it was saved."""
+        if on and not self.btn_run.isChecked():      # Start was called off (stayed with the trial)
+            return
+        if on:
+            self._run_result = ""
+            self._plan_timer.start()
+        else:
+            self._plan_timer.stop()
+            n = len(self.blocks) - getattr(self, "_blocks_at_start", len(self.blocks))
+            if n <= 0:
+                err = style.tokens(self._app_mode())["error"]
+                self._run_result = (f"<span style='color:{err}'><b>Nothing was saved</b></span>"
+                                    + ("." if self.btn_rec.isChecked() else ": Record was off."))
+            elif self._saves_each():
+                self._run_result = f"Saved {n} trial{'' if n == 1 else 's'}."
+            else:
+                self._run_result = "Saved."
+        if hasattr(self, "simple_page"):
+            self._show_save_box()
+            self._show_rec_armed()
+        self._show_run_plan()
+
+    def stim_timing(self) -> tuple[str, object]:
+        """How well a trial saved now will know when its stimulus started, as padmodel.timing:
+        ("", None) exact, the stimulus is recorded on a channel or the backend knows when each
+        one began (simulated); else ("matched", channel) with a trial saved around each
+        stimulus, lined up on that channel's response, and ("sent", a read, s) with
+        everything saved."""
+        cfg = self.cfg
+        if hasattr(self.backend, "stim_starts") or (
+                cfg.stim_monitor and any(ch.physical == cfg.stim_monitor for ch in cfg.channels)):
+            return "", None
+        if self._saves_each():
+            return "matched", (cfg.channels[0].name if cfg.channels else "")
+        return "sent", cfg.chunk_size / max(cfg.sample_rate, 1e-9)
+
+    def _saves_each(self) -> bool:
+        """With Record on, a run now saves a trial around each stimulus (not everything)."""
+        if self.stim_out is None:
+            return False
+        mode = self.settings.value("record_stim", "none")
+        return mode == "complex" or (mode == "simple" and self.simple_page.windows.isChecked())
+
+    def _show_run_plan(self) -> None:
+        """The run bar's line. Stopped: what Start will send, and what will be saved. Running:
+        how far it is, and a warning while nothing is being saved."""
+        if not hasattr(self, "dock_timed") or not hasattr(self, "run_plan"):
+            return
+        sp, tp, dt = self.simple_page, self.trials_page, self.dock_timed
+        mode = self.settings.value("record_stim", "none")
+        timed = mode == "none"                     # (no stimulator and not None: Start just acquires)
+        mode = mode if self.stim_out is not None else "none"
+        running, rec = self.btn_run.isChecked(), self.btn_rec.isChecked()
+        t = style.tokens(self._app_mode())
+        warn = lambda text: f"<span style='color:{t['error']}'><b>{text}</b></span>"
+        if running:
+            if mode == "none":
+                now = dt.status.text() if timed and dt.running else "Acquiring until you press Stop"
+            elif mode == "simple":
+                now = sp.state()[0].rstrip("…") if sp.repeating else "Acquiring"
+            else:
+                now = (f"Stimulus {min(tp.next_i, len(tp.trials))} of {len(tp.trials)}"
+                       + (" · paused" if tp.paused else "")) if tp.running else "Acquiring"
+            text = f"<b>{now}</b>" + ("" if rec else " &nbsp; " + warn("Not being saved") + ": Record is off.")
+            self._show_rec_armed()                  # Saving · n trials
+        else:
+            if mode == "none":
+                does = dt.status.text() if timed else "Start acquires until you press Stop"
+            elif mode == "simple":
+                state, ok = sp.state()
+                p = simple_plan(sp)
+                noun, n = NOUNS.get(p["mode"], "stimulus"), p["count"]
+                if not ok:
+                    does = warn(state)
+                elif n == 0:
+                    does = f"Start sends a {noun} every {p['every']:.3g} s until Stop"
+                else:
+                    does = f"Start sends <b>{n} {noun}{'' if n == 1 else 's'}</b>" + (
+                        f", one every {p['every']:.3g} s" if n > 1 else "")
+            elif tp.varying and tp.chk is not None and not tp.chk.ok:
+                does = warn("Complex Stimulus isn’t ready") + ": " + (tp.chk.errors[0] if tp.chk.errors else "")
+            elif tp.varying and tp.chk is not None:
+                does = f"Start runs <b>{complex_plan(tp)}</b>"
+            else:
+                does = "Start sends <b>1 stimulus</b>"
+            if not rec:
+                saved = warn("Nothing is saved") + ": Record is off."
+            elif mode == "none":
+                saved = ("Each acquisition is saved as a trial." if timed and dt.length.value() > 0 else
+                         "It is saved as a trial.")
+            elif self._saves_each():
+                saved = (f"Each stimulus is saved as a trial, with {time_text(sp.before.value())} "
+                         f"before and after it.")
+            else:
+                saved = "Everything is saved, then cut into a trial for each stimulus."
+            text = (self._run_result + " &nbsp; " if self._run_result else "") + does.rstrip(".") + ". " + saved
+        if text != self.run_plan.text():
+            self.run_plan.setText(text)
+            self.run_plan.setToolTip(text)
+
+    def set_record_stim(self, mode: str) -> None:
+        """Which stimulator shows under Trials on the Record page: "none", "simple" or "complex"."""
+        mode = mode if mode in ("none", "simple", "complex") else "none"
+        self.settings.setValue("record_stim", mode)
+        self.stim_mode_buttons[mode].setChecked(True)
+        has = self.stim_out is not None
+        if hasattr(self, "dock_stim"):
+            self.dock_stim.setVisible(has and mode == "simple")
+            self.dock_design.setVisible(has and mode == "complex")
+            self.dock_timed.setVisible(mode == "none")
+        for b in self.stim_mode_buttons.values():
+            b.setEnabled(has)
+        if hasattr(self, "dock_stim"):
+            self._run_result = ""
+            if mode == "complex":
+                self.use_save_window()
+            self._show_save_box()
+            self._show_run_plan()
+
+    def set_mini_stim(self, on: bool) -> None:
+        """Show or hide the small stimulator over the Record page's plots."""
+        self.settings.setValue("mini_stim", bool(on))
+        if self.btn_mini_stim.isChecked() != on:
+            self.btn_mini_stim.setChecked(on)
+        self.mini_stim.setVisible(on)
+
+    def _update_stim_chip(self):
+        busy = self.stim_out is not None and self.stim_out.busy
+        protocol = hasattr(self, "trials_page") and self.trials_page.running
+        on = self.repeating or busy or protocol
+        if protocol:
+            self.stim_chip_text.setText(self.trials_page.chip_text())
+            self.stim_chip.setToolTip("A protocol is running (Acquisition › Complex Stimulus). Stop ends it.")
+        elif on:
+            self.stim_chip_text.setText("Stimulating")      # the interval is in the tooltip
+            self.stim_chip.setToolTip(f"Repeating every {self.stim_repeat_s:g} s" if self.repeating
+                                      else "A stimulus is being sent")
+        if self._tb_chip.isHidden() == on:
+            self._tb_chip.setVisible(on)
+            self._fit_toolbar()
+
+    def switch_user(self) -> None:
+        """Close Newt (asking about anything unsaved) and open it again for someone else."""
+        from .users import pick_other, relaunch_as
+        name = pick_other(self)
+        if name is not None and self.close():
+            self.settings.sync()                     # written before the new one reads it
+            relaunch_as(name)
+
+    def _show_about(self) -> None:
+        """The logo, clicked: which NEWT this is and when it came out, just under the logo."""
+        from .users import AboutCard
+        card = AboutCard(self)
+        card.adjustSize()
+        at = self.logo.mapToGlobal(QtCore.QPoint(self.logo.width(), self.logo.height() + 4))
+        card.move(at.x() - card.width(), at.y())
+        card.show()
+
+    def log_out(self) -> None:
+        """Close Newt (asking about anything unsaved) and open it again at the sign-in window."""
+        from .users import relaunch_as
+        if self.close():
+            self.settings.sync()
+            relaunch_as(None)
+
+    def closeEvent(self, ev):
+        if self.btn_rec.isChecked():
+            self.btn_rec.setChecked(False)
+        if not self._resolve_unsaved():
+            ev.ignore()
+            return
+        self.trials_page.shutdown()          # stops a protocol; deletes its plots now
+        self.stop_playback()
+        if self._monitor is not None:
+            self._monitor.stop()
+        self.camera_panel.shutdown()
+        self.recorder.stop()
+        self.stim_timer.stop()
+        if self.stim_out is not None:
+            self.stim_out.stop()             # output to 0 V
+        self.backend.stop()
+        self._flush_review_mat()
+        if self.session_saved:
+            self._autoexport_live()
+        self.recorder.close()   # end the writer thread before Qt and h5py shut down
+        self.timer.stop()       # it draws on the plots, which are deleted next
+        # Delete the plots now, in order. Left to Python's garbage collector, a
+        # pyqtgraph plot can be freed while Qt still has a layout pass queued for
+        # it, which crashes Qt (seen when windows are opened and closed repeatedly).
+        self._clear_plot_area()
+        for pw in (self.stim_page.preview, self.stim_page.preview2):
+            pw.setParent(None)
+            pw.deleteLater()
+        super().closeEvent(ev)
+
+
+ICON_DIR = Path(__file__).with_name("icons")
+
+
+def app_icon() -> QtGui.QIcon:
+    """The app's icon, in several sizes so it stays sharp from taskbar to title bar."""
+    icon = QtGui.QIcon()
+    for size in (16, 24, 32, 48, 64, 128, 256, 512):
+        f = ICON_DIR / f"icon_{size}.png"
+        if f.exists():
+            icon.addFile(str(f), QtCore.QSize(size, size))
+    return icon
+
+
+SPLASH_S = 3.0              # the logo shows for at least this long at start-up
+_WINDOWS: list = []        # windows opened by Setup › Input device, kept alive
+
+
+class _FileOpener(QtCore.QObject):
+    """Files macOS asks NEWT to open (a double-clicked .newt file), kept until the window
+    is ready."""
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.window, self.waiting = None, []
+        app.installEventFilter(self)
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == QtCore.QEvent.Type.FileOpen and ev.file():
+            if self.window is None:
+                self.waiting.append(ev.file())
+            else:
+                self.window.open_requested(ev.file())
+            return True
+        return False
+
+    def ready(self, window) -> None:
+        self.window = window
+        for path in self.waiting:
+            window.open_requested(path)
+        self.waiting = []
+
+
+def run(cfg: Config, config_path: str | Path | None = None, open_path: str | None = None):
+    app = pg.mkQApp("NEWT")
+    opener = _FileOpener(app)
+    ShowTheCode(app)                                   # Show the Code… in every right-click menu
+    # pyqtgraph sets its own icon and Windows taskbar ID in mkQApp; replace both
+    # before the window opens, or the taskbar keeps showing pyqtgraph's icon.
+    if sys.platform == "win32":
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("neusci.daq.visualizer")
+    app.setWindowIcon(app_icon())
+    from .users import sign_in
+    settings = sign_in()                               # who's using Newt: their own quests, charts, windows
+    if settings is None:
+        os._exit(0)
+    splash = QtWidgets.QSplashScreen(QtGui.QPixmap(str(ICON_DIR / "logo.png")).scaledToWidth(
+        420, QtCore.Qt.TransformationMode.SmoothTransformation))
+    splash.setAttribute(QtCore.Qt.WidgetAttribute.WA_TranslucentBackground)
+    splash.show()
+    app.processEvents()                                # the logo, while the window is made
+    shown = time.monotonic()
+    saved = QtCore.QSettings("neusci", "neusci-daq-visualizer").value("plot_theme", theme.DARK)
+    style.apply(app, style.DARK if saved == theme.DARK else style.LIGHT)
+    w = MainWindow(cfg, settings=settings, config_path=config_path)
+    # The size it goes back to if un-maximized: always smaller than the display it opens
+    # on (less the menu bar and Dock), and centred on it.
+    room = w.screen().availableGeometry()
+    size = QtCore.QSize(min(1300, int(room.width() * 0.85)),
+                        min(200 + 180 * len(cfg.channels), int(room.height() * 0.85)))
+    w.setGeometry(QtWidgets.QStyle.alignedRect(QtCore.Qt.LayoutDirection.LeftToRight,
+                                               QtCore.Qt.AlignmentFlag.AlignCenter, size, room))
+    if not open_path and w.quest.levels[0].key not in w.quest.done_levels():
+        w.tabs.show_tab("start")                       # the Start page, until the first quest is finished
+    w.showMaximized()                                  # open filling the screen
+    if open_path:
+        opener.waiting.append(str(Path(open_path).resolve()))
+    QtCore.QTimer.singleShot(0, lambda: opener.ready(w))
+    QtCore.QTimer.singleShot(0, w.start_live_lessons)
+    left = SPLASH_S - (time.monotonic() - shown)       # long enough to see, on a fast computer too
+    QtCore.QTimer.singleShot(max(0, int(left * 1000)), lambda: splash.finish(w))
+    code = app.exec()
+    # closeEvent has already stopped the hardware and saved/closed every file. Exit
+    # here rather than through Python's shutdown: PyQt's exit cleanup walks every Qt
+    # wrapper still alive, and one whose C++ object Qt already freed (pyqtgraph,
+    # QtWebEngine) segfaults it — the crash seen on quitting.
+    settings.sync()                                    # (a guest's is thrown away)
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(code)

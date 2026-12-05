@@ -3,9 +3,9 @@ import h5py
 import numpy as np
 import pytest
 
-from neusci_daq import colors, config, session, trialfile
-from neusci_daq.colors import PALETTE
-from neusci_daq.config import Channel
+from newt import colors, config, session, trialfile
+from newt.colors import PALETTE
+from newt.config import Channel
 
 from test_channels import app, edit, make_cfg, pump, win  # noqa: F401  (fixtures)
 

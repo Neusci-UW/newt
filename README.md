@@ -1,5 +1,5 @@
 
-<p align="center"><img src="src/neusci_daq/icons/logo.png" alt="NEWT: Neuroscience Educational Workflow Toolbox" width="360"></p>
+<p align="center"><img src="src/newt/icons/logo.png" alt="NEWT: Neuroscience Educational Workflow Toolbox" width="360"></p>
 
 # NEWT
 
@@ -23,7 +23,7 @@ python -m venv .venv
 pip install -e ".[nidaqmx,dev]"
 ```
 The Lessons pages come from [Neusci-UW/lessons](https://github.com/Neusci-UW/lessons), a git
-submodule at `src/neusci_daq/lessons`. If you cloned without `--recurse-submodules`, run
+submodule at `src/newt/lessons`. If you cloned without `--recurse-submodules`, run
 `git submodule update --init` once.
  
 ## Run
@@ -80,7 +80,7 @@ To try review mode with sample data: `python examples/make_demo_session.py demo`
   Tunable concentrations and permeabilities, a scripted action potential, the GHK derivation and a
   GHK calculator. Needs `pip install -e ".[web]"` to show inside the app; otherwise it opens in the
   web browser. For computers without internet, run
-  `python src/neusci_daq/lessons/tools/fetch_mathjax.py` once so its equations render offline.
+  `python src/newt/lessons/tools/fetch_mathjax.py` once so its equations render offline.
 - **Files**: opens and saves LabChart `.mat` exports.
 - **USB audio and video** (`pip install -e ".[audio]"` for audio):
   - **Setup › Input device** switches to a USB audio interface, a SpikerBox-style device or a

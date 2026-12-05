@@ -4,7 +4,7 @@ import time
 import numpy as np
 import pytest
 
-from neusci_daq import config, session, trialfile
+from newt import config, session, trialfile
 
 
 def make_cfg(tmp_path, n=2, rate=2000, scale=1000.0):
@@ -69,7 +69,7 @@ def test_add_recent_dedupes_and_limits(tmp_path):
 # ---------------------------------------------------------------- GUI flows
 def test_record_save_open_append_export_recent(tmp_path, app, settings):
     import neuscitk
-    from neusci_daq.gui import MainWindow, REVIEW, LIVE
+    from newt.gui import MainWindow, REVIEW, LIVE
 
     cfg = make_cfg(tmp_path)
     w = MainWindow(cfg, settings=settings)
@@ -143,7 +143,7 @@ def test_record_save_open_append_export_recent(tmp_path, app, settings):
 
 
 def test_append_refuses_mismatched_config(tmp_path, app, settings):
-    from neusci_daq.gui import MainWindow
+    from newt.gui import MainWindow
 
     w = MainWindow(make_cfg(tmp_path), settings=settings)
     record_blocks(app, w, 1)
@@ -165,7 +165,7 @@ def test_append_refuses_mismatched_config(tmp_path, app, settings):
 
 
 def test_open_recent_drops_missing(tmp_path, app, settings):
-    from neusci_daq.gui import MainWindow
+    from newt.gui import MainWindow
     from pyqtgraph.Qt import QtWidgets
 
     w = MainWindow(make_cfg(tmp_path), settings=settings)
@@ -182,7 +182,7 @@ def test_open_recent_drops_missing(tmp_path, app, settings):
 
 def test_review_handles_session_with_different_channels(tmp_path, app, settings):
     """Open works even when the session's channels differ from the current config."""
-    from neusci_daq.gui import MainWindow
+    from newt.gui import MainWindow
 
     w = MainWindow(make_cfg(tmp_path, n=3), settings=settings)
     record_blocks(app, w, 1)
@@ -198,7 +198,7 @@ def test_review_handles_session_with_different_channels(tmp_path, app, settings)
 
 
 def test_unsaved_session_prompts_before_leaving(tmp_path, app, settings):
-    from neusci_daq.gui import MainWindow
+    from newt.gui import MainWindow
 
     w = MainWindow(make_cfg(tmp_path), settings=settings)
     record_blocks(app, w, 1)
@@ -216,7 +216,7 @@ def test_unsaved_session_prompts_before_leaving(tmp_path, app, settings):
 
 def test_save_without_recording_asks_where_for_a_design(tmp_path, app, settings, monkeypatch):
     from pyqtgraph.Qt import QtWidgets
-    from neusci_daq.gui import MainWindow
+    from newt.gui import MainWindow
 
     said, asked = [], []
     monkeypatch.setattr(QtWidgets.QMessageBox, "information", lambda parent, title, text: said.append(text))
@@ -236,8 +236,8 @@ def test_restart_discards_leftover_chunks_from_previous_run(tmp_path, app, setti
     Each run's timestamps start again from 0, so an old chunk (with large
     timestamps) would be drawn on top of the new run, joined to it by a long line.
     """
-    from neusci_daq.backends import Chunk
-    from neusci_daq.gui import MainWindow
+    from newt.backends import Chunk
+    from newt.gui import MainWindow
 
     w = MainWindow(make_cfg(tmp_path), settings=settings)
     w.btn_run.setChecked(True)
@@ -270,7 +270,7 @@ def _item(win, data):
 
 
 def test_blocks_panel_browses_and_returns_to_the_same_session(app, settings, tmp_path):
-    from neusci_daq.gui import LIVE, REVIEW, MainWindow
+    from newt.gui import LIVE, REVIEW, MainWindow
     win = MainWindow(make_cfg(tmp_path), settings=settings, config_path=tmp_path / "config.toml")
     win._ask_unsaved = lambda: "discard"
     assert _panel(win) == [("live", [])] and win.blocks_panel.tree.isEnabled()
@@ -308,8 +308,8 @@ def test_blocks_panel_browses_and_returns_to_the_same_session(app, settings, tmp
 
 
 def test_pages_are_named_blocks_take_their_name_and_can_move(app, settings, tmp_path):
-    from neusci_daq import groupsfile
-    from neusci_daq.gui import MainWindow
+    from newt import groupsfile
+    from newt.gui import MainWindow
     win = MainWindow(make_cfg(tmp_path), settings=settings, config_path=tmp_path / "config.toml")
     win._ask_unsaved = lambda: "discard"
     win.btn_run.setChecked(True)
@@ -343,7 +343,7 @@ def test_pages_are_named_blocks_take_their_name_and_can_move(app, settings, tmp_
 
 
 def test_selected_blocks_are_overlaid(app, settings, tmp_path):
-    from neusci_daq.gui import REVIEW, MainWindow
+    from newt.gui import REVIEW, MainWindow
     win = MainWindow(make_cfg(tmp_path), settings=settings, config_path=tmp_path / "config.toml")
     win._ask_unsaved = lambda: "discard"
     win.show()
@@ -379,7 +379,7 @@ def test_selected_blocks_are_overlaid(app, settings, tmp_path):
 
 
 def test_channels_can_be_overlaid_in_one_plot(app, settings, tmp_path):
-    from neusci_daq.gui import MainWindow
+    from newt.gui import MainWindow
     win = MainWindow(make_cfg(tmp_path, n=3), settings=settings, config_path=tmp_path / "config.toml")
     win._ask_unsaved = lambda: "discard"
     win.resize(1200, 800)
@@ -429,7 +429,7 @@ def _recorded_session(app, win, n=2):
 
 
 def test_back_to_live_from_an_opened_session_asks_and_can_add_to_it(app, settings, tmp_path):
-    from neusci_daq.gui import MainWindow
+    from newt.gui import MainWindow
     win = MainWindow(make_cfg(tmp_path), settings=settings, config_path=tmp_path / "config.toml")
     win._ask_unsaved = lambda: "discard"
     folder = _recorded_session(app, win)
@@ -457,9 +457,9 @@ def test_back_to_live_from_an_opened_session_asks_and_can_add_to_it(app, setting
 
 
 def test_adding_to_a_recording_made_with_another_setup_can_take_its_setup(app, settings, tmp_path):
-    from neusci_daq.gui import MainWindow
-    from neusci_daq.channels import ChannelRow
-    from neusci_daq.config import Channel
+    from newt.gui import MainWindow
+    from newt.channels import ChannelRow
+    from newt.config import Channel
     win = MainWindow(make_cfg(tmp_path), settings=settings, config_path=tmp_path / "config.toml")
     win._ask_unsaved = lambda: "discard"
     folder = _recorded_session(app, win)

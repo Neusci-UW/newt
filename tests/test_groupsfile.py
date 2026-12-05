@@ -1,4 +1,4 @@
-from neusci_daq import groupsfile as G
+from newt import groupsfile as G
 
 AUTO = [("Pulse 1 V", [0, 1]), ("Pulse 2 V", [2, 3]), ("Pulse 4 V", [4]), ("Wave", [5])]
 STEMS = [f"block{i}" for i in range(6)]

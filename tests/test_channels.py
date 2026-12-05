@@ -4,8 +4,8 @@ import time
 import numpy as np
 import pytest
 
-from neusci_daq import config, session, trialfile
-from neusci_daq.config import Channel
+from newt import config, session, trialfile
+from newt.config import Channel
 
 
 def make_cfg(tmp_path, n=2, rate=2000):
@@ -23,7 +23,7 @@ def app():
 @pytest.fixture
 def win(tmp_path, app):
     from pyqtgraph.Qt import QtCore
-    from neusci_daq.gui import MainWindow
+    from newt.gui import MainWindow
     st = QtCore.QSettings(str(tmp_path / "s.ini"), QtCore.QSettings.Format.IniFormat)
     w = MainWindow(make_cfg(tmp_path), settings=st, config_path=tmp_path / "config.toml")
     w._ask_unsaved = lambda: "discard"

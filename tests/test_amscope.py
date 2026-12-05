@@ -11,7 +11,7 @@ import time
 import numpy as np
 import pytest
 
-from neusci_daq import amscope, video
+from newt import amscope, video
 
 from test_channels import app, make_cfg, pump, win  # noqa: F401  (fixtures)
 

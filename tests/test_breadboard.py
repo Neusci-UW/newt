@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from neusci_daq import breadboard as bb
+from newt import breadboard as bb
 
 
 def test_rc_charges_and_discharges_with_tau():

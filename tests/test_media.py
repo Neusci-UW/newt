@@ -7,7 +7,7 @@ import time
 import numpy as np
 import pytest
 
-from neusci_daq import audio, config, video
+from newt import audio, config, video
 
 from test_channels import app, make_cfg, pump, win  # noqa: F401  (fixtures)
 
@@ -116,7 +116,7 @@ def test_an_audio_device_is_an_input_with_channels_in1_in2(sd):
     config.validate(cfg)
     assert [c.physical for c in cfg.channels] == ["in1", "in2"] and cfg.sample_rate == 48000
     assert config.valid_inputs(cfg) == ["in1", "in2"]
-    from neusci_daq.backends import make_backend
+    from newt.backends import make_backend
     be = make_backend(cfg)
     q = be.subscribe()
     be.start()

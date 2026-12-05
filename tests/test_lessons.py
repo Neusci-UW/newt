@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from neusci_daq import membranepage
+from newt import membranepage
 
 from test_channels import app  # noqa: F401  (fixture)
 

@@ -3,7 +3,7 @@ import json
 import h5py
 import numpy as np
 
-from neusci_daq import trialfile, trialsplit
+from newt import trialfile, trialsplit
 from test_channels import app  # noqa: F401  (fixture)
 
 FS = 2000.0
@@ -64,7 +64,7 @@ def test_split_at_rest_writes_a_trial_per_stimulus(tmp_path):
 
 
 def test_the_split_dialog_shows_the_cuts_as_you_set_them(app):
-    from neusci_daq.splitdialog import SplitAtRestDialog
+    from newt.splitdialog import SplitAtRestDialog
     y = stimulus_trial()
     rec = {"data": np.vstack([y, np.zeros_like(y)]), "sample_rate": FS, "channel_names": ["Stim", "Vm"],
            "units": ["V", "mV"]}

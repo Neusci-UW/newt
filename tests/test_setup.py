@@ -1,8 +1,8 @@
 """Changing the sampling rate and input wiring from inside the app."""
 import pytest
 
-from neusci_daq import config, session
-from neusci_daq.config import Channel
+from newt import config, session
+from newt.config import Channel
 
 from test_channels import app, edit, make_cfg, pump, win  # noqa: F401  (fixtures)
 
@@ -23,7 +23,7 @@ def type_rate(w, text):
 
 # ---------------------------------------------------------------- sampling rate
 def test_rate_text_is_parsed():
-    from neusci_daq.gui import MainWindow
+    from newt.gui import MainWindow
     p = MainWindow._parse_rate
     assert p("1,000 Hz") == 1000 and p("20k") == 20000 and p(" 500 ") == 500 and p("2.5 kHz") == 2500
     assert p("abc") is None and p("0") is None and p("-5") is None

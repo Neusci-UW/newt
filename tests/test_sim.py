@@ -4,8 +4,8 @@ import time
 import numpy as np
 import pytest
 
-from neusci_daq import config, simulation as sim
-from neusci_daq.backends import SimulatedBackend
+from newt import config, simulation as sim
+from newt.backends import SimulatedBackend
 
 from test_channels import app, make_cfg, pump, win  # noqa: F401  (fixtures)
 
@@ -266,14 +266,14 @@ def test_simulation_tab_shows_live_firing_rates(app, win):
     win.tabs.pick(0, "sim")
     pump(app, 0.1)
     win.sim_page._show_rates()
-    from neusci_daq.simpage import _LIVE_COL
+    from newt.simpage import _LIVE_COL
     assert win.sim_page.cells.item(0, _LIVE_COL).text().endswith("/s")
     win.btn_run.setChecked(False)
 
 
 def test_hardware_shows_simulators_with_banner(app, tmp_path):
     from pyqtgraph.Qt import QtCore
-    from neusci_daq.gui import MainWindow
+    from newt.gui import MainWindow
     cfg = make_cfg(tmp_path)
     cfg.backend = "multichannelio"
     st = QtCore.QSettings(str(tmp_path / "s.ini"), QtCore.QSettings.Format.IniFormat)
@@ -295,7 +295,7 @@ def test_simulation_tab_shows_and_sets_what_the_stimulator_drives(app, win):
     assert win.cfg.sim_network.cells[0].stimulus == 0
     page.stim_boxes[0][0].setChecked(True)                           # back, with its old strength
     assert win.cfg.sim_network.cells[0].stimulus == 25.0
-    col = [c[1] for c in __import__("neusci_daq.simpage", fromlist=["x"])._CELL_COLUMNS].index("stimulus")
+    col = [c[1] for c in __import__("newt.simpage", fromlist=["x"])._CELL_COLUMNS].index("stimulus")
     page.cells.item(2, col).setText("5 mV")                          # the table and the box agree
     assert page.stim_boxes[2][0].isChecked() and page.stim_boxes[2][1].value() == 5
     assert not win.cfg.stim_monitor

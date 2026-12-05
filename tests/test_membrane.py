@@ -2,7 +2,7 @@
 without PyQt6-WebEngine."""
 from pyqtgraph.Qt import QtWidgets
 
-from neusci_daq import membranepage, style
+from newt import membranepage, style
 
 from test_channels import app, pump, win  # noqa: F401  (fixtures)
 

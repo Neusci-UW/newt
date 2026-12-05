@@ -4,10 +4,10 @@ import warnings
 import numpy as np
 import pytest
 
-from neusci_daq import config, trialfile
-from neusci_daq.backends import SimulatedBackend
-from neusci_daq.recorder import Recorder
-from neusci_daq.trialfile import load_recording
+from newt import config, trialfile
+from newt.backends import SimulatedBackend
+from newt.recorder import Recorder
+from newt.trialfile import load_recording
 
 from test_channels import app, pump, win  # noqa: F401  (fixtures)
 
@@ -74,7 +74,7 @@ def test_example_config_loads():
 def test_blocks_are_labelled_with_the_new_rate_after_a_rate_change(app, win):
     """The simulated backend used to keep the rate it was made with, so a block
     recorded after changing the rate was stored at the old one (10× too long)."""
-    from neusci_daq import session
+    from newt import session
     win.apply_setup(sample_rate=20000)
     win.btn_run.setChecked(True)
     pump(app, 0.2)

@@ -1,6 +1,6 @@
 import numpy as np
 
-from neusci_daq import stimmeasures as SM
+from newt import stimmeasures as SM
 
 FS = 10000
 T = np.arange(int(0.2 * FS))

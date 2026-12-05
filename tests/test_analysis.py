@@ -3,12 +3,12 @@ import numpy as np
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 import pytest
 
-from neusci_daq import analysis as A, trialfile
-from neusci_daq import colors as cm, groupsfile, session, simulation as sim
-from neusci_daq.channels import ColorButton
-from neusci_daq.gui import REVIEW
-from neusci_daq.canvas import KINDS
-from neusci_daq.helpview import HelpDialog, TOPICS
+from newt import analysis as A, trialfile
+from newt import colors as cm, groupsfile, session, simulation as sim
+from newt.channels import ColorButton
+from newt.gui import REVIEW
+from newt.canvas import KINDS
+from newt.helpview import HelpDialog, TOPICS
 
 from test_channels import app, make_cfg, pump, win  # noqa: F401  (fixtures)
 
@@ -94,6 +94,16 @@ def record(app, win, n):
         win.btn_rec.setChecked(False)
         pump(app, 0.05)
     win.btn_run.setChecked(False)
+    tick_new(win)
+
+
+def tick_new(win):
+    """New trials start unticked in Analysis (students tick them): tick them, as a student would."""
+    from newt import groupsfile
+    if win.session_dir is not None:
+        d = groupsfile.load(win.session_dir)
+        groupsfile.save(win.session_dir, {**d, "hidden_trials": []})
+        win.analysis_page.source_changed()
 
 
 def test_up_down_step_through_the_blocks_panel(app, win):
@@ -119,7 +129,7 @@ def test_up_down_step_through_the_blocks_panel(app, win):
 
 
 def test_analysis_tab_overlays_blocks_and_finds_events(app, win, tmp_path):
-    from neusci_daq.simpage import SimPage                           # noqa: F401
+    from newt.simpage import SimPage                           # noqa: F401
     net = sim.default_network()
     net.recordings = [sim.Recording("ai0", 1, "extracellular", noise_v=0.02),
                       sim.Recording("ai1", 2, "extracellular", noise_v=0.02)]
@@ -264,7 +274,7 @@ def quiet_start(win):
 def stim_session(app, win, n=3):
     """A simulated recording: Ch2 (ai1) records cell 1 extracellularly, and a Stim
     channel (ai2) records a 1 V pulse every 0.25 s."""
-    from neusci_daq.stim import Stimulus
+    from newt.stim import Stimulus
     net = sim.default_network()
     net.recordings = [sim.Recording("ai1", 0, "extracellular", noise_v=0.02)]
     net.cells[0].stimulus = 40                                       # each pulse makes cell 1 fire
@@ -444,7 +454,7 @@ def test_a_sine_fit_reaches_the_first_and_last_cycles():
 
 
 def test_a_recorded_stimulus_lines_up_with_what_was_sent():
-    from neusci_daq.stim import Stimulus
+    from newt.stim import Stimulus
     s = Stimulus(shape="sine", amplitude_v=2, freq_hz=20, duration_ms=500, delay_ms=50)
     rate = 5000.0
     wave = s.waveform(rate)
@@ -504,7 +514,7 @@ def test_signature_and_notes():
 
 def two_stimulus_session(app, win):
     """Blocks 1-2: 1 V pulses; blocks 3-4: 2 V pulses (every 0.25 s)."""
-    from neusci_daq.stim import Stimulus
+    from newt.stim import Stimulus
     net = sim.default_network()
     net.recordings = [sim.Recording("ai1", 0, "extracellular", noise_v=0.02)]
     net.cells[0].stimulus = 40
@@ -555,7 +565,7 @@ def test_blocks_are_grouped_by_their_stimulus(app, win):
 def test_stimulus_channel_is_set_after_recording_and_remembered(app, win, tmp_path):
     """The stimulus channel is picked after recording (None falls back to the notes),
     the other tabs follow it, and it's remembered for the session."""
-    from neusci_daq.gui import MainWindow
+    from newt.gui import MainWindow
     two_stimulus_session(app, win)
     win.open_session(win.session_dir)                                # review it
     win.show()
@@ -611,7 +621,7 @@ def test_analysis_groups_are_the_named_pages(app, win):
 
 # ---------------------------------------------------------------- a chosen stimulus channel: any waveform
 def test_any_waveform_on_the_stimulus_channel_is_a_stimulus():
-    from neusci_daq.analysispage import AnalysisPage
+    from newt.analysispage import AnalysisPage
     fs = 20000
     t = np.arange(fs) / fs
     rng = np.random.default_rng(0)
@@ -636,7 +646,7 @@ def test_any_waveform_on_the_stimulus_channel_is_a_stimulus():
 
 
 def test_a_sine_in_bursts_is_named_as_one_and_grouped_by_frequency():
-    from neusci_daq.analysispage import AnalysisPage
+    from newt.analysispage import AnalysisPage
     fs = 20000
     t = np.arange(4 * fs) / fs
     rng = np.random.default_rng(0)
@@ -677,7 +687,7 @@ def test_stimuli_line_up_on_each_train_or_burst_or_on_every_pulse():
 def test_the_lab_recording_sorts_into_its_25_sine_stimuli():
     """AU26_Lab1_Data.mat: 250 blocks, a sine on Channel 1 at 5 frequencies × 5 amplitudes."""
     import glob
-    from neusci_daq.analysispage import AnalysisPage
+    from newt.analysispage import AnalysisPage
     paths = sorted(glob.glob("data/imported/AU26_Lab1_Data/block_*.h5"))
     if len(paths) != 250:
         pytest.skip("the lab recording isn't on this computer")
@@ -737,7 +747,7 @@ def test_averages_show_and_export_sd_and_sem(app, win, tmp_path):
 
 # ---------------------------------------------------------------- measuring (the DataPad)
 def test_measurements():
-    from neusci_daq import datapad as D
+    from newt import datapad as D
     fs = 10000.0
     t = np.arange(int(fs)) / fs
     y = 2 * np.sin(2 * np.pi * 7 * t) + 1
@@ -793,7 +803,7 @@ class _FakeSource:
 
 
 def test_datapad_columns_rows_and_formulas():
-    from neusci_daq import padmodel as P
+    from newt import padmodel as P
     pad = P.Pad()
     pad.columns = [P.Column("Vrest", channel="Vm", sel=P.Selection.seg("A")),
                    P.Column("V", channel="Vm", sel=P.Selection("B", "B", "last", 50)),
@@ -816,7 +826,7 @@ def test_datapad_columns_rows_and_formulas():
 
 
 def test_datapad_spike_columns_follow_the_units():
-    from neusci_daq import padmodel as P
+    from newt import padmodel as P
     pad = P.Pad()
     pad.columns = [P.Column("n", key="spikes", sel=P.Selection.seg("B")),
                    P.Column("n0", key="spikes", sel=P.Selection.seg("B"), units=[0]),
@@ -834,7 +844,7 @@ def test_datapad_spike_columns_follow_the_units():
 
 
 def test_the_fx_bar_reads_recipes_back():
-    from neusci_daq import padmodel as P
+    from newt import padmodel as P
     c = P.Column("V", channel="Vm", sel=P.Selection.seg("B"))
     for text in ("max(Vm, B-D, first 20 ms)", "slope(Vm, 100-200 ms)", "mean(Vm, row)", "mean(Vm, B, +5 to +25 ms)",
                  "level(B)", "= dV / I_B", "spikes(B)", "rate(row, unit 2)", "spikes(B, all units)"):
@@ -857,7 +867,7 @@ def test_the_fx_bar_reads_recipes_back():
 
 
 def test_datapad_spike_column_counts_what_the_sorter_found(app, win):
-    from neusci_daq import padmodel as P
+    from newt import padmodel as P
     ap, raw = two_stimulus_charts(app, win)
     ev = raw.find()
     pv = ap.pad_view
@@ -870,7 +880,7 @@ def test_datapad_spike_column_counts_what_the_sorter_found(app, win):
 
 
 def test_fitting_models():
-    from neusci_daq import fitting as F
+    from newt import fitting as F
     x = np.linspace(-2, 5, 60)
     r = F.fit("poly", x, 0.5 * x ** 3 - 2 * x + 1, 3)
     assert np.allclose(r.params, [1, -2, 0, 0.5], atol=1e-8) and r.r2 == pytest.approx(1)
@@ -996,20 +1006,20 @@ def R(raw):
 
 def trial_curves(chart):
     """The trials drawn on a chart's first plot."""
-    from neusci_daq.plotzoom import OverlayCurve
+    from newt.plotzoom import OverlayCurve
     return [i for i in chart.plots()[0].getPlotItem().listDataItems() if isinstance(i, OverlayCurve)]
 
 
 def means(chart):
     """The averages drawn on a chart's first plot."""
-    from neusci_daq.plotzoom import OverlayCurve, TraceCurve
+    from newt.plotzoom import OverlayCurve, TraceCurve
     return [i for i in chart.plots()[0].getPlotItem().listDataItems()
             if isinstance(i, TraceCurve) and not isinstance(i, OverlayCurve) and i.zValue() == 6]
 
 
 def bands(chart):
     """The ± SD / SEM bands on a chart's first plot: each one's upper edge."""
-    from neusci_daq.plotzoom import OverlayCurve, TraceCurve
+    from newt.plotzoom import OverlayCurve, TraceCurve
     return [i for i in chart.plots()[0].getPlotItem().listDataItems()
             if isinstance(i, TraceCurve) and not isinstance(i, OverlayCurve) and i.zValue() == 4][::2]
 
@@ -1338,7 +1348,7 @@ def test_pca_map_shows_every_unit_even_while_one_is_highlighted(app, win):
 
 
 def test_charts_open_close_and_are_remembered_with_their_layout(app, win, tmp_path):
-    from neusci_daq.gui import MainWindow
+    from newt.gui import MainWindow
     ap, raw = _spike_sorting(app, win)
     canvas = ap.canvas
     canvas.close_chart(C(raw, "Intervals"))
@@ -1448,7 +1458,7 @@ def test_the_quick_charts_menu_offers_only_the_basics(app, win):
     """Single Plot's Quick charts ▾: the basic charts (canvas.TOP), then a submenu of the two spike
     sorting checks (canvas.GROUPS). The analyses (Raster, Rate, the cycle charts…) aren't handed
     out: a student builds them in the DataPad. Their charts are still known, for saved layouts."""
-    from neusci_daq.canvas import GROUPS, TOP
+    from newt.canvas import GROUPS, TOP
     ap, raw = _spike_sorting(app, win)
     menu = QtWidgets.QMenu()
     ap.single_plot._fill_quick(menu)
@@ -1619,7 +1629,7 @@ def two_stimulus_charts(app, win):
 
 def _sine_session(app, win, n=2):
     """As stim_session, with a 20 Hz sine on the Stim channel and Ch2 following it."""
-    from neusci_daq.stim import Stimulus
+    from newt.stim import Stimulus
     stim_session(app, win, n=0)
     win.set_stimulus(Stimulus(shape="sine", amplitude_v=1, freq_hz=20, duration_ms=800))
     win.btn_run.setChecked(True)
@@ -1741,7 +1751,7 @@ def test_scale_bars_replace_the_axes_and_follow_the_zoom(app, win):
 
 
 def test_a_trace_drawn_small_regroups_when_its_plot_grows(app, win):
-    from neusci_daq.plotzoom import OverlayCurve, plot_widget
+    from newt.plotzoom import OverlayCurve, plot_widget
     pw = plot_widget()
     pw.resize(80, 200)
     pw.show()
@@ -1762,7 +1772,7 @@ def test_response_traces_follow_spike_sortings_rules(app, win):
     ap, raw = _spike_sorting(app, win)
     put(ap, "Response")
     pump(app, 0.1)
-    from neusci_daq.plotzoom import OverlayCurve, TraceCurve
+    from newt.plotzoom import OverlayCurve, TraceCurve
     name = ap.shown[0][0]
     ap.select_pages([name])
     items = ap.chart("Response")._plots[0].getPlotItem().listDataItems()
@@ -1860,8 +1870,8 @@ def test_a_pulse_recording_has_no_cycles_to_overlay_when_it_is_one_pulse():
 
 
 def test_every_analysis_chart_zooms_by_the_same_rules(app, win):
-    from neusci_daq.canvas import KINDS
-    from neusci_daq.plotzoom import WheelViewBox
+    from newt.canvas import KINDS
+    from newt.plotzoom import WheelViewBox
     for kind in KINDS:
         win.analysis_page.canvas.add(kind)
     zooms = lambda pw: any(pw.getPlotItem().vb.state["mouseEnabled"])
@@ -2060,8 +2070,8 @@ def test_saved_order_goes_first_and_new_groups_after():
 
 
 def test_analysis_saves_with_the_session_and_comes_back(app, win, tmp_path):
-    from neusci_daq import analysisfile
-    from neusci_daq.gui import MainWindow
+    from newt import analysisfile
+    from newt.gui import MainWindow
     ap, raw = _spike_sorting(app, win)
     assert not ap.has_unsaved_analysis()
     ev = raw.find()
@@ -2070,7 +2080,7 @@ def test_analysis_saves_with_the_session_and_comes_back(app, win, tmp_path):
     ev = raw.events
     raw.set_unit_color(0, "#123456")
     raw.unit_opacity[0] = 0.5
-    from neusci_daq import padmodel as P
+    from newt import padmodel as P
     ap.pad_view.pad.columns.append(P.Column("n", key="spikes", over="row"))
     n = len(ap.pad_view.pad.columns)
     assert ap.has_unsaved_analysis()
@@ -2167,7 +2177,7 @@ def test_every_setting_says_what_it_does(app, win):
 
 
 def test_save_as_takes_the_analysis_with_it(app, win, tmp_path):
-    from neusci_daq import analysisfile
+    from newt import analysisfile
     ap, raw = _spike_sorting(app, win)
     raw.find()
     assert ap.has_unsaved_analysis()

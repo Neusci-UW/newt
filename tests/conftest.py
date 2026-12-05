@@ -9,7 +9,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 @pytest.fixture(autouse=True)
 def _no_dialog_about_analysis(monkeypatch):
     """Closing a window in a test doesn't stop to ask about unsaved analysis."""
-    from neusci_daq.gui import MainWindow
+    from newt.gui import MainWindow
     monkeypatch.setattr(MainWindow, "_ask_unsaved_analysis", lambda self: "discard")
     monkeypatch.setattr(MainWindow, "_ask_unsaved_file", lambda self: "discard")
 
@@ -41,7 +41,7 @@ def _free_windows(_no_dialog_about_analysis, _no_waiting_dialogs):
     app = QtWidgets.QApplication.instance()
     if app is None:
         return
-    from neusci_daq.gui import MainWindow
+    from newt.gui import MainWindow
     for w in app.topLevelWidgets():
         if isinstance(w, MainWindow):            # its plots and pages go with it
             if w.isVisible():

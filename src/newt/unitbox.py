@@ -6,7 +6,27 @@ from __future__ import annotations
 import numpy as np
 from pyqtgraph.Qt import QtGui, QtWidgets
 
-from .units import _PREFIX, _converter, _tidy_unit, parse_quantity, unit_factor
+from .units import _PREFIX, _converter, _tidy_unit, parse_quantity, symbols, unit_factor
+
+
+def symbol_field(edit: QtWidgets.QLineEdit) -> QtWidgets.QLineEdit:
+    """Ohm(s) becomes Ω and tau τ in `edit` (units.symbols): each word once something is typed
+    after it, the rest when you leave the field. Wrap a field when it's made, so this runs
+    before its own editingFinished handlers."""
+    def typed(text: str) -> None:
+        new = symbols(text, typing=True)
+        if new != text:
+            at = len(symbols(text[:edit.cursorPosition()], typing=True))
+            edit.setText(new)
+            edit.setCursorPosition(at)
+
+    def left() -> None:
+        new = symbols(edit.text())
+        if new != edit.text():
+            edit.setText(new)
+    edit.textEdited.connect(typed)
+    edit.editingFinished.connect(left)
+    return edit
 
 
 # Prefixes a field may show, by base unit, smallest first. Others get µ, m and none.

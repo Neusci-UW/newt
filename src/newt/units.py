@@ -60,10 +60,24 @@ def _same_kind(unit: str):
     return _converter([(unit, 1.0)])
 
 
+# Ohm and Ohms written Ω (with any prefix: kOhm is kΩ), and tau τ, wherever they're typed
+_OHM = r"(?<![A-Za-z])([pnuµμmkMG]?)[Oo][Hh][Mm][Ss]?"
+_TAU = r"(?<![A-Za-z0-9_])[Tt]au"
+
+
+def symbols(text: str, typing: bool = False) -> str:
+    """text with Ohm(s) as Ω and tau as τ. typing: only a word already ended (something typed
+    after it), so "Ohms" and "taut" can still be typed out."""
+    end_ohm, end_tau = (r"(?=[^A-Za-z])", r"(?=[^A-Za-z0-9])") if typing else (r"(?![A-Za-z])", r"(?![A-Za-z0-9])")
+    text = re.sub(_OHM + end_ohm, r"\1Ω", text)
+    return re.sub(_TAU + end_tau, "τ", text)
+
+
 def parse_quantity(text: str, convert, default_unit: str = "") -> tuple[float, str]:
     """'500 mV' -> (the number in base units, 'mV'), using convert(unit) -> factor or None.
-    A bare number is in `default_unit` ('' = base units). Raises ValueError."""
-    m = _QUANTITY.match(text.replace(",", ""))
+    A bare number is in `default_unit` ('' = base units). "10 kOhm" is read as 10 kΩ.
+    Raises ValueError."""
+    m = _QUANTITY.match(symbols(text).replace(",", ""))
     if not m:
         raise ValueError(f"{text.strip()!r} isn't a number")
     unit = m.group(2) or default_unit

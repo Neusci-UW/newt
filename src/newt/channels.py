@@ -16,6 +16,7 @@ from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 from .colors import CHOICES, CHOICE_NAMES, normalize_color
 from .config import Channel
 from . import style
+from .unitbox import symbol_field
 
 STRIP_WIDTH = 180
 OFF_COLOR = "#9aa0a6"
@@ -242,7 +243,7 @@ class ChannelStrip(QtWidgets.QFrame):
         self.stim.setVisible(on_stim is not None)
         lay.addWidget(self.stim, 6, 0, 1, 3)
         # The channel's unit, set here once: recordings, the DataPad and the charts all show it.
-        self.units = QtWidgets.QLineEdit(row.ch.units)
+        self.units = symbol_field(QtWidgets.QLineEdit(row.ch.units))     # kOhm typed shows as kΩ
         self.units.setToolTip("The unit this channel records in (mV, pA…). Newt shows it as you set it, "
                               "everywhere: live, in recordings, the DataPad and the charts")
         self.per_volt = QtWidgets.QLineEdit(f"{row.ch.scale:g}")

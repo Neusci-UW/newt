@@ -31,6 +31,7 @@ from . import datapad as D
 from . import padmodel as P
 from . import style
 from .simplestim import DIM
+from .unitbox import symbol_field
 
 
 
@@ -983,13 +984,13 @@ class ColumnEditor(QtWidgets.QDialog):
         c = self.c
         f = QtWidgets.QFormLayout()
         f.setHorizontalSpacing(8)
-        title = QtWidgets.QLineEdit(c.title)
+        title = symbol_field(QtWidgets.QLineEdit(c.title))     # tau typed shows as τ, Ohm as Ω
         title.setPlaceholderText(c.name)
         title.setToolTip("The name shown on the table and figures; _ makes a subscript (V_rest)")
-        name = QtWidgets.QLineEdit(c.name)
+        name = symbol_field(QtWidgets.QLineEdit(c.name))
         name.setToolTip("What formulas call it: letters, digits and _")
         name.setFont(QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.SystemFont.FixedFont))
-        unit = QtWidgets.QLineEdit(c.unit)
+        unit = symbol_field(QtWidgets.QLineEdit(c.unit))
         unit.setPlaceholderText("automatic")
         kind = QtWidgets.QComboBox()
         for key, lab in WHAT.items():
@@ -1052,7 +1053,7 @@ class ColumnEditor(QtWidgets.QDialog):
             else:
                 body.addRow("Of", ch)
             if c.key == "when":                       # the value it times the trace to
-                val = QtWidgets.QLineEdit(c.expr)
+                val = symbol_field(QtWidgets.QLineEdit(c.expr))
                 val.setFont(QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.SystemFont.FixedFont))
                 val.setPlaceholderText("0.63 * V_max")
                 val.setToolTip("The value to find, in the channel's unit: a number, or a formula of the "
@@ -1074,7 +1075,7 @@ class ColumnEditor(QtWidgets.QDialog):
         elif c.kind == "duration":
             self._window_rows(body, with_part=True)
         elif c.kind == "formula":
-            e = QtWidgets.QLineEdit(c.expr)
+            e = symbol_field(QtWidgets.QLineEdit(c.expr))
             e.setFont(QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.SystemFont.FixedFont))
             e.setPlaceholderText("dV / I_B * 1000")
             e.textChanged.connect(lambda t: (setattr(c, "expr", t.strip()), self._timer.start()))
@@ -1414,7 +1415,7 @@ class PadView(QtWidgets.QWidget):
         self.fx_name.setMinimumWidth(40)
         fx = QtWidgets.QLabel("<i><b>fx</b></i>")
         fx.setObjectName("fx")
-        self.fx = QtWidgets.QLineEdit()
+        self.fx = symbol_field(QtWidgets.QLineEdit())
         self.fx.setFont(QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.SystemFont.FixedFont))
         self.fx.setPlaceholderText("Pick a column, or + Column")
         self.fx.setToolTip("The picked column, written out; change it and press Enter.\n"

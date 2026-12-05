@@ -265,16 +265,17 @@ class StimulatorMixin:
         self.statusBar().showMessage(f"Stimulator output: {ch}", 6000)
 
     def _load_stim_units(self) -> None:
-        """At start-up: the stimulus units last set in Setup ▸ Stimulus units (they win over the
-        config file's, once set)."""
+        """At start-up: Setup ▸ Stimulus units reopens as last left (its formula, variables and
+        units), but unticked: Newt always starts without converting the stimulus. Only the config
+        file's [stimulator] units (an isolator's, say) apply from the start."""
         try:
             d = json.loads(self.settings.value("stim_units", "") or "{}")
-            if d and float(d["scale"]) > 0:
+            if d:
                 from .config import stim_vars_from
-                self.cfg.stim_units, self.cfg.stim_scale = str(d["units"]) or "V", float(d["scale"])
-                self.cfg.stim_convert = bool(d.get("convert", self.cfg.stim_units != "V" or self.cfg.stim_scale != 1))
                 self.cfg.stim_formula, self.cfg.stim_vars = str(d.get("formula", "")), stim_vars_from(d)
-                self.cfg.stim_formula_unit = str(d.get("formula_unit", ""))
+                self.cfg.stim_formula_unit = str(d.get("formula_unit", "") or
+                                                 (d.get("units", "") if d.get("convert") else ""))
+                self.cfg.stim_convert = self.cfg.stim_units != "V" or self.cfg.stim_scale != 1
         except (ValueError, KeyError, TypeError):
             pass
 

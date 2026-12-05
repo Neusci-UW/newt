@@ -708,15 +708,15 @@ class Quest(QtCore.QObject):
               "Add a column for I", i_text),
             S(18, lambda: any(on_b(c) for c in tau_cols()) and not editing(), "analysis", tau_target,
               lambda: "Click segment B" if off_b() is not None else "Find τ", tau_text),
-            S(18, lambda: any(c.name == "tau" for c in tau_cols() if on_b(c)) and not editing(),
-              "analysis", lambda: head(tau_col()), "Set its Variable name to <code>tau</code>",
-              "In its settings (double-click its header to open them again). The formula for C calls τ by "
-              "this name."),
+            S(18, lambda: any(c.name in ("τ", "tau") for c in tau_cols() if on_b(c)) and not editing(),
+              "analysis", lambda: head(tau_col()), "Set its Variable name to <code>τ</code>",
+              "In its settings (double-click its header to open them again): type tau and it becomes τ. "
+              "The formula for C calls τ by this name."),
             S(19, lambda: r_one() is not None and not editing(), "analysis", lambda: head(solved(res(), 0.1)),
               "Add a Formula column for R", r_text),
             S(20, lambda: solved(cap(), 0.2) is not None and not editing(), "analysis", lambda: w(pv.btn_col),
               "Add a Formula column for C",
-              lambda: "+ Column ▸ Formula. τ is R times C. Solve for C, in F, with <code>tau</code> and your R "
+              lambda: "+ Column ▸ Formula. τ is R times C. Solve for C, in F, with <code>τ</code> and your R "
                       "column’s Variable name." + off(cap(), "F", 0.2, solved(res(), 0.1)) + " Press Done when it’s set."),
         ]
 

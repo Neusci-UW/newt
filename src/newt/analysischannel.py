@@ -16,7 +16,7 @@ from pyqtgraph.Qt import QtCore, QtWidgets
 from . import dsp
 from .channelcalc import FORMULA_HELP, KINDS, _LEVEL, _NAMES, _OPS, formula_of, spec_of, unit_for
 from .plotzoom import TraceCurve, plot_widget
-from .unitbox import UnitSpinBox
+from .unitbox import UnitSpinBox, symbol_field
 from .units import unit_factor
 
 class AnalysisChannelDialog(QtWidgets.QDialog):
@@ -59,7 +59,7 @@ class AnalysisChannelDialog(QtWidgets.QDialog):
         lay.addWidget(self.settings_box)
         form2 = QtWidgets.QFormLayout()
         self.name = QtWidgets.QLineEdit()
-        self.unit = QtWidgets.QLineEdit()
+        self.unit = symbol_field(QtWidgets.QLineEdit())
         self.formula = QtWidgets.QLabel()
         self.formula.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
         self.formula.setStyleSheet("color: gray")

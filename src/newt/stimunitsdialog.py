@@ -10,6 +10,7 @@ from pyqtgraph.Qt import QtCore, QtWidgets
 
 from . import stimunits as SU
 from . import style
+from .unitbox import symbol_field
 
 GREEN = "#2f9a5d"
 FIXED = ("G", "R")
@@ -42,11 +43,12 @@ class StimUnitsDialog(QtWidgets.QDialog):
         iv = QtWidgets.QVBoxLayout(self.inner)
         iv.setContentsMargins(22, 2, 0, 0)
         iv.setSpacing(6)
-        self.formula = QtWidgets.QLineEdit(cfg.stim_formula or SU.DEFAULT_FORMULA)
+        self.formula = symbol_field(QtWidgets.QLineEdit(cfg.stim_formula or SU.DEFAULT_FORMULA))
         self.formula.setToolTip("V is the stimulator's output, in volts. Use the symbols below, numbers "
                                 "(10k, 1 MΩ), + − × ÷ and brackets")
         self.unit = QtWidgets.QComboBox()
         self.unit.setEditable(True)
+        symbol_field(self.unit.lineEdit())
         self.unit.addItems(SU.SUGGESTED)
         self.unit.setMinimumWidth(80)
         self.unit.setToolTip("Pick or type any units. V is volts and Ω is ohms: an answer that is a voltage, or a "

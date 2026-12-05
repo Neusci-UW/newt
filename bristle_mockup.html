@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bristle simulator mockup</title>
+<style>
+:root{--bg:#f3f4f1;--surface:#fff;--ink:#1c2220;--muted:#5b6662;--line:#d6dcd8;--accent:#0d6b7c;--k:#6b3fb8;--pos:#e0574a;--cyto:#edf0f6;--cut:#c8a97a;--bristle:#6b4a2b;--cell:#e6ebe3;--nrn:#0d6b7c;--tip:#c2571a}
+@media (prefers-color-scheme:dark){:root{--bg:#111614;--surface:#191f1d;--ink:#e4eae7;--muted:#97a39e;--line:#2b3431;--accent:#4cb2c4;--k:#a88cf2;--pos:#ff7a6b;--cyto:#161d27;--cut:#6e5a3c;--bristle:#c9a87a;--cell:#1d2623;--nrn:#4cb2c4;--tip:#f0a350}}
+:root{--lymph:color-mix(in srgb,var(--k) 24%,var(--surface))}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "IBM Plex Sans",system-ui,sans-serif;padding:24px 16px 48px}
+.wrap{max-width:1300px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+h1{font-size:22px;margin:0}
+.note{font-size:13px;color:var(--muted);border-left:3px solid var(--accent);padding:6px 10px;background:color-mix(in srgb,var(--accent) 6%,transparent);margin:0}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) 350px;gap:16px}@media(max-width:900px){.row2{grid-template-columns:1fr}}
+.col{display:flex;flex-direction:column;gap:12px;min-width:0}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px;min-width:0}
+.tabs{display:flex;gap:4px}.tabs span{padding:3px 12px;border:1px solid var(--line);border-radius:6px;font-size:13px;color:var(--muted)}.tabs .on{border-color:var(--accent);color:var(--accent);font-weight:600}
+.intro{font-size:13px;color:var(--muted);margin:0 0 8px}
+button{font:inherit;font-size:13px;padding:4px 14px;border-radius:6px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer}
+button.primary{border:0;background:var(--accent);color:var(--surface);font-weight:500;min-width:96px}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.st{font-size:12px;font-weight:600;letter-spacing:.02em;color:var(--muted);margin:8px 0 2px}.st i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+svg{width:100%;display:block}svg text{font-size:12px;fill:var(--muted)}#pic{cursor:grab;user-select:none}
+canvas{width:100%;display:block}canvas.tr{height:92px}canvas.sq{aspect-ratio:1}
+.box{border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--surface)}
+.box h4{font-size:13px;margin:0 0 6px;font-weight:600}
+.sl{display:grid;grid-template-columns:112px 1fr 76px;gap:8px;align-items:center;font-size:13px;margin:4px 0}
+.sl input{width:100%;accent-color:var(--accent)}.sl output,.ro b{font:500 12px ui-monospace,monospace;text-align:right}
+.ro{display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:3px 0;border-bottom:1px solid var(--line)}.ro:last-child{border:0}
+.site{display:grid;grid-template-columns:12px 1fr 108px;gap:6px;align-items:center;font-size:13px;margin:5px 0}.site i{width:10px;height:10px;border-radius:50%}
+.site select{font:inherit;font-size:12px;width:100%}.site small{grid-column:2/4;color:var(--muted);font-size:12px;margin-top:-4px}
+ol{margin:0;padding-left:20px;font-size:14px}ol li{margin:3px 0}
+</style></head><body><div class="wrap">
+<h1>Data Simulation › Bristle simulator (mockup)</h1>
+<p class="note">Mockup of a new Data Simulation page, built like the Breadboard simulator: the Stimulator's output moves a probe that pushes the bristle, and each recording site is recorded by Acquisition on the input you pick. Changes apply straight away, while recording too, and are saved with the channel setup. Here the physics is live and "Play step" stands in for the Stimulator; the input pickers and buttons are sketches.</p>
+<div class="tabs"><span>Neural network simulator</span><span>Breadboard simulator</span><span class="on">Bristle simulator</span></div>
+
+<div class="row2">
+<div class="col">
+<section class="card">
+<p class="intro">A touch bristle and its sensory neuron. The probe follows the Stimulator's output; hold the mouse on the picture to push the bristle by hand.</p>
+<svg id="pic" viewBox="0 0 640 430" aria-label="A bristle in its socket, the sensory neuron under it, and an enlarged view of the dendrite tip">
+ <rect x="0" y="228" width="640" height="34" fill="var(--cell)"/>
+ <path d="M196 228C170 266 180 326 228 328C278 326 288 266 264 228Z" fill="var(--cell)" stroke="var(--line)" stroke-width="1.5"/>
+ <path d="M208 212H252V228C268 260 258 304 228 306C196 304 188 260 208 228Z" fill="var(--lymph)"/>
+ <path d="M0 208H208V228H0ZM252 208H640V228H252Z" fill="var(--cut)"/>
+ <rect x="198" y="201" width="11" height="8" rx="3" fill="var(--cut)"/><rect x="251" y="201" width="11" height="8" rx="3" fill="var(--cut)"/>
+ <path id="axon" d="M196 358C150 376 90 396 0 408" stroke="var(--nrn)" stroke-width="4" fill="none"/>
+ <ellipse cx="214" cy="352" rx="22" ry="16" fill="var(--nrn)"/><circle cx="214" cy="352" r="4.5" fill="var(--ink)" stroke="var(--surface)" stroke-width="1.5"/>
+ <path d="M214 338C210 300 205 262 211 230" stroke="var(--nrn)" stroke-width="6" stroke-linecap="round" fill="none"/>
+ <g id="shaft"><path id="shaftp" fill="var(--bristle)"/><path id="probe" stroke="var(--muted)" stroke-width="5" stroke-linecap="round"/><circle id="eTip" r="4.5" fill="var(--tip)" stroke="var(--surface)" stroke-width="1.5"/></g>
+ <circle cx="230" cy="215" r="2.5" fill="var(--surface)" stroke="var(--ink)"/>
+ <circle cx="212" cy="228" r="10" fill="none" stroke="var(--muted)" stroke-dasharray="3 3"/><path d="M222 230L360 262" stroke="var(--muted)" stroke-dasharray="3 3"/>
+ <text x="292" y="154">bristle</text><text x="584" y="222" style="fill:var(--ink);font-size:11px">cuticle</text>
+ <text x="28" y="262">receptor lymph</text><text x="28" y="277" id="lymphV"></text><path d="M134 266H198" stroke="var(--muted)"/>
+ <text x="272" y="304">support cells</text><text x="244" y="358">sensory neuron</text><text x="30" y="382">axon, to the CNS</text>
+ <g transform="translate(360 246)">
+  <rect width="272" height="172" rx="8" fill="var(--surface)" stroke="var(--line)"/>
+  <text x="10" y="16" style="font-size:11px">Dendrite tip, enlarged</text>
+  <rect id="cyto" x="10" width="190" fill="var(--cyto)"/>
+  <g id="springs" fill="none" stroke="var(--ink)" stroke-width="1.2"></g>
+  <g fill="var(--muted)"><rect x="10" y="136" width="190" height="6" rx="3"/><rect x="10" y="146" width="190" height="6" rx="3"/><rect x="10" y="156" width="190" height="6" rx="3"/></g>
+  <g id="mov">
+   <rect x="10" y="34" width="190" height="12" fill="var(--cut)"/><text x="16" y="43.5" style="font-size:9.5px;fill:var(--ink)">bristle base</text>
+   <rect x="10" y="46" width="190" height="10" fill="var(--lymph)"/>
+   <rect x="10" y="56" width="190" height="4" fill="var(--ink)" opacity=".55"/>
+   <g id="chans"></g>
+   <text x="206" y="54" style="font-size:10px">lymph</text><text x="206" y="66" style="font-size:10px">membrane</text>
+  </g>
+  <text x="206" y="102" style="font-size:10px">gating spring</text><text x="206" y="152" style="font-size:10px">microtubules</text>
+ </g>
+</svg>
+<div class="btns"><button>Reset bristle</button><button>Save bristle…</button><button>Open bristle…</button></div>
+</section>
+<section class="card">
+ <div class="st" style="margin-top:0">Preview: what each recording site shows</div>
+ <div class="st"><i style="background:var(--muted)"></i>Probe position (µm)</div><canvas class="tr" id="cD"></canvas>
+ <div class="st"><i style="background:var(--k)"></i>Receptor current, I<sub>R</sub> (pA)</div><canvas class="tr" id="cI"></canvas>
+ <div class="st"><i style="background:var(--ink)"></i>Intracellular, V<sub>m</sub> (mV)</div><canvas class="tr" id="cV"></canvas>
+ <div class="st"><i style="background:var(--tip)"></i>Bristle tip electrode, lymph potential (mV)</div><canvas class="tr" id="cL"></canvas>
+</section>
+</div>
+
+<div class="col">
+ <div class="box"><h4>⚡ Stimulator → probe</h4>
+  <label class="sl"><span>Probe travel</span><input type="range" id="sGain" min="1" max="20" step="1" value="10"><output id="sGaino"></output></label>
+  <label class="sl"><span>Step (mock-up)</span><input type="range" id="sVolts" min="-1.5" max="3" step="0.1" value="1.5"><output id="sVoltso"></output></label>
+  <div class="btns"><button class="primary" id="bPlay">Play step</button><button>Record the stimulus</button><button>Open the Stimulator</button></div>
+ </div>
+ <div class="box"><h4>Bristle</h4>
+  <label class="sl"><span>Shaft length, L</span><input type="range" id="sL" min="100" max="500" step="10" value="300"><output id="sLo"></output></label>
+  <label class="sl"><span>Short arm, a</span><input type="range" id="sA" min="0.5" max="5" step="0.5" value="2"><output id="sAo"></output></label>
+ </div>
+ <div class="box"><h4>Neuron</h4>
+  <label class="sl"><span>Lymph battery</span><input type="range" id="sTep" min="0" max="80" step="5" value="40"><output id="sTepo"></output></label>
+  <label style="font-size:13px"><input type="checkbox" id="cAdapt" checked> Adaptation</label>
+ </div>
+ <div class="box"><h4>Recording sites</h4>
+  <div class="site"><i style="background:var(--tip)"></i><span>Bristle tip electrode</span><select><option>ai0</option><option>not recorded</option></select><small>lymph potential, ×100</small></div>
+  <div class="site"><i style="background:var(--ink)"></i><span>Intracellular, V<sub>m</sub></span><select><option>ai1</option><option>not recorded</option></select><small>×10</small></div>
+  <div class="site"><i style="background:var(--k)"></i><span>Receptor current, I<sub>R</sub></span><select><option>not recorded</option><option>ai2</option></select><small>1 mV per pA</small></div>
+  <div class="site"><i style="background:var(--muted)"></i><span>Probe position</span><select><option>not recorded</option><option>ai2</option></select><small>0.1 V per µm</small></div>
+ </div>
+ <div class="box"><h4>Now</h4>
+  <div class="ro"><span>Shaft turned</span><b id="rAng"></b></div>
+  <div class="ro"><span>Lever</span><b id="rLev"></b></div>
+  <div class="ro"><span>Moved at the dendrite tip</span><b id="rX"></b></div>
+  <div class="ro"><span>Channels open</span><b id="rPo"></b></div>
+  <div class="ro"><span>Firing</span><b id="rRate"></b></div>
+ </div>
+ <div class="box"><h4>Channels open, p<sub>o</sub></h4><canvas class="sq" id="cG"></canvas></div>
+</div>
+</div>
+
+<section class="card"><div class="st" style="margin-top:0">The model (mock-up notes, not on the page)</div>
+<ol>
+ <li><b>Probe.</b> The Stimulator's volts move the probe: D = volts × probe travel (10 µm per V), positive toward the cuticle.</li>
+ <li><b>Lever.</b> The stiff shaft turns about its socket, θ = D / L, and its base, a short arm a past the pivot, moves x = a·θ against the dendrite tip. L = 300 µm, a = 2 µm: movement ÷150, force ×150.</li>
+ <li><b>Gating spring.</b> p<sub>o</sub> = 1 / (1 + e<sup>−z(x − x<sub>a</sub> − x<sub>½</sub>)/kT</sup>), z = 0.18 pN, kT = 4.1 pN·nm, x<sub>½</sub> = 60 nm. The set point x<sub>a</sub> slides 70% of the way to x in 30 ms (adaptation).</li>
+ <li><b>A circuit, by Ohm's law.</b> Support cells are a battery (+40 mV) behind 20 MΩ; the channels are a resistor the bristle sets (3 nS × p<sub>o</sub>) from the lymph to the neuron; the neuron leaks to ground (5 nS, 50 pF). I<sub>R</sub> = G·p<sub>o</sub>·(V<sub>m</sub> − V<sub>lymph</sub>).</li>
+ <li><b>Two views of one event.</b> V<sub>m</sub> rises and fires at −50 mV; the tip electrode sees the lymph potential sag as current is drawn through the channels, with each spike a small bump on it.</li>
+</ol></section>
+</div>
+<script>
+const $=id=>document.getElementById(id),css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const NS='http://www.w3.org/2000/svg',mk=(p,t,a)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);p.appendChild(e);return e};
+const minus=v=>String(v).replace('-','−');
+// model constants: pN·nm, pN, nm, ms, nS, mV, pF
+const kT=4.1,Z=0.18,XH=60,F=0.7,TAUA=30,GMAX=3,GS=50,GL=5,EL=-65,CM=50,VTH=-50,VRESET=-68,TREF=2,DT=0.05,N=1000;
+const P={volts:1.5,gain:10,L:300,a:2,tep:40,adapt:true};
+const gate=(x,xa)=>1/(1+Math.exp(-Z*(x-xa-XH)/kT));
+const lymph=(g,v)=>(GS*P.tep+g*v)/(GS+g);   // support-cell battery behind 1/GS, channels g to the neuron at v
+let t=0,D=0,target=0,x=0,xa=0,po=0,I=0,V=-61,VL=40,refr=0,playing=false,hand=false,spikes=[],flash=0,head=0,sub=0,spk=false;
+const B={D:new Float32Array(N),I:new Float32Array(N),V:new Float32Array(N),L:new Float32Array(N)};
+function step(){
+  target=(playing?P.volts*P.gain:0)+(hand?15:0);
+  D+=(target-D)*Math.min(1,DT/0.5);
+  x=P.a*D/P.L*1000;
+  xa+=DT*((P.adapt?F*x:0)-xa)/TAUA;
+  po=gate(x,xa);const g=GMAX*po;VL=lymph(g,V);I=g*(V-VL);
+  if(refr>0){refr-=DT;V=VRESET}
+  else{V+=DT*(-GL*(V-EL)-I)/CM;if(V>=VTH){spk=true;flash=6;spikes.push(t);V=VRESET;refr=TREF}}
+  t+=DT;
+  if(++sub===10){sub=0;const vs=spk?20:V;B.D[head]=D;B.I[head]=I;B.V[head]=vs;B.L[head]=lymph(g,vs);spk=false;head=(head+1)%N}
+}
+for(let i=0;i<4000;i++)step();B.D.fill(0);B.I.fill(I);B.V.fill(V);B.L.fill(VL);
+// picture
+const XS=[0,1,2,3,4,5].map(i=>28+31*i),ORD=[3,0,5,2,4,1];
+const SP=XS.map(()=>mk($('springs'),'path',{})),CH=XS.map(xi=>({l:mk($('chans'),'rect',{y:52,width:5,height:12}),r:mk($('chans'),'rect',{y:52,width:5,height:12}),pore:mk($('chans'),'rect',{x:xi-3,y:56,width:6,height:4,fill:'var(--cyto)'}),dot:mk($('chans'),'circle',{cx:xi,cy:70,r:2.5,fill:'var(--k)'})}));
+function zig(x,y0,y1){let d=`M${x} ${y0}`;for(let k=1;k<8;k++)d+=`L${x+(k%2?5:-5)} ${(y0+(y1-y0)*k/8).toFixed(1)}`;return d+`L${x} ${y1}`}
+function drawPic(){
+  const len=P.L*0.5,side=target<0?1:-1,gap=target?0:8,py=-len*0.92;
+  $('shaft').setAttribute('transform',`translate(230 215) rotate(${(35+D/P.L*180/Math.PI).toFixed(2)})`);
+  $('shaftp').setAttribute('d',`M-6 20L6 20L5 0L0 ${-len}L-5 0Z`);$('eTip').setAttribute('cy',-len);
+  $('probe').setAttribute('d',`M${side*(5+gap)} ${py}L${side*(64+gap)} ${py}`);
+  $('axon').setAttribute('stroke',flash>0?'var(--pos)':'var(--nrn)');if(flash>0)flash--;
+  const s=Math.max(-60,Math.min(220,x))*0.2;
+  $('mov').setAttribute('transform',`translate(0 ${s.toFixed(1)})`);
+  $('cyto').setAttribute('y',60+s);$('cyto').setAttribute('height',106-s);
+  XS.forEach((xi,i)=>{const open=po>(ORD[i]+0.5)/6,c=CH[i],col=open?'var(--k)':'var(--muted)';
+    SP[i].setAttribute('d',zig(xi,60+s,136));
+    c.l.setAttribute('x',open?xi-8:xi-5);c.r.setAttribute('x',open?xi+3:xi);c.l.setAttribute('fill',col);c.r.setAttribute('fill',col);
+    c.pore.setAttribute('visibility',open?'visible':'hidden');c.dot.setAttribute('visibility',open?'visible':'hidden')});
+}
+// charts
+function ctx(c){const d=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;if(c.width!==Math.round(w*d)||c.height!==Math.round(h*d)){c.width=Math.round(w*d);c.height=Math.round(h*d)}const g=c.getContext('2d');g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);g.font='11px ui-monospace,monospace';return[g,w,h]}
+function trace(c,buf,lo,hi,col,zero,bar){const[g,w,h]=ctx(c),L=40,T=6,pw=w-L-4,ph=h-T-6,Y=v=>T+ph*(1-(Math.max(lo,Math.min(hi,v))-lo)/(hi-lo));
+  g.strokeStyle=css('--line');g.lineWidth=1;g.strokeRect(L+.5,T+.5,pw,ph);
+  g.fillStyle=css('--muted');g.textAlign='right';g.textBaseline='middle';g.fillText(minus(hi),L-5,T+5);g.fillText(minus(lo),L-5,T+ph-5);
+  if(zero!=null){g.setLineDash([3,3]);g.beginPath();g.moveTo(L,Y(zero));g.lineTo(L+pw,Y(zero));g.stroke();g.setLineDash([]);g.fillText(minus(zero),L-5,Y(zero))}
+  if(bar){const x1=L+pw-10,x0=x1-pw/5,y=T+ph-9;g.strokeStyle=g.fillStyle;g.beginPath();g.moveTo(x0,y);g.lineTo(x1,y);g.stroke();g.textAlign='center';g.fillText('100 ms',(x0+x1)/2,y-9)}
+  g.strokeStyle=css(col);g.lineWidth=1.6;g.lineJoin='round';g.beginPath();
+  for(let i=0;i<N;i++){const X=L+pw*i/(N-1),y=Y(buf[(head+i)%N]);i?g.lineTo(X,y):g.moveTo(X,y)}g.stroke()}
+function gateChart(){const[g,w,h]=ctx($('cG')),L=36,T=8,pw=w-L-8,ph=h-T-36,x0=-100,x1=250,X=v=>L+pw*(v-x0)/(x1-x0),Y=v=>T+ph*(1-v);
+  g.strokeStyle=css('--line');g.lineWidth=1;g.strokeRect(L+.5,T+.5,pw,ph);g.fillStyle=css('--muted');
+  g.textAlign='right';g.textBaseline='middle';[0,0.5,1].forEach(v=>g.fillText(v,L-5,Y(v)));
+  g.textAlign='center';g.textBaseline='top';[-100,0,100,200].forEach(v=>g.fillText(minus(v),X(v),T+ph+5));
+  g.fillText('moved at the dendrite tip (nm)',L+pw/2,T+ph+20);
+  const curve=(xa,col,dash)=>{g.strokeStyle=col;g.lineWidth=dash?1:2;g.setLineDash(dash?[4,3]:[]);g.beginPath();for(let v=x0;v<=x1;v+=2){const y=Y(gate(v,xa));v===x0?g.moveTo(X(v),y):g.lineTo(X(v),y)}g.stroke();g.setLineDash([])};
+  curve(0,css('--muted'),true);curve(xa,css('--k'),false);
+  g.fillStyle=css('--pos');g.beginPath();g.arc(X(Math.max(x0,Math.min(x1,x))),Y(po),5,0,7);g.fill()}
+function readouts(){while(spikes.length&&spikes[0]<t-50)spikes.shift();const r=Math.round(P.L/P.a);
+  $('rAng').textContent=minus((D/P.L*180/Math.PI).toFixed(1))+'°';$('rLev').textContent=`move ÷${r}, force ×${r}`;
+  $('rX').textContent=minus(x.toFixed(0))+' nm';$('rPo').textContent=(po*100).toFixed(0)+'%';$('rRate').textContent=spikes.length*20+' /s'}
+// controls
+[['sGain','gain',v=>v+' µm/V'],['sVolts','volts',v=>minus(v)+' V'],['sL','L',v=>v+' µm'],['sA','a',v=>v+' µm'],['sTep','tep',v=>(v?'+':'')+v+' mV']].forEach(([id,k,fmt])=>{const e=$(id),u=()=>{P[k]=+e.value;$(id+'o').textContent=fmt(P[k]);if(k==='tep')$('lymphV').textContent='K⁺-rich, '+fmt(P[k])};e.addEventListener('input',u);u()});
+$('cAdapt').addEventListener('change',e=>P.adapt=e.target.checked);
+$('bPlay').addEventListener('click',()=>{playing=!playing;$('bPlay').textContent=playing?'Stop step':'Play step'});
+$('pic').addEventListener('pointerdown',()=>hand=true);['pointerup','pointerleave','pointercancel'].forEach(n=>$('pic').addEventListener(n,()=>hand=false));
+let last=performance.now();
+function frame(now){let n=Math.round(Math.min(50,now-last)*0.1/DT);last=now;while(n-->0)step();
+  drawPic();trace($('cD'),B.D,-15,30,'--muted',0,true);trace($('cI'),B.I,-450,0,'--k');trace($('cV'),B.V,-80,30,'--ink',-50);trace($('cL'),B.L,P.tep-10,P.tep+4,'--tip');gateChart();readouts();
+  requestAnimationFrame(frame)}
+requestAnimationFrame(frame);
+</script>
+</body></html>

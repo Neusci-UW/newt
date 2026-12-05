@@ -85,6 +85,18 @@ class WheelViewBox(pg.ViewBox):
         self._refresh_limits()
         super().updateViewRange(forceX, forceY)
 
+    def _effectiveLimits(self):
+        """On a log axis pyqtgraph compares each limit with the smallest and largest number a
+        float holds, and fails when there is no limit (a log chart sized before it has data, as
+        one opened from a recipe is). No limit there is just those ends."""
+        out = []
+        for log, key in zip(self.state["logMode"], ("xLimits", "yLimits")):
+            lo, hi = self.state["limits"][key]
+            if log:
+                lo, hi = (-307.6 if lo is None else max(lo, -307.6)), (308.2 if hi is None else min(hi, 308.2))
+            out.append((lo, hi))
+        return tuple(out)
+
     def linkedViewChanged(self, view, axis):
         """Linked plots show the same times, whatever their widths. (pyqtgraph lines up
         their pixels, so plots of different widths would show different times.)"""
@@ -296,7 +308,7 @@ class TraceCurve(pg.PlotDataItem):
     doesn't shimmer as it scrolls or zooms (pyqtgraph's own downsampling regroups
     from the left edge of the view every frame, which aliases)."""
 
-    mode = "mean"                      # for every TraceCurve; View › Zoomed-out traces
+    mode = "peak"                      # for every TraceCurve; View › Zoomed-out traces
 
     def setData(self, *args, **kw):
         if len(args) == 2 and not kw:

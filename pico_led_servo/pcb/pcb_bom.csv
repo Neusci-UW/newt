@@ -1,0 +1,16 @@
+References,Qty,Value,Part,Unit price (USD),Link,Notes
+"A1L, A1R",2,1x20 socket 2.54 mm,Female header for the Pico H,,https://www.digikey.com/en/products/result?keywords=1x20%20female%20header%202.54mm,Search link; not priced; or solder the Pico straight to the board
+A1,1,Raspberry Pi Pico H,SC0917,5.00,https://www.digikey.com/en/products/detail/raspberry-pi/SC0917/16608257,Plugs into A1L and A1R with USB toward the board edge
+"U1, U2",2,MCP6002,MCP6002-I/P,0.44,https://www.digikey.com/en/products/detail/microchip-technology/MCP6002-I-P/500875,
+"Q1, Q2, Q3, Q4",4,PN2222A,PN2222ABU,0.32,https://www.digikey.com/en/products/detail/on-semiconductor/PN2222ABU/PN2222AFS-ND/6534,Pin order E-B-C; a P2N2222A has the reverse order and will not work
+"R11, R21, R31, R41, R51",5,22 kohm,CF14JT22K0,0.10,https://www.digikey.com/en/products/detail/stackpole-electronics-inc/CF14JT22K0/1741350,
+"R12, R22, R32, R42, R52",5,10 kohm,CF14JT10K0,0.10,https://www.digikey.com/en/products/detail/stackpole-electronics-inc/CF14JT10K0/1741265,
+"R13, R23, R33, R43",4,100 ohm,CF14JT100R,0.10,https://www.digikey.com/en/products/detail/stackpole-electronics-inc/CF14JT100R/1741261,
+"R14, R24, R34, R44",4,6.8 ohm,CF14JT6R80,0.10,https://www.digikey.com/en/products/result?keywords=CF14JT6R80,Search link; price assumed
+"C11, C21, C31, C41, CU1, CU2",6,0.1 uF,C320C104K5R5TA7301,0.32,https://www.digikey.com/en/products/detail/kemet/C320C104K5R5TA7301/3726156,Leave C11-C41 off a channel the DAQ drives directly if you need sharp edges
+C5,1,470 uF 16 V,"Radial electrolytic, 8 mm diameter, 3.5 mm lead pitch",,https://www.digikey.com/en/products/result?keywords=470uF%2016V%20radial%20electrolytic,Search link; not priced; stripe (negative) toward the GND pad
+D1,1,1N5817,Schottky diode (optional),,https://www.digikey.com/en/products/result?keywords=1N5817,Search link; not priced; lets the 5 V rail power the Pico without USB
+"JP1, JP2, JP3, JP4, J6",5,1x3 pin header 2.54 mm,Male header,,https://www.digikey.com/en/products/result?keywords=1x3%20pin%20header%202.54mm,Search link; not priced; JP1-JP4 also need a jumper shunt each
+"J1, J2, J3, J4",4,2-position screw terminal 5.08 mm,1715721,0.52,https://www.digikey.com/en/products/detail/phoenix-contact/1715721/260631,LED outputs; + is marked on the board
+J5,1,6-position screw terminal 5.08 mm,Phoenix MKDS 1.5 style,,https://www.digikey.com/en/products/result?keywords=6%20position%20terminal%20block%205.08mm,Search link; not priced; DAQ inputs IN1-IN4 SRV GND
+J7,1,5 V barrel jack,PJ-102AH,0.76,https://www.digikey.com/en/products/detail/cui-devices/PJ-102AH/408448,Replaces the breadboard jack from the breadboard list

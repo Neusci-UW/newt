@@ -32,6 +32,8 @@ TOKENS = {
         selection="#2c3a52", arrows="-dark", error="#ff8a80",
     ),
 }
+# A notice that something is only roughly known (stimulus timing): (background, its bold words)
+NOTICE = {LIGHT: ("#fff3d1", "#8a5a00"), DARK: ("#3a2f12", "#e3b341")}
 START = "#1a5fd0"
 RECORDING = "#c62828"
 RECORD = "#1a1a1a"

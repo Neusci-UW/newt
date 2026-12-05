@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Start tab: experience points and the reward tree (mock-up)</title>
+<style>
+  body { font: 13px -apple-system, "Helvetica Neue", sans-serif; color: #1d2330; background: #ececec; margin: 20px; }
+  button { font: inherit; color: inherit; }
+  .opts { display: flex; gap: 8px; align-items: center; margin: 0 0 10px; color: #555; width: 1160px; }
+  .opts span { flex: 1; }
+  .b { padding: 5px 10px; border: 1px solid #c3c7cf; border-radius: 6px; background: #fff; cursor: pointer; white-space: nowrap; }
+  .b.on { background: #dfe8ff; border-color: #7d9cf0; }
+  .win { position: relative; width: 1160px; background: #f6f7f9; border: 1px solid #c9ccd3; border-radius: 10px; overflow: hidden; }
+  .tabs { display: flex; gap: 2px; padding: 7px 12px 0; background: #e6e8ed; height: 30px; }
+  .tab { padding: 7px 12px; border-radius: 7px 7px 0 0; color: #4a5060; }
+  .tab.on { background: #f6f7f9; color: #1d2330; font-weight: 600; }
+  .page { padding: 18px 28px 22px; }
+  .dim { color: #7b8190; }
+  .muted { color: #5c6270; }
+  h3 { font-size: 13px; font-weight: 400; color: #7b8190; margin: 0 0 8px; }
+
+  /* experience: rank, points, and the track of what each rank unlocks */
+  .xp { background: #fff; border: 1px solid #dcdfe5; border-radius: 10px; padding: 14px 18px 12px; margin-bottom: 18px; }
+  .xphead { display: flex; align-items: baseline; gap: 10px; }
+  .rank { font-size: 16px; font-weight: 700; }
+  .rank i { color: #f5a623; font-style: normal; }
+  .pts { font-variant-numeric: tabular-nums; }
+  .xphead .next { margin-left: auto; }
+  .track { position: relative; height: 10px; margin: 16px 8px 0; }
+  .track .rail, .track .fill { position: absolute; left: 0; top: 3px; height: 4px; border-radius: 2px; }
+  .track .rail { right: 0; background: #dcdfe5; }
+  .track .fill { background: #f5a623; transition: width .45s; }
+  .stop { position: absolute; top: -3px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; box-sizing: border-box;
+          background: #fff; border: 2px solid #c3c7cf; }
+  .stop.got { background: #f5a623; border-color: #f5a623; }
+  .ranks { position: relative; height: 128px; margin: 8px 8px 0; }
+  .rk { position: absolute; top: 0; width: 190px; transform: translateX(-50%); text-align: center; }
+  .rk.first { transform: none; text-align: left; }
+  .rk.last { transform: translateX(-100%); text-align: right; }
+  .rk b { display: block; }
+  .rk.locked b { color: #7b8190; font-weight: 600; }
+  .rk small { color: #7b8190; font-variant-numeric: tabular-nums; }
+  .rw { display: inline-block; margin-top: 5px; padding: 3px 9px; border-radius: 12px; border: 1px solid #dcdfe5; background: #f1f2f5;
+        color: #7b8190; cursor: pointer; white-space: nowrap; }
+  .rw::before { content: "🔒 "; font-size: 10px; }
+  .rw.open { background: #fff7e8; border-color: #f5a623; color: #1d2330; }
+  .rw.open::before { content: "◆ "; color: #f5a623; font-size: 11px; }
+  .rw.sel { outline: 2px solid #7d9cf0; outline-offset: 1px; }
+  .about { margin-top: 2px; padding-top: 9px; border-top: 1px solid #eceef2; min-height: 18px; }
+
+  /* the quests: the three main ones in a row, each with its side quests branching off under it */
+  .tree { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  .card { background: #fff; border: 1px solid #dcdfe5; border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; cursor: pointer; }
+  .card.now { border: 2px solid #3d6fe0; padding: 11px 13px; }
+  .card .t { font-size: 16px; font-weight: 700; }
+  .card .blurb { color: #5c6270; line-height: 1.4; min-height: 54px; }
+  .bar { height: 4px; border-radius: 2px; background: #dcdfe5; overflow: hidden; }
+  .bar div { height: 100%; background: #3d6fe0; width: 0; transition: width .3s; }
+  .card .row { display: flex; align-items: center; }
+  .card .row .xpv { margin-left: auto; }
+  .xpv { color: #b97a0c; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .card .go { margin-top: 2px; text-align: center; }
+  .sides { margin: 0 0 0 22px; padding: 10px 0 0 16px; border-left: 2px solid #dcdfe5; display: flex; flex-direction: column; gap: 8px; }
+  .side { position: relative; display: flex; align-items: center; gap: 8px; padding: 7px 10px; background: #fff; border: 1px solid #dcdfe5;
+          border-radius: 8px; cursor: pointer; }
+  .side::before { content: ""; position: absolute; left: -17px; top: 50%; width: 16px; border-top: 2px solid #dcdfe5; }
+  .side .mark { width: 16px; text-align: center; color: #9aa0ad; }
+  .side.done .mark { color: #2f9a5d; }
+  .side.locked { background: #f1f2f5; color: #7b8190; cursor: default; }
+  .side .xpv { margin-left: auto; }
+  .side.locked .xpv { color: #9aa0ad; }
+  .sides.live, .sides.live .side::before { border-color: #c9d6f5; }
+  .how { margin-top: 14px; }
+  .guides { margin-top: 20px; opacity: .45; }
+  .guides .g { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  .guides .ln { border-bottom: 1px solid #dcdfe5; padding: 7px 2px; }
+  .float { position: fixed; pointer-events: none; color: #b97a0c; font-weight: 700; font-size: 15px; animation: up 1s ease-out forwards; }
+  @keyframes up { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-34px); } }
+  .note { width: 1160px; color: #555; margin-top: 10px; line-height: 1.5; }
+</style></head>
+<body>
+<div class="opts">
+  <b>Show the Start tab for:</b>
+  <button class="b pre" data-pre="new">A new student</button>
+  <button class="b pre" data-pre="one">After quest 1</button>
+  <button class="b pre" data-pre="mid">Part way</button>
+  <button class="b pre" data-pre="all">Everything done</button>
+  <span></span>
+  <span class="dim" style="flex:none">Click a quest or a side quest to mark it done; click a reward to read about it.</span>
+</div>
+<div class="win">
+  <div class="tabs"><div class="tab on">Start</div><div class="tab">Record</div><div class="tab">Stimulus</div><div class="tab">Analysis</div><div class="tab">Simulators</div><div class="tab">Lessons</div></div>
+  <div class="page">
+    <div class="xp">
+      <div class="xphead"><span class="rank"><i>◆</i> <span id="rank"></span></span><span class="pts muted" id="pts"></span><span class="next muted" id="next"></span></div>
+      <div class="track"><div class="rail"></div><div class="fill" id="fill"></div><span id="stops"></span></div>
+      <div class="ranks" id="ranks"></div>
+      <div class="about muted" id="about"></div>
+    </div>
+    <h3>Getting started quests</h3>
+    <div class="tree" id="tree"></div>
+    <div class="how dim">Extra points: +10 for writing a prediction before you measure · +20 when your answer is within two standard errors of the board’s value.</div>
+    <div class="guides"><h3>Guides</h3><div class="g">
+      <div><b>Using Newt</b><div class="ln">Recording</div><div class="ln">DataPad recipes</div></div>
+      <div><b>Recording well</b><div class="ln">Choosing a sampling rate</div><div class="ln">Low-pass and high-pass filters</div></div>
+      <div><b>Statistics</b><div class="ln">Comparing groups</div><div class="ln">Trends and relationships</div></div>
+    </div></div>
+  </div>
+</div>
+<p class="note">What is new here, against today’s Start tab: the box at the top (rank, points, and the track of what each rank unlocks), the points on each quest card, and the side quests branching off under each card. A side quest opens when its main quest is done. Rewards open by rank, so points from any mix of quests count. Nothing here locks a tool that a lab needs.</p>
+
+<script>
+const QUESTS = [
+  { id: "q1", n: 1, title: "Your first circuit", xp: 100, objectives: 11,
+    blurb: "Build a resistor and a capacitor on the breadboard, probe it, and record what a stimulus does to it.",
+    sides: [["s11", "Same circuit, different holes", 40], ["s12", "What is joined to what", 40], ["s13", "A pulse too short", 40]] },
+  { id: "q2", n: 2, title: "Sweep and I–V", xp: 150, objectives: 10,
+    blurb: "Add a second resistor beside the capacitor, send a set of input voltages, and plot the current against the voltage, with a fit and its errors.",
+    sides: [["s21", "Resistors in series", 40], ["s22", "Resistors in parallel", 40], ["s23", "A voltage divider", 40]] },
+  { id: "q3", n: 3, title: "Find R and C", xp: 200, objectives: 12,
+    blurb: "Measure V<sub>max</sub> and τ over repeats, solve for R<sub>2</sub> and the capacitor, then test whether a new capacitor changes τ.",
+    sides: [["s31", "Different capacitors", 40], ["s32", "Repeats and error", 40], ["s33", "The circuit as a filter", 40]] },
+];
+const RANKS = [
+  { name: "Apprentice", at: 0, rewards: [] },
+  { name: "Builder", at: 150, rewards: [["Trace colours", "Colour themes for your traces and charts, picked on the Record page."]] },
+  { name: "Experimenter", at: 350, rewards: [["Mystery part I", "A sealed part appears in the breadboard’s parts. It is a resistor: find its resistance from your own recordings, with its error."]] },
+  { name: "Investigator", at: 550, rewards: [["Mystery part II", "A sealed part holding a resistor and a capacitor. Find both."],
+                                           ["Board colours", "Colour themes for the breadboard."]] },
+  { name: "Electrophysiologist", at: 800, rewards: [["Mystery part III", "A sealed part with a small circuit in it. Work out what is joined to what, and the values."],
+                                                  ["Badge sheet", "A page listing every quest you finished, to save or print for your instructor."],
+                                                  ["Choose who dances", "Pick which parts dance when a quest is done."]] },
+];
+const TOP = RANKS[RANKS.length - 1].at;
+const PRESETS = { new: [], one: ["q1"], mid: ["q1", "s11", "s13", "q2", "s21"], all: QUESTS.flatMap(q => [q.id, ...q.sides.map(s => s[0])]) };
+let done = new Set(), picked = null;
+
+const xp = () => QUESTS.reduce((a, q) => a + (done.has(q.id) ? q.xp : 0) + q.sides.reduce((b, s) => b + (done.has(s[0]) ? s[2] : 0), 0), 0);
+const rankAt = x => RANKS.reduce((k, r, i) => x >= r.at ? i : k, 0);
+
+function draw() {
+  const x = xp(), k = rankAt(x), nxt = RANKS[k + 1];
+  document.getElementById("rank").textContent = RANKS[k].name;
+  document.getElementById("pts").textContent = `${x} XP`;
+  document.getElementById("next").textContent = nxt ? `${nxt.at - x} XP to ${nxt.name}` : "Top rank";
+  document.getElementById("fill").style.width = `${Math.min(100, 100 * x / TOP)}%`;
+  document.getElementById("stops").innerHTML = RANKS.map((r, i) =>
+    `<span class="stop ${i <= k ? "got" : ""}" style="left:${100 * r.at / TOP}%"></span>`).join("");
+  document.getElementById("ranks").innerHTML = RANKS.map((r, i) =>
+    `<div class="rk ${i === 0 ? "first" : i === RANKS.length - 1 ? "last" : ""} ${i <= k ? "" : "locked"}" style="left:${100 * r.at / TOP}%">
+       <b>${r.name}</b><small>${r.at} XP</small><br>` +
+    r.rewards.map(([name], j) => `<span class="rw ${i <= k ? "open" : ""} ${picked === i + ":" + j ? "sel" : ""}" data-r="${i}:${j}">${name}</span>`).join("<br>") +
+    `</div>`).join("");
+  const about = document.getElementById("about");
+  if (picked) {
+    const [i, j] = picked.split(":").map(Number), r = RANKS[i];
+    about.innerHTML = `<b style="color:#1d2330">${r.rewards[j][0]}</b> · ${r.rewards[j][1]} ` +
+      (i <= k ? `<span style="color:#2f9a5d">Unlocked.</span>` : `Opens at ${r.name} (${r.at} XP).`);
+  } else about.textContent = "Each rank opens something new. Finish quests and side quests, in any order, to earn points.";
+
+  const next = QUESTS.find(q => !done.has(q.id));
+  document.getElementById("tree").innerHTML = QUESTS.map(q => {
+    const got = done.has(q.id);
+    return `<div><div class="card ${q === next ? "now" : ""}" data-id="${q.id}">
+        <span class="dim">Level ${q.n}</span><span class="t">${q.title}</span><span class="blurb">${q.blurb}</span>
+        <div class="bar"><div style="width:${got ? 100 : 0}%"></div></div>
+        <div class="row"><span class="dim">${got ? "Done" : "Not started"}</span><span class="xpv">${got ? "✓ " : "+"}${q.xp} XP</span></div>
+        <button class="b go">${got ? "Play again" : "Start"}</button></div>
+      <div class="sides ${got ? "live" : ""}">` + q.sides.map(([id, title, pts]) => {
+        const d = done.has(id);
+        return `<div class="side ${d ? "done" : got ? "" : "locked"}" data-id="${id}" data-main="${q.id}">
+                  <span class="mark">${d ? "✓" : got ? "○" : "🔒"}</span><span>${title}</span><span class="xpv">${d ? "" : "+"}${pts} XP</span></div>`;
+      }).join("") + `</div></div>`;
+  }).join("");
+}
+
+function toggle(id, el) {
+  const before = xp();
+  if (done.has(id)) {
+    done.delete(id);
+    const q = QUESTS.find(q => q.id === id);
+    if (q) q.sides.forEach(s => done.delete(s[0]));          // (in this mock-up only: undoing a quest undoes its branch)
+  } else done.add(id);
+  const gain = xp() - before;
+  if (gain > 0 && el) {
+    const r = el.getBoundingClientRect(), f = document.createElement("div");
+    f.className = "float"; f.textContent = `+${gain} XP`; f.style.left = `${r.right - 70}px`; f.style.top = `${r.top - 6}px`;
+    document.body.appendChild(f); setTimeout(() => f.remove(), 1000);
+  }
+  draw();
+}
+
+document.getElementById("tree").onclick = e => {
+  const side = e.target.closest(".side"), card = e.target.closest(".card");
+  if (side) { if (done.has(side.dataset.main)) toggle(side.dataset.id, side); }
+  else if (card) toggle(card.dataset.id, card);
+};
+document.getElementById("ranks").onclick = e => {
+  const r = e.target.closest(".rw");
+  picked = r ? (picked === r.dataset.r ? null : r.dataset.r) : null;
+  draw();
+};
+document.querySelectorAll(".pre").forEach(b => b.onclick = () => {
+  done = new Set(PRESETS[b.dataset.pre]); picked = null;
+  document.querySelectorAll(".pre").forEach(o => o.classList.toggle("on", o === b));
+  draw();
+});
+document.querySelector('.pre[data-pre="mid"]').click();
+</script>
+</body></html>

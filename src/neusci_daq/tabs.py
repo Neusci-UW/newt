@@ -98,6 +98,9 @@ class _Pane(QtWidgets.QWidget):
             self._sub_ids = list(kids)
         self.sub_bar.setCurrentIndex(kids.index(pid))
         self.sub_bar.blockSignals(False)
+        # the picked tab's name is bold, so a pixel or two wider than it was: the bar asks for
+        # its room again, or a name beside it is cut short ("Single Pl…") for want of a pixel
+        self.sub_bar.updateGeometry()
         self.sub_head.setVisible(len(kids) > 1)
 
     def show_page(self, pid: str, widget: QtWidgets.QWidget):

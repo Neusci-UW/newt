@@ -243,7 +243,7 @@ class Pad:
         return {
             "folder": str(self._folder or ""), "version": self.version, "how": v.get("how", ""),
             "channels": [{"name": n, "unit": u} for n, u in self.units.items()],
-            "rows_mode": self.pad.rows_mode, "rows_seg": self.pad.rows_seg, "rows_modes": P.ROWS,
+            "rows_mode": self.pad.rows_mode, "rows_seg": self.pad.rows_seg, "rows_modes": {k: v for k, v in P.ROWS.items() if k != "bin"},   # no width box here yet
             "letters": letters, "manual": len(self.pad.manual),
             "columns": [self._column(c, tab) for c in cols], "rows": rows, "cells": cells,
             "summary": self._summary(tab), "by": self.by,

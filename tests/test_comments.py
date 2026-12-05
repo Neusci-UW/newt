@@ -63,8 +63,9 @@ def test_record_button_shows_elapsed_time(app, win):
     pump(app, 0.3)
     assert win.btn_rec.text().startswith("Stop recording · 0:0")
     win.btn_rec.setChecked(False)
-    assert win.btn_rec.text() == "Record: Off"
+    assert win.btn_rec.text() == "Not saving"                 # still acquiring, with Record off
     win.btn_run.setChecked(False)
+    assert win.btn_rec.text() == "Record: Off"
 
 
 def test_c_shortcut_jumps_to_the_box_only_when_usable(app, win):
@@ -232,7 +233,8 @@ def test_nearby_comment_labels_are_staggered(app, win):
 
 # ---------------------------------------------------------------- live time axis
 def axis_end(w):
-    return w.plots[0].viewRange()[0][1]
+    # the newest sample drawn (the view itself is a whole Window wide: the trace grows from the left)
+    return float(w.curves[0].xData[-1])
 
 
 def test_axis_restarts_at_zero_when_recording_starts(app, win):

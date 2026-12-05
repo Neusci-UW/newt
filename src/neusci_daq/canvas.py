@@ -21,23 +21,21 @@ from . import style
 from .plotzoom import AxisGroup
 from .responsecharts import (FitChart, LoopChart, PhaseChart, PsthChart, ResponseChart, ResponseCycleChart,
                              SpikeCycleChart, StaChart, StimulusCycleChart)
-from .padcharts import BarsChart, ScatterChart
+from .padcharts import BarsChart, HistogramChart, ScatterChart
 from .spikecharts import IntervalsChart, PcaChart, RasterChart, RateChart, SizesChart, StimulusChart, WaveformsChart
 from .waveformview import PhasePlotChart, SlopeChart, VoltsChart
 
 CHARTS = (StimulusChart, RasterChart, RateChart, PcaChart, WaveformsChart, SizesChart, IntervalsChart,
-          ScatterChart, BarsChart, ResponseChart, PsthChart, StaChart, StimulusCycleChart, ResponseCycleChart, SpikeCycleChart, PhaseChart,
+          ScatterChart, BarsChart, HistogramChart, ResponseChart, PsthChart, StaChart, StimulusCycleChart, ResponseCycleChart, SpikeCycleChart, PhaseChart,
           LoopChart, FitChart, PhasePlotChart, VoltsChart, SlopeChart)
 KINDS = {c.kind: c for c in CHARTS}
-# the Add chart menu: what you're asking of the data, then (in a dict) a narrower question
-GROUPS = {"Raw recording": ("Response", "Stimulus", "Stimulus fit"),
-          "Spikes": ("Raster", "Rate",
-                     {"Spike shape": ("Waveforms", "V", "dV/dt", "V against dV/dt", "AP sizes", "PCA map"),
-                      "Timing": ("Intervals",)}),
-          "Around a stimulus": ("Stimulus-triggered rate", "Spike-triggered average"),
-          "Cycles and phase": ("Stimulus cycle", "Response by cycle", "Spikes by cycle", "Spikes per phase",
-                               "Response against stimulus")}
-TOP = ("Scatter", "Bars")               # charts in the menu itself, after the GROUPS
+# The Add chart menu offers only the basics: the recording itself and the DataPad's own charts
+# (TOP, in the menu itself), then the two views a spike sort is checked with (GROUPS: a submenu
+# each; a dict in one is a submenu of its own). The analyses (Raster, Rate, Intervals, the
+# cycle and phase charts…) are no longer handed out: a student builds them in the DataPad, as a
+# recipe. Their charts stay in KINDS, so a layout or session saved with one opens as it was.
+TOP = ("Response", "Stimulus", "Scatter", "Bars", "Histogram")
+GROUPS = {"Check the spike sorting": ("Waveforms", "PCA map")}
 BOARD = "Board"                    # the board you work on; Save… keeps it as a layout of your own
 SIZE = {"Response": (560, 320)}     # (w, h) a new chart starts at; else 400 × 280
 
@@ -444,10 +442,10 @@ class ChartCanvas(QtWidgets.QWidget):
                 action.setStatusTip(c.tip)
                 action.triggered.connect(lambda _=False, k=c.kind: self.add(k, at=at))
 
+        fill(menu, TOP)
+        menu.addSeparator()
         for group, entries in GROUPS.items():
             fill(self._submenu(menu, group, entries), entries)
-        menu.addSeparator()
-        fill(menu, TOP)
 
     def _submenu(self, menu: QtWidgets.QMenu, title: str, entries) -> QtWidgets.QMenu:
         """A submenu, its title saying how many of its charts are open."""
@@ -574,6 +572,9 @@ class ChartCanvas(QtWidgets.QWidget):
             if w is not None and w.board is self.space and not w.picked:
                 shift = bool(ev.modifiers() & QtCore.Qt.KeyboardModifier.ShiftModifier)
                 self.space.pick([w], add=shift)
+                if shift:                 # a press nothing in the chart takes goes on up to its frame, where
+                    w.shift_added = True  # Shift takes a chart off again: not the one this press just added
+                    QtCore.QTimer.singleShot(0, lambda w=w: setattr(w, "shift_added", False))
         return False
 
     # -- figures -------------------------------------------------------------------------------

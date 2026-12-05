@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signal size and the USB-6003</title>
+<link rel="stylesheet" href="../newt.css">
+<link rel="stylesheet" href="guide.css">
+</head>
+<body>
+<div class="gwrap">
+<aside class="gside"></aside>
+<main class="gmain">
+<h1>Signal size and the USB-6003</h1>
+<p class="lede">The DAQ measures voltages between −10 and +10 V, and nothing finer than about a third of a millivolt.
+  Signals from cells are millivolts or less. The amplifier's gain is how you fit one to the other.</p>
+
+<h2 id="ruler">The DAQ's ruler</h2>
+<p>The NI USB-6003 turns each voltage into a 16-bit number: one of 2<sup>16</sup> = 65,536 levels spread across its
+  one range, −10 V to +10 V. So it measures in steps of</p>
+<p style="font-family:var(--font-mono);font-size:16px;margin-left:16px">20 V ÷ 65,536 ≈ 0.305 mV</p>
+<p>Two things follow:</p>
+<ul>
+  <li><b>Too small:</b> a signal of 1 mV fed straight in spans only about three steps. It's recorded as a staircase,
+    and anything smaller than a step disappears.</li>
+  <li><b>Too big:</b> anything beyond ±10 V is recorded as ±10 V. The trace has flat tops (it's <b>clipped</b>), and
+    what was cut off is gone.</li>
+</ul>
+<p>Many DAQs have smaller ranges to switch to (±1 V, ±0.1 V) for small signals. The USB-6003 has only ±10 V, so all of
+  the magnifying has to be done by the amplifier before it.</p>
+
+<h2 id="gain">Gain: from millivolts to volts</h2>
+<p>Here's an extracellular spike about 1.5 mV tall, with a little noise, as the DAQ would record it through an
+  amplifier at each gain. Newt shows it divided by the gain again, at its size at the electrode. The shaded bands are
+  beyond ±10 V at the DAQ.</p>
+<figure class="fig" id="f-gain">
+  <div class="ctl">
+    <span>Amplifier gain</span>
+    <span class="seg" id="g-seg"></span>
+    <span id="g-read" style="font-family:var(--font-mono);font-size:13px"></span>
+  </div>
+  <svg viewBox="0 0 640 220" aria-label="A spike recorded at different gains"></svg>
+</figure>
+<ul>
+  <li>At ×1 the spike is a few steps: you can see it's there, not what it looks like.</li>
+  <li>At ×10 and ×100 the steps are smaller than the noise, so the shape comes through, but the spike uses only a
+    sliver of the range.</li>
+  <li>At ×1,000 the spike is 1.5 V at the DAQ: thousands of steps, with room to spare.</li>
+  <li>At ×10,000 it would be 15 V. The tops are clipped.</li>
+</ul>
+
+<h2 id="choose">Choosing the gain</h2>
+<p>Aim for the biggest signal you expect to reach a few volts at the amplifier's output, a third to a half of ±10 V.
+  That leaves room for a bigger response than you planned for, a stimulus artifact, and drift.</p>
+<p style="font-family:var(--font-mono);margin-left:16px">gain ≈ 3 V ÷ the largest signal you expect</p>
+<table class="ref">
+  <tr><th>Signal</th><th>About how big</th><th>Gain</th><th>Step at the electrode</th></tr>
+  <tr><td>Membrane potential, intracellular (1600)</td><td>−90 to +50 mV</td><td>×10</td><td>0.03 mV</td></tr>
+  <tr><td>Compound action potential, nerve (1700)</td><td>0.5 to 10 mV</td><td>×100 to ×1,000</td><td>3 to 0.3 µV</td></tr>
+  <tr><td>Extracellular spikes, single units (1700)</td><td>50 µV to 1 mV</td><td>×1,000 to ×10,000</td><td>0.3 to 0.03 µV</td></tr>
+  <tr><td>Muscle (EMG), heart (ECG)</td><td>0.1 to 5 mV</td><td>×100 to ×1,000</td><td>3 to 0.3 µV</td></tr>
+  <tr><td>The stimulator's own output</td><td>up to ±10 V</td><td>none: straight to an input</td><td>0.3 mV</td></tr>
+</table>
+<p>Start lower than you think, look, and step up. A clipped recording can't be rescued; one a little small can.</p>
+<div class="note"><p>Steps far smaller than the noise don't help. Once the noise spans several steps, more gain only
+  moves you toward clipping. What sets the smallest signal you can see is then the noise of the electrode, the
+  preparation and the amplifier, not the DAQ.</p></div>
+
+<h2 id="tell">Telling Newt the gain</h2>
+<p>Newt saves what the DAQ measured, in volts. To see and measure the signal at its true size, tell Newt the
+  amplifier's gain and it divides by it whenever the data is read. The recording itself never changes, so a gain set
+  wrong can be fixed later.</p>
+<ul>
+  <li>In Analysis, <span class="ui">Amplifier gain…</span> (in the Channels panel) sets each channel's gain.</li>
+  <li>Or set it for good in the channel's <code>scale</code> and <code>units</code> in the config file: for an
+    amplifier at ×1,000 shown in mV at the electrode, <code>scale = 1000 / 1000 = 1.0</code> and
+    <code>units = "mV"</code>.</li>
+</ul>
+<div class="warn"><p>Write the gain in your notes every time you change it. A trace in volts with an unknown gain can't
+  be turned back into millivolts.</p></div>
+
+<h2 id="wiring">Getting the signal into the DAQ cleanly</h2>
+<ul>
+  <li><b>RSE or DIFF</b> (<span class="path">Setup › Input wiring</span>). RSE measures each input against AI GND: up to
+    8 inputs, but each needs its ground connected. DIFF measures each input against a partner (ai0 against ai4): only
+    4 inputs, but hum picked up by both wires cancels. An amplifier's BNC output works with either: its center to the
+    input, its shield to AI GND (RSE) or to the partner input (DIFF).</li>
+  <li><b>One converter, taken in turn.</b> The USB-6003 reads its channels one after another, 100,000 readings a second
+    shared among them. When it switches from a large voltage on one channel to a small one on the next, a little of
+    the first can linger. Amplifier outputs settle quickly; an input left floating doesn't, so turn off channels that
+    aren't connected.</li>
+  <li><b>The limits are absolute.</b> ±10 V is the measuring range. Never connect anything that could exceed the DAQ's
+    rated input voltage (see NI's specifications), and never connect a person.</li>
+</ul>
+
+<h2 id="output">The other direction: the stimulator</h2>
+<p>The USB-6003's two analog outputs (ao0, ao1) send stimuli between −10 and +10 V, also in 16-bit steps (0.3 mV),
+  at up to 5,000 samples per second. That makes the shortest pulse it can send 0.2 ms, and pulse timing is in 0.2 ms
+  steps. Newt refuses stimuli beyond ±10 V (or a lower limit your instructor sets).</p>
+<p>To stimulate tissue with current, the output usually drives a stimulus isolator, which turns volts into a current
+  isolated from the DAQ's ground. Set the stimulator's units and scale (µA per V) in the config file so levels show in
+  the isolator's units.</p>
+</main>
+</div>
+<script src="guide.js"></script>
+<script>
+'use strict';
+(function gain() {
+  const GAINS = [1, 10, 100, 1000, 10000], STEP = 20 / 65536;          // V per step at the DAQ
+  const svg = document.querySelector('#f-gain svg'), seg = document.getElementById('g-seg');
+  let gain = 1000;
+  // the spike at the electrode, in mV: a sharp negative-then-positive swing, and steady noise
+  let seed = 7;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const N = 600, noise = [];
+  for (let i = 0; i < N; i++) noise.push(((rnd() + rnd() + rnd() + rnd()) - 2) * 0.03);
+  const mv = t => 1.5 * Math.exp(-(((t - 2) / 0.12) ** 2)) - 0.55 * Math.exp(-(((t - 2.35) / 0.25) ** 2));
+  const box = {x: 52, y: 12, w: 572, h: 180}, YR = [-2, 2], m = Fig.map(box, [0, 4], YR);
+  for (const g of GAINS) {
+    const b = document.createElement('button');
+    b.textContent = '×' + g.toLocaleString();
+    b.setAttribute('aria-pressed', g === gain);
+    b.onclick = () => { gain = g; for (const x of seg.children) x.setAttribute('aria-pressed', x === b); draw(); };
+    seg.append(b);
+  }
+  function draw() {
+    Fig.clear(svg);
+    const lim = 10 / gain * 1000;                 // ±10 V at the DAQ, in mV at the electrode
+    if (lim < YR[1]) {
+      Fig.el(svg, 'rect', {class: 'clip', x: box.x, y: box.y, width: box.w, height: m.y(lim) - box.y});
+      Fig.el(svg, 'rect', {class: 'clip', x: box.x, y: m.y(-lim), width: box.w, height: box.y + box.h - m.y(-lim)});
+    }
+    for (const y of [-2, -1, 0, 1, 2]) {
+      Fig.el(svg, 'line', {class: 'ax', x1: box.x, x2: box.x + box.w, y1: m.y(y), y2: m.y(y)});
+      Fig.el(svg, 'text', {x: box.x - 6, y: m.y(y) + 4, 'text-anchor': 'end'}, y);
+    }
+    Fig.el(svg, 'text', {x: box.x - 6, y: 9, 'text-anchor': 'end'}, 'mV');
+    Fig.el(svg, 'text', {x: box.x, y: 214}, '0');
+    Fig.el(svg, 'text', {x: box.x + box.w, y: 214, 'text-anchor': 'end'}, '4 ms');
+    const xs = [], ys = [];
+    let top = 0;
+    for (let i = 0; i < N; i++) {
+      const t = i / N * 4;
+      let volts = (mv(t) + noise[i]) / 1000 * gain;                  // at the DAQ
+      volts = Math.max(-10, Math.min(10 - STEP, Math.round(volts / STEP) * STEP));
+      top = Math.max(top, Math.abs(volts));
+      xs.push(t);
+      ys.push(volts / gain * 1000);                                   // back to mV at the electrode
+    }
+    Fig.el(svg, 'path', {class: 'tr acc', d: Fig.steps(m, xs, ys)});
+    const steps = Math.round(1.5 / 1000 * gain / STEP);
+    document.getElementById('g-read').textContent = top >= 10 - 2 * STEP
+      ? `${(1.5e-3 * gain).toFixed(1)} V at the DAQ: clipped`
+      : `spike spans ${steps.toLocaleString()} steps`;
+  }
+  draw();
+})();
+</script>
+</body>
+</html>

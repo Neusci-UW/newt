@@ -13,7 +13,7 @@ from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 from .plotzoom import OverlayCurve
 from . import groupsfile, session, trialfile, trialsplit
-from .trialsbrowser import BACK as BACK_ITEM, LIVE as LIVE_ITEM
+from .trialsbrowser import LIVE as LIVE_ITEM
 from .mainparts import LIVE, REVIEW
 from .units import whole
 
@@ -335,7 +335,7 @@ class ReviewMixin:
         return self.analysis_page.arranged(shown, paths, self.analysis_page.stimulus_source(paths, folder), d), auto, d
 
     def _fill_recorded(self) -> None:
-        """Show the session in the Blocks panel: Live (or Back to Live), then its blocks
+        """Show the session in the Blocks panel: Live, then its blocks
         on their pages, each named after its page: "Baseline 1", "Baseline 2"..."""
         names, key = self._panel_channels(), self._stim_key()
         current = self.current_stim_channel()
@@ -356,7 +356,7 @@ class ReviewMixin:
                 labels[i] = (p.stem, f"{info['duration_s']:.1f} s") + ((info["label"],) if info.get("label") else ())
             except Exception:
                 labels[i] = (p.stem, "?")
-        top = LIVE_ITEM if self.mode == LIVE else (BACK_ITEM if self._live_state is not None else None)
+        top = LIVE_ITEM                              # always there: clicking it goes live
         names_of = [name for name, _ in pages]
         colors = [self.analysis_page.group_color(g, names_of, d) for g in range(max(1, len(pages)))]
         self.blocks_panel.populate(top, pages, colors, labels, lambda i: groupsfile.auto_page(auto, i, d),
@@ -370,8 +370,8 @@ class ReviewMixin:
         self.blocks_panel.mark(want, self._overlay_sel)
 
     def _activate(self, data) -> None:
-        """What clicking a Blocks panel entry does: Live, Back to Live, or show a block."""
-        if data in (LIVE_ITEM, BACK_ITEM):
+        """What clicking a Blocks panel entry does: go live, or show a block."""
+        if data == LIVE_ITEM:
             if self.mode == REVIEW:
                 self.leave_review()
         elif isinstance(data, tuple) and data[0] == "avg":
@@ -564,7 +564,8 @@ class ReviewMixin:
         self.status.setText(
             f"Reviewing {self.review_blocks[index].stem} ({index + 1}/{len(self.review_blocks)}) · "
             f"{blk['duration_s']:.2f} s · {whole(blk['sample_rate'])}/ch · "
-            f"{len(blk['comments'])} comment(s)")
+            f"{len(blk['comments'])} comment(s)"
+            + "".join(f" · {note}" for note in (trialfile.limit_note(blk.get("at_limit") or []),) if note))
 
     def show_group_average(self, name: str) -> None:
         """A group's average: every channel averaged sample by sample over its trials, each

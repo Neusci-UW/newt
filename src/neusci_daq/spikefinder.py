@@ -267,6 +267,11 @@ class SpikeFinder(View):
         self._show_results()
         self.page.canvas.refresh()
 
+    def search_pending(self) -> bool:
+        """A search is about to start (a setting or the ticked trials just changed), or is under
+        way (it lets the window draw as it goes, and timers fire then)."""
+        return self._find_timer.isActive() or self._busy
+
     def pins_changed(self) -> None:
         """A chart was pinned, or stopped being: its blocks need spikes too."""
         if self.events is not None and not set(self._searched()) <= set(self.events.block.tolist()):
@@ -296,7 +301,7 @@ class SpikeFinder(View):
         if was != now:
             self._unticked ^= {u}
             self.page.canvas.units_changed()
-            self.page.pad_view.data_changed()          # DataPad spike columns count the ticked units
+            self.page.pad_view.spikes_changed()        # DataPad spike columns count the ticked units
 
     def color_of(self, u: int) -> str:
         """Unit u's color (0-based): the one picked for it, else its place in the palette."""

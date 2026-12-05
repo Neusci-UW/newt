@@ -462,7 +462,10 @@ class Board(QtWidgets.QWidget):
     def title_pressed(self, frame: ChartFrame, ev) -> None:
         shift = bool(ev.modifiers() & QtCore.Qt.KeyboardModifier.ShiftModifier)
         if shift:
-            self.toggle(frame)
+            if getattr(frame, "shift_added", False):   # this same press added it (a click inside the chart)
+                frame.shift_added = False
+            else:
+                self.toggle(frame)
             return
         if not frame.picked:
             self.pick([frame])

@@ -54,25 +54,29 @@ class NameBox(QtWidgets.QCheckBox):
 
 
 class Rail(QtWidgets.QWidget):
-    """The strip of buttons; each folds its panel out, or back in."""
+    """The tabs over the left panels; each shows its panel. ◂ (or the open tab, clicked
+    again) minimizes the panels to a strip (MinStrip)."""
     picked = QtCore.Signal(str)               # a panel's key, or "" for none
 
     def __init__(self):
         super().__init__()
         self.setObjectName("rail")
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground)
-        lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(4, 6, 4, 6)
-        lay.setSpacing(4)
+        lay = QtWidgets.QHBoxLayout(self)
+        lay.setContentsMargins(4, 4, 4, 4)
+        lay.setSpacing(2)
         self.buttons: dict[str, QtWidgets.QToolButton] = {}
         for key, text, tip in PANELS:
             b = QtWidgets.QToolButton(text=text, checkable=True, autoRaise=True)
             b.setToolTip(tip)
-            b.setMinimumWidth(64)
             b.clicked.connect(lambda on, k=key: self._clicked(k, on))
             lay.addWidget(b)
             self.buttons[key] = b
         lay.addStretch(1)
+        self.btn_min = QtWidgets.QToolButton(text="◂", autoRaise=True)
+        self.btn_min.setToolTip("Minimize the panels to a strip at the left: the preview takes the width")
+        self.btn_min.clicked.connect(lambda: self._clicked("", False))
+        lay.addWidget(self.btn_min)
 
     def _clicked(self, key: str, on: bool) -> None:
         for k, b in self.buttons.items():
@@ -86,10 +90,33 @@ class Rail(QtWidgets.QWidget):
 
     def restyle(self, mode: str) -> None:
         t = style.tokens(mode)
-        self.setStyleSheet(f"#rail {{ background: {t['panel']}; border-right: 1px solid {t['line']}; }}"
-                           f"#rail QToolButton {{ padding: 8px 4px; color: {t['ink']}; }}"
+        self.setStyleSheet(f"#rail {{ background: {t['panel']}; border-bottom: 1px solid {t['line']}; }}"
+                           f"#rail QToolButton {{ padding: 5px 6px; color: {t['ink']}; }}"
                            f"#rail QToolButton:checked {{ background: {t['selection']}; color: {t['focus']}; "
                            f"border-radius: 6px; }}")
+
+
+class MinStrip(QtWidgets.QWidget):
+    """What is left of the left panels while they are minimized: a slim strip, and ▸ to
+    bring them back."""
+    clicked = QtCore.Signal()
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("minStrip")
+        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground)
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(2, 4, 2, 4)
+        self.btn = QtWidgets.QToolButton(text="▸", autoRaise=True)
+        self.btn.setToolTip("Show the Trials, Groups, Channels and Spikes panels again")
+        self.btn.clicked.connect(self.clicked.emit)
+        lay.addWidget(self.btn)
+        lay.addStretch(1)
+
+    def restyle(self, mode: str) -> None:
+        t = style.tokens(mode)
+        self.setStyleSheet(f"#minStrip {{ background: {t['panel']}; border-right: 1px solid {t['line']}; }}"
+                           f"#minStrip QToolButton {{ padding: 5px 4px; color: {t['ink']}; }}")
 
 
 class GroupColors(QtWidgets.QWidget):

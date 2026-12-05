@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Quest celebrations (mock-up)</title>
+<style>
+  body { font: 13px -apple-system, "Helvetica Neue", sans-serif; color: #1d2330; background: #ececec; margin: 20px; }
+  button { font: inherit; color: inherit; }
+  .opts { display: flex; gap: 8px; align-items: center; margin: 0 0 10px; color: #555; width: 1160px; }
+  .opts span { flex: 1; }
+  .b { padding: 5px 10px; border: 1px solid #c3c7cf; border-radius: 6px; background: #fff; cursor: pointer; white-space: nowrap; }
+  .b.on { background: #dfe8ff; border-color: #7d9cf0; }
+  .win { position: relative; width: 1160px; height: 680px; background: #f6f7f9; border: 1px solid #c9ccd3; border-radius: 10px; overflow: hidden; }
+  /* a hint of the app behind the veil */
+  .ghost { position: absolute; background: #e3e6ec; border-radius: 6px; }
+  #veil { position: absolute; inset: 0; background: rgba(20, 24, 34, .45); }
+  #card { position: absolute; left: 50%; top: 300px; transform: translateX(-50%); width: 440px; box-sizing: border-box;
+          background: #fff; border: 1px solid #d5d8de; border-top: 4px solid #f5a623; border-radius: 12px;
+          padding: 18px 24px 16px; box-shadow: 0 18px 50px rgba(0, 0, 0, .3); }
+  #card .small { color: #b97a0c; font-weight: 700; font-size: 11px; letter-spacing: .6px; }
+  #card h2 { margin: 6px 0 6px; font-size: 20px; }
+  #card p { margin: 0; line-height: 1.45; }
+  #card .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  #card .go { background: #1d2330; border-color: #1d2330; color: #fff; }
+  canvas { position: absolute; inset: 0; width: 1160px; height: 680px; pointer-events: none; }
+  .note { width: 1160px; color: #555; margin-top: 10px; line-height: 1.5; }
+</style></head>
+<body>
+<div class="opts">
+  <b>Quest complete:</b>
+  <button class="b lv on" data-lv="1">1 · Your first circuit</button>
+  <button class="b lv" data-lv="2">2 · Sweep and I–V</button>
+  <button class="b lv" data-lv="3">3 · Find R and C</button>
+  <span></span>
+  <label><input type="checkbox" id="faces" checked> Eyes</label>
+  <button class="b" id="replay">Replay</button>
+</div>
+<div class="win">
+  <div class="ghost" style="left:0;top:0;width:1160px;height:38px;border-radius:0"></div>
+  <div class="ghost" style="left:14px;top:52px;width:230px;height:610px"></div>
+  <div class="ghost" style="left:258px;top:52px;width:888px;height:290px"></div>
+  <div class="ghost" style="left:258px;top:356px;width:888px;height:306px"></div>
+  <div id="veil"></div>
+  <div id="card">
+    <div class="small">QUEST COMPLETE</div>
+    <h2 id="head"></h2>
+    <p id="body"></p>
+    <div class="row"><button class="b" id="left"></button><button class="b go" id="right"></button></div>
+  </div>
+  <canvas id="cv"></canvas>
+</div>
+<p class="note" id="what"></p>
+
+<script>
+// Everything is drawn with lines, arcs and filled rectangles only, so the Qt version is the same
+// drawing with QPainter on the quest's overlay. It runs only while the card is up.
+const W = 1160, H = 680, AMBER = "#f5a623";
+const COL = { R: "#d9952b", C: "#2aa7cc" };                   // the breadboard's part colours, a shade brighter for the veil
+const BITS = ["#f5a623", "#d9952b", "#2aa7cc", "#7c4dff", "#43a047", "#c2185b"];
+const cv = document.getElementById("cv"), g = cv.getContext("2d");
+const dpr = window.devicePixelRatio || 1;
+cv.width = W * dpr; cv.height = H * dpr; g.scale(dpr, dpr);
+
+const LEVELS = {
+  1: { head: "Your first circuit", body: "You built a circuit, probed it and recorded it as trials.",
+       what: "<b>Level 1, a two-step.</b> The resistor and the capacitor hop on top of the card, a foot kicked out on every other beat; a few charges drift up from the capacitor. After four bars they settle into a slow sway." },
+  2: { head: "Sweep and I–V", body: "You sent a set of voltages, worked out the current, and fitted an I–V curve with its errors.",
+       what: "<b>Level 2, the sweep.</b> R<sub>1</sub>, C and R<sub>2</sub> jump one after another, each jump higher than the last, as the voltages were. Behind them five points appear in step and a fitted line runs through them. One burst of confetti." },
+  3: { head: "Find R and C", body: "You measured V<sub>max</sub> and τ, solved for R and C with their errors, and tested a difference two ways.",
+       what: "<b>Level 3, the whole circuit.</b> A chorus line of five kicks in time and jumps on every fourth beat, with a probe bouncing from head to head. Over them a charging curve draws itself each bar; the capacitors glow as it rises and let their charges go at the top. Two bigger parts dance at the sides, and confetti comes again every two bars." },
+};
+let level = 1, t0 = performance.now(), bits = [], charges = [], lastBar = -1, lastBeat = -1;
+
+// ------------------------------------------------------------------ a part, standing on its two leads
+// (x, y): the floor under its middle. s: size. m: its move right now:
+//   up (px off the floor), lean (rad), kl / kr (0..1: left / right foot kicked out), squash (−1..1), glow (0..1)
+function part(kind, x, y, s, m, label) {
+  const half = 24 * s, hip = 30 * s, reach = 7 * s;
+  const cx = x, cy = y - hip - m.up, c = Math.cos(m.lean), n = Math.sin(m.lean);
+  const lift = Math.max(0, m.up - reach);                    // the legs stretch a little, then the feet leave the floor
+  const hips = [[cx - half * c, cy - half * n], [cx + half * c, cy + half * n]];
+  const feet = hips.map(([hx, hy], k) => {
+    const rest = [x + (k ? 1 : -1) * (half + 3 * s), y - lift];
+    const a = (k ? m.kr : m.kl) * 1.25 * (k ? -1 : 1);       // a kick swings the leg outward about its hip
+    const dx = rest[0] - hx, dy = rest[1] - hy;
+    return [hx + dx * Math.cos(a) - dy * Math.sin(a), hy + dx * Math.sin(a) + dy * Math.cos(a)];
+  });
+  const body = new Path2D(), plates = new Path2D();
+  hips.forEach(([hx, hy], k) => { body.moveTo(hx, hy); body.lineTo(feet[k][0], feet[k][1]); });
+  const at = (u, v) => [cx + u * c - v * n, cy + u * n + v * c];      // the body's own frame
+  if (kind === "R") {                                                // a zig-zag, as on the board
+    const amp = (6 + 2.5 * m.squash) * s;
+    body.moveTo(...at(-half, 0));
+    for (let k = 0; k < 6; k++) body.lineTo(...at(-half + 2 * half * (k + 0.5) / 6, k % 2 ? amp : -amp));
+    body.lineTo(...at(half, 0));
+  } else {                                                           // two plates
+    const gap = (4 + 1.5 * m.squash) * s, tall = 11 * s;
+    body.moveTo(...at(-half, 0)); body.lineTo(...at(-gap, 0));
+    body.moveTo(...at(gap, 0)); body.lineTo(...at(half, 0));
+    plates.moveTo(...at(-gap, -tall)); plates.lineTo(...at(-gap, tall));
+    plates.moveTo(...at(gap, -tall)); plates.lineTo(...at(gap, tall));
+    if (m.glow > 0.02) {                                             // charged: the gap lights up
+      g.save(); g.globalAlpha = 0.25 + 0.6 * m.glow; g.strokeStyle = AMBER; g.lineWidth = 2 * gap - 3 * s; g.lineCap = "butt";
+      g.beginPath(); g.moveTo(...at(0, -tall + 2)); g.lineTo(...at(0, tall - 2)); g.stroke(); g.restore();
+    }
+  }
+  g.lineCap = g.lineJoin = "round";
+  for (const [style, extra] of [["rgba(255,255,255,.92)", 3.5], [COL[kind], 0]]) {   // a white edge, then the colour: reads on any page
+    g.strokeStyle = g.fillStyle = style;
+    g.lineWidth = 2.4 * s + extra; g.stroke(body);
+    g.lineWidth = 3.4 * s + extra; g.stroke(plates);
+    for (const [fx, fy] of feet) { g.beginPath(); g.arc(fx, fy, 3.2 * s + extra / 2, 0, 7); g.fill(); }
+  }
+  if (document.getElementById("faces").checked) {
+    const blink = (m.t % 3.1) < 0.12, [ex, ey] = [5.5 * s, -(kind === "R" ? 13 : 16) * s];
+    for (const u of [-ex, ex]) {
+      const [px, py] = at(u, ey);
+      g.fillStyle = "#fff"; g.beginPath(); g.arc(px, py, 3 * s, 0, 7); g.fill();
+      g.fillStyle = "#1d2330"; g.beginPath(); g.ellipse(px, py, 1.6 * s, blink ? 0.4 * s : 1.6 * s, 0, 0, 7); g.fill();
+    }
+  }
+  if (label) {                                                        // R with a real subscript, under the floor line
+    g.fillStyle = "rgba(255,255,255,.9)"; g.textAlign = "left"; g.textBaseline = "alphabetic";
+    g.font = "600 12px -apple-system, sans-serif";
+    const w0 = g.measureText(label[0]).width;
+    g.font = "600 9px -apple-system, sans-serif";
+    const w1 = label[1] ? g.measureText(label[1]).width : 0, lx = x - (w0 + w1) / 2;
+    g.font = "600 12px -apple-system, sans-serif"; g.fillText(label[0], lx, y - hip - m.up - 26 * s);
+    if (label[1]) { g.font = "600 9px -apple-system, sans-serif"; g.fillText(label[1], lx + w0, y - hip - m.up - 23 * s); }
+  }
+  return { head: [cx, cy - 20 * s] };
+}
+
+// ------------------------------------------------------------------ confetti and charges
+function burst(n, x, y, spread, power) {
+  for (let i = 0; i < n; i++) {
+    const a = -Math.PI / 2 + (Math.random() - 0.5) * spread, v = power * (0.45 + 0.55 * Math.random());
+    bits.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, w: 4 + Math.random() * 5, h: 3 + Math.random() * 3,
+                r: Math.random() * 6, vr: (Math.random() - 0.5) * 12, c: BITS[i % BITS.length], age: 0 });
+  }
+}
+function charge(x, y, sign) { charges.push({ x, y, vx: (Math.random() - 0.5) * 26, vy: -30 - Math.random() * 30, sign, age: 0 }); }
+function drawBits(dt) {
+  bits = bits.filter(b => b.y < H + 20 && b.age < 7);
+  for (const b of bits) {
+    b.age += dt; b.vy += 520 * dt; b.vx *= 1 - 0.9 * dt; b.vy *= 1 - 0.9 * dt;
+    b.x += b.vx * dt; b.y += b.vy * dt; b.r += b.vr * dt;
+    g.save(); g.translate(b.x, b.y); g.rotate(b.r); g.fillStyle = b.c;
+    g.fillRect(-b.w / 2, -b.h / 2 * Math.abs(Math.cos(b.r * 1.7)), b.w, b.h * Math.abs(Math.cos(b.r * 1.7)) + 0.6); g.restore();
+  }
+  charges = charges.filter(c => c.age < 1.6);
+  for (const c of charges) {
+    c.age += dt; c.x += c.vx * dt; c.y += c.vy * dt;
+    g.globalAlpha = Math.max(0, 1 - c.age / 1.6); g.strokeStyle = "#fff"; g.lineWidth = 1.8; g.lineCap = "round";
+    g.beginPath(); g.moveTo(c.x - 3.5, c.y); g.lineTo(c.x + 3.5, c.y);
+    if (c.sign > 0) { g.moveTo(c.x, c.y - 3.5); g.lineTo(c.x, c.y + 3.5); }
+    g.stroke(); g.globalAlpha = 1;
+  }
+}
+
+// ------------------------------------------------------------------ the three dances (120 beats a minute)
+const hop = p => Math.abs(Math.sin(Math.PI * p));
+function frame(now) {
+  const t = (now - t0) / 1000, dt = Math.min(0.05, frame.last ? (now - frame.last) / 1000 : 0.016);
+  frame.last = now;
+  g.clearRect(0, 0, W, H);
+  const card = document.getElementById("card").getBoundingClientRect(), win = cv.getBoundingClientRect();
+  const left = card.left - win.left, top = card.top - win.top, wide = card.width, floor = top + 1;
+  const p = t / 0.5, beat = Math.floor(p), bar = Math.floor(p / 4);
+
+  if (level === 1) {
+    const calm = Math.min(1, Math.max(0, (t - 8) / 1.5)), e = 1 - 0.75 * calm;      // settles after four bars
+    [["R", left + wide * 0.36, 0], ["C", left + wide * 0.64, 1]].forEach(([kind, x, i]) => {
+      const q = p + i * 0.5, side = Math.floor(q) % 2;
+      part(kind, x, floor, 1.15, { t: t + i, up: 9 * hop(q) * e, lean: 0.13 * Math.sin(Math.PI * q) * (i ? -1 : 1) * e,
+                                   kl: side ? 0 : 0.55 * hop(q) * e * (1 - calm), kr: side ? 0.55 * hop(q) * e * (1 - calm) : 0,
+                                   squash: Math.cos(2 * Math.PI * q) * e, glow: 0 });
+    });
+    if (beat !== lastBeat && t < 8 && beat % 2 === 0) { charge(left + wide * 0.64 - 6, floor - 52, 1); charge(left + wide * 0.64 + 6, floor - 52, -1); }
+  }
+
+  if (level === 2) {
+    // behind them: five points, one a beat, then the fitted line through them
+    const k = p % 8, x0 = left + 60, y0 = floor - 16, x1 = left + wide - 60, y1 = floor - 150;
+    g.strokeStyle = "rgba(255,255,255,.35)"; g.lineWidth = 1; g.beginPath(); g.moveTo(x0 - 16, y0 - 150); g.lineTo(x0 - 16, y0 + 4); g.lineTo(x1 + 16, y0 + 4); g.stroke();
+    for (let i = 0; i < 5 && i <= k; i++) {
+      const u = (i + 0.5) / 5, wob = [5, -6, 4, -3, 6][i], pop = Math.min(1, (k - i) * 3);
+      g.fillStyle = AMBER; g.beginPath(); g.arc(x0 + (x1 - x0) * u, y0 + (y1 - y0) * u + wob, 4.5 * pop, 0, 7); g.fill();
+    }
+    if (k > 5) {
+      const u = Math.min(1, (k - 5) / 1.2);
+      g.strokeStyle = "#fff"; g.lineWidth = 2; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x0 + (x1 - x0) * u, y0 + (y1 - y0) * u); g.stroke();
+    }
+    [["R", "R1"], ["C", "C"], ["R", "R2"]].forEach(([kind, label], i) => {
+      const q = p / 2 - i * 0.3, step = Math.max(0, Math.sin(Math.PI * (q % 2)));    // one after another …
+      const tall = 14 + 9 * (Math.floor(q / 2 + 8) % 4);                           // … and higher each time round
+      const up = q % 2 < 1 && q > 0 ? tall * step * step : 3 * hop(p);
+      part(kind, left + wide * (0.25 + 0.25 * i), floor, 1.1, { t: t + i, up, lean: 0.1 * Math.sin(Math.PI * p / 2 + i),
+        kl: q % 2 < 1 && q > 0 ? 0.5 * step : 0, kr: q % 2 < 1 && q > 0 ? 0.5 * step : 0, squash: Math.cos(Math.PI * p), glow: 0 },
+        label.length > 1 ? [label[0], label[1]] : [label]);
+    });
+    if (lastBar < 0) burst(70, left + wide / 2, floor - 30, 1.9, 520);
+  }
+
+  if (level === 3) {
+    // over them: a charging curve, drawn again each bar
+    const u = (p % 4) / 4, x0 = left - 70, x1 = left + wide + 70, yb = floor - 86, tallc = 120;
+    const v = x => 1 - Math.exp(-4.2 * x);
+    g.strokeStyle = "rgba(255,255,255,.3)"; g.lineWidth = 1; g.setLineDash([4, 5]);
+    g.beginPath(); g.moveTo(x0, yb - tallc); g.lineTo(x1, yb - tallc); g.stroke(); g.setLineDash([]);
+    g.strokeStyle = AMBER; g.lineWidth = 3; g.lineCap = "round"; g.beginPath();
+    for (let i = 0; i <= 60; i++) { const s = u * i / 60; g[i ? "lineTo" : "moveTo"](x0 + (x1 - x0) * s, yb - tallc * v(s)); }
+    g.stroke();
+    g.fillStyle = "#fff"; g.beginPath(); g.arc(x0 + (x1 - x0) * u, yb - tallc * v(u), 4.5, 0, 7); g.fill();
+    const glow = v(u), jump = beat % 4 === 3 ? 26 * hop(p) : 0, line = ["R", "C", "R", "C", "R"], heads = [];
+    line.forEach((kind, i) => {
+      const side = (beat + i) % 2;
+      const m = { t: t + i, up: 5 * hop(p) + jump, lean: 0.09 * Math.sin(Math.PI * p) * (side ? 1 : -1),
+                  kl: side ? 0 : 0.85 * hop(p), kr: side ? 0.85 * hop(p) : 0, squash: Math.cos(2 * Math.PI * p), glow: kind === "C" ? glow : 0 };
+      heads.push(part(kind, left + wide * (0.1 + 0.2 * i), floor, 0.95, m).head);
+    });
+    // the probe, bouncing from head to head
+    const hopi = beat % 8 < 4 ? beat % 4 : 4 - beat % 4, nexti = (beat + 1) % 8 < 4 ? (beat + 1) % 4 : 4 - (beat + 1) % 4;
+    const f = p - beat, a = heads[hopi], b = heads[nexti], bx = a[0] + (b[0] - a[0]) * f, by = a[1] + (b[1] - a[1]) * f - 34 * Math.sin(Math.PI * f) - 8;
+    g.strokeStyle = "#fff"; g.lineWidth = 4.5; g.beginPath(); g.arc(bx, by, 7, 0, 7); g.stroke();
+    g.strokeStyle = "#43a047"; g.lineWidth = 2.4; g.beginPath(); g.arc(bx, by, 7, 0, 7); g.stroke();
+    g.fillStyle = "#43a047"; g.beginPath(); g.arc(bx, by, 2.6, 0, 7); g.fill();
+    // two bigger ones at the sides, on the card's own floor
+    [["R", left - 96, -1], ["C", left + wide + 96, 1]].forEach(([kind, x, dir]) => {
+      part(kind, x, top + card.height, 1.7, { t: t + dir, up: 12 * hop(p / 2) + jump * 0.6, lean: 0.3 * Math.sin(Math.PI * p / 2) * dir,
+        kl: dir < 0 ? 0.7 * hop(p / 2) : 0, kr: dir > 0 ? 0.7 * hop(p / 2) : 0, squash: Math.cos(Math.PI * p), glow: kind === "C" ? glow : 0 });
+    });
+    if (bar !== lastBar) {                                              // the top of the curve: the capacitors let go
+      if (lastBar >= 0) for (const i of [1, 3]) for (let n = 0; n < 5; n++) charge(left + wide * (0.1 + 0.2 * i) + (n - 2) * 5, floor - 50, n % 2 ? 1 : -1);
+      if (lastBar < 0) { burst(90, left + wide / 2, floor - 40, 2.2, 640); burst(40, left - 96, top + 40, 1.4, 520); burst(40, left + wide + 96, top + 40, 1.4, 520); }
+      else if (bar % 2 === 0) { burst(26, left - 20, floor - 20, 1.2, 460); burst(26, left + wide + 20, floor - 20, 1.2, 460); }
+    }
+  }
+  lastBar = bar; lastBeat = beat;
+  drawBits(dt);
+  requestAnimationFrame(frame);
+}
+
+function show(lv) {
+  level = lv; t0 = performance.now(); bits = []; charges = []; lastBar = lastBeat = -1;
+  const L = LEVELS[lv];
+  document.getElementById("head").textContent = L.head;
+  document.getElementById("body").innerHTML = L.body;
+  document.getElementById("what").innerHTML = L.what;
+  document.getElementById("left").textContent = lv < 3 ? "Close" : "Replay";
+  document.getElementById("right").textContent = lv < 3 ? "Next quest" : "Close";
+  document.querySelectorAll(".lv").forEach(b => b.classList.toggle("on", +b.dataset.lv === lv));
+}
+document.querySelectorAll(".lv").forEach(b => b.onclick = () => show(+b.dataset.lv));
+document.getElementById("replay").onclick = () => show(level);
+document.getElementById("right").onclick = () => show(level < 3 ? level + 1 : 1);
+document.getElementById("left").onclick = () => show(level);
+show(1);
+requestAnimationFrame(frame);
+</script>
+</body></html>

@@ -199,8 +199,8 @@ def save_page(out, paper: tuple[float, float], panels: list, annotations: list[d
         x0, y0, w, h = laid_out_axes(spec, data)
         pw, ph = spec["w_mm"], spec["h_mm"]
         rect = [(px + x0 * pw) / W, 1 - (py + ph) / H + y0 * ph / H, w * pw / W, h * ph / H]
-        ax = fig.add_axes(rect)
-        F.draw(fig, spec, data, ax=ax)
+        F.draw(fig, spec, data, rect=rect,        # its axes made with its own text sizes and tick marks
+               frame=(px / W, 1 - (py + ph) / H, pw / W, ph / H))
         if with_letters:
             fig.text(px / W, 1 - py / H, letter, fontsize=F.paper_font(spec) * 1.4,
                      fontweight="bold", va="top", ha="left")

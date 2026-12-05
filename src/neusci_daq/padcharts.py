@@ -29,6 +29,7 @@ from .viewkit import label_axis
 
 ROW_ORDER = "#row"                 # Scatter's X: the rows in order, 1, 2, 3…
 NO_GROUP = "Not in a group"
+MAX_BINS = 2000                    # a histogram of more bins than this is a bin width typed too small
 _SUBS = str.maketrans("0123456789+-=()aehijklmnoprstuvx", "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ")
 
 
@@ -81,6 +82,25 @@ def _number(text: str):
         return float(text.replace(",", "."))
     except ValueError:
         return None
+
+
+class NumberBox(QtWidgets.QLineEdit):
+    """A number typed in, blank until it is (value() is None while it's blank): a chart setting
+    that is the student's to choose, kept with the chart like its other settings."""
+
+    valueChanged = QtCore.Signal()
+
+    def __init__(self, hint: str, tip: str):
+        super().__init__()
+        self.setPlaceholderText(hint)
+        self.setToolTip(tip)
+        self.editingFinished.connect(self.valueChanged.emit)
+
+    def value(self):
+        return _number(self.text())
+
+    def setValue(self, v) -> None:
+        self.setText(f"{float(v):g}" if isinstance(v, (int, float)) else "")
 
 
 class SquareBox(QtWidgets.QWidget):
@@ -720,5 +740,108 @@ class BarsChart(PadChart):
         yl = ", ".join(self._html(c) for c in cols)
         label_axis(p, "left", yl, units.pop() if len(units) == 1 else "")
         p.setTitle(f"{yl} by group" if self._items else self._why_empty(snap, cols))
+        self.show_legend()
+        p.vb.enableAutoRange()
+
+
+class HistogramChart(PadChart):
+    kind = "Histogram"
+    y = "A DataPad column"
+    tip = "How one DataPad column's values are spread: how many rows fall in each bin, group by group"
+
+    def __init__(self, page, cid: str = ""):
+        super().__init__(page, cid)
+        self.body.addWidget(self.plot)
+        self.xs = QtWidgets.QComboBox()
+        self.xs.setToolTip("The DataPad column whose values are counted")
+        self.xs.setPlaceholderText("Choose…")            # nothing picked for you
+        self.field("x", "Column", self.xs)
+        self.bin = NumberBox("Type a width", "How wide each bin is, in the column's own unit. Bins start at "
+                                               "whole multiples of it (0, 1 width, 2 widths…)")
+        self.field("bin", "Bin width", self.bin)
+        self.show_as = QtWidgets.QComboBox()
+        self.show_as.addItem("Rows in each bin", "count")
+        self.show_as.addItem("Fraction of the group's rows", "fraction")
+        self.show_as.setToolTip("Count the rows in each bin, or divide by how many rows the group has (to compare "
+                                "groups of different sizes)")
+        self.field("show", "Show", self.show_as)
+        self._items: list = []
+        self._hook_pad()
+        self.apply_theme(self._mode)
+
+    def _fill_columns(self) -> None:
+        names = self._numeric()
+        keep = self.xs.currentData()
+        self.xs.blockSignals(True)
+        self.xs.clear()
+        for n, s in self._shown(names).items():
+            self.xs.addItem(s, n)
+        self.xs.setCurrentIndex(self.xs.findData(keep) if keep is not None else -1)
+        self.xs.blockSignals(False)
+        self._apply_wanted()
+
+    def state(self) -> dict:
+        return Chart.state(self)                         # one column (the field x): no ticked list, no typed points
+
+    def column_renamed(self, old: str, new: str) -> None:
+        if self._wanted.get("x", self.xs.currentData()) == old:
+            self._wanted["x"] = new                      # picked again once the list holds the new name
+
+    def choose(self, col: str) -> None:
+        """Count this column (the one the student chose in the DataPad)."""
+        self._fill_columns()
+        self.xs.blockSignals(True)
+        self.xs.setCurrentIndex(self.xs.findData(col))
+        self.xs.blockSignals(False)
+        self.refresh()
+        self.saved()
+
+    def draw(self) -> None:
+        p = self.plot.getPlotItem()
+        for it in self._items:
+            p.removeItem(it)
+        self._items = []
+        self.legend.clear()
+        c, w = self.xs.currentData(), self.bin.value()
+        if c is not None and not self._pad_ready():
+            return
+        if c is None or getattr(self.page, "pad_view", None) is None:
+            self._prompt("Click this chart, then choose its column and bin width in its settings beside it"
+                         if self._numeric() else "Add columns to the DataPad, then choose one here")
+            return
+        if not w or w <= 0:
+            self._prompt("No bins yet: click this chart, then type a bin width in its settings beside it")
+            return
+        snap = self.page.pad_view.snapshot([c])
+        x = np.asarray(snap["cols"].get(c, []), float)
+        ok = np.isfinite(x)
+        if not ok.any():
+            self._prompt(self._why_empty(snap, [c]))
+            return
+        lo = float(np.floor(x[ok].min() / w) * w)        # bins start at whole multiples of the width
+        n = int(np.floor((x[ok].max() - lo) / w)) + 1
+        if n > MAX_BINS:
+            self._prompt(f"That width makes {n:,} bins: type a wider one (up to {MAX_BINS:,} bins are drawn)")
+            return
+        edges = lo + w * np.arange(n + 1)
+        groups = snap["groups"]
+        order = [g for g in snap["colors"] if g in groups] + ([""] if "" in groups else [])
+        frac = self.show_as.currentData() == "fraction"
+        for g in order:
+            v = x[ok & np.array([gg == g for gg in groups], bool)]
+            if not len(v):
+                continue
+            counts = np.histogram(v, edges)[0].astype(float)
+            color = snap["colors"].get(g, "#969696")
+            it = pg.PlotDataItem(edges, counts / counts.sum() if frac else counts, stepMode="center", fillLevel=0,
+                                 brush=self.faded(color, 70), pen=pg.mkPen(color, width=1.5),
+                                 name=(g or NO_GROUP) if len(order) > 1 else None)
+            p.addItem(it)                                # a named outline (several groups) joins the legend
+            self._items.append(it)
+        unit = snap["units"].get(c, "")
+        label_axis(p, "bottom", self._html(c), unit)
+        label_axis(p, "left", "fraction of rows" if frac else "rows", "")
+        p.getAxis("bottom").setTicks(None)
+        p.setTitle(f"{self._html(c)} in bins of {w:g}{' ' + unit if unit else ''}")
         self.show_legend()
         p.vb.enableAutoRange()

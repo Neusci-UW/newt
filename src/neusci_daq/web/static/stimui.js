@@ -27,10 +27,48 @@ const StimUI = (() => {
     try { update(await (await fetch('/stim/state', {headers: H})).json()); } catch (e) { /* try again */ }
   }
   function update(st) { S = st; views.forEach((v) => v.show(st)); }
+  function flush() {                         // send what was typed now
+    clearTimeout(setTimer);
+    if (!Object.keys(pending).length) return Promise.resolve();
+    const d = pending; pending = {};
+    return post({cmd: 'set', values: d});
+  }
   function set(k, v) {                       // typed values go together, a moment after the last
     pending[k] = v;
     clearTimeout(setTimer);
-    setTimer = setTimeout(() => { const d = pending; pending = {}; post({cmd: 'set', values: d}); }, 120);
+    setTimer = setTimeout(flush, 120);
+  }
+  // A button's command goes after what was typed, never before it: Repeats typed and Start
+  // repeating clicked straight after sends that many, not the number that was there before.
+  const cmd = (d) => flush().then(() => post(d));
+
+  // Times are typed with their unit ("10 s" and "10 ms" are two different times) and kept in the
+  // setting's own unit. A box shows ms under a second and s from there, and a bare number is in
+  // the unit the box shows, as in the Qt Simple Stimulus.
+  const TIME = {width: 'ms', interval: 'ms', dur: 'ms', before: 'ms', after: 'ms', every: 's'};
+  const TMIN = {width: 0.01, interval: 0.1, dur: 1, before: 0, after: 0, every: 0.05};
+  const PER_S = {s: 1, ms: 1e3, us: 1e6, 'µs': 1e6, 'μs': 1e6};
+  const tidy = (x) => +(+x).toPrecision(10);
+  function timeShown(v, base) {              // [number, unit] to show v (in `base`) with
+    const s = v / PER_S[base];
+    return Math.abs(s) >= 1 - 1e-9 ? [tidy(s), 's'] : [tidy(s * 1e3), 'ms'];
+  }
+  const timeText = (ms) => { const [x, u] = timeShown(ms, 'ms'); return `${fmt(x)} ${u}`; };
+  function timeParse(text, base, shown) {    // the time typed, in `base`; null if it isn't one
+    const m = /^\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)\s*([a-zµμ]*)\s*$/i.exec(String(text).replace(/,/g, ''));
+    const per = m && PER_S[(m[2] || shown || base).toLowerCase()];
+    return per ? tidy(+m[1] / per * PER_S[base]) : null;
+  }
+  function timeInto(inp, v) {                // show v (in the setting's unit) in its box
+    const [x, u] = timeShown(v, TIME[inp.dataset.k]);
+    inp.value = `${x} ${u}`;
+    inp.dataset.unit = u;
+  }
+  const timeNow = (k) => (k in pending ? pending[k] : +S.values[k]);
+  function timeStep(k, dir) {                // − / + and the arrow keys: a step a tenth of the value's size
+    const v = timeNow(k);
+    const step = v > 0 ? 10 ** (Math.floor(Math.log10(v) + 1e-9) - 1) : (TIME[k] === 's' ? 0.1 : 10);
+    return Math.max(TMIN[k], tidy(v + dir * step));
   }
 
   // ------------------------------------------------------------ the labeled picture
@@ -51,7 +89,7 @@ const StimUI = (() => {
       d += `L500 ${mid}`;
       arrow(44, mid, 44, top); text(38, (mid + top) / 2 + 5, `${fmt(v.level)} ${u}`, 'end');
       arrow(x0, top - 16, x0 + per, top - 16); text(x0 + per / 2, top - 24, `${fmt(v.freq)} Hz`);
-      arrow(x0, base + 18, x1, base + 18); text((x0 + x1) / 2, base + 38, `${fmt(v.dur)} ms`);
+      arrow(x0, base + 18, x1, base + 18); text((x0 + x1) / 2, base + 38, timeText(v.dur));
     } else {
       const xs = v.mode === 'single' ? [[240, 290]] : v.mode === 'pair' ? [[160, 190], [330, 360]]
         : [0, 1, 2, 3, 4].map((i) => [140 + i * 66, 156 + i * 66]);
@@ -59,10 +97,10 @@ const StimUI = (() => {
       const ax = xs[0][0] - 34;
       arrow(ax, base, ax, top); text(ax - 7, (top + base) / 2 + 5, `${fmt(v.level)} ${u}`, 'end');
       if (v.mode !== 'train') {
-        arrow(xs[0][0], base + 18, xs[0][1], base + 18); text((xs[0][0] + xs[0][1]) / 2, base + 38, `${fmt(v.width)} ms`);
+        arrow(xs[0][0], base + 18, xs[0][1], base + 18); text((xs[0][0] + xs[0][1]) / 2, base + 38, timeText(v.width));
       }
       if (v.mode === 'pair') {
-        arrow(xs[0][0], top - 16, xs[1][0], top - 16); text((xs[0][0] + xs[1][0]) / 2, top - 24, `${fmt(v.interval)} ms`);
+        arrow(xs[0][0], top - 16, xs[1][0], top - 16); text((xs[0][0] + xs[1][0]) / 2, top - 24, timeText(v.interval));
       }
       if (v.mode === 'train') {
         arrow(xs[0][0], top - 16, xs[1][0], top - 16);
@@ -79,9 +117,10 @@ const StimUI = (() => {
   }
 
   // ------------------------------------------------------------ a panel
+  const TBOX = 'type="text" inputmode="decimal" autocomplete="off" spellcheck="false" title="Type the unit to change it: 10 ms, 10 s"';
   function fieldRow(k) {
     return `<div class="ssf" data-k="${k}"><label><i></i><span></span></label>
-      <button data-d="-1" tabindex="-1">−</button><input type="number" data-k="${k}"><button data-d="1" tabindex="-1">+</button>
+      <button data-d="-1" tabindex="-1">−</button><input ${TIME[k] ? TBOX : 'type="number"'} data-k="${k}"><button data-d="1" tabindex="-1">+</button>
       <span class="u"></span></div>`;
   }
 
@@ -97,7 +136,7 @@ const StimUI = (() => {
         <aside class="panel">
           <div class="card">
             <p class="sect-title">Send</p>
-            <div class="check">Every <input type="number" class="inl" data-k="every" step="0.5" min="0.1"> s ·
+            <div class="check">Every <input ${TBOX} class="inl tm" data-k="every"> ·
               Repeats <input type="number" class="inl" data-k="repeats" step="1" min="0"></div>
             <p class="caption">Repeats 0: until Stop.</p>
             <label class="check"><input type="checkbox" data-k="ramp"> <span>After each stimulus, raise the amplitude by
@@ -110,8 +149,8 @@ const StimUI = (() => {
           </div>
           <div class="card"><p class="sect-title">Record</p>
             <label class="check"><input type="checkbox" data-k="windows"> <span>With Record on, save just around each stimulus:
-              Before <input type="number" class="inl" data-k="before" step="10" min="0"> ms,
-              After <input type="number" class="inl" data-k="after" step="50" min="0"> ms</span></label>
+              Before <input ${TBOX} class="inl tm" data-k="before">,
+              After <input ${TBOX} class="inl tm" data-k="after"></span></label>
             <p class="caption">Each stimulus becomes a trial of its own, from Before it to After it (always the whole
               stimulus), and nothing in between is saved. Off: Record saves everything.</p></div>
           <div class="card"><p class="sect-title">Sent</p><ol class="sslog"></ol></div>
@@ -144,13 +183,15 @@ const StimUI = (() => {
           row.hidden = !shown.includes(k);
           row.classList.toggle('marked', st.marked[v.mode].includes(k));
           row.querySelector('span').textContent = k === 'interval' ? 'Interval (start to start)' : st.names[k];
-          row.querySelector('.u').textContent = m[2] === 'u' ? u : m[2];
+          row.querySelector('.u').textContent = TIME[k] ? '' : m[2] === 'u' ? u : m[2];   // (a time's unit is in its box)
           const inp = row.querySelector('input');
-          inp.step = m[0]; inp.min = m[1] > -1e8 ? m[1] : '';
+          inp.classList.toggle('tm', !!TIME[k]);
+          if (!TIME[k]) { inp.step = m[0]; inp.min = m[1] > -1e8 ? m[1] : ''; }
         }
         for (const inp of qa('input[data-k]')) {
           if (document.activeElement === inp || inp.dataset.k in pending) continue;
           if (inp.type === 'checkbox') inp.checked = !!v[inp.dataset.k];
+          else if (TIME[inp.dataset.k]) timeInto(inp, +v[inp.dataset.k]);
           else inp.value = +(+v[inp.dataset.k]).toPrecision(6);
         }
         qa('[data-k=before],[data-k=after]').forEach((inp) => { inp.disabled = !v.windows; });
@@ -178,25 +219,39 @@ const StimUI = (() => {
       if (t.dataset.m) set('mode', t.dataset.m);
       else if (t.dataset.d) {                         // − / +
         const inp = t.parentElement.querySelector('input'), k = inp.dataset.k, m = META[k];
+        if (TIME[k]) { const nv = timeStep(k, +t.dataset.d); timeInto(inp, nv); set(k, nv); return; }
         const nv = Math.max(m[1], +(+inp.value + +t.dataset.d * m[0]).toPrecision(8));
         inp.value = nv;
         set(k, nv);
-      } else if (t.dataset.a === 'fire') post({cmd: 'fire'});
-      else if (t.dataset.a === 'repeat') post({cmd: S && S.repeating ? 'stop' : 'repeat'});
+      } else if (t.dataset.a === 'fire') cmd({cmd: 'fire'});
+      else if (t.dataset.a === 'repeat') cmd({cmd: S && S.repeating ? 'stop' : 'repeat'});
       else if (t.dataset.a === 'stop') post({cmd: 'stop'});
-      else if (t.dataset.a === 'save') { const n = q('.prow input'); post({cmd: 'preset_save', name: n.value}); n.value = ''; }
-      else if (t.dataset.p) post({cmd: 'preset_load', name: t.dataset.p});
+      else if (t.dataset.a === 'save') { const n = q('.prow input'); cmd({cmd: 'preset_save', name: n.value}); n.value = ''; }
+      else if (t.dataset.p) cmd({cmd: 'preset_load', name: t.dataset.p});
       else if (t.dataset.x) post({cmd: 'preset_delete', name: t.dataset.x});
       else if (t.dataset.dz && api.onDesign) api.onDesign(t.dataset.dz);
     });
-    el.addEventListener('change', (e) => {
-      const k = e.target.dataset.k;
-      if (!k) return;
-      if (e.target.type === 'checkbox') set(k, e.target.checked);
-      else if (e.target.value !== '') set(k, +e.target.value);
-    });
+    function typed(inp) {                    // what an edited box now says
+      const k = inp.dataset.k;
+      if (inp.type === 'checkbox') set(k, inp.checked);
+      else if (TIME[k]) {                     // a time; text that isn't one (or is too short) goes back to what it was
+        const t = inp.value === '' ? null : timeParse(inp.value, TIME[k], inp.dataset.unit);
+        const ok = t !== null && t >= TMIN[k] - 1e-12;
+        timeInto(inp, ok ? t : timeNow(k));
+        if (ok) set(k, t);
+      } else if (inp.value !== '') set(k, +inp.value);
+    }
+    el.addEventListener('change', (e) => { if (e.target.dataset.k) typed(e.target); });
     el.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && e.target.dataset.k && e.target.value !== '') { set(e.target.dataset.k, +e.target.value); e.target.blur(); }
+      const k = e.target.dataset.k;
+      if (TIME[k] && S && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        e.preventDefault();
+        typed(e.target);
+        const nv = timeStep(k, e.key === 'ArrowUp' ? 1 : -1);
+        timeInto(e.target, nv);
+        set(k, nv);
+      }
+      if (e.key === 'Enter' && k && e.target.value !== '') { typed(e.target); e.target.blur(); }
       if (e.key === 'Enter' && e.target.closest('.prow')) q('[data-a=save]').click();
     });
     views.push(view);

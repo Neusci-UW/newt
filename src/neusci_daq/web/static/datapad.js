@@ -136,8 +136,8 @@ function fillBars() {
   $('fxerr').hidden = !err;
   $('rowsmode').innerHTML = Object.entries(st.rows_modes).map(([k, t]) => `<option value="${k}"${k === st.rows_mode ? ' selected' : ''}>${esc(t)}</option>`).join('');
   const seg = $('rowsseg');
-  seg.hidden = !['segment', 'pulse'].includes(st.rows_mode);
-  seg.innerHTML = `<option value="">${st.rows_mode === 'pulse' ? 'every train' : 'every segment'}</option>` +
+  seg.hidden = !['segment', 'pulse', 'cycle', 'spike'].includes(st.rows_mode);
+  seg.innerHTML = `<option value="">${({pulse: 'every train', cycle: 'every repeating segment', spike: 'whole trial'})[st.rows_mode] || 'every segment'}</option>` +
     st.letters.map((L) => `<option${L === st.rows_seg ? ' selected' : ''}>${esc(L)}</option>`).join('');
   const by = [['', 'nothing'], ['all', 'all rows'], ['group', 'each group'],
               ...st.columns.map((x) => [x.name, 'each ' + plain(x.shown)])];

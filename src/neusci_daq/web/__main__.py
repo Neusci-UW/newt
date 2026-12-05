@@ -25,7 +25,7 @@ from .pad import Pad
 from .record import Recording
 from .server import make_server
 from .stimulator import Stimulator
-from .trials import Trials, session_folders
+from .trials import Trials
 
 
 def load_config(path: str | None, backend: str | None):
@@ -88,7 +88,7 @@ def main() -> None:
                     help="override the input device in the config")
     ap.add_argument("--run", action="store_true", help="start recording right away")
     ap.add_argument("--data", default="data", help="the data folder, where sessions are (default: ./data)")
-    ap.add_argument("--session", help="a session folder to open on Analysis (default: the newest in --data)")
+    ap.add_argument("--session", help="a session folder to open on Analysis (default: none, so Analysis starts empty)")
     ap.add_argument("--key", help=argparse.SUPPRESS)      # a fixed key (for previews); default: a new one
     args = ap.parse_args()
 
@@ -98,7 +98,7 @@ def main() -> None:
     live, trials, figures, breadboard, app = parts.live, parts.trials, parts.figures, parts.breadboard, parts.app
     if args.run:
         live.run(True)
-    first = Path(args.session) if args.session else next(iter(session_folders(trials.data)), None)
+    first = Path(args.session) if args.session else None     # a new launch starts empty
     if first is not None:           # read while the window opens
         threading.Thread(target=trials.open, args=(first,), daemon=True, name="web-open").start()
     url = address(srv, key)

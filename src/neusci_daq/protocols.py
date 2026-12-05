@@ -621,6 +621,7 @@ class Result:
     use: bool = True                  # left out of averages and the curve when False
     raw: np.ndarray | None = None     # what's saved as a block (volts): the whole stimulus and Before/After
     raw_before_s: float = 0.0         # where the stimulus's time 0 is in `raw`
+    known: bool = False               # lined up on the backend's own start (Capture.known)
 
 
 @dataclass
@@ -632,6 +633,7 @@ class _Pending:
     delay_s: float
     dur_s: float
     t_next: float | None = None   # the same, for the trial sent after it
+    began: float | None = None    # where the backend says its waveform began (Capture.known)
 
 
 class Capture:
@@ -650,7 +652,19 @@ class Capture:
     # only kept acquiring for nothing between trials.
     SEARCH_AFTER_S = 0.25
 
-    def __init__(self, rate: float, monitor_row: int, to_units, keep_s: float, read_s: float = 0.05):
+    def __init__(self, rate: float, monitor_row: int, to_units, keep_s: float, read_s: float = 0.05,
+                 known=None):
+        """`known`: for a recording with no stimulus channel, a function giving the stream
+        times (s) at which the waveforms sent began, in the order sent, when the backend knows
+        them exactly (the simulated one does). Each stimulus is then lined up on its own,
+        instead of looked for on `monitor_row`: with no stimulus channel that row is a
+        response, and a pulse matches a slow response late (by ln 2 time constants, for an
+        RC circuit's)."""
+        self.known = known
+        # After counts from the stimulus's end (the Record page's Save boxes) instead of
+        # from its start (where it only matters once it's longer than the stimulus).
+        self.after_from_end = False
+        self._began_last = float("-inf")       # the last of those taken by a stimulus
         self.rate = float(rate)
         # 'When it was sent' is the newest recorded sample at the time, which can
         # be up to one read away from the real moment, either way.
@@ -726,7 +740,7 @@ class Capture:
             early = pd.t_fire + pd.dur_s + p.after_ms / 1000.0 + 2 * self.slack + 0.05
             if self.latest >= early and len(self.pending) == 1:
                 r = self._result(pd, p)
-                end = r.t0 + max(p.after_ms / 1000.0, pd.dur_s - pd.delay_s) if r.found else None
+                end = r.t0 + self._after_s(pd, p) if r.found else None
                 if end is not None and self.latest >= end + 1.0 / self.rate:
                     done.append(r)
                     continue
@@ -738,27 +752,52 @@ class Capture:
         if self.data is None or self.t.size == 0:
             return Result(pd.trial, False)
         s_lo, s_hi = self._span(pd)
-        lo = max(0, int((s_lo - self.t[0]) * self.rate) - pd.pad)
-        hi = min(self.t.size, int((s_hi + pd.dur_s - self.t[0]) * self.rate) + pd.pad + 1)
-        k, match = find_stimulus(self.data[self.monitor_row, lo:hi], pd.tpl)
-        if match < MATCH_THRESHOLD:
-            # not lined up: still keep the window from when it was sent, so nothing is lost
-            raw, before_s = self._saved(pd, p, pd.t_fire + pd.delay_s)
-            return Result(pd.trial, False, match, raw=raw, raw_before_s=before_s)
-        t0 = float(self.t[lo + k + pd.pad]) + pd.delay_s
+        began = self._began(pd)
+        if began is not None:
+            t0, match = began + pd.delay_s, 1.0
+        else:
+            lo = max(0, int((s_lo - self.t[0]) * self.rate) - pd.pad)
+            hi = min(self.t.size, int((s_hi + pd.dur_s - self.t[0]) * self.rate) + pd.pad + 1)
+            k, match = find_stimulus(self.data[self.monitor_row, lo:hi], pd.tpl)
+            if match < MATCH_THRESHOLD:
+                # not lined up: still keep the window from when it was sent, so nothing is lost
+                raw, before_s = self._saved(pd, p, pd.t_fire + pd.delay_s)
+                return Result(pd.trial, False, match, raw=raw, raw_before_s=before_s)
+            t0 = float(self.t[lo + k + pd.pad]) + pd.delay_s
         got = cut(self.t, self.data, t0, p.before_ms, p.after_ms, self.rate)
         if got is None:
             return Result(pd.trial, False, match, t0)
         t_ms, raw = got
         saved, before_s = self._saved(pd, p, t0)
-        return Result(pd.trial, True, match, t0, t_ms, self.to_units(raw), raw=saved, raw_before_s=before_s)
+        return Result(pd.trial, True, match, t0, t_ms, self.to_units(raw), raw=saved, raw_before_s=before_s,
+                      known=began is not None)
+
+    def _began(self, pd: _Pending) -> float | None:
+        """Where the backend says pd's waveform began in the stream (see `known`), or None:
+        the first it gives after the one the stimulus before took, between when this one was
+        sent and when the next was. (None too for one that's all 0 V: nothing went out.)"""
+        if self.known is None or not pd.tpl.any():
+            return None
+        if pd.began is None:
+            lo = self._span(pd)[0]
+            hi = pd.t_next if pd.t_next is not None else pd.t_fire + self.SEARCH_AFTER_S
+            got = [t for t in self.known() if t > self._began_last and lo <= t < min(hi, self.latest)]
+            if got:
+                pd.began = self._began_last = got[0]
+        return pd.began
+
+    def _after_s(self, pd: _Pending, p: Protocol) -> float:
+        """How long after the stimulus's time 0 is kept: to its last sample and, with
+        after_from_end, After more; else After from time 0, if that reaches further."""
+        tail = pd.dur_s - pd.delay_s
+        return tail + p.after_ms / 1000.0 if self.after_from_end else max(p.after_ms / 1000.0, tail)
 
     def _saved(self, pd: _Pending, p: Protocol, t0: float) -> tuple[np.ndarray | None, float]:
         """What's kept of one trial (raw volts, and where t0 is in it): the whole stimulus
         sent, from its first sample (leading baselines too) to its last, widened to
         Before and After if those reach further."""
         before_ms = max(p.before_ms, pd.delay_s * 1000.0)
-        after_ms = max(p.after_ms, (pd.dur_s - pd.delay_s) * 1000.0)
+        after_ms = self._after_s(pd, p) * 1000.0
         if self.data is None or not self.t.size:
             return None, 0.0
         # as much of that as was recorded (e.g. Stop came before its end)

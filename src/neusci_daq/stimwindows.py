@@ -40,9 +40,10 @@ class StimWindows:
         """A stimulus sent whose window isn't saved yet."""
         return self.capture is not None and bool(self.capture.pending)
 
-    def start(self, before_ms: float, after_ms: float) -> None:
+    def start(self, before_ms: float, after_ms: float, after_from_end: bool = False) -> None:
         """Acquiring has started: collect the stream for the windows. (Call stop() first if
-        it's running, and save what that gives back.)"""
+        it's running, and save what that gives back.) `after_from_end`: After counts from
+        the stimulus's end, not its start."""
         backend, cfg = self.source.backend, self.source.cfg
         self._p = T.Protocol(before_ms=before_ms, after_ms=max(after_ms, 0.1))
         rate = backend.actual_rate if backend.hardware_timed else cfg.sample_rate
@@ -50,7 +51,15 @@ class StimWindows:
         mon = next((i for i, ch in enumerate(chans) if cfg.stim_monitor and ch.physical == cfg.stim_monitor), 0)
         to_units = lambda raw: np.vstack([ch.to_units(raw[i]) for i, ch in enumerate(chans)])
         keep = max(10.0, 3 * (before_ms + after_ms) / 1000.0 + 2)
-        self.capture = T.Capture(rate, mon, to_units, keep, read_s=cfg.chunk_size / max(rate, 1e-9))
+        # no Stim channel: where the backend says each stimulus began, if it knows (simulated)
+        stim_ch = any(cfg.stim_monitor and ch.physical == cfg.stim_monitor for ch in chans)
+        known = None if stim_ch else lambda: list(getattr(self.source.backend, "stim_starts", ()))
+        self._read_s = cfg.chunk_size / max(rate, 1e-9)
+        # how a window's stimulus time is found, for its note: on the Stim channel, else matched
+        # to this channel's response
+        self._on_stim, self._lined_on = stim_ch, (chans[mon].name if chans else "")
+        self.capture = T.Capture(rate, mon, to_units, keep, read_s=self._read_s, known=known)
+        self.capture.after_from_end = after_from_end
         self.rate = self.capture.rate
         self._q = backend.subscribe()
         self._sent, self._n = {}, 0
@@ -104,6 +113,12 @@ class StimWindows:
         rate = self.rate
         at = r.raw_before_s                             # the stimulus's time 0 in the block
         sent = {"t": at - delay_ms / 1000.0, "rate": out_rate, "settings": s1.to_dict(), "output": outs[0]}
+        if r.known or (r.found and self._on_stim):      # how its time was found (Recorder.add_stimulus)
+            sent["timed"] = "exact"
+        elif r.found:
+            sent["timed"], sent["on"] = "matched", self._lined_on
+        else:
+            sent["timed"], sent["within"] = "sent", self._read_s
         if s2 is not None:
             sent["second"] = {"output": outs[1], "settings": s2.to_dict()}
         attrs = {"stimuli": json.dumps([sent])}

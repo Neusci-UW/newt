@@ -16,6 +16,9 @@ from . import breadboard as bb
 from . import bristle
 from . import simulation as sim
 from .config import Config
+from .trialfile import at_limit
+
+LIMIT_SHOWN_S = 5.0     # a channel that touched its input limit says so in the status line this long
 
 
 @dataclass
@@ -35,6 +38,8 @@ class Backend:
         self._subs: list[queue.Queue] = []
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._limits = None                       # limits(), as an array, while running
+        self._limit_seen = np.zeros(0)            # when each channel last touched its limit (time.monotonic)
 
     # -- public API -------------------------------------------------------
     def subscribe(self, q: queue.Queue | None = None) -> queue.Queue:
@@ -56,6 +61,9 @@ class Backend:
         # replace it in _setup with what the device actually does.
         self.actual_rate = self.cfg.sample_rate
         self._setup()
+        lim = self.limits()
+        self._limits = np.asarray(lim, float).reshape(-1, 2) if lim else None
+        self._limit_seen = np.zeros(len(self.cfg.channels))
         self._thread = threading.Thread(target=self._run, daemon=True, name="daq-acq")
         self._thread.start()
 
@@ -81,7 +89,26 @@ class Backend:
             except Exception:
                 pass
 
+    def limits(self) -> list[tuple[float, float]] | None:
+        """Each channel's input range, (lowest, highest) V: a sample there is clipped. None for
+        a device that has no such limit."""
+        return [tuple(c.range) for c in self.cfg.channels]
+
+    def at_limit(self) -> list[tuple[str, tuple[float, float]]]:
+        """The channels that touched their input limit in the last LIMIT_SHOWN_S, as
+        trialfile.limit_note takes them. For the GUI: nothing is worked out here."""
+        lim, seen = self._limits, self._limit_seen
+        if lim is None or len(seen) != len(self.cfg.channels) or not seen.any():
+            return []
+        since = time.monotonic() - LIMIT_SHOWN_S
+        return [(c.name, (float(lim[k, 0]), float(lim[k, 1])))
+                for k, c in enumerate(self.cfg.channels) if seen[k] > since]
+
     def _publish(self, chunk: Chunk):
+        if self._limits is not None:                # on this thread, not the GUI's: a max and a min of the read
+            hit = at_limit(chunk.data, self._limits)
+            if hit.any() and len(hit) == len(self._limit_seen):
+                self._limit_seen[hit] = time.monotonic()
         for q in self._subs:
             q.put(chunk)
 
@@ -98,7 +125,10 @@ class SimulatedBackend(Backend):
     neuron on the input it's given (bristle.py). Settings changed while
     running apply from the next chunk."""
 
-    _pending = None    # (monitor input, waveform at the input rate, sample fired at) from SimulatedOutput
+    def limits(self):
+        return None                               # nothing here clips: a simulated trace goes as far as it goes
+
+    _pending = None    # (monitor input, waveform at the input rate, sample fired at, offset_s) from SimulatedOutput
     # Kept from run to run (Stop then Start, or a real input device and back), so the cells
     # carry on where they were instead of settling from rest again.
     _rng = None
@@ -109,6 +139,7 @@ class SimulatedBackend(Backend):
     _bristle = None    # bristle.BristleState, made when an input first records the neuron
     _bristle_cfg = None
     watch_bristle = False    # the Bristle page's dynamic mode: step the bristle for its picture, recorded or not
+    stim_starts = ()         # (before acquiring starts; _setup makes the list) having it says: this backend knows
 
     def _setup(self):
         if self._rng is None:
@@ -117,20 +148,25 @@ class SimulatedBackend(Backend):
             self._net.stim = []       # a stimulus from the last run doesn't carry on
         self._pending = None
         self._stim = None             # (monitor input, waveform, position) being played
+        # where each waveform sent began in the stream (s), in the order sent: exact, so a
+        # stimulus can be lined up with no Stim channel recording it (protocols.Capture)
+        self.stim_starts: list[float] = []
         self._tail: dict[str, np.ndarray] = {}    # per input: spike samples past the last chunk
         self._spike_log: list[tuple[float, int]] = []   # (time s, cell) of recent spikes
         self._time = 0.0
 
-    def inject(self, monitor: str, wave: np.ndarray, rate: float) -> None:
+    def inject(self, monitor: str, wave: np.ndarray, rate: float, offset_s: float | None = None) -> None:
         """Play a stimulus: `wave` appears on the `monitor` input, and is injected as a
-        current into the cells that the stimulus drives."""
+        current into the cells that the stimulus drives. `offset_s`: given for the first
+        stretch played of a waveform sent, how far into that waveform it starts (s): where the
+        waveform began in the stream is then kept in stim_starts."""
         fs = self.cfg.sample_rate
         t_in = np.arange(len(wave)) / rate
         t_ai = np.arange(0, len(wave) / rate, 1.0 / fs)
         w = np.interp(t_ai, t_in, wave) if len(wave) > 1 else np.asarray(wave, float)
         t0 = getattr(self, "_t0", None)        # the sample this call lands on, not the next chunk's start
         at = int(round((time.perf_counter() - t0) * fs)) if t0 is not None else None
-        self._pending = (monitor, w, at)
+        self._pending = (monitor, w, at, offset_s)
 
     def rates(self, window_s: float = 10.0) -> list[float]:
         """Each cell's firing rate over the last `window_s` seconds (spikes/s)."""
@@ -219,12 +255,16 @@ class SimulatedBackend(Backend):
             state = self._network()
             t = (idx + np.arange(cs)) / fs
             if self._pending is not None:
-                monitor, w, at = self._pending
+                monitor, w, at, offset = self._pending
                 self._pending = None
                 # chunks are made one chunk ahead of real time: a fixed one-chunk delay puts
                 # the stimulus mid-chunk, at the sample it was fired, instead of snapping to a chunk
-                if at is not None and at + cs > idx:
-                    w = np.concatenate([np.zeros(min(at + cs - idx, cs)), w])
+                lead = min(at + cs - idx, cs) if at is not None and at + cs > idx else 0
+                if offset is not None:
+                    self.stim_starts.append((idx + lead) / fs - offset)
+                    del self.stim_starts[:-64]
+                if lead:
+                    w = np.concatenate([np.zeros(lead), w])
                 self._stim = (monitor, w, 0)
                 state.stim = []                    # a new stimulus (or Stop) replaces the one playing
                 state.stimulate(w, fs)

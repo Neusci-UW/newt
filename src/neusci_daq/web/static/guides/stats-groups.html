@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Comparing groups</title>
+<link rel="stylesheet" href="../newt.css">
+<link rel="stylesheet" href="guide.css">
+</head>
+<body>
+<div class="gwrap">
+<aside class="gside"></aside>
+<main class="gmain">
+<h1>Comparing groups</h1>
+<p class="lede">You recorded with and without a drug, and the averages differ. Is that the drug, or luck? This page is
+  about experiments where what you changed is a <b>category</b>: control or drug, before or after, one genotype or
+  another. No statistics class needed.</p>
+
+<h2 id="vary">Every measurement varies</h2>
+<p>Record the same response from eight cells and you get eight different numbers. Cells differ, electrodes differ,
+  and the same cell differs from minute to minute. So two sets of cells treated <i>exactly alike</i> will still have
+  different averages. A difference between two averages is, by itself, evidence of nothing.</p>
+<p>Whether a difference means something depends on three things:</p>
+<ul>
+  <li><b>How big it is.</b> The difference between the two means.</li>
+  <li><b>How much the values vary.</b> Their <b>standard deviation</b> (SD): roughly, how far a typical value sits
+    from the mean.</li>
+  <li><b>How many values you have.</b> The <b>n</b>. An average of 20 cells wobbles less than an average of 3.</li>
+</ul>
+<p>The last two combine into the <b>standard error of the mean</b>, SEM = SD ÷ √n. The SD describes the cells; the
+  SEM describes how well you know their mean. Quadruple n and the SEM halves. In Newt, the DataPad's
+  <span class="ui">Mean ± SEM by</span> rows and the Bars chart show both the mean and its SEM.</p>
+
+<h2 id="question">The question a test asks</h2>
+<p>A statistical test starts by supposing the boring thing is true: <b>the drug does nothing</b>. This is called the
+  <b>null hypothesis</b>. If it's true, the labels "control" and "drug" mean nothing, and you could shuffle them
+  among the cells without changing anything that matters.</p>
+<p>So do it. Shuffle the labels, work out the difference between the two "groups", and repeat thousands of times.
+  That shows every difference chance alone can make from your numbers. Then ask how often chance did as well as
+  your real experiment. That fraction is the <b>p value</b>.</p>
+<figure class="fig" id="f-shuf">
+  <div class="ctl">
+    <label>What the drug truly does <input type="range" id="sh-d" min="0" max="6" step="0.5" value="3"></label><output id="sh-d-o"></output>
+    <label>How much cells vary (SD) <input type="range" id="sh-s" min="1" max="6" step="0.5" value="3"></label><output id="sh-s-o"></output>
+  </div>
+  <div class="ctl">
+    <label>Cells in each group (n) <input type="range" id="sh-n" min="3" max="30" step="1" value="8"></label><output id="sh-n-o"></output>
+    <button id="sh-new">New experiment</button>
+  </div>
+  <svg viewBox="0 0 640 250" aria-label="Two groups of values, and the differences made by shuffling their labels"></svg>
+  <div class="read"><span>Difference of the means <b id="sh-diff"></b></span><span>Shuffle test <b id="sh-p"></b></span>
+    <span>t-test <b id="sh-t"></b></span></div>
+  <figcaption>Left: each dot is a cell; the bar is the group's mean ± SEM. Right: the differences that 2,000 shuffles of
+    the labels made. The line is your experiment's difference; the orange bars are shuffles that did at least as well.</figcaption>
+</figure>
+<p>Things to try:</p>
+<ul>
+  <li>Set "what the drug truly does" to 0 and press <span class="ui">New experiment</span> twenty times. The drug
+    does nothing, yet the means always differ a little, and about one time in twenty p comes out below 0.05.</li>
+  <li>Give the drug a real effect of 3 mV with n = 4, and press New experiment several times. A real effect, often
+    missed. Now raise n to 20.</li>
+  <li>Keep the effect and raise the SD. The same difference becomes less and less convincing.</li>
+</ul>
+
+<h3>What a p value is, and isn't</h3>
+<div class="note"><p><b>p</b> is how often chance alone would give a difference at least as big as yours,
+  <i>if there were truly no difference</i>.</p></div>
+<ul>
+  <li>A small p (by convention, below 0.05) says your result would be surprising if nothing were going on, so you
+    conclude something probably is. The result is called <b>statistically significant</b>.</li>
+  <li>p is <b>not</b> the chance that the drug does nothing, and 1 − p is not the chance that it works.</li>
+  <li>p says nothing about how <b>big</b> or important the effect is. A tiny, useless difference gets a tiny p if n is
+    large enough.</li>
+  <li>A large p does <b>not</b> show there's no effect. It says you can't tell, often because n is small.</li>
+  <li>0.05 is a habit, not a law of nature. It means accepting being fooled by chance about 1 time in 20.</li>
+</ul>
+
+<h2 id="ttest">The t-test: the same question, by formula</h2>
+<p>Before computers could shuffle, statisticians worked out a shortcut. If the values in each group follow a
+  bell-shaped (<b>normal</b>) curve, you don't need to shuffle: a formula says how much chance makes two means
+  differ. That is the <b>t-test</b>. It boils the three things above down to one number,</p>
+<p style="font-family:var(--font-mono);margin-left:16px">t = the difference between the means ÷ the standard error of that difference</p>
+<p>and turns t into a p value. A t near 0 means the difference is small beside the wobble; a t of 3 or more is rarely
+  chance. In the figure above, the t-test's p and the shuffle test's p nearly always agree, because those values do
+  come from a bell curve.</p>
+<details class="more"><summary>The formula, and "degrees of freedom"</summary>
+  <p style="font-family:var(--font-mono)">t = (mean<sub>2</sub> − mean<sub>1</sub>) ÷ √( SD<sub>1</sub>² ÷ n<sub>1</sub> + SD<sub>2</sub>² ÷ n<sub>2</sub> )</p>
+  <p>This is Welch's version, which doesn't assume the two groups have the same spread; it's the safer default. A
+    paper writes the result as t(14) = 2.6, p = 0.02. The number in brackets is the <b>degrees of freedom</b>: roughly,
+    how many values were free to vary once the means were fixed. It grows with n, and the same t is more convincing
+    with more of them.</p>
+  <p>These tests are <b>two-sided</b>: they count a difference in either direction as "at least as big". Use
+    two-sided tests unless you committed to one direction before seeing any data.</p>
+</details>
+<p>Because it assumes a shape for the data, the t-test is called a <b>parametric</b> test. When the data don't look
+  like a bell curve, its partner that works on ranks, the <b>Mann–Whitney test</b>, is used instead.
+  <a href="stats-tests.html">Parametric or non-parametric?</a> compares the two kinds.</p>
+
+<h2 id="paired">Paired or unpaired?</h2>
+<p>There are two ways to run a control-and-drug experiment, and they need different tests.</p>
+<div class="two">
+  <div class="card"><h3>Unpaired</h3><p>Different cells in each group: eight in control saline, eight others in the
+    drug. Each value is compared with the other group as a whole.</p></div>
+  <div class="card"><h3>Paired</h3><p>The same cells measured twice: each cell before the drug and after. Each cell is
+    compared with itself.</p></div>
+</div>
+<p>Pairing is powerful because cells differ from each other far more than a drug usually changes any one of them. A
+  paired test looks only at each cell's <b>change</b>, so the differences between cells drop out.</p>
+<figure class="fig" id="f-pair">
+  <div class="ctl">
+    <label>How much the cells differ from each other <input type="range" id="pr-s" min="0.5" max="8" step="0.5" value="5"></label>
+    <button id="pr-new">New cells</button>
+  </div>
+  <svg viewBox="0 0 640 230" aria-label="Six cells before and after a drug, and each cell's change"></svg>
+  <div class="read"><span>Treated as unpaired: t-test <b id="pr-u"></b></span><span>Paired t-test <b id="pr-p"></b></span></div>
+  <figcaption>Six cells, each raised about 2 mV by the drug. Left: each line is one cell. Right: the same data as each
+    cell's change.</figcaption>
+</figure>
+<p>Slide the cells apart. The drug's effect hasn't changed, and the paired test still finds it, but the unpaired test
+  loses it in the spread between cells. If your design is paired, use a paired test: the <b>paired t-test</b>, or its
+  rank-based partner, the <b>Wilcoxon signed-rank test</b>.</p>
+<div class="warn"><p>Pairing has to be real: the same cell, the same nerve, the same animal. Lining up two unrelated
+  groups in a spreadsheet and calling them pairs is wrong.</p></div>
+
+<h2 id="many">More than two groups</h2>
+<p>With control, low dose and high dose, it's tempting to run a t-test on every pair. Don't. Each test has a 1 in 20
+  chance of a false alarm, and the chances add up: with 3 comparisons, there's a 14% chance that at least one is
+  "significant" by luck; with 6 comparisons (four groups), 26%.</p>
+<ul>
+  <li>First ask one question of all the groups at once, "is there any difference among them?", with an
+    <b>analysis of variance (ANOVA)</b>. Its rank-based partner is the <b>Kruskal–Wallis test</b>.</li>
+  <li>Only if that says yes, compare pairs with a test built for it (Tukey's, or Dunn's after Kruskal–Wallis), which
+    keeps the overall chance of a false alarm at 5%.</li>
+  <li>The simplest correction of all, <b>Bonferroni</b>: with k comparisons, call a result significant only if
+    p &lt; 0.05 ÷ k.</li>
+</ul>
+
+<h2 id="counts">When the result is itself a category: counts</h2>
+<p>Sometimes what you record isn't a measurement but a yes or no: did the cell fire? Did the muscle twitch? Did the
+  animal turn left? Then you have <b>counts</b>, and no means to compare. The question becomes whether the
+  <i>proportions</i> differ between the groups.</p>
+<p>The <b>chi-square test</b> (χ²) works out the counts you'd <b>expect</b> if the drug made no difference (the same
+  proportion firing in both rows) and measures how far your counts are from those. Change the counts:</p>
+<figure class="fig" id="f-count">
+  <table class="count">
+    <tr><th></th><th>Fired</th><th>Didn't fire</th><th>Fraction that fired</th></tr>
+    <tr><th>Control</th><td><input type="number" min="0" max="500" id="c-a" value="12"><small id="c-ea"></small></td>
+      <td><input type="number" min="0" max="500" id="c-b" value="3"><small id="c-eb"></small></td><td id="c-f1"></td></tr>
+    <tr><th>Drug</th><td><input type="number" min="0" max="500" id="c-c" value="5"><small id="c-ec"></small></td>
+      <td><input type="number" min="0" max="500" id="c-d" value="10"><small id="c-ed"></small></td><td id="c-f2"></td></tr>
+  </table>
+  <div class="read"><span>Chi-square test <b id="c-chi"></b></span><span>Fisher's exact test <b id="c-fis"></b></span></div>
+  <figcaption id="c-say"></figcaption>
+</figure>
+<ul>
+  <li>Chi-square's p is an approximation that needs enough counts: when any <i>expected</i> count is below 5, use
+    <b>Fisher's exact test</b>, which works out the answer exactly for small tables.</li>
+  <li>Each count must be a separate cell, nerve or animal, counted once. Never run these tests on percentages:
+    3 of 4 and 75 of 100 are both 75%, and nowhere near equally convincing.</li>
+  <li>These tests assume no bell curve, so they are non-parametric already.</li>
+</ul>
+
+<h2 id="n">What counts as n</h2>
+<p>This is the mistake that sinks the most student (and published) analyses. <b>n is the number of independent
+  things you sampled</b>: animals, preparations, cells. It is not the number of trials, spikes or samples.</p>
+<p>Record 200 action potentials from one neuron in control and 200 from another neuron in the drug, and a t-test on
+  400 spikes will give a spectacular p value. But you compared one cell with one other cell: n = 1 per group. Any two
+  cells differ. The 200 spikes tell you each cell's value very precisely, and nothing about cells in general.</p>
+<ul>
+  <li>Average within each cell (or nerve, or animal) first, so each contributes one number.</li>
+  <li>Then test those numbers, with n the number of cells.</li>
+  <li>If a whole class records the same experiment, each group's preparation is one n. Pooling the class's data is
+    how a lab section gets a real n.</li>
+</ul>
+
+<h2 id="report">Reporting a comparison</h2>
+<p>Give the reader what they need to judge it themselves: the size of the effect, the spread, n, and the test.</p>
+<div class="note"><p>"Lidocaine reduced the compound action potential from 2.1 ± 0.2 mV to 0.6 ± 0.1 mV (mean ± SEM,
+  n = 6 nerves; paired t-test, t(5) = 8.4, p = 0.0004)."</p></div>
+<ul>
+  <li>Plot every point, not only the bars: Newt's Bars chart draws each row as a dot over its group's mean.</li>
+  <li>Say what the error bars are (SD or SEM) and what n counts.</li>
+  <li>Name the test, and whether it was paired.</li>
+  <li>Give the actual p (p = 0.03), not only "significant".</li>
+  <li>Decide the test before you look at the result. Trying several and keeping the best p is how chance gets
+    reported as discovery.</li>
+</ul>
+
+<h2 id="newt">Running these tests in Newt</h2>
+<p>Build the table in the <a href="recipes.html">DataPad</a> with one row per cell or trial, then press
+  <span class="ui">Compare…</span>, just above the table. Nothing is chosen for you: you say what is being
+  compared, and with which test.</p>
+<table class="ref">
+  <tr><th>Compare</th><th>You choose</th><th>Tests</th></tr>
+  <tr><td>Two groups of rows</td><td>A column, what splits the rows, and the two groups</td>
+    <td>Welch's or Student's t-test, Mann–Whitney U</td></tr>
+  <tr><td>Three or more groups of rows</td><td>A column, what splits the rows, and the groups to tick</td>
+    <td>One-way ANOVA, Kruskal–Wallis</td></tr>
+  <tr><td>Two columns, row by row (paired)</td><td>The two columns: each row is one pair</td>
+    <td>Paired t-test, Wilcoxon signed-rank</td></tr>
+  <tr><td>Two columns, as a trend</td><td>The two columns</td>
+    <td>Pearson's r, Spearman's ρ (<a href="stats-relationships.html">Trends and relationships</a>)</td></tr>
+  <tr><td>Counts of rows in categories</td><td>Two ways of splitting the rows</td>
+    <td>Chi-square, Fisher's exact (2 × 2 only)</td></tr>
+</table>
+<p>The result gives each group's n with its mean ± SEM (or its median, for a rank test), the test's statistic and p;
+  <span class="ui">Copy result</span> puts it on the clipboard. It says what was found, not what to make of it.</p>
+<ul>
+  <li><b>A row is whatever your recipe makes a row.</b> Thirty trials from one cell are thirty rows, and Newt counts
+    thirty. Whether that is n = 30 or n = 1 is <a href="#n">your call</a>, not the test's.</li>
+  <li><b>ANOVA and Kruskal–Wallis say that some group differs, not which.</b> Newt has no Tukey's or Dunn's test. To
+    follow up, compare the pairs as <span class="ui">Two groups of rows</span> and apply
+    <a href="#many">Bonferroni</a> yourself.</li>
+  <li><b>A rank test on very few values has a smallest possible p.</b> When that matters, Newt writes it under the
+    result (<a href="stats-tests.html">Parametric or non-parametric?</a> has the table).</li>
+  <li><b>Chi-square needs every expected count to be 5 or more.</b> Newt shows the expected counts in brackets and
+    says when one falls short.</li>
+</ul>
+<p>For anything else: <span class="ui">Recipe ▾ › Copy table</span> (to paste into a spreadsheet) or
+  <span class="ui">Export CSV…</span> (for R, Python, JASP or Prism).</p>
+
+<h2 id="which">Which test?</h2>
+<table class="ref">
+  <tr><th>Your design</th><th>Parametric</th><th>Non-parametric</th></tr>
+  <tr><td>Two groups, different cells</td><td>Unpaired t-test</td><td>Mann–Whitney</td></tr>
+  <tr><td>Two conditions, same cells</td><td>Paired t-test</td><td>Wilcoxon signed-rank</td></tr>
+  <tr><td>Three or more groups</td><td>ANOVA, then Tukey's</td><td>Kruskal–Wallis, then Dunn's</td></tr>
+  <tr><td>Counts in categories</td><td>–</td><td>Chi-square, or Fisher's exact</td></tr>
+  <tr><td>One number against another</td><td colspan="2"><a href="stats-relationships.html">Trends and relationships</a></td></tr>
+</table>
+<p><a href="stats-tests.html">Parametric or non-parametric?</a> explains how to choose between the two columns.</p>
+</main>
+</div>
+<script src="guide.js"></script>
+<script src="stats.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const pText = (node, p) => { node.textContent = Stats.pLabel(p); node.className = p < 0.05 ? '' : 'no'; };
+
+(function shuffle() {
+  const svg = document.querySelector('#f-shuf svg'), dS = $('sh-d'), sS = $('sh-s'), nS = $('sh-n');
+  let seed = 112, zA, zB, jit;
+  function deal() {
+    const r = Stats.rng(seed);
+    zA = Stats.normals(30, r); zB = Stats.normals(30, r);
+    jit = Array.from({length: 60}, () => r() - 0.5);
+  }
+  function draw() {
+    const d = +dS.value, s = +sS.value, n = +nS.value;
+    $('sh-d-o').textContent = d ? '+' + d.toFixed(1) + ' mV' : 'nothing';
+    $('sh-s-o').textContent = s.toFixed(1) + ' mV';
+    $('sh-n-o').textContent = n;
+    const A = zA.slice(0, n).map(z => 10 + s * z), B = zB.slice(0, n).map(z => 10 + d + s * z);
+    Fig.clear(svg);
+    // left: the cells
+    const L = {x: 44, y: 14, w: 230, h: 196}, YR = [-8, 34], m = Fig.map(L, [0, 1], YR);
+    const clip = v => Math.max(YR[0], Math.min(YR[1], v));
+    for (const y of [0, 10, 20, 30]) {
+      Fig.el(svg, 'line', {class: 'ax', x1: L.x, x2: L.x + L.w, y1: m.y(y), y2: m.y(y)});
+      Fig.el(svg, 'text', {x: L.x - 6, y: m.y(y) + 4, 'text-anchor': 'end'}, y);
+    }
+    Fig.el(svg, 'text', {x: L.x - 6, y: 12, 'text-anchor': 'end'}, 'mV');
+    [[A, 0.28, '', 'Control'], [B, 0.72, ' b', 'Drug']].forEach(([g, cx, cls, name], gi) => {
+      g.forEach((v, i) => Fig.el(svg, 'circle', {class: 'pt' + cls, cx: m.x(cx + jit[gi * 30 + i] * 0.2), cy: m.y(clip(v)), r: 3.2, opacity: 0.75}));
+      const mu = Stats.mean(g), se = Stats.sem(g);
+      Fig.el(svg, 'line', {class: 'mean', x1: m.x(cx - 0.17), x2: m.x(cx + 0.17), y1: m.y(mu), y2: m.y(mu)});
+      Fig.el(svg, 'line', {class: 'mean', x1: m.x(cx), x2: m.x(cx), y1: m.y(mu - se), y2: m.y(mu + se)});
+      Fig.el(svg, 'text', {class: 'lab', x: m.x(cx), y: L.y + L.h + 20, 'text-anchor': 'middle'}, name);
+    });
+    // right: what shuffling the labels gives
+    const obs = Stats.mean(B) - Stats.mean(A), sh = Stats.shuffleTest(A, B, 2000, Stats.rng(seed * 31 + n));
+    const R = Math.max(Math.abs(obs) * 1.25, ...sh.diffs.map(Math.abs)) * 1.04, NB = 41, w = 2 * R / NB;
+    const count = new Array(NB).fill(0);
+    for (const v of sh.diffs) count[Math.min(NB - 1, Math.max(0, Math.floor((v + R) / w)))]++;
+    const H = {x: 330, y: 30, w: 294, h: 180}, top = Math.max(...count), hm = Fig.map(H, [-R, R], [0, top * 1.05]);
+    Fig.el(svg, 'text', {class: 'lab', x: H.x, y: 16}, 'The differences chance makes: 2,000 shuffles');
+    count.forEach((c, k) => {
+      const mid = -R + (k + 0.5) * w;
+      if (c) Fig.el(svg, 'rect', {class: 'bar' + (Math.abs(mid) >= Math.abs(obs) - w / 2 ? ' hit' : ''),
+        x: hm.x(-R + k * w) + 0.5, y: hm.y(c), width: H.w / NB - 1, height: H.y + H.h - hm.y(c)});
+    });
+    Fig.el(svg, 'line', {class: 'ax', x1: H.x, x2: H.x + H.w, y1: H.y + H.h, y2: H.y + H.h});
+    Fig.el(svg, 'line', {class: 'mark', x1: hm.x(obs), x2: hm.x(obs), y1: H.y + 4, y2: H.y + H.h});
+    for (const v of [-R, 0, R])
+      Fig.el(svg, 'text', {x: hm.x(v), y: H.y + H.h + 14, 'text-anchor': v < 0 ? 'start' : v > 0 ? 'end' : 'middle'},
+        (v > 0 ? '+' : '') + v.toFixed(1) + (v > 0 ? ' mV' : ''));
+    $('sh-diff').textContent = (obs >= 0 ? '+' : '') + obs.toFixed(2) + ' mV';
+    pText($('sh-p'), sh.p);
+    pText($('sh-t'), Stats.tTest(A, B).p);
+  }
+  for (const s of [dS, sS, nS]) s.addEventListener('input', draw);
+  $('sh-new').onclick = () => { seed++; deal(); draw(); };
+  deal(); draw();
+})();
+
+(function paired() {
+  const svg = document.querySelector('#f-pair svg'), sS = $('pr-s'), N = 6;
+  let seed = 12, zb, e1, e2;
+  function deal() {
+    const r = Stats.rng(seed);
+    zb = Stats.normals(N, r); e1 = Stats.normals(N, r); e2 = Stats.normals(N, r);
+  }
+  function draw() {
+    const s = +sS.value;
+    const before = zb.map((z, i) => 20 + s * z + 0.6 * e1[i]), after = zb.map((z, i) => 22 + s * z + 0.6 * e2[i]);
+    Fig.clear(svg);
+    const L = {x: 44, y: 14, w: 290, h: 178}, YR = [0, 42], m = Fig.map(L, [0, 1], YR);
+    const clip = v => Math.max(YR[0], Math.min(YR[1], v));
+    for (const y of [0, 10, 20, 30, 40]) {
+      Fig.el(svg, 'line', {class: 'ax', x1: L.x, x2: L.x + L.w, y1: m.y(y), y2: m.y(y)});
+      Fig.el(svg, 'text', {x: L.x - 6, y: m.y(y) + 4, 'text-anchor': 'end'}, y);
+    }
+    Fig.el(svg, 'text', {x: L.x - 6, y: 12, 'text-anchor': 'end'}, 'mV');
+    for (let i = 0; i < N; i++) {
+      Fig.el(svg, 'line', {class: 'pair', x1: m.x(0.25), x2: m.x(0.75), y1: m.y(clip(before[i])), y2: m.y(clip(after[i]))});
+      Fig.el(svg, 'circle', {class: 'pt', cx: m.x(0.25), cy: m.y(clip(before[i])), r: 3.4});
+      Fig.el(svg, 'circle', {class: 'pt b', cx: m.x(0.75), cy: m.y(clip(after[i])), r: 3.4});
+    }
+    Fig.el(svg, 'text', {class: 'lab', x: m.x(0.25), y: L.y + L.h + 20, 'text-anchor': 'middle'}, 'Before');
+    Fig.el(svg, 'text', {class: 'lab', x: m.x(0.75), y: L.y + L.h + 20, 'text-anchor': 'middle'}, 'After');
+    // right: each cell's change
+    const D = {x: 440, y: 14, w: 180, h: 178}, dm = Fig.map(D, [0, 1], [-3, 7]), diff = after.map((v, i) => v - before[i]);
+    for (const y of [-2, 0, 2, 4, 6]) {
+      Fig.el(svg, 'line', {class: 'ax', x1: D.x, x2: D.x + D.w, y1: dm.y(y), y2: dm.y(y)});
+      Fig.el(svg, 'text', {x: D.x - 6, y: dm.y(y) + 4, 'text-anchor': 'end'}, (y > 0 ? '+' : '') + y);
+    }
+    diff.forEach((v, i) => Fig.el(svg, 'circle', {class: 'pt b', cx: dm.x(0.2 + 0.6 * i / (N - 1)), cy: dm.y(Math.max(-3, Math.min(7, v))), r: 3.4}));
+    const mu = Stats.mean(diff);
+    Fig.el(svg, 'line', {class: 'mean', x1: dm.x(0.1), x2: dm.x(0.9), y1: dm.y(mu), y2: dm.y(mu)});
+    Fig.el(svg, 'text', {class: 'lab', x: D.x + D.w / 2, y: D.y + D.h + 20, 'text-anchor': 'middle'}, "Each cell's change (mV)");
+    pText($('pr-u'), Stats.tTest(before, after).p);
+    pText($('pr-p'), Stats.pairedT(before, after).p);
+  }
+  sS.addEventListener('input', draw);
+  $('pr-new').onclick = () => { seed++; deal(); draw(); };
+  deal(); draw();
+})();
+
+(function countTable() {
+  const ids = ['c-a', 'c-b', 'c-c', 'c-d'];
+  function draw() {
+    const [a, b, c, d] = ids.map(id => Math.max(0, Math.round(+$(id).value || 0)));
+    const frac = (x, y) => x + y ? `${x} of ${x + y} (${Math.round(100 * x / (x + y))}%)` : '–';
+    $('c-f1').textContent = frac(a, b);
+    $('c-f2').textContent = frac(c, d);
+    const ok = a + b > 0 && c + d > 0 && a + c > 0 && b + d > 0;
+    if (!ok) {
+      for (const id of ['c-ea', 'c-eb', 'c-ec', 'c-ed']) $(id).textContent = '';
+      $('c-chi').textContent = $('c-fis').textContent = '–';
+      $('c-say').textContent = 'Each row and each column needs at least one count.';
+      return;
+    }
+    const t = Stats.counts(a, b, c, d);
+    [['c-ea', 0, 0], ['c-eb', 0, 1], ['c-ec', 1, 0], ['c-ed', 1, 1]].forEach(([id, i, j]) =>
+      { $(id).textContent = 'expected ' + t.exp[i][j].toFixed(1); });
+    $('c-chi').textContent = `χ² = ${t.chi.toFixed(2)}, ${Stats.pLabel(t.pChi)}`;
+    $('c-chi').className = t.small ? 'no' : '';
+    $('c-fis').textContent = Stats.pLabel(t.pFisher);
+    $('c-fis').className = t.small ? '' : 'no';
+    $('c-say').textContent = t.small
+      ? 'An expected count is below 5, so chi-square can\'t be trusted here: use Fisher\'s exact test.'
+      : 'Every expected count is at least 5, so chi-square is fine. "Expected" is what no difference between the rows would give.';
+  }
+  for (const id of ids) $(id).addEventListener('input', draw);
+  draw();
+})();
+</script>
+</body>
+</html>

@@ -89,8 +89,14 @@ def split(path: str | Path, stim_channel: str | None, before_ms: float,
     if len(rec["stimuli"]) < 2:
         return []
     t = np.asarray(rec["t"], float)
+    def note(w: Window) -> dict:                   # found on the stimulus channel: its time is exact
+        d = {**rec["stimuli"][w.stimulus], "t": w.start - float(t[w.lo])}
+        if w.found:
+            d["timed"] = "exact"
+            d.pop("within", None)
+        return d
     return _write(path, rec, [(w.lo, w.hi, {
-        "stimuli": json.dumps([{**rec["stimuli"][w.stimulus], "t": w.start - float(t[w.lo])}]),
+        "stimuli": json.dumps([note(w)]),
         "split_from": json.dumps({"trial": path.stem, "stimulus": w.stimulus + 1, "lined_up": w.found})})
         for w in windows(rec, stim_channel, before_ms)], next_path)
 

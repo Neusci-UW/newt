@@ -55,31 +55,10 @@ class Recording:
         self.on_saved = None               # on_saved(folder): trials were added to a session
         self._lock = threading.RLock()
         live.recording = self
-        self._reopen()
 
     def unsaved(self) -> Path:
         return self.data / "unsaved"
 
-    def _reopen(self) -> None:
-        """Carry on with the session last recorded into, if it's still there and fits these channels."""
-        last = str(read_settings().get("last_live_session", "") or "")
-        if not last:
-            return
-        p = Path(last)
-        try:
-            if p.resolve().parent != self.unsaved().resolve() or not session.is_session(p):
-                return
-            if session.append_check(p, self.cfg)[0]:
-                self.message = f"Started a new session: the last one ({p.name}) was recorded with other channels."
-                return
-        except Exception:
-            return
-        self.folder, self.blocks = p, session.list_blocks(p)
-        n = len(self.blocks)
-        self.message = (f"Adding to your last session ({n} trial{'' if n == 1 else 's'}). "
-                        "New session starts another.")
-
-    # -- commands from the page -------------------------------------------------------
     def command(self, c: dict) -> dict:
         cmd = c.get("cmd")
         if cmd == "record":

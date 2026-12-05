@@ -87,7 +87,7 @@ def test_record_save_open_append_export_recent(tmp_path, app, settings):
     assert [p.name for p in session.list_blocks(sess)] == ["block_001.h5", "block_002.h5"]
     assert len(neuscitk.LabChartDataset(str(sess / "my_prep.mat")).data["Channel 1"]) == 2
     assert w.recent_sessions()[0] == str(sess)
-    assert "my_prep — Live" in w.windowTitle()
+    assert w.windowTitle().startswith("my_prep — NEWT")
 
     # Keep recording into the saved session; saving it in place updates the .mat
     record_blocks(app, w, 1)
@@ -214,15 +214,17 @@ def test_unsaved_session_prompts_before_leaving(tmp_path, app, settings):
     assert w.close()
 
 
-def test_save_without_recording_does_nothing(tmp_path, app, settings, monkeypatch):
+def test_save_without_recording_asks_where_for_a_design(tmp_path, app, settings, monkeypatch):
     from pyqtgraph.Qt import QtWidgets
     from neusci_daq.gui import MainWindow
 
-    said = []
+    said, asked = [], []
     monkeypatch.setattr(QtWidgets.QMessageBox, "information", lambda parent, title, text: said.append(text))
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName",
+                        lambda *a, **k: (asked.append(a[1]), ("", ""))[1])     # cancelled
     w = MainWindow(make_cfg(tmp_path), settings=settings)
-    assert w.save() is False
-    assert said == ["Record a trial first."]
+    assert w.save() is False                      # no trials: Save offers to keep the setup as a design
+    assert asked == ["Save as a NEWT file"] and said == []
     with pytest.raises(session.SessionError, match="Nothing"):
         w.save_as(tmp_path / "x")
     w.close()
@@ -272,7 +274,7 @@ def test_blocks_panel_browses_and_returns_to_the_same_session(app, settings, tmp
     win = MainWindow(make_cfg(tmp_path), settings=settings, config_path=tmp_path / "config.toml")
     win._ask_unsaved = lambda: "discard"
     assert _panel(win) == [("live", [])] and win.blocks_panel.tree.isEnabled()
-    assert not win.blocks_panel.stim_ch.isEnabled()                               # no session yet
+    assert win.blocks_panel.stim_ch.isEnabled()                                   # live: the ticked stimulus channel
     win.btn_run.setChecked(True)
     pump(app, 0.2)
     for _ in range(2):
@@ -280,16 +282,16 @@ def test_blocks_panel_browses_and_returns_to_the_same_session(app, settings, tmp
         pump(app, 0.3)
         assert not win.blocks_panel.tree.isEnabled()                        # not while recording
         win.btn_rec.setChecked(False)
-    assert _panel(win) == [("live", []), (("page", "All trials"), [("block", 0), ("block", 1)])]
+    assert _panel(win) == [("live", []), (("page", "All trials"), [("avg", "All trials"), ("block", 0), ("block", 1)])]
     assert win.blocks_panel.stim_ch.isEnabled()
     sess = win.session_dir
     win._activate(("block", 1))                # the second block
     assert win.mode == REVIEW and win.review_dir == sess and win.block_combo.currentIndex() == 1
-    assert _panel(win)[0][0] == "back"
+    assert _panel(win)[0][0] == "live"                                # Live stays at the top
     assert str(sess) not in win.recent_sessions()                    # an untitled session isn't "recent"
     win._activate(("block", 0))
     assert win.block_combo.currentIndex() == 0
-    win._activate("back")                      # Back to Live
+    win._activate("live")                      # the Live entry
     assert win.mode == LIVE and win.session_dir == sess and len(win.blocks) == 2
     win.btn_run.setChecked(True)
     pump(app, 0.2)
@@ -297,9 +299,9 @@ def test_blocks_panel_browses_and_returns_to_the_same_session(app, settings, tmp
     pump(app, 0.3)
     win.btn_rec.setChecked(False)
     win.btn_run.setChecked(False)
-    assert win.session_dir == sess and len(win.blocks) == 3 and len(_panel(win)[1][1]) == 3
+    assert win.session_dir == sess and len(win.blocks) == 3 and len(_panel(win)[1][1]) == 4   # + its average
     win.open_session(sess)                                           # a plain Open isn't "browsing"
-    assert _panel(win)[0][0] == ("page", "All trials")
+    assert _panel(win)[0][0] == "live" and _panel(win)[1][0] == ("page", "All trials")   # Live is always there
     win.back_to_live()
     assert win.session_dir is None and not win.blocks                # so it starts afresh, as before
     win.close()
@@ -319,8 +321,8 @@ def test_pages_are_named_blocks_take_their_name_and_can_move(app, settings, tmp_
     win.btn_run.setChecked(False)
     win.rename_page("All trials", "Baseline")
     texts = [it.text(0) for it in win.blocks_panel.items()]
-    assert texts[1].startswith("Baseline  (3)") and texts[2].startswith("Baseline 1")
-    assert texts[4].startswith("Baseline 3")
+    assert texts[1].startswith("Baseline  (3)") and texts[2].startswith("Average (3)")   # the page's average first
+    assert texts[3].startswith("Baseline 1") and texts[5].startswith("Baseline 3")
     win.move_block(2, "Drug")                                        # into a new page
     texts = [it.text(0) for it in win.blocks_panel.items()]
     assert any(t.startswith("Drug  (1)") for t in texts) and any(t.startswith("Drug 1") for t in texts)
@@ -360,8 +362,10 @@ def test_selected_blocks_are_overlaid(app, settings, tmp_path):
     rows = win._overlay_items[0][1].getOriginalDataset()[1].shape[0]
     assert rows == 2
     assert _item(win, ("block", 0)).isSelected() and _item(win, ("block", 2)).isSelected()
-    win.step_block(1)                                                # stepping keeps the overlay
-    assert len(win._overlay_items) == len(win.plots)
+    win.step_block(1, extend=True)                                   # Shift-↓: one more overlaid
+    assert win._overlay_sel == [0, 1, 2] and len(win._overlay_items) == len(win.plots)
+    win.step_block(1)                                                # a plain step: just the one
+    assert win._overlay_sel == [] and win._overlay_items == []
     win.blocks_panel.tree.clearSelection()
     _item(win, ("page", "All trials")).setSelected(True)                 # a whole page
     pump(app, 0.05)

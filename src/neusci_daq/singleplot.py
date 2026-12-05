@@ -5,12 +5,14 @@ right: what the chart shows (Chart), its look (Figure: labels, where the axes st
 log scales, text, line and point sizes, the legend, the box, grid lines) and a fitted curve
 (Fit). Labels are written plainly; I_B comes out with a true subscript.
 
-Send to Canvas puts the chart on the Plot Canvas as a figure, to lay out with others. A
+Send to Canvas puts the chart on the Plot Canvas as a figure, to lay out with others (a stacked
+chart has a Send button for each of its plots). A
 figure is changed there: picked, the same Figure and Fit settings show beside the page (one
 more SinglePlotPage, never shown as a page, working on that figure: `panel`).
 """
 from __future__ import annotations
 
+import re
 import time
 
 import numpy as np
@@ -207,11 +209,11 @@ class SinglePlotPage(QtWidgets.QWidget):
         self.focus_side = QtWidgets.QVBoxLayout()
         fl.addLayout(self.focus_side)
         self.mode.addWidget(focus_page)
-        self.btn_chart_canvas = QtWidgets.QPushButton("Send to Canvas")
-        self.btn_chart_canvas.setToolTip("Put this chart on the Plot Canvas, as it looks now (its zoom, lines, markers "
-                                         "and threshold). Pick it there to change its fonts, ticks and fits")
-        self.btn_chart_canvas.clicked.connect(self._chart_to_canvas)
-        fbar.addWidget(self.btn_chart_canvas)
+        # Send to Canvas: one button for each of the chart's stacked plots (each channel, its dV/dt…)
+        self._canvas_btns = QtWidgets.QHBoxLayout()
+        self._canvas_btns.setSpacing(4)
+        self._canvas_names: list[str] = []
+        fbar.addLayout(self._canvas_btns)
         left = QtWidgets.QVBoxLayout()
         bar = QtWidgets.QHBoxLayout()
         bar.addWidget(self._quick_button())
@@ -224,6 +226,11 @@ class SinglePlotPage(QtWidgets.QWidget):
         left.addLayout(bar)
         self._redraw = QtCore.QTimer(self, singleShot=True, interval=60)   # many edits: the Canvas figure drawn once
         self._redraw.timeout.connect(self.to_panel)
+        # The live chart's lines are read off it (figspec.from_chart) only when it has drawn again or
+        # its view moved, and once however many times it says so in a row: reading 250 trials takes a moment
+        self._live_stale = True
+        self._live_soon = QtCore.QTimer(self, singleShot=True, interval=0)
+        self._live_soon.timeout.connect(self._apply_live)
         # Undo (⌘Z) and Redo (⇧⌘Z) for the chart's view: each zoom, pan and resize is a step
         self._undo, self._redo = [], []              # views (_view) to go back to, and forward again
         self._view_now, self._view_t, self._undoing = None, 0.0, False
@@ -796,6 +803,7 @@ class SinglePlotPage(QtWidgets.QWidget):
     def _live_spec(self, chart) -> dict:
         """What the Figure tab shows for a live chart: its look, ranges left auto shown blank."""
         spec, self.data = F.from_chart(chart)
+        self._live_stale = False
         L = chart.look
         kx, ky = float(self.data.get("kx", 1.0) or 1.0), float(self.data.get("ky", 1.0) or 1.0)
         spec.update(title=L.get("title", ""), xlabel=L.get("xlabel", ""), ylabel=L.get("ylabel", ""))
@@ -816,10 +824,13 @@ class SinglePlotPage(QtWidgets.QWidget):
         if chart is None or s is None or not chart.plots():
             return
         self._grab(chart, True)                   # (its plots may be new ones)
-        try:
-            self.data = F.from_chart(chart)[1]
-        except Exception:
-            pass
+        self._fill_canvas_buttons()
+        if self._live_stale or not self.data:     # (not again for a look that left its lines as they were)
+            try:
+                self.data = F.from_chart(chart)[1]
+                self._live_stale = False
+            except Exception:
+                pass
         kx, ky = float(self.data.get("kx", 1.0) or 1.0), float(self.data.get("ky", 1.0) or 1.0)
         pis = [p.getPlotItem() if hasattr(p, "getPlotItem") else p for p in chart.plots()]
         main = pis[min(int(self.data.get("plot", 0)), len(pis) - 1)]
@@ -923,6 +934,7 @@ class SinglePlotPage(QtWidgets.QWidget):
     def _view_changed(self, *_) -> None:
         """The view changed (zoomed, panned, made bigger or smaller): the one before it is a step
         to go back to. A run of changes (a drag, a spin of the wheel) is one step."""
+        self._live_stale = True                   # (the axes' units, mV or V, follow the view)
         if self._undoing or self.focus_chart is None:
             return
         now = self._view()
@@ -997,10 +1009,10 @@ class SinglePlotPage(QtWidgets.QWidget):
         f = QtWidgets.QFormLayout()
         self.fit_line = QtWidgets.QComboBox()
         self.fit_line.setToolTip("Which line (or series) to fit")
-        self.fit.setToolTip("The curve to fit. Polynomial (degree 1: a straight line), exponential decay or rise "
+        self.fit.setToolTip("The curve to fit. A straight line (slope and intercept), a polynomial, exponential decay or rise "
                             "(time constants), Boltzmann (activation curves), power and log laws")
         self.fit_degree = QtWidgets.QSpinBox(minimum=0, maximum=9, value=1)
-        self.fit_degree.setToolTip("The polynomial's degree: 1 a straight line, 2 a parabola…")
+        self.fit_degree.setToolTip("The polynomial's degree: 2 a parabola, 3 a cubic…")
         self.fit_x0, self.fit_x1 = QtWidgets.QLineEdit(), QtWidgets.QLineEdit()
         for e in (self.fit_x0, self.fit_x1):
             e.setPlaceholderText("all")
@@ -1135,10 +1147,11 @@ class SinglePlotPage(QtWidgets.QWidget):
         self.focus_side.addWidget(self.right)
         self.right.show()
         self.right.setCurrentIndex(0)
-        self._hook = lambda: (QtCore.QTimer.singleShot(0, self._apply_live), self.chart_box.recheck()) \
+        self._hook = lambda: (setattr(self, "_live_stale", True), self._live_soon.start(), self.chart_box.recheck()) \
             if self.focus_chart is chart else None
         chart.look_hooks.append(self._hook)           # it redrew: the fitted curve over it again
         self.focus_title.setText(f"<b>{getattr(chart, 'name', '')}</b> · its settings are on the right")
+        self._fill_canvas_buttons()
         self.mode.setCurrentIndex(1)
         try:
             spec = self._live_spec(chart)
@@ -1150,10 +1163,11 @@ class SinglePlotPage(QtWidgets.QWidget):
             chart.refresh()
 
     def _quick_button(self) -> QtWidgets.QPushButton:
-        """Quick charts ▾: any whiteboard chart (Response, Raster, Rate…), opened here to look at
-        and change (one already on the whiteboard is opened, else one is put there)."""
+        """Quick charts ▾: a basic chart (Response, Stimulus, the DataPad's Scatter, Bars and
+        Histogram, the spike sorting checks), opened here to look at and change."""
         b = QtWidgets.QPushButton("Quick charts")
-        b.setToolTip("Open a quick chart here: the response, spikes, rates, cycles… It's also on the "
+        b.setToolTip("Open a basic chart here: the response, the stimulus, or a chart of DataPad columns. "
+                     "Rasters, rates and phase plots are yours to build in the DataPad. It's also on the "
                      "DataPad's whiteboard")
         menu = QtWidgets.QMenu(b)
         menu.setToolTipsVisible(True)
@@ -1235,11 +1249,11 @@ class SinglePlotPage(QtWidgets.QWidget):
                 a.setToolTip(c.tip)
                 a.triggered.connect(lambda _=False, k=c.kind: self.open_quick(k, new=True))
 
+        fill(menu, TOP)
         for group, entries in GROUPS.items():
             sub = menu.addMenu(group)
             sub.setToolTipsVisible(True)
             fill(sub, entries)
-        fill(menu, TOP)
 
     def open_quick(self, kind: str, new: bool = False) -> None:
         """A quick chart of this kind, here in chart focus: a new one (new), else the one already
@@ -1281,26 +1295,77 @@ class SinglePlotPage(QtWidgets.QWidget):
         if switch:
             self.page.show_sub("analysis")
 
-    def _chart_to_canvas(self) -> None:
-        """The chart, as it looks now, straight onto the Plot Canvas (no stop in figure editing)."""
+    def _plot_names(self, chart) -> list[str]:
+        """What each of a chart's stacked plots is called on its button: its title, else its axis label."""
+        names = []
+        for k, p in enumerate(chart.plots()):
+            item = p.getPlotItem() if hasattr(p, "getPlotItem") else p
+            t = getattr(item, "titleLabel", None)
+            text = (t.text or "").strip() if t is not None else ""
+            if not text:
+                try:
+                    text = (item.getAxis("left").labelText or "").strip()
+                except Exception:
+                    text = ""
+            names.append(re.sub("<[^>]+>", "", text) or f"plot {k + 1}")
+        return names
+
+    def _fill_canvas_buttons(self) -> None:
+        """A Send to Canvas button for the chart, or for each of its plots when they're stacked."""
+        chart = self.focus_chart
+        names = self._plot_names(chart) if chart is not None else []
+        if len(names) == 1:
+            names = [""]
+        if names == self._canvas_names and self._canvas_btns.count():
+            return
+        self._canvas_names = names
+        while self._canvas_btns.count():
+            w = self._canvas_btns.takeAt(0).widget()
+            if w is not None:
+                w.deleteLater()
+        for k, name in enumerate(names or [""]):
+            b = QtWidgets.QPushButton(f"Send {name} to Canvas" if name else "Send to Canvas")
+            b.setToolTip(f"Put {'the ' + name + ' plot' if name else 'this chart'} on the Plot Canvas, as it looks "
+                         "now (its zoom, lines, markers and threshold). Pick it there to change its fonts, ticks "
+                         "and fits")
+            b.clicked.connect(lambda _=False, k=k if name else None: self._chart_to_canvas(k))
+            self._canvas_btns.addWidget(b)
+
+    def _chart_to_canvas(self, plot: int | None = None) -> None:
+        """The chart, as it looks now, straight onto the Plot Canvas (no stop in figure editing).
+        `plot`: only that one of its stacked plots (each channel, its dV/dt…)."""
         if self.focus_chart is None:
             return
         n = len(self.focus_chart.plots())
-        try:                                      # stacked plots (each channel, its dV/dt…): a figure of each
-            figures = [F.from_chart(self.focus_chart, plot=k) for k in range(n)] if n > 1 else [self.figure_of_chart()]
+        try:
+            if n > 1:                             # stacked plots: a figure of the one asked for (else each)
+                figures = [F.from_chart(self.focus_chart, plot=k) for k in ([plot] if plot is not None else range(n))]
+            else:
+                figures = [self.figure_of_chart()]
         except Exception as e:
             QtWidgets.QMessageBox.information(self, "Send to Canvas", f"Can't make a figure of it: {e}")
             return
         name = getattr(self.focus_chart, "name", "")
         canvas = self.page.plot_canvas
+        look = getattr(self.focus_chart, "look", None) or {}
+        own = {**look, **(look.get("fig") or {})}     # a width or text size you set on the chart is kept
+        no_room = False
         for spec, data in figures:
             data["live"] = True                   # sent from the chart itself: double-click it there to come back
             was = next((q for q in self._replacing if q in canvas.panels and q.data.get("chart") == name
                         and q.data.get("plot") == data.get("plot")), None)
             if was is not None:                   # opened from the Canvas: sent again, it takes its figure's place
                 spec["w_mm"], spec["h_mm"] = was.spec["w_mm"], was.spec["h_mm"]
-            canvas.add_panel(spec, data, linked=False, edited=was)
+            else:                                 # new there: two fit side by side, labels a size that prints
+                spec = F.arriving(spec, data, float(own.get("w_mm") or canvas.arriving_width()),
+                                  own_text=bool(own.get("font")))
+            p = canvas.add_panel(spec, data, linked=False, edited=was)
+            no_room = no_room or (was is None and canvas.covered(p))
         self.page.show_sub("plotcanvas")
+        if no_room:
+            self.page.main.statusBar().showMessage(
+                "No room was left on the page, so the new figure lies over others: drag it clear, "
+                "make figures smaller, or pick a bigger page.", 12000)
 
     def chart_of(self, panel):
         """The chart a Canvas figure was sent from, if it's still here."""

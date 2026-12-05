@@ -20,8 +20,13 @@ MEASUREMENTS = {
     "area": ("Area", "{u}·s", "Integral of the trace over the window (from zero)"),
     "absarea": ("Absolute area", "{u}·s", "Integral of |trace|"),
     "slope": ("Slope", "{u}/s", "Straight-line fit"),
-    "tmax": ("Time of maximum", "s", "Time of the largest value, from the trial's start"),
-    "tmin": ("Time of minimum", "s", "Time of the smallest value, from the trial's start"),
+    # times are in ms, as a row's start and a segment's length are: one subtracts from the other
+    "tmax": ("Time of maximum", "ms", "Time of the largest value, from the trial's start (measured by phase: "
+                                      "from each cycle's start)"),
+    "tmin": ("Time of minimum", "ms", "Time of the smallest value, from the trial's start (measured by phase: "
+                                      "from each cycle's start)"),
+    "tau": ("Time constant (τ)", "ms", "Of one exponential fitted through the window, from its first sample: "
+                                       "start the window where the rise or fall starts"),
     "rise": ("Max rate of rise", "{u}/s", "Largest dV/dt"),
     "fall": ("Max rate of fall", "{u}/s", "Most negative dV/dt"),
     "freq": ("Main frequency", "Hz", "Frequency of the largest peak in the spectrum"),
@@ -32,6 +37,7 @@ MEASUREMENTS = {
     "rate": ("Spike rate", "/s", "Spike count ÷ window length"),
 }
 SPIKE_KEYS = ("spikes", "rate")
+TIME_KEYS = ("tmax", "tmin")           # measurements that are a moment in the trial (ms)
 
 
 def unit_of(key: str, u: str) -> str:
@@ -75,9 +81,11 @@ def measure(key: str, t: np.ndarray, y: np.ndarray, fs: float, spike_times=None)
     if key == "slope":
         return float(np.polyfit(t, y, 1)[0]) if len(y) > 1 else float("nan")
     if key == "tmax":
-        return float(t[np.argmax(y)])
+        return float(t[np.argmax(y)]) * 1000
     if key == "tmin":
-        return float(t[np.argmin(y)])
+        return float(t[np.argmin(y)]) * 1000
+    if key == "tau":
+        return _tau(t, y) * 1000
     if key in ("rise", "fall"):
         if len(y) < 2:
             return float("nan")
@@ -98,6 +106,29 @@ def measure(key: str, t: np.ndarray, y: np.ndarray, fs: float, spike_times=None)
     if key == "end":
         return float(y[-1])
     raise KeyError(key)
+
+
+def _tau(t: np.ndarray, y: np.ndarray) -> float:
+    """The time constant (s) of y = y_end − A·e^(−t/τ) fitted through the window by least
+    squares, t from the window's first sample. NaN when the window holds no rise or fall
+    to fit (too few samples, flat, or a τ far longer than the window)."""
+    if len(y) < 8:
+        return float("nan")
+    from scipy.optimize import curve_fit
+    k = max(1, len(y) // 2000)                      # a long window: every k-th sample is plenty
+    t, y = t[::k] - t[0], y[::k]
+    tail = y[-max(2, len(y) // 10):]
+    end, amp = float(tail.mean()), float(tail.mean() - y[0])
+    if amp == 0 or t[-1] <= 0:
+        return float("nan")
+    past = np.nonzero((y - y[0]) / amp >= 1 - np.exp(-1))[0]     # the first guess: where it is 63% there
+    guess = float(t[past[0]]) if len(past) and past[0] > 0 else float(t[-1]) / 5
+    try:
+        (_, _, tau), _ = curve_fit(lambda x, e, a, tau: e - a * np.exp(-x / tau), t, y,
+                                   p0=(end, amp, max(guess, float(t[1]))), maxfev=2000)
+    except (RuntimeError, ValueError):
+        return float("nan")
+    return float(tau) if 0 < tau < 10 * t[-1] else float("nan")
 
 
 def window(t: np.ndarray, start: float | None, end: float | None) -> slice:

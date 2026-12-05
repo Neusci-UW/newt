@@ -34,7 +34,7 @@ class WindowSaver(QtCore.QObject):
     def start(self, before_ms: float, after_ms: float) -> None:
         """Acquiring has started: collect the stream for the windows."""
         self.stop()
-        self.windows.start(before_ms, after_ms)
+        self.windows.start(before_ms, after_ms, after_from_end=True)   # as the Record page's Save boxes say
         self.timer.start()
 
     def sent(self, wave: np.ndarray, out_rate: float, desc: str, stimulus, stimulus2, outs) -> None:

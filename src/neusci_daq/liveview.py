@@ -172,7 +172,7 @@ class LiveMixin:
 
     def set_trace_mode(self, mode: str) -> None:
         """View › Zoomed-out traces: "mean" (moving average) or "peak" (min and max)."""
-        TraceCurve.mode = mode if mode in ("mean", "peak") else "mean"
+        TraceCurve.mode = mode if mode in ("mean", "peak") else "peak"
         self.settings.setValue("trace_mode", TraceCurve.mode)
         self.act_trace_mode[TraceCurve.mode].setChecked(True)
         for c in self.curves:
@@ -190,6 +190,10 @@ class LiveMixin:
                 and all(m.yData is not None and len(m.yData) for _, m in self._mirrors):
             self._multi.fit()                            # auto-scale off: fit once, then hold
             self._multi_unfitted = False
+        # Each view worked out now (its auto-scale, where its samples go), not inside its paint:
+        # left till then, it asks for a second paint, and every plot was drawn twice a frame.
+        for pw in self.plot_widgets:
+            pw.scene().prepareForPaint()
 
     def set_channel_overlay(self, on: bool) -> None:
         """Overlay channels: every channel in the first plot."""
@@ -765,10 +769,16 @@ class LiveMixin:
     # Live mode
     # ======================================================================
     def _toggle_run(self, on: bool):
+        if on and self.mode == REVIEW and not self.leave_review():   # Start from a trial: live again first
+            self.btn_run.blockSignals(True)
+            self.btn_run.setChecked(False)
+            self.btn_run.blockSignals(False)
+            return
         for p in self.plots:
             p.vb.clamp_to_data = not on
         if on:
             self._stim_sent, self._stim_idle_since = False, None
+            self._blocks_at_start = len(self.blocks)     # the trials this run saves are counted from here
             windows = self._simple_windows()
             tp = getattr(self, "trials_page", None)
             protocol = (self.settings.value("record_stim", "simple") == "complex" and tp is not None
@@ -781,9 +791,11 @@ class LiveMixin:
                 self.window_saver.start(sp.before.value(), sp.after.value())
             self.btn_run.setText("Stop")
             self.timer.start()
-            if windows and not getattr(self, "_starting_for_stim", False):
-                # record its Before (the baseline) first
-                QtCore.QTimer.singleShot(int(self.simple_page.before.value()) + 100,
+            simple = (self.settings.value("record_stim", "simple") == "simple"
+                      and getattr(self, "simple_page", None) is not None and self.stim_out is not None)
+            if (windows or simple) and not getattr(self, "_starting_for_stim", False):
+                # acquire the buffer (the baseline) first
+                QtCore.QTimer.singleShot(int(self.simple_page.buffer_ms()) + 100,
                                          lambda: self.btn_run.isChecked() and self._stim_on_start())
             else:
                 self._stim_on_start()
@@ -1007,7 +1019,8 @@ class LiveMixin:
     def _stop_when_stimuli_end(self) -> None:
         """With the run bar's Stimulus on Simple or Complex, acquiring stops by itself
         STIM_TAIL_S after the last stimulus: once one has been sent and nothing is
-        sending or still to come (no protocol, no Repeat)."""
+        sending or still to come (no protocol, no Repeat). Simple Stimulus: its buffer after
+        the stimulus ends instead, the same as before it started."""
         if (not self.btn_run.isChecked() or not getattr(self, "_stim_sent", False)
                 or self.settings.value("record_stim", "simple") == "none"):
             self._stim_idle_since = None
@@ -1022,7 +1035,9 @@ class LiveMixin:
         now = time.monotonic()
         if getattr(self, "_stim_idle_since", None) is None:
             self._stim_idle_since = now
-        elif now - self._stim_idle_since >= STIM_TAIL_S:
+        elif now - self._stim_idle_since >= (sp.buffer_ms() / 1000
+                                             if sp is not None and self.settings.value("record_stim", "simple") == "simple"
+                                             else STIM_TAIL_S):
             self.btn_run.setChecked(False)
             self.statusBar().showMessage("Stimulus finished: stopped acquiring", 10000)
 
@@ -1061,14 +1076,25 @@ class LiveMixin:
         self._show_rec_armed()
 
     def _show_rec_armed(self) -> None:
-        """Record's look while it isn't counting a block's time: on (armed) or off."""
+        """Record's look while it isn't counting a block's time: on (armed) or off and, while
+        acquiring, "Not saving" or, saving a trial around each stimulus, how many so far."""
         if self.recorder.recording:
             return
-        on = self.btn_rec.isChecked()
-        self.btn_rec.setText("Record: On" if on else "Record: Off")
+        on, running = self.btn_rec.isChecked(), self.btn_run.isChecked()
+        if on and running and hasattr(self, "_saves_each") and self._saves_each():
+            n = len(self.blocks) - getattr(self, "_blocks_at_start", len(self.blocks))
+            text = f"Saving · {n} trial{'' if n == 1 else 's'}"
+        elif running and not on:
+            text = "Not saving"
+        else:
+            text = "Record: On" if on else "Record: Off"
+        if text == self.btn_rec.text():
+            return                               # (asked every few hundred ms while acquiring)
+        self.btn_rec.setText(text)
         if not on:
-            self.btn_rec.setToolTip("Turn on to record: now while acquiring, or as soon as you press Start")
-        elif self.btn_run.isChecked():
+            self.btn_rec.setToolTip("Nothing is being saved. Click to record from now" if running else
+                                    "Turn on to record: now while acquiring, or as soon as you press Start")
+        elif running:
             self.btn_rec.setToolTip("Click to turn recording off")
         else:
             self.btn_rec.setToolTip("Start will record too. Click to turn recording off.")
@@ -1324,4 +1350,7 @@ class LiveMixin:
             self._set_rec_text(secs)
         if lag > 5:
             msg += f" | display lagging ({lag} chunks queued)"
+        clipped = trialfile.limit_note(self.backend.at_limit())
+        if clipped:
+            msg += f" | {clipped}"
         self.status.setText(msg)

@@ -10,6 +10,7 @@ from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 from . import analysis as A
 from . import colors
+from .padmodel import SENT
 from . import style, theme
 from .chartbase import Chart, dot_size
 from .plotzoom import AxisGroup, MultiAxis, OverlayCurve, SpikeCuts, TraceCurve, plot_widget
@@ -78,7 +79,9 @@ class ResponseChart(Chart):
         # the same choice on the chart itself, where you look at it: Averages, All trials or Both
         head = QtWidgets.QHBoxLayout()
         head.setContentsMargins(4, 0, 4, 0)
-        head.addStretch(1)
+        self.avg_note = QtWidgets.QLabel()            # said when the chart averages a trace spikes were found on
+        self.avg_note.setWordWrap(True)
+        head.addWidget(self.avg_note, 1)
         self.view_pick = QtWidgets.QComboBox()
         for label, key in (("Averages", "avg"), ("All trials", "trials"), ("Both", "both")):
             self.view_pick.addItem(label, key)
@@ -161,9 +164,9 @@ class ResponseChart(Chart):
         self._show_view_pick()
 
     def names(self) -> list[str]:
-        """The channels it lists: all but the stimulus, which has its own chart."""
+        """The channels it lists: all but the stimulus (recorded, or as sent), which has its own chart."""
         stim = self.page.stim_channel.currentData()
-        return [n for n in self.page.names() if n != stim]
+        return [n for n in self.page.names() if n not in (stim, SENT)]
 
     def channels_changed(self) -> None:
         names = self.names()
@@ -291,6 +294,7 @@ class ResponseChart(Chart):
         chosen = self.blocks()
         if not chosen:
             self._note_spikes()
+            self._note_average()
             return
         fs = self.data[chosen[0]]["sample_rate"]
         series = []                                   # (label, unit, block -> y, (channel, series))
@@ -310,12 +314,14 @@ class ResponseChart(Chart):
                                (name, c)))
         if not series:
             self._note_spikes()
+            self._note_average()
             return
         n = max(len(y) for s in series for y in s[2].values())
         th = theme.THEMES[theme.DARK if self._mode == style.DARK else theme.LIGHT]
         series_colors = [colors.PALETTE[(k + 1) % len(colors.PALETTE)] for k in range(len(series))]
         overlaid = self.layout_mode.currentData() == "overlaid"
         spiked = (self._spike_channel, 0)
+        self._note_average(series, overlaid)
         if overlaid:
             pw = plot_widget()
             p = pw.getPlotItem()
@@ -430,6 +436,24 @@ class ResponseChart(Chart):
         else:
             text = f"On {ch}, the channel Spikes sorts."
         self.spikes_note.setText(text)
+
+    def _note_average(self, series=(), overlaid: bool = False) -> None:
+        """Said on the chart while it shows only an average of the trace spikes were found on:
+        spikes fall at different moments in each trial, so averaged they shrink and smear. It
+        says so and where each trial is; the choice stays yours."""
+        ev = self.page.events
+        ys = next((s[2] for s in series if s[3] == (self._spike_channel, 0)), None)
+        text = ""
+        if ys is not None and ev is not None and len(ev.t):
+            if overlaid and len(ys) > 1:
+                text = "Layout › Stacked, then Show › All trials, draws each trial."
+            elif not overlaid and self.show_average.isChecked() and not self.show_trials.isChecked() \
+                    and any(len(blocks) > 1 for _, _, blocks in self.plan(list(ys))[0]):
+                text = "Show › All trials draws each trial."
+        if text:
+            text = (f"{self._spike_channel} is averaged over trials here: spikes that don't line up from "
+                    f"trial to trial shrink in an average. {text}")
+        self.avg_note.setText(text)
 
     def _trace(self, i: int) -> np.ndarray | None:
         return self.page.chart_trace(i, self._spike_channel)
@@ -572,6 +596,7 @@ class _AverageChart(Chart):
         p = self.plot.getPlotItem()
         p.setTitle(title)
         p.setLabel("bottom", bottom)
+        p.getAxis("bottom").enableAutoSIPrefix(False)    # the label says ms: 1500 stays 1500, not 1.5 (x1e+03)
         p.showGrid(x=True, y=True, alpha=0.2)
         p.addItem(pg.InfiniteLine(0, angle=90, pen=pg.mkPen("#888", style=QtCore.Qt.PenStyle.DashLine)))
         self.plot.setMinimumHeight(40)
@@ -629,6 +654,7 @@ class PsthChart(_AverageChart):
         p = self.plot.getPlotItem()
         self.psth_legend = p.addLegend(offset=(-10, 10))           # one entry per stimulus group
         p.setLabel("left", "spikes/s")
+        p.getAxis("left").enableAutoSIPrefix(False)      # narrow bins give rates over 1000: still spikes/s
         self.apply_theme(self._mode)
 
     def channels_changed(self) -> None:
@@ -1084,7 +1110,7 @@ class SpikeCycleChart(CycleChart):
 
     def __init__(self, page, cid: str = ""):
         super().__init__(page, cid)
-        self.point_size = dot_size(self.main.settings, "raster_point_size", 2, 20, "The size of the dots")
+        self.point_size = dot_size(self.main.settings, "raster_point_size", 4, 20, "The size of the dots")
         self.field("dots", "Dot size", self.point_size)
         p = self.plot.getPlotItem()
         p.invertY(True)                                  # the first cycle at the top

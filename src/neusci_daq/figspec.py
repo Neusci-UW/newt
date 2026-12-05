@@ -38,6 +38,7 @@ COLORBARS = {"off": "Off", "right": "Right of the plot", "upper left": "Inside, 
              "lower right": "Inside, lower right"}
 COLORBAR_LABELS = {"auto": "Automatic", "ends": "First and last", "own": "My own", "none": "None"}
 FAMILIES = ["Arial", "Helvetica", "Times New Roman", "Courier New"]
+MIN_MARK_PT = 1.0                 # the smallest a chart's marks (a raster's dots) print, across, in pt
 MARKERS = {"circle": "o", "square": "s", "triangle": "^", "diamond": "D", "open": "o", "none": None}
 PALETTES = {"": None,                                         # the groups' own colors
             "safe": ["#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9", "#F0E442", "#000000"],
@@ -125,7 +126,7 @@ FIT_LOOK = {"fit_color": "#c62828", "fit_width": 1.5,    # the fitted curve: its
             "fit_span": "plot"}                       # drawn across the whole plot, or just the fitted points
 FIT_SPANS = {"plot": "Whole plot", "data": "Fitted points"}
 FIT_STYLES = {"dash": "Dashed", "solid": "Solid", "dot": "Dotted"}
-FIT_SHOW = {"eq": "Function", "coef": "Coefficients", "r2": "R²", "r": "R"}
+FIT_SHOW = {"eq": "Function", "coef": "Coefficients", "p": "p-values", "r2": "R²", "r": "R"}
 FIT_WHERE = {"tl": "Top left", "tr": "Top right", "bl": "Bottom left", "br": "Bottom right"}
 _MPL_STYLE = {"dash": "--", "solid": "-", "dot": ":"}
 
@@ -134,7 +135,7 @@ def fit_R(f) -> float:
     """R: for a straight line, the correlation coefficient (its sign the slope's); for any
     other model, √R² (how well the curve follows the points)."""
     r = float(np.sqrt(max(f.r2, 0.0)))
-    if f.model == "poly" and len(f.params) == 2:
+    if f.model in ("line", "poly") and len(f.params) == 2:
         r *= 1.0 if f.params[1] >= 0 else -1.0
     return r
 
@@ -146,6 +147,9 @@ def fit_text(spec: dict, f) -> list[str]:
     out = [f.equation] if "eq" in show else []
     if "coef" in show:
         out += [f"{n} = {v:.4g} ± {e:.2g}" for n, v, e in f.table()]
+    if "p" in show:                                   # is each coefficient different from 0?
+        from .stats import p_text
+        out += [f"{n}: {p_text(p)}" for (n, _, _), p in zip(f.table(), f.pvalues())]
     if "r2" in show:
         out.append(f"R² = {f.r2:.4f}")
     if "r" in show:
@@ -225,12 +229,31 @@ def _average(x, y, how: str):
     return ux, np.array(m), np.array(e)
 
 
+_HAVE_FONTS: set[str] = set()
+
+
+def _families(family: str) -> list[str]:
+    """The font asked for, then the ones to fall back on, leaving out any this computer
+    doesn't have: matplotlib looks for every name on the list each time it draws text, and
+    says so in the console (and looks all over again) for each one it can't find."""
+    if not _HAVE_FONTS:
+        from matplotlib import font_manager
+        _HAVE_FONTS.update(f.name for f in font_manager.fontManager.ttflist)
+    names = dict.fromkeys((family, "Arial", "Liberation Sans", "DejaVu Sans"))
+    return [n for n in names if n in _HAVE_FONTS] or ["DejaVu Sans"]
+
+
 DRAW = threading.RLock()            # matplotlib's settings (rc_context) and its text are the whole program's: one
 #                                     figure drawn at a time (Single Plot draws its picture off the GUI thread)
 
 
-def draw(fig, spec: dict, data: dict, ax=None, letter: str = "") -> None:
-    """Draw the figure into a matplotlib Figure (a new axes filling it), or into `ax`."""
+def draw(fig, spec: dict, data: dict, ax=None, letter: str = "", rect=None, frame=None) -> None:
+    """Draw the figure into a matplotlib Figure (a new axes filling it), into `ax`, or into
+    new axes at `rect` ([left, bottom, width, height] as fractions of the Figure: a page of
+    several figures; `frame` is then the whole figure's box, the same way, which its legend
+    stays inside). Axes take their text sizes and tick marks from the settings in force
+    when they're made, so `rect` is the way to put a figure on a page: axes made by the
+    caller (`ax`) keep matplotlib's own sizes, not this figure's."""
     import matplotlib as mpl
     spec, data, k = _scaled(spec, data)
     font = float(spec.get("font", 9.0))
@@ -241,6 +264,7 @@ def draw(fig, spec: dict, data: dict, ax=None, letter: str = "") -> None:
     axw = float(spec.get("axw", LOOK_DEFAULTS["axw"]))
     bold = spec.get("bold", "none")
     family = spec.get("family") or LOOK_DEFAULTS["family"]
+    pad_pt = 1.08 * float(mpl.rcParams["font.size"])  # the edge tight_layout leaves, by whoever lays this out after
     with mpl.rc_context({"font.size": font, "axes.labelsize": font, "axes.titlesize": title_pt,
                          "axes.titleweight": "bold" if bold in ("title", "labels") else "normal",
                          "axes.labelweight": "bold" if bold == "labels" else "normal",
@@ -252,13 +276,15 @@ def draw(fig, spec: dict, data: dict, ax=None, letter: str = "") -> None:
                          "xtick.major.pad": 3.5 * k, "ytick.major.pad": 3.5 * k, "axes.labelpad": 4.0 * k,
                          "axes.titlepad": 6.0 * k, "axes.linewidth": axw,
                          "legend.fontsize": legend_pt,
-                         "font.family": [family, "Arial", "Liberation Sans", "DejaVu Sans"],   # the face, by name
+                         "font.family": _families(family),                # the face, by name
                          # (a generic "sans-serif" is looked up when drawn, after this context)
                          "mathtext.default": "regular", "svg.fonttype": "none", "pdf.fonttype": 42}):
-        if ax is None:
+        if ax is None and rect is not None:
+            ax = fig.add_axes(rect)
+        elif ax is None:
             fig.clear()
             ax = fig.add_subplot(111)
-        _draw(ax, spec, data)
+        _draw(ax, spec, data, frame, pad_pt)
         if letter:
             ax.text(-0.18, 1.06, letter, transform=ax.transAxes, fontsize=font * 1.4,
                     fontweight="bold", va="bottom", ha="left")
@@ -299,6 +325,23 @@ def on_page(spec: dict, data: dict | None = None) -> dict:
     return spec
 
 
+READABLE_PT = 8.0                 # a figure sent to the page: its labels print no smaller (unless you set a size)
+
+
+def arriving(spec: dict, data: dict, w_mm: float, own_text: bool = False) -> dict:
+    """A chart's figure as it arrives on the page: `w_mm` wide in the same shape, its text in
+    pt on the page (on_page) and its labels at least READABLE_PT. A chart fills the screen, so
+    scaled down as a picture its text would print at 3 or 4 pt. own_text: you set the chart's
+    text size, so it keeps the pt you set."""
+    spec = dict(on_page(spec, data))                  # at the width it was made for: text you set stays as set
+    w = float(spec.get("w_mm") or w_mm)
+    spec["h_mm"] = round(float(spec.get("h_mm") or 0.75 * w) * float(w_mm) / w, 1)
+    spec["w_mm"] = float(w_mm)
+    if not own_text and float(spec.get("font") or 0) < READABLE_PT:
+        spec = with_text(spec, READABLE_PT)
+    return spec
+
+
 def with_text(spec: dict, pt: float) -> dict:
     """The figure with its labels at `pt` on the page (on_page), its numbers and title
     keeping their size against the labels (or Auto)."""
@@ -334,7 +377,7 @@ def _scaled(spec: dict, data: dict) -> tuple[dict, dict, float]:
     return spec, data, (1.0 if spec.get("on_page") else k)     # axes, ticks and gaps: pt on the page
 
 
-def _draw(ax, spec: dict, data: dict) -> None:
+def _draw(ax, spec: dict, data: dict, frame=None, pad_pt: float = 10.8) -> None:
     lw, ms = float(spec.get("lw", 1.2)), float(spec.get("ms", 4.0))
     colors = data.get("colors") or {}
     k = 0
@@ -431,7 +474,7 @@ def _draw(ax, spec: dict, data: dict) -> None:
             lo_, hi_ = sorted((ax.get_xlim() if key == "xticks" else ax.get_ylim()))
             vals = [v for v in data[key] if lo_ - 1e-9 * abs(hi_ - lo_) <= v <= hi_ + 1e-9 * abs(hi_ - lo_)]
             if len(vals) >= 2:
-                axis_.set_ticks(vals)
+                axis_.set_ticks(_ticks_that_fit(ax, vals, key == "xticks"))
     if spec.get("nticks"):                                # about this many numbers along each axis
         from matplotlib.ticker import MaxNLocator
         for axis_, log in ((ax.xaxis, spec.get("xlog")), (ax.yaxis, spec.get("ylog"))):
@@ -447,14 +490,91 @@ def _draw(ax, spec: dict, data: dict) -> None:
     if data.get("scalebar") is not None:
         _scale_bar(ax, spec, data)
     _color_bar(ax, spec, data)
+    _legend(ax, spec, frame, pad_pt)
+
+
+def _legend(ax, spec: dict, frame=None, pad_pt: float = 10.8) -> None:
+    """The legend. One that fits in the figure's height is drawn as it always was. A longer one
+    stays in the figure (`frame`, see draw; or all of the Figure), `pad_pt` from its edge, where
+    the layout doesn't move for it: in columns when they all fit across the plot (three quarters
+    of it; outside, 0.4 of the figure), and when they don't, one column of the first entries
+    with a last line saying how many more there are."""
     leg = spec.get("legend", "best")
     handles, labels = ax.get_legend_handles_labels()
-    if leg != "off" and len(labels) > 1:
-        frame = bool(spec.get("legend_frame"))
-        if leg == "outside":
-            ax.legend(frameon=frame, loc="upper left", bbox_to_anchor=(1.02, 1))
-        else:
-            ax.legend(frameon=frame, loc=leg)
+    if leg == "off" or len(labels) < 2:
+        return
+    kw = {"frameon": bool(spec.get("legend_frame")), "loc": leg}
+    if leg == "outside":
+        kw.update(loc="upper left", bbox_to_anchor=(1.02, 1))
+    import matplotlib as mpl
+    fig = ax.figure
+    em = float(mpl.rcParams["legend.fontsize"]) * fig.dpi / 72.0      # px; a row is about 1.5 of it tall
+
+    def rows_in(px: float) -> int:
+        return max(1, int((px / em - 0.5) / 1.5))
+
+    n = len(labels)
+    if n > rows_in(0.6 * ax.bbox.height) and frame is None and ax.get_subplotspec() is not None:
+        # Filling its Figure, the plot sits where the layout puts it under the title and over the
+        # axis text: laid out now to know (and again by whoever draws, as it always was).
+        fig.tight_layout(pad=pad_pt / float(mpl.rcParams["font.size"]))
+    x0, y0, w, h = frame or (0.0, 0.0, 1.0, 1.0)
+    pad = pad_pt * fig.dpi / 72.0
+    bottom, top = y0 * fig.bbox.height + pad, (y0 + h) * fig.bbox.height - pad
+    mid = (ax.bbox.y0 + ax.bbox.y1) / 2
+    hang, stand, about = ax.bbox.y1 - bottom, top - ax.bbox.y0, 2 * min(mid - bottom, top - mid)
+    tall = (hang if leg == "outside" or leg.startswith("upper") else stand if leg.startswith("lower")
+            else min(hang, stand, about))                 # "best" may put it at the top, the bottom or between
+    rows = rows_in(tall - 0.5 * em)                       # it sits half a letter in from the plot's edge
+    if n <= rows:
+        ax.legend(**kw)
+        return
+    from matplotlib.cbook import is_math_text
+    from matplotlib.font_manager import FontProperties
+    from matplotlib.textpath import text_to_path
+    prop = FontProperties(size=em)                        # widths in px, for sizes in px
+    text_w = max(text_to_path.get_text_width_height_descent(t, prop, is_math_text(t))[0] for t in labels)
+    cols = -(-n // rows)
+    room = 0.4 * w * fig.bbox.width if leg == "outside" else 0.75 * ax.bbox.width
+    if cols * (text_w + 4.8 * em) - 1.2 * em <= room:     # a column: the sample, its gap, the text, the gap to the next
+        ax.legend(handles, labels, ncols=cols, **kw)
+        return
+    from matplotlib.lines import Line2D
+    keep = max(1, rows - 1)                               # too many to show: the first ones, and how many more
+    ax.legend(handles[:keep] + [Line2D([], [], linestyle="none")],
+              labels[:keep] + [f"and {n - keep} more"], **kw)
+
+
+def _ticks_that_fit(ax, vals: list, along_x: bool) -> list:
+    """A chart's tick numbers, thinned until they have room at this figure's size: the chart
+    chose them for its size on screen, and a figure that's smaller, or whose text was made
+    bigger, would print them over each other. Every 2nd, 5th, 10th… is kept, the round ones
+    (40, 60, 80, not 30, 50, 70)."""
+    import matplotlib as mpl
+    vals = sorted(float(v) for v in vals)
+    if len(vals) < 3:
+        return vals
+    try:
+        pt = float(mpl.rcParams["xtick.labelsize" if along_x else "ytick.labelsize"])
+        box = ax.get_position()
+        fw, fh = ax.figure.get_size_inches()
+        lo, hi = sorted(ax.get_xlim() if along_x else ax.get_ylim())
+    except (TypeError, ValueError):
+        return vals
+    length = (box.width * fw if along_x else box.height * fh) * 72.0      # the axis, in pt
+    step = float(np.median(np.diff(vals)))
+    if not (hi > lo and length > 0 and step > 0):
+        return vals
+    # what a number needs: across, its widest text and a gap; up the axis, a line of text
+    need = (max(len(f"{v:g}") for v in vals) * 0.6 + 0.8) * pt if along_x else 1.3 * pt
+    room = length * step / (hi - lo)                                      # pt from one tick to the next
+    if room >= need:
+        return vals
+    k = next((k for k in (2, 5, 10, 20, 50, 100) if room * k >= need), 100)
+    keep = [v for v in vals if abs(v / (step * k) - round(v / (step * k))) < 1e-6]
+    if len(keep) < 2:
+        keep = vals[::k]
+    return keep if len(keep) >= 2 else [vals[0], vals[-1]]
 
 
 def color_key(spec: dict, data: dict) -> list[tuple[str, str]]:
@@ -648,6 +768,7 @@ def _marks_and_lines(ax, spec, data, lw):
         x, y = np.asarray(m["x"], float), np.asarray(m["y"], float)
         cols, alphas = m.get("colors", []), m.get("alpha", [])
         size = float(m.get("size", 7.0)) * float(data.get("pt_px", 0.75))   # screen pixels to points
+        size = max(size, MIN_MARK_PT)                 # a raster's dots, shrunk with the chart: still there in print
         for s_ in (set(sym.tolist()) if len(sym) else {"o"}):
             k = np.flatnonzero(sym == s_) if len(sym) else np.arange(len(x))
             from matplotlib.colors import to_rgba
@@ -662,6 +783,8 @@ def _marks_and_lines(ax, spec, data, lw):
                     markersize=size, markeredgewidth=0, elinewidth=lw * 0.8,
                     capsize=float(spec.get("cap") or size * 0.4), zorder=6, label=mathify(e.get("name", "")) or None)
     lo, hi = spec.get("ylim") or [None, None]
+    if lo is not None and hi is not None and lo > hi:     # an axis drawn top down (a raster's)
+        lo, hi = hi, lo
     if lo is None or hi is None:                      # automatic: a level off the traces doesn't stretch the axis
         d0, d1 = ax.get_ylim()
         pad = 0.05 * (d1 - d0)
@@ -692,20 +815,38 @@ def _decimate(x: np.ndarray, y: np.ndarray, n: int = 4000) -> tuple[np.ndarray, 
     """At most about 2n points, keeping each stretch's min and max, so spikes keep their height."""
     if len(x) <= 2 * n:
         return x, y
+    x, y = np.asarray(x), np.asarray(y)
     edges = np.linspace(0, len(x), n + 1).astype(int)
-    xs, ys = [], []
-    for a, b in zip(edges[:-1], edges[1:]):
-        seg = y[a:b]
-        ok = np.isfinite(seg)
-        if not ok.any():
-            xs += [x[a]]
-            ys += [np.nan]
-            continue
-        i, j = a + int(np.nanargmin(seg)), a + int(np.nanargmax(seg))
-        for k in sorted((i, j)):
-            xs.append(x[k])
-            ys.append(y[k])
-    return np.asarray(xs), np.asarray(ys)
+    starts, widths = edges[:-1], np.diff(edges)       # (more than 2n samples: every stretch has some)
+    k = np.arange(int(widths.max()))
+    keep, blank = [], []
+    # many stretches at once, one row each (a loop over them, one by one, took 50 ms a trace:
+    # a chart of 250 trials stood still for most of a minute); in batches, to stay small in memory
+    for s in range(0, n, 256):
+        a, w = starts[s:s + 256], widths[s:s + 256]
+        seg = np.where(k < w[:, None], y[np.minimum(a[:, None] + k, len(y) - 1)], np.nan)
+        hole = np.isnan(seg)
+        none = ~np.isfinite(seg).any(axis=1)             # nothing there: one point, a gap
+        i = a + np.argmin(np.where(hole, np.inf, seg), axis=1)
+        j = a + np.argmax(np.where(hole, -np.inf, seg), axis=1)
+        keep.append(np.column_stack([np.where(none, a, np.minimum(i, j)), np.maximum(i, j)]))
+        blank.append(none)
+    keep, blank = np.concatenate(keep), np.concatenate(blank)
+    both = np.column_stack([np.ones(n, bool), ~blank])  # the min and the max, in the order they come
+    at = keep[both]
+    ys = y[at].astype(float)
+    ys[np.column_stack([blank, blank])[both]] = np.nan
+    return x[at], ys
+
+
+def _stepped(it, x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """A curve the chart draws in steps (a rate, a histogram: the bins' edges, one more x than
+    y) as the corners it draws, so a plain line through them looks the same."""
+    opts = getattr(it, "opts", None) or {}
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    if opts.get("stepMode") in ("center", True) and len(x) == len(y) + 1 and len(y):
+        return np.repeat(x, 2)[1:-1], np.repeat(y, 2)
+    return x, y
 
 
 def _marker_px(it, d) -> float:
@@ -799,6 +940,7 @@ def from_chart(chart, max_points: int = 4000, view: bool = True, plot: int | Non
             for c in edges[:2]:
                 xy = c.getOriginalDataset() if hasattr(c, "getOriginalDataset") else c.getData()
                 got.append((np.asarray(xy[0], float), np.asarray(xy[1], float)) if xy[0] is not None else None)
+            got = [_stepped(c, *g) if g is not None else None for c, g in zip(edges[:2], got)]
             if len(got) == 2 and all(g is not None and len(g[0]) for g in got) and len(got[0][0]) == len(got[1][0]):
                 (x, y1), (_, y2) = got
                 step = max(1, int(np.ceil(len(x) / (2 * max_points))))      # the same points of each edge
@@ -848,12 +990,19 @@ def from_chart(chart, max_points: int = 4000, view: bool = True, plot: int | Non
         else:
             x, y = it.getData()
             rows = [(x, y)] if x is not None and y is not None else []
+        level, fill = it.opts.get("fillLevel"), it.opts.get("fillBrush")
         for x, y in rows:
-            x, y = np.asarray(x, float), np.asarray(y, float)
-            if not len(x):
+            x, y = _stepped(it, np.asarray(x, float), np.asarray(y, float))
+            if not len(x) or len(x) != len(y):
                 continue
+            if level is not None and fill is not None and len(x) <= 2 * max_points:
+                fc = pg.mkBrush(fill).color()             # filled down to a level: a histogram's bars
+                if fc.alpha():
+                    fills.append({"x": [float(v) for v in x * kx], "lo": [float(level) * ky] * len(x),
+                                  "hi": [float(v) for v in np.nan_to_num(y) * ky], "color": fc.name(),
+                                  "alpha": round(fc.alphaF(), 3), "z": float(it.zValue())})
             x, y = _decimate(x, y, max_points)
-            curves.append({"x": [float(v) for v in x * kx], "y": [float(v) for v in y * ky],
+            curves.append({"x": np.asarray(x * kx, float).tolist(), "y": np.asarray(y * ky, float).tolist(),
                            "color": color.name() if color is not None else "",
                            "alpha": round(color.alphaF(), 3) if color is not None else 1.0,
                            "name": it.name() or "", "width_px": round(width, 3), "points": bool(sym),
@@ -895,6 +1044,8 @@ def from_chart(chart, max_points: int = 4000, view: bool = True, plot: int | Non
     spec["font_title"] = _pt(title.opts.get("size") if title is not None else None, app_pt, dpi)
     if view:
         spec["xlim"], spec["ylim"] = [x0 * kx, x1 * kx], [y0 * ky, y1 * ky]     # the same view as the chart
+        if item.getViewBox().yInverted():                 # a raster's first trial is at the top: here too
+            spec["ylim"].reverse()
     spec["grid"] = bool(item.ctrl.xGridCheck.isChecked() or item.ctrl.yGridCheck.isChecked()) \
         if hasattr(item, "ctrl") else False
     spec["lw"] = 1.2
@@ -1081,10 +1232,19 @@ def fit_report(spec: dict, data: dict) -> str:
     if got is None:
         return "Pick a model to fit."
     name, f, _ = got
-    rows = "".join(f"<tr><td><b>{n}</b></td><td align=right>{v:.5g}</td><td>± {e:.3g}</td></tr>"
-                   for n, v, e in f.table())
+    from .stats import p_text
+    rows = "".join(f"<tr><td><b>{n}</b></td><td align=right>{v:.5g}</td><td>± {e:.3g}</td>"
+                   f"<td style='color:#777'>{p_text(p)}</td></tr>"
+                   for (n, v, e), p in zip(f.table(), f.pvalues()))
+    import html
+    from .chartstyle import html_sub
+    axes = [f"{a} is {html_sub(html.escape(str(spec.get(k) or data.get(k))))}"      # a label you typed, else the chart's
+            for a, k in (("x", "xlabel"), ("y", "ylabel")) if spec.get(k) or data.get(k)]
+    # a slope is in y's unit per x's: say which those are
+    units = f"<br><span style='color:#777'>In the axes' units: {', '.join(axes)}.</span>" if axes else ""
     return (f"<b>{name}</b><br>{f.equation}<br><table cellspacing=4>{rows}</table>"
-            f"R² = {f.r2:.4f} &nbsp; R = {fit_R(f):.4f} &nbsp; n = {f.n}")
+            f"R² = {f.r2:.4f} &nbsp; R = {fit_R(f):.4f} &nbsp; n = {f.n}"
+            f"<br><span style='color:#777'>± is each value's standard error; p is against 0.</span>{units}")
 
 
 def _fit(ax, model, x, y, color, lw):

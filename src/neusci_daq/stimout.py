@@ -159,7 +159,8 @@ class SimulatedOutput(StimOutput):
                 self.backend.inject(self.cfg.stim_monitor, np.zeros(1), rate)
                 return
             if self.backend.running:              # whole, as hardware plays it (a moment late at most)
-                self.backend.inject(self.cfg.stim_monitor, wave[a:b], rate)
+                self.backend.inject(self.cfg.stim_monitor, wave[a:b], rate,
+                                    a / rate if a == firsts[0] else None)
         end = start + len(wave) / rate
         while time.monotonic() < end:
             if self._stop.is_set():

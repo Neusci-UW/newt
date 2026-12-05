@@ -154,6 +154,11 @@ class SimPage(QtWidgets.QWidget):
                                "recording each cell.")
         key.setWordWrap(True)
         right.addWidget(key)
+        # nothing is recorded until an input is given a cell (the table for it is far down the page)
+        self.no_cell_note = QtWidgets.QLabel("No input records a cell yet, so the traces show only noise: "
+                                             "Recordings, at the bottom of the settings, says what each input records.")
+        self.no_cell_note.setWordWrap(True)
+        right.addWidget(self.no_cell_note)
         outer.addLayout(right, 2)
 
         # ---- signals ---------------------------------------------------------------
@@ -285,7 +290,7 @@ class SimPage(QtWidgets.QWidget):
             self.btn_record_stim.setVisible(True)
 
     def _spare_input(self) -> str:
-        return next((phys for _, phys, ok, _ in self.main.monitor_choices() if phys and ok), "")
+        return self.main.spare_input()                   # never an input that's recording a cell
 
     def _record_stimulus(self) -> None:
         spare = self._spare_input()
@@ -398,6 +403,14 @@ class SimPage(QtWidgets.QWidget):
         t = style.tokens(self._mode)
         self.message.setStyleSheet(f"color: {t['error'] if error else t['muted']}")
         self.message.setText(text)
+        self._show_no_cell_note()
+
+    def _show_no_cell_note(self) -> None:
+        """Say so while no input records a cell (the stimulus's own input aside)."""
+        cfg, net = self.main.cfg, self.net
+        cells = [sim.recording_for(net, c.physical).cell for c in cfg.channels if c.physical != cfg.stim_monitor]
+        self.no_cell_note.setStyleSheet(f"color: {style.tokens(self._mode)['error']}")
+        self.no_cell_note.setVisible(bool(net.cells) and not any(c != sim.NO_CELL for c in cells))
 
     def _show_rates(self) -> None:
         be = self.main.backend
@@ -499,6 +512,7 @@ class SimPage(QtWidgets.QWidget):
         th = theme.THEMES[theme.DARK if mode == style.DARK else theme.LIGHT]
         self.diagram.setBackground(th.background)
         self.diagram.getPlotItem().setTitle("Network", color=th.foreground)
+        self._show_no_cell_note()
         self._redraw()
 
 

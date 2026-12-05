@@ -228,8 +228,10 @@ if QWebEnginePage is not None:
         def acceptNavigationRequest(self, url, kind, is_main_frame) -> bool:
             if is_main_frame:
                 name = lesson_file(url)
-                if (name and self._on_link is not None
-                        and kind == QWebEnginePage.NavigationType.NavigationTypeLinkClicked and self._on_link(name)):
+                # A link within the page itself (#theory) is the page's own to follow
+                if (name and self._on_link is not None and name != lesson_file(self.url())
+                        and kind == QWebEnginePage.NavigationType.NavigationTypeLinkClicked
+                        and self._on_link(name, url.fragment())):
                     return False
                 if not name and url.scheme() in ("http", "https"):
                     QtGui.QDesktopServices.openUrl(url)
@@ -242,7 +244,10 @@ class MembranePage(QtWidgets.QWidget):
         super().__init__()
         self.main = main
         self.page = page
-        self.on_link = on_link   # called with a lesson file name when its link is clicked; True if Newt showed it
+        # Called with a lesson file name, and what follows # in the link, when a link to another
+        # lesson page is clicked; True if Newt showed it
+        self.on_link = on_link
+        self._part = ""          # the landing page: the part of the neuron map to open at (show_part)
         self.what = what      # names the page in the messages shown without WebEngine
         self.live = False        # show the page from the live site (LIVE_SITE), not Newt's own copy
         self._fell_back = False  # the live page didn't load, so Newt's copy is showing
@@ -278,6 +283,19 @@ class MembranePage(QtWidgets.QWidget):
         self._fell_back = False
         self.view.setUrl(QtCore.QUrl(LIVE_SITE + self.page.name) if self.live
                          else QtCore.QUrl.fromLocalFile(str(self.page)))
+
+    def show_part(self, part: str) -> None:
+        """The landing page: open the neuron map at one of its parts ("dend", "soma"), as a
+        lesson page's strip asks with index.html#dend. Before the page has loaded, it waits."""
+        if not re.fullmatch(r"[a-z]{1,16}", part or ""):
+            return
+        self._part = part
+        if self.view is not None and self._loaded:
+            self._open_part()
+
+    def _open_part(self) -> None:
+        part, self._part = self._part, ""
+        self.view.page().runJavaScript(f"location.hash = '{part}'")
 
     def reload_fresh(self) -> None:
         """Load the page again, past the browser cache (the course it lists has changed)."""
@@ -380,6 +398,8 @@ class MembranePage(QtWidgets.QWidget):
             return
         self._loaded = ok
         self._push_theme()
+        if ok and self._part:
+            self._open_part()
         # A reload starts outside the editor; offer the button only on pages that have lessons
         self._show_editing(False)
         if ok:

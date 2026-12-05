@@ -149,7 +149,7 @@ class RasterChart(SpikeChart):
 
     def __init__(self, page, cid: str = ""):
         super().__init__(page, cid, "Events by trial")
-        self.point_size = dot_size(self.main.settings, "raster_point_size", 2, 20, "The size of the dots")
+        self.point_size = dot_size(self.main.settings, "raster_point_size", 4, 20, "The size of the dots")
         self.field("dots", "Dot size", self.point_size)
         p = self.plot.getPlotItem()
         p.setLabel("left", "trial")
@@ -257,6 +257,9 @@ class RateChart(SpikeChart):
         chosen = self.blocks()
         end = self._span(chosen)
         self.time_range(end)
+        # one curve for all the trials it shows, whatever their groups: say so
+        p.setTitle("Spikes per second" + (f" (mean of {len(chosen)} trials)" if len(chosen) > 1 else ""),
+                   color=self._fg())
         ev = self.events()
         if ev is None or not len(ev.t):
             return
@@ -347,6 +350,7 @@ class WaveformsChart(SpikeChart):
         self.d_smooth.setToolTip("Differentiating amplifies noise: average over this long first (0 = none)")
         self.field("smooth", "Smooth for d/dt", self.d_smooth)
         self.plot.getPlotItem().setLabel("bottom", "ms from the peak")
+        self.plot.getPlotItem().getAxis("bottom").enableAutoSIPrefix(False)   # the label says ms, whatever the size
         self.apply_theme(self._mode)
 
     def draw(self) -> None:
@@ -447,6 +451,7 @@ class IntervalsChart(_HistChart):
     def __init__(self, page, cid: str = ""):
         super().__init__(page, cid, "Inter-spike intervals")
         self.plot.getPlotItem().setLabel("bottom", "ms between spikes of a unit")
+        self.plot.getPlotItem().getAxis("bottom").enableAutoSIPrefix(False)   # the label says ms, whatever the size
 
     def draw(self) -> None:
         self._clear()

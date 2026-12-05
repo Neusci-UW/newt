@@ -19,8 +19,9 @@ from . import style
 from .mainparts import LIVE
 
 from . import simplestimulus as SS
-from .simplestimulus import DEFAULTS, FIELDS, MARKED, MODES, NAMES, WAVES
+from .simplestimulus import DEFAULTS, FIELDS, MARKED, MODES, NAMES, WAVES, time_text
 from .stim import Stimulus
+from .unitbox import UnitSpinBox
 
 DIM = {style.LIGHT: "#d9822b", style.DARK: "#f0a35a"}
 
@@ -49,6 +50,30 @@ def _spin(lo, hi, decimals, suffix, tip):
     s.setKeyboardTracking(False)
     s.setMinimumWidth(110)
     s.setToolTip(tip)
+    f = s.font()
+    f.setPointSizeF(f.pointSizeF() * 1.15)
+    s.setFont(f)
+    return s
+
+
+class TimeSpin(UnitSpinBox):
+    """A time box that takes "10 s" and "10 ms" as typed: two different times. value() stays
+    in the box's own unit (`unit`: ms or s). It shows ms under a second and s from there, and
+    a bare number is in the unit shown."""
+
+    def __init__(self, lo, hi, decimals, unit, tip):
+        super().__init__(lo, hi, unit, decimals=decimals)
+        self.setStepType(QtWidgets.QAbstractSpinBox.StepType.AdaptiveDecimalStepType)
+        self.setToolTip(f"{tip} (type the unit to change it: 10 ms, 10 s)")
+
+    def _best_unit(self, v: float) -> str:
+        return "s" if abs(v) >= self._convert("s") * (1 - 1e-9) else "ms"
+
+
+def _time_spin(lo, hi, decimals, unit, tip):
+    """A time box in the page's larger type (see _spin)."""
+    s = TimeSpin(lo, hi, decimals, unit, tip)
+    s.setMinimumWidth(110)
     f = s.font()
     f.setPointSizeF(f.pointSizeF() * 1.15)
     s.setFont(f)
@@ -222,6 +247,7 @@ class SimpleStimPage(QtWidgets.QWidget):
         self.sent = 0
         self.repeating = False
         self.rep_sent = 0                # how many this run of repeating has sent
+        self._ramp_from = None           # the amplitude this run of repeating began at
         self.timer = QtCore.QTimer(self, timeout=self._tick)
         self.timer.setTimerType(QtCore.Qt.TimerType.PreciseTimer)
         self.state_timer = QtCore.QTimer(self, interval=300, timeout=self._refresh)
@@ -255,12 +281,14 @@ class SimpleStimPage(QtWidgets.QWidget):
 
         units = main.cfg.stim_units or "V"
         self.level = _spin(-100000, 100000, 3, units, "How strong each pulse is")
-        self.width = _spin(0.01, 10000, 3, "ms", "How long each pulse lasts")
-        self.interval = _spin(0.1, 100000, 2, "ms", "From the start of the first pulse to the start of the second")
+        self.width = _time_spin(0.01, 10000, 3, "ms", "How long each pulse lasts")
+        self.interval = _time_spin(0.1, 100000, 2, "ms", "From the start of the first pulse to the start of the second")
         self.rate = _spin(0.01, 5000, 2, "Hz", "Pulses per second in the train")
         self.freq = _spin(0.01, 2500, 2, "Hz", "Cycles per second")
-        self.dur = _spin(1, 600000, 1, "ms", "How long the wave lasts")
+        self.dur = _time_spin(1, 600000, 1, "ms", "How long the wave lasts")
         self.offset = _spin(-100000, 100000, 3, units, "A steady level the whole stimulus sits on (0 = none)")
+        self.pre = _time_spin(0, 600000, 2, "ms", "Time at the offset level before the stimulus starts")
+        self.post = _time_spin(0, 600000, 2, "ms", "Time at the offset level after the stimulus ends")
         self.count = QtWidgets.QSpinBox(minimum=2, maximum=1000)
         self.count.setKeyboardTracking(False)
         self.count.setMinimumWidth(110)
@@ -270,21 +298,26 @@ class SimpleStimPage(QtWidgets.QWidget):
         grid.setHorizontalSpacing(18)
         grid.setVerticalSpacing(4)
         self.field_labels = {}
-        for col, (key, name, w) in enumerate((("level", "Amplitude", self.level), ("width", "Width", self.width),
+        for col, (key, name, w) in enumerate((("pre", "Pre-stim", self.pre), ("level", "Amplitude", self.level), ("width", "Width", self.width),
                                                ("interval", "Interval", self.interval), ("rate", "Rate", self.rate),
                                                ("count", "Pulses", self.count), ("freq", "Frequency", self.freq),
-                                               ("dur", "Duration", self.dur), ("offset", "Offset", self.offset))):
+                                               ("dur", "Duration", self.dur), ("offset", "Offset", self.offset),
+                                               ("post", "Post-stim", self.post))):
             lab = QtWidgets.QLabel(name)
             self.field_labels[key] = lab
             grid.addWidget(lab, 0, col)
             grid.addWidget(w, 1, col)
-        grid.setColumnStretch(8, 1)
+        grid.setColumnStretch(10, 1)
         lv.addLayout(grid)
 
-        send = QtWidgets.QHBoxLayout()
+        # Every and Repeats are for Pulse pair only: every other stimulus goes out once per Start
+        # (a Raise set: each voltage once), with the buffer before and after it
+        self.send_row = QtWidgets.QWidget()
+        send = QtWidgets.QHBoxLayout(self.send_row)
+        send.setContentsMargins(0, 0, 0, 0)
         send.setSpacing(10)
         send.addWidget(QtWidgets.QLabel("<b>Start repeating</b> sends one every"))
-        self.every = _spin(0.05, 3600, 2, "s", "From the start of one stimulus to the start of the next")
+        self.every = _time_spin(0.05, 3600, 2, "s", "From the start of one stimulus to the start of the next")
         self.every.setMinimumWidth(90)
         send.addWidget(self.every)
         self.repeats = _repeats_spin()
@@ -292,23 +325,18 @@ class SimpleStimPage(QtWidgets.QWidget):
         self.repeats.setFont(self.level.font())
         send.addWidget(self.repeats)
         send.addStretch(1)
-        lv.addLayout(send)
-        win = QtWidgets.QHBoxLayout()
-        win.setSpacing(8)
-        self.windows = QtWidgets.QCheckBox("With Record on, save just around each stimulus:")
-        self.windows.setToolTip("Each stimulus becomes a trial of its own, from Before it to After it (always the "
-                                "whole stimulus), and nothing in between is recorded. Off: Record records everything")
-        self.before = _spin(0, 60000, 1, "ms", "Baseline kept before each stimulus")
-        self.after = _spin(0, 600000, 1, "ms", "Kept after each stimulus starts (at least the whole stimulus)")
-        for w in (self.before, self.after):
-            w.setMinimumWidth(90)
-        win.addWidget(self.windows)
-        win.addWidget(QtWidgets.QLabel("Before"))
-        win.addWidget(self.before)
-        win.addWidget(QtWidgets.QLabel("After"))
-        win.addWidget(self.after)
-        win.addStretch(1)
-        lv.addLayout(win)
+        lv.addWidget(self.send_row)
+        # Save around each stimulus (or everything), and how much before and after: chosen on
+        # the Record page's run bar, beside Record (gui.MainWindow._build_save_box). These hold
+        # the values, saved with the rest of this page's, and are never shown here.
+        self.windows = QtWidgets.QCheckBox("Save around each stimulus", self)
+        # the buffer: acquired before each stimulus starts and, the same again, after it ends.
+        # `after` only mirrors `before` (kept for what reads it, and in saved settings).
+        self.before = _time_spin(0, 60000, 1, "ms", "Acquired before each stimulus starts, and after it ends")
+        self.after = _time_spin(0, 600000, 1, "ms", "The same as the buffer before")
+        for w in (self.windows, self.before, self.after):
+            w.setParent(self)
+            w.hide()
 
         line = QtWidgets.QFrame()
         line.setFrameShape(QtWidgets.QFrame.Shape.HLine)
@@ -318,7 +346,8 @@ class SimpleStimPage(QtWidgets.QWidget):
         self.ramp = QtWidgets.QCheckBox("After each stimulus, raise the amplitude by")
         self.ramp_by = _spin(-100000, 100000, 3, units, "Added to the amplitude after each stimulus")
         self.ramp_by.setMinimumWidth(90)
-        self.ramp_to = _spin(-100000, 100000, 3, units, "Repeating stops once the amplitude would go past this")
+        self.ramp_to = _spin(-100000, 100000, 3, units, "The amplitude isn't raised past this: Start sends each "
+                             "amplitude once, up to here, then Amplitude goes back to where it began")
         self.ramp_to.setMinimumWidth(90)
         ramp.addWidget(self.ramp)
         ramp.addWidget(self.ramp_by)
@@ -326,8 +355,8 @@ class SimpleStimPage(QtWidgets.QWidget):
         ramp.addWidget(self.ramp_to)
         ramp.addStretch(1)
         lv.addLayout(ramp)
-        self.ramp_note = QtWidgets.QLabel("For threshold and recruitment: press Start repeating, watch the "
-                                          "Record page, and press Stop when the response stops growing.")
+        self.ramp_note = QtWidgets.QLabel("For threshold and recruitment: Start sends each amplitude once, "
+                                          "with the buffer before and after each.")
         self.ramp_note.setWordWrap(True)
         lv.addWidget(self.ramp_note)
         self.message = QtWidgets.QLabel()
@@ -398,7 +427,7 @@ class SimpleStimPage(QtWidgets.QWidget):
         self._fill_presets()
         self.mode_group.buttonClicked.connect(lambda *_: self._changed())
         for w in (self.level, self.width, self.interval, self.rate, self.every, self.ramp_by, self.ramp_to,
-                  self.freq, self.dur, self.offset, self.before, self.after):
+                  self.freq, self.dur, self.offset, self.before, self.after, self.pre, self.post):
             w.valueChanged.connect(self._changed)
         self.count.valueChanged.connect(self._changed)
         self.repeats.valueChanged.connect(self._changed)
@@ -432,13 +461,14 @@ class SimpleStimPage(QtWidgets.QWidget):
                     every=self.every.value(), ramp=self.ramp.isChecked(), ramp_by=self.ramp_by.value(),
                     ramp_to=self.ramp_to.value(), freq=self.freq.value(), dur=self.dur.value(),
                     offset=self.offset.value(), windows=self.windows.isChecked(), before=self.before.value(),
-                    after=self.after.value(), repeats=self.repeats.value())
+                    after=self.after.value(), repeats=self.repeats.value(), pre=self.pre.value(),
+                    post=self.post.value())
 
     def _set_values(self, d: dict) -> None:
         d = {**DEFAULTS, **d}
         widgets = (self.level, self.width, self.interval, self.rate, self.count, self.every,
                    self.ramp_by, self.ramp_to, self.ramp, self.freq, self.dur, self.offset,
-                   self.windows, self.before, self.after, self.repeats)
+                   self.windows, self.before, self.after, self.repeats, self.pre, self.post)
         for w in widgets:
             w.blockSignals(True)
         self.mode_buttons.get(d["mode"], self.mode_buttons["single"]).setChecked(True)
@@ -458,11 +488,41 @@ class SimpleStimPage(QtWidgets.QWidget):
         self.before.setValue(float(d["before"]))
         self.after.setValue(float(d["after"]))
         self.repeats.setValue(int(d["repeats"]))
+        self.pre.setValue(float(d["pre"]))
+        self.post.setValue(float(d["post"]))
         for w in widgets:
             w.blockSignals(False)
 
     def mode(self) -> str:
         return next((k for k, b in self.mode_buttons.items() if b.isChecked()), "single")
+
+    def repeats_on(self) -> bool:
+        """Every and Repeats apply to Pulse pair only."""
+        return self.mode() == "pair"
+
+    def run_repeats(self) -> int:
+        """How many Start sends: Pulse pair, Repeats (0 = until Stop or Raise's limit); a Raise
+        set, each amplitude once (0: its limit ends it); anything else, one."""
+        if self.repeats_on():
+            return self.repeats.value()
+        return 0 if self.ramp.isChecked() else 1
+
+    def buffer_ms(self) -> float:
+        """Acquired before each stimulus starts, and the same after it ends."""
+        return self.before.value()
+
+    def stim_seconds(self) -> float:
+        try:
+            return len(self.stimulus().waveform(self.main.cfg.stim_rate)) / float(self.main.cfg.stim_rate)
+        except (ValueError, ZeroDivisionError):
+            return 0.0
+
+    def spacing_s(self) -> float:
+        """Start to start: Pulse pair, Every; otherwise the stimulus with a buffer each side,
+        so one's after and the next one's before don't overlap."""
+        if self.repeats_on():
+            return self.every.value()
+        return self.stim_seconds() + 2 * self.buffer_ms() / 1000 + 0.05
 
     # -- the stimulus ----------------------------------------------------------------------
     def stimulus(self) -> Stimulus:
@@ -479,14 +539,20 @@ class SimpleStimPage(QtWidgets.QWidget):
     def _changed(self, *_):
         mode = self.mode()
         widgets = {"level": self.level, "width": self.width, "interval": self.interval, "rate": self.rate,
-                   "count": self.count, "freq": self.freq, "dur": self.dur, "offset": self.offset}
+                   "count": self.count, "freq": self.freq, "dur": self.dur, "offset": self.offset,
+                   "pre": self.pre, "post": self.post}
         for key, w in widgets.items():
             w.setVisible(key in FIELDS[mode])
             self.field_labels[key].setVisible(key in FIELDS[mode])
         for w in (self.ramp_by, self.ramp_to):
             w.setEnabled(self.ramp.isChecked())
-        for w in (self.before, self.after):
-            w.setEnabled(self.windows.isChecked())
+        if self.after.value() != self.before.value():       # one buffer, the same each side
+            self.after.blockSignals(True)
+            self.after.setValue(self.before.value())
+            self.after.blockSignals(False)
+        self.send_row.setVisible(self.repeats_on())
+        self.btn_repeat.setVisible(self.repeats_on() or self.ramp.isChecked())
+        self.btn_repeat.setText("Start repeating" if self.repeats_on() else "Send each amplitude")
         self.main.settings.setValue("simple_stim", json.dumps(self.values()))
         self._draw()
         self.changed.emit()
@@ -498,14 +564,14 @@ class SimpleStimPage(QtWidgets.QWidget):
 
     def _draw(self) -> None:
         units, mode = self.main.cfg.stim_units or "V", self.mode()
-        labels = {"amp": f"Amplitude {self.level.value():g} {units}", "width": f"Width {self.width.value():g} ms"}
+        labels = {"amp": f"Amplitude {self.level.value():g} {units}", "width": f"Width {time_text(self.width.value())}"}
         if mode == "pair":
-            labels["gap"] = f"Interval {self.interval.value():g} ms (start to start)"
+            labels["gap"] = f"Interval {time_text(self.interval.value())} (start to start)"
         elif mode == "train":
             labels["gap"] = f"{1000 / self.rate.value():.4g} ms → {self.rate.value():g} Hz"
             labels["count"] = f"{self.count.value()} pulses"
         elif mode in WAVES:
-            labels.update(freq=f"{self.freq.value():g} Hz", dur=f"Duration {self.dur.value():g} ms")
+            labels.update(freq=f"{self.freq.value():g} Hz", dur=f"Duration {time_text(self.dur.value())}")
         t = style.tokens(self._mode)
         self.diagram.show_values(mode, labels, (t["focus"], DIM[self._mode], t["subtle"], t["field_border"]))
         # the boxes whose values are labeled in orange on the picture get an orange mark
@@ -550,14 +616,21 @@ class SimpleStimPage(QtWidgets.QWidget):
         by, to = self.ramp_by.value(), self.ramp_to.value()
         nxt = self.level.value() + by
         if (by > 0 and nxt > to + 1e-9) or (by < 0 and nxt < to - 1e-9) or by == 0:
-            if self.repeating:
+            # At Raise's limit. Repeats, when set, still says how many go out: the rest are sent
+            # at this amplitude. "until Stop" has nothing else to end it, so the limit does.
+            units = self.main.cfg.stim_units or "V"
+            if self.repeating and self.run_repeats():
+                if by:
+                    self.show_message(f"Raise's limit ({to:g} {units}) reached: the rest are sent at "
+                                      f"{self.level.value():g} {units}.")
+            elif self.repeating:
                 self.halt()
-                units = self.main.cfg.stim_units or "V"
                 if self.rep_sent <= 1:
                     self.show_message(f"Stopped after one: {self.level.value():g} {units} is already Raise's limit "
                                       f"({to:g} {units}). Untick Raise, or raise its limit on Simple Stimulus.")
                 else:
-                    self.show_message(f"Reached {self.level.value():g} {units}, Raise's limit: stopped.")
+                    reached = self.level.value()
+                    self.show_message(f"Reached {reached:g} {units}, Raise's limit: stopped." + self._ramp_back())
             return
         self.level.setValue(nxt)
 
@@ -566,13 +639,14 @@ class SimpleStimPage(QtWidgets.QWidget):
             return
         self.repeating = True
         self.rep_sent = 0
+        self._ramp_from = self.level.value()
         if not self.fire():
             self.repeating = False
             return
         if self._all_sent():
             return
         if self.repeating:            # the ramp may have stopped it already
-            self.timer.start(int(self.every.value() * 1000))
+            self.timer.start(int(self.spacing_s() * 1000))
         self._refresh()
         self.state_changed.emit()
 
@@ -586,17 +660,27 @@ class SimpleStimPage(QtWidgets.QWidget):
             return
         if self._all_sent():
             return
-        if self.timer.interval() != int(self.every.value() * 1000):
-            self.timer.setInterval(int(self.every.value() * 1000))
+        if self.timer.interval() != int(self.spacing_s() * 1000):
+            self.timer.setInterval(int(self.spacing_s() * 1000))
 
     def _all_sent(self) -> bool:
         """Stop once this run has sent as many as Repeats asks for (0 = until Stop)."""
-        n = self.repeats.value()
+        n = self.run_repeats()
         if not self.repeating or not n or self.rep_sent < n:
             return False
         self.halt()
-        self.show_message(f"Sent {n}: done.")
+        self.show_message((f"Sent {n}: done." if n > 1 else "Sent.") + self._ramp_back())
         return True
+
+    def _ramp_back(self) -> str:
+        """A run of raised amplitudes that ended by itself (at Raise's limit, or with every repeat
+        sent) puts Amplitude back where it began, so Start runs the same again. Stopped by hand,
+        it stays where you stopped: that amplitude is what you were looking for. Returns what to say."""
+        start, self._ramp_from = self._ramp_from, None
+        if start is None or not self.ramp.isChecked() or abs(self.level.value() - start) < 1e-9:
+            return ""
+        self.level.setValue(start)
+        return f" Amplitude is back at {start:g} {self.main.cfg.stim_units or 'V'}, where it began."
 
     def halt(self) -> None:
         """Stop repeating (the main window's stop_stimulus calls this, so Esc works here)."""
@@ -670,14 +754,12 @@ class SimpleStimPage(QtWidgets.QWidget):
             state, ok = "No stimulator: it needs the nidaqmx (or simulated) backend.", False
         elif protocol:
             state, ok = "A protocol is running on Complex Stimulus.", False
-        elif main.mode != LIVE:
-            state, ok = "Go back to live mode to send stimuli.", False
         elif not live:
             state, ok = "Ready: sending starts acquiring (and recording, with Record on)", True
         elif self.repeating:
-            n = self.repeats.value()
+            n = self.run_repeats()
             of = f"{self.rep_sent} of {n}" if n else f"{self.rep_sent} so far"
-            state, ok = f"Sending every {self.every.value():g} s · {of}…", True
+            state, ok = f"Sending every {self.spacing_s():.3g} s · {of}…", True
         else:
             state, ok = "Ready", True
         return state, ok

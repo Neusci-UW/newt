@@ -12,7 +12,8 @@ A column (Column) is one recipe:
   or over its own window (over="window"): segments by name (A, B, B–D), narrowed to their
   first or last so many ms or start + a to b ms, or a stretch of time. A window by segment
   finds the same segment in every trial, even when its timing changes from trial to trial;
-- level / duration: a segment's level or its length, read from the stimulus that was sent;
+- duration: a segment's length, read from the stimulus that was sent (level, its level, is in
+  older tables only: the stimulus as sent is a channel now, SENT, measured like any other);
 - info: the trial's number, group, place in the group, the row's start;
 - formula: one line of the other columns, worked on whole columns at once (dV / I_B * 1000);
 - python: a short Python function body, run for each row (or once, for the whole column).
@@ -26,6 +27,8 @@ Measurement columns are cached, so changing one column works out only it and the
 """
 from __future__ import annotations
 
+import ast
+import hashlib
 import json
 import keyword
 import math
@@ -43,13 +46,18 @@ from . import stimmeasures as SM
 
 KINDS = {"measure": "Measure a channel", "level": "Stimulus level", "duration": "Segment length",
          "info": "Trial info", "formula": "Formula", "python": "Python"}
+SENT = "Stimulus sent"             # the channel made from what each trial saved it sent (sent_trace)
 INFO = {"trial": ("Trial", ""), "group": ("Group", ""), "n_in_group": ("Trial in group", ""),
         "start": ("Row start", "ms")}
-ROWS = {"trial": "Each trial", "segment": "Each segment", "pulse": "Each pulse", "manual": "By hand"}
+ROWS = {"trial": "Each trial", "segment": "Each segment", "pulse": "Each pulse", "cycle": "Each cycle",
+        "bin": "Each time bin", "spike": "Each spike", "manual": "By hand"}
+SEG_ROWS = ("segment", "pulse", "cycle", "bin", "spike")     # the row kinds a segment letter narrows
+MAX_ROWS = 20_000                                            # more rows than this and the table drags
+SPAN = "#span"                     # time-bin rows' "segment": a stretch of trial time dragged on the preview
 # the measurements, grouped as LabChart's column setup groups them
 GROUPS = (("Amplitude", ("value", "mean", "max", "min", "p2p", "amp", "start", "end", "sd", "rms")),
           ("Area and slope", ("area", "absarea", "slope", "rise", "fall")),
-          ("Timing", ("tmax", "tmin")),
+          ("Timing", ("tmax", "tmin", "tau")),
           ("Spikes", ("spikes", "rate")),
           ("Frequency", ("freq",)))
 
@@ -64,7 +72,7 @@ def _nan_stat(f):
 
 FUNCS = {
     "abs": np.abs, "sqrt": np.sqrt, "log": np.log, "log10": np.log10, "exp": np.exp,
-    "sin": np.sin, "cos": np.cos, "round": np.round,
+    "sin": np.sin, "cos": np.cos, "atan2": np.arctan2, "round": np.round,
     "mean": _nan_stat(np.mean), "median": _nan_stat(np.median),
     "sd": _nan_stat(lambda x: x.std(ddof=1) if x.size > 1 else float("nan")),
     "sem": _nan_stat(lambda x: x.std(ddof=1) / math.sqrt(x.size) if x.size > 1 else float("nan")),
@@ -81,7 +89,48 @@ FUNC_HELP = {
     "min": "min(x): the column's smallest", "max": "max(x): the column's largest",
     "norm": "norm(x): divided by the largest (largest becomes 1)", "first": "first(x): the first row's value",
     "cumsum": "cumsum(x): running total", "round": "round(x)",
+    "prev": "prev(x): the row above's value, when that row is the same trial (blank on a trial's first row)",
+    "atan2": "atan2(y, x): the angle of the point (x, y), in radians (−pi to pi)",
 }
+
+
+# What a formula is made of: names (columns, and the functions above), numbers, arithmetic,
+# comparisons, calls of a name, and [ ] to pick rows. Nothing else is evaluated.
+_FORMULA_NODES = (ast.Expression, ast.BinOp, ast.UnaryOp, ast.BoolOp, ast.Compare, ast.IfExp, ast.Call,
+                  ast.keyword, ast.Name, ast.Load, ast.Constant, ast.Subscript, ast.Slice, ast.Tuple, ast.List,
+                  ast.operator, ast.unaryop, ast.boolop, ast.cmpop)
+
+
+def formula_code(expr: str, name: str = "formula"):
+    """A formula compiled, once it's seen to be arithmetic and nothing more. A formula is
+    evaluated as soon as its file is opened, whoever wrote it, so it can't reach the rest of
+    Python: no dot after a name (attributes are the way out: x.__class__, x.tofile), no name
+    starting __, nothing called but a name, no lambda or comprehension, and (where it's
+    evaluated) no builtins but FUNCS. ValueError says which, in the column."""
+    tree = ast.parse(expr or "nan", f"<{name}>", "eval")
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute):
+            raise ValueError(f"A formula can't have a dot after a name (.{node.attr}): use a function, "
+                             "like mean(x). A Python column can do more.")
+        if not isinstance(node, _FORMULA_NODES):
+            raise ValueError("A formula is arithmetic on columns: numbers, + - * /, comparisons and the "
+                             "functions listed. A Python column can do more.")
+        if isinstance(node, ast.Name) and node.id.startswith("__"):
+            raise ValueError(f"A formula can't use {node.id}: names starting __ are Python's own.")
+        if isinstance(node, ast.Call) and not isinstance(node.func, (ast.Name, ast.Attribute)):   # (a dot says so itself)
+            raise ValueError("A formula calls a function by its name, like mean(x).")
+    return compile(tree, f"<{name}>", "eval")
+
+
+# A Python column is a program with the run of the computer. One that came with a file isn't
+# run until you've said so (Pad.code_held; padpage asks, once for that code).
+CODE_HELD = ("Not run: this Python column came with a file, and a Python column can do anything on this "
+             "computer. Double-click the column to read its code and choose.")
+
+
+def code_digests(columns) -> list[str]:
+    """What tells each Python column's code from any other: asked about once, not again."""
+    return [hashlib.sha256(f"{c.scope}\n{c.expr}".encode()).hexdigest() for c in columns if c.kind == "python"]
 
 
 # ------------------------------------------------------------------------------- windows
@@ -207,6 +256,9 @@ class Column:
     places: bool = False       # … or, with places, this many decimal places
 
     def fmt(self, v: float) -> str:
+        if self.kind == "measure" and self.key == "spikes" and not self.places \
+                and v is not None and np.isfinite(v) and float(v).is_integer():
+            return str(int(v))                 # a count: 8, not 8.000 (a group's mean keeps its figures)
         return fmt(v, self.digits, self.places)
 
     def shown(self) -> str:
@@ -424,7 +476,7 @@ def check_name(name: str, taken: list[str]) -> str:
     if not NAME_RE.match(name or ""):
         return "Formula names start with a letter and have only letters, digits and _ (I_B, dV, R2)."
     if keyword.iskeyword(name) or name in FUNCS or name in D.MEASUREMENTS or \
-            name in ("row", "col", "trace", "seg", "time", "np", "level", "length", "info"):
+            name in ("row", "col", "trace", "seg", "time", "np", "level", "length", "info", "prev"):
         return f"“{name}” is taken by NEWT; try another."
     if name in taken:
         return f"There's already a column called {name}."
@@ -446,7 +498,7 @@ def free_name(base: str, taken: list[str]) -> str:
 WORDS = {"value": "", "mean": "Mean", "max": "Max", "min": "Min", "p2p": "Peak-to-Peak", "amp": "Amplitude of",
          "start": "Starting", "end": "Ending", "sd": "SD of", "rms": "RMS", "area": "Area of",
          "absarea": "Absolute Area of", "slope": "Slope of", "rise": "Max Rise of", "fall": "Max Fall of",
-         "tmax": "Time of Max", "tmin": "Time of Min", "freq": "Frequency of"}
+         "tmax": "Time of Max", "tmin": "Time of Min", "tau": "Time Constant of", "freq": "Frequency of"}
 
 
 def quantity(channel: str, unit: str) -> str:
@@ -545,7 +597,7 @@ def new_column(kind: str, key: str, taken: list[str], sel: Selection, over: str,
 def quick_column(key: str, channel: str, unit: str, q: Selection, taken: list[str]) -> Column:
     """A column of one of the quick values (a measurement of what was clicked or dragged on
     the preview), measured over the same place in every trial."""
-    base = {"spikes": "n", "slope": "slope", "area": "area", "p2p": "pp"}.get(key, "V" if unit in ("V", "mV") else "y")
+    base = {"spikes": "n", "slope": "slope", "area": "area", "p2p": "pp", "tau": "τ"}.get(key, "V" if unit in ("V", "mV") else "y")
     where = (q.first if q.first == q.last else f"{q.first}{q.last}") if not q.is_time() else ""
     name = free_name(f"{base}_{where}" if where else base, taken)
     return Column(name, "measure", key, channel, Selection.from_dict(q.to_dict()), over="window")
@@ -647,13 +699,118 @@ def sent_segments(stimuli: list[dict] | None,
     return out
 
 
+def timing(stimuli: list[dict] | None, onsets: list[float | None] | None = None) -> tuple[str, object]:
+    """How well a trial's segment times (sent_segments) are known, from how each stimulus's
+    time was found (its note's "timed", see Recorder.add_stimulus): ("", None) exact, each
+    found on the stimulus channel (onsets) or noted exactly, or nothing sent; ("matched",
+    channel) lined up on another channel's response; ("sent", within s or None) only when it
+    was sent, as is a note from before notes said how. The worst of them."""
+    worst: tuple[str, object] = ("", None)
+    for k, sent in enumerate(stimuli or ()):
+        if not sent.get("settings") or (onsets is not None and k < len(onsets) and onsets[k] is not None):
+            continue
+        how = sent.get("timed", "sent")
+        if how == "matched" and not worst[0]:
+            worst = ("matched", str(sent.get("on", "")))
+        elif how not in ("exact", "matched"):
+            try:
+                within = float(sent["within"])
+            except (KeyError, TypeError, ValueError):
+                within = None
+            if worst[0] != "sent" or (within is not None and (worst[1] is None or within > worst[1])):
+                worst = ("sent", within)
+    return worst
+
+
+def timing_notice(stimuli: list[dict] | None, onsets: list[float | None] | None = None, picked: str = "") -> str:
+    """What the DataPad says under a trial whose segment times are only close (rich text; ""
+    when they're exact). `picked`: the stimulus channel picked, "" for none."""
+    how, more = timing(stimuli, onsets)
+    if not how:
+        return ""
+    n = sum(1 for s in stimuli or () if s.get("settings"))
+    which = "the stimulus" if n == 1 else "each stimulus"
+    if how == "matched":
+        text = (f"<b>Segment times are matched to {more or 'another channel'}’s response:</b> "
+                f"{which} can sit a few ms late.")
+    else:
+        ms = None if more is None else max(1, round(float(more) * 1000))
+        text = (f"<b>Segment times are from when {which} was sent:</b> "
+                + (f"good to about {ms} ms." if ms else "they can be tens of ms off."))
+    return text + (f" The stimulus wasn’t found on {picked}." if picked else
+                   " For exact times, record the stimulus on a channel and pick it as the Stimulus channel.")
+
+
+def sent_trace(stimuli: list[dict] | None, onsets: list[float | None] | None, n: int, fs: float,
+               per_volt: float = 1.0) -> np.ndarray | None:
+    """What was sent during a trial, as a channel of its own (SENT): n samples at fs, in the
+    stimulus's units (per_volt of them a volt at the output), 0 where nothing was being sent.
+    Each stimulus starts where its segments do: where it was found (onsets), else at its note.
+    None when the trial saved no stimulus that can be made again."""
+    y, some = np.zeros(max(0, int(n))), False
+    for k, sent in enumerate(stimuli or ()):
+        try:
+            rate = float(sent["rate"])
+            wave = np.asarray(stimmod.Stimulus.from_dict(sent["settings"]).waveform(rate), float)
+        except (ValueError, KeyError, TypeError, OSError):
+            continue
+        some = True
+        onset = onsets[k] if onsets is not None and k < len(onsets) else None
+        a = int(round((float(sent.get("t", 0.0)) if onset is None else onset) * fs))
+        lo, hi = max(0, a), min(len(y), a + int(round(len(wave) * fs / rate)))
+        if hi > lo and len(wave):
+            at = np.minimum(((np.arange(lo, hi) - a) * (rate / fs)).astype(int), len(wave) - 1)
+            y[lo:hi] += wave[at] * per_volt
+    return y if some else None
+
+
 def found_segments(y, fs: float, min_ms: float = 1.0) -> list[tuple[str, float, float, dict]]:
     """Segments read off a stimulus channel, for a trial that didn't save what it sent (one
-    imported from LabChart, say): the trace cut wherever it jumps (by more than a third of its
-    biggest swing from rest), each stretch a base where it sits at rest, else a step at its
-    level: [(A, start, end, part), (B, …)…] in s, as sent_segments. Jumps within min_ms are one
-    edge; neighbours at the same level are one segment. [] if it never jumps."""
+    imported from LabChart, say): its steps (_found_steps), or, when it never jumps, the
+    stretches where it repeats, a sine say (_found_cycles): [(A, start, end, part), (B, …)…]
+    in s, as sent_segments. [] if it does neither."""
     y = np.nan_to_num(np.asarray(y, float))
+    return _found_steps(y, fs, min_ms) or _found_cycles(y, fs)
+
+
+def _found_cycles(y: np.ndarray, fs: float) -> list[tuple[str, float, float, dict]]:
+    """Each stretch of a stimulus channel that repeats (a recorded sine or triangle), as a
+    segment of whole cycles: it starts where a cycle does (rising through the middle level,
+    analysis.cycle_bounds) and its part says how often it repeats ("freq", from the cycles'
+    mean length), so Each cycle rows and Phase windows work as on a sine that was sent. A whole
+    period before the first cycle found or after the last, swinging as far both ways, is a
+    cycle too: the first and last of a burst that starts and ends at the middle."""
+    cb = A.cycle_bounds(y)
+    if not len(cb):
+        return []
+    lo, hi = np.nanpercentile(y, [2, 98])                   # as cycle_bounds: how far a cycle swings
+    mid, swing = (hi + lo) / 2, (hi - lo) / 4
+
+    def cycle(a: float, b: float) -> bool:
+        if a < -1 or b > y.size:                            # all of it recorded (to a sample: edges fall between two)
+            return False
+        part = y[max(0, int(np.ceil(a))):int(np.floor(b)) + 1]
+        return bool(part.size and part.max() > mid + swing and part.min() < mid - swing)
+
+    out = []
+    breaks = np.flatnonzero(cb[1:, 0] != cb[:-1, 1]) + 1    # cycles in a row share their edge
+    for run in np.split(cb, breaks):
+        a, b, n = float(run[0, 0]), float(run[-1, 1]), len(run)
+        period = (b - a) / n
+        while cycle(a - period, a):
+            a, n = a - period, n + 1
+        while cycle(b, b + period):
+            b, n = b + period, n + 1
+        a, b = max(a, 0.0), min(b, y.size - 1.0)
+        part = {"kind": "cycles", "freq": fs * n / (b - a), "dur": (b - a) / fs * 1000, "found": True}
+        out.append((stimmod.letter(len(out)), a / fs, b / fs, part))
+    return out
+
+
+def _found_steps(y: np.ndarray, fs: float, min_ms: float = 1.0) -> list[tuple[str, float, float, dict]]:
+    """The trace cut wherever it jumps (by more than a third of its biggest swing from rest),
+    each stretch a base where it sits at rest, else a step at its level. Jumps within min_ms
+    are one edge; neighbours at the same level are one segment. [] if it never jumps."""
     rest = SM.rest_level(y)
     if rest is None or y.size < 3:
         return []
@@ -797,6 +954,18 @@ class Trace(np.ndarray):
         self.fs = getattr(obj, "fs", None)
 
 
+def prev_in_trial(x, rows: list[Row]) -> np.ndarray:
+    """A formula's prev(x): each row's value of x on the row above, when that row is the same
+    trial; NaN on a trial's first row, so an interval never runs from one trial into the next."""
+    x = np.broadcast_to(np.asarray(x, float), (len(rows),))
+    out = np.full(len(rows), np.nan)
+    if len(rows) > 1:
+        trial = np.fromiter((r.trial for r in rows), int, len(rows))
+        same = trial[1:] == trial[:-1]
+        out[1:][same] = x[:-1][same]
+    return out
+
+
 def fit_exp(y, t=None) -> SimpleNamespace:
     """An exponential through a Trace (or y against t, ms): .tau (ms), .A, .C, .r2."""
     t = getattr(y, "t", None) if t is None else t
@@ -842,6 +1011,26 @@ class Table:
         return out
 
 
+class _Traces:
+    """A Source that reads each trial's trace once while a table is worked out: a table of
+    spike or time-bin rows asked for the same trace for every cell, and reading it (the file's
+    date checked, the samples copied) took a third of the time. Only the last few are kept."""
+
+    def __init__(self, src: "Source"):
+        self._src, self._kept = src, {}
+
+    def trace(self, i: int, channel: str):
+        key = (i, channel)
+        if key not in self._kept:
+            if len(self._kept) >= 4:
+                self._kept.pop(next(iter(self._kept)))
+            self._kept[key] = self._src.trace(i, channel)
+        return self._kept[key]
+
+    def __getattr__(self, name):
+        return getattr(self._src, name)
+
+
 class Pad:
     """The DataPad's rows, columns and how to work them out."""
 
@@ -849,8 +1038,13 @@ class Pad:
         self.columns: list[Column] = []
         self.rows_mode = "trial"
         self.rows_seg = ""                       # segment rows: one letter, or "" for every segment
+        self.rows_bin = 0.0                      # time-bin rows: the bin's width, ms (0: not chosen yet)
+        self.rows_span: list[float] | None = None    # time-bin rows over a dragged stretch (rows_seg SPAN): [t0, t1], s
+        self.rows_note = ""                      # why the rows are missing or cut short (set by rows())
         self.manual: list[dict] = []             # by-hand rows: {"trial", "t0", "t1"}
-        self.version = 0                         # bumped when the recordings (or spikes) change
+        self.version = 0                         # bumped when the recordings change (gain, fit, baseline)
+        self.spike_version = 0                   # bumped when the spikes found, or the units ticked, change
+        self.code_held = False                   # Python columns that came with a file wait for a yes (CODE_HELD)
         self._skip: set[int] = set()
         self._cache: dict[str, tuple] = {}
         # one measured cell: (version, trial, channel, measure, window) -> its value, so ticking a
@@ -867,6 +1061,11 @@ class Pad:
         self.version += 1
         self._cells.clear()
 
+    def spikes_changed(self) -> None:
+        """Only the spikes changed: the spike columns are counted again (and spike rows, being
+        other rows, are measured); what was measured from the traces themselves is kept."""
+        self.spike_version += 1
+
     def rename(self, c: Column, new: str) -> None:
         """Give column c the formula name `new`, in the formulas and Python that use it too."""
         old = c.name
@@ -879,7 +1078,8 @@ class Pad:
     # -- the recipe -----------------------------------------------------------------------
     def state(self) -> dict:
         return {"columns": [c.to_dict() for c in self.columns], "rows": self.rows_mode,
-                "rows_seg": self.rows_seg, "manual": list(self.manual)}
+                "rows_seg": self.rows_seg, "rows_bin": self.rows_bin, "rows_span": self.rows_span,
+                "manual": list(self.manual)}
 
     def restore(self, state: dict | None) -> None:
         state = state or {}
@@ -891,33 +1091,79 @@ class Pad:
                 continue
         self.rows_mode = state.get("rows", "trial") if state.get("rows") in ROWS else "trial"
         self.rows_seg = state.get("rows_seg", "")
+        try:
+            self.rows_bin = max(0.0, float(state.get("rows_bin") or 0.0))
+        except (TypeError, ValueError):
+            self.rows_bin = 0.0
+        try:
+            a, b = (float(v) for v in state.get("rows_span") or ())
+            self.rows_span = [a, b] if b > a else None
+        except (TypeError, ValueError):
+            self.rows_span = None
         self.manual = list(state.get("manual", []))
         self._cache.clear()
         self._cells.clear()
 
     # -- rows ---------------------------------------------------------------------------
     def rows(self, src: Source) -> list[Row]:
+        """The rows. A cycle is one period of a repeating segment, a time bin one width of the
+        chosen segment (or the whole trial), whole ones only; a spike is a moment (t0 = t1)."""
         trials = list(src.trials())
+        self.rows_note = ""
         if self.rows_mode == "manual":
             ok = set(trials)
             return [Row(int(m["trial"]), float(m["t0"]), float(m["t1"]), f"{k + 1}")
                     for k, m in enumerate(self.manual) if int(m["trial"]) in ok]
         if self.rows_mode == "trial":
             return [Row(i) for i in trials]
-        out = []
+        mode, out = self.rows_mode, []
+        width = self.rows_bin / 1000
+        if mode == "bin" and not width > 0:
+            self.rows_note = "Each time bin needs a width: type one (ms) beside Rows"
+            return out
+        seg = self.rows_seg if mode == "bin" or self.rows_seg != SPAN else ""      # (a stretch is the bins' alone)
+        if seg == SPAN and not self.rows_span:
+            self.rows_note = "Drag across the preview: the time bins cover that stretch of every trial"
+            return out
+        found = False                                # spike rows: has the spike sorter found any yet?
         for i in trials:
-            for letter, t0, t1, part in src.segments(i):
-                mine = not self.rows_seg or send_of(letter)[1] == self.rows_seg   # B: B of every stimulus sent
-                if self.rows_mode == "segment" and mine:
+            spans = [s for s in src.segments(i) if not seg or send_of(s[0])[1] == seg]   # B: B of every stimulus sent
+            if seg == SPAN:                                                       # the dragged stretch
+                spans = [("", self.rows_span[0], min(self.rows_span[1], src.duration(i)), {})]
+            elif mode in ("bin", "spike") and not seg:                            # the whole trial
+                spans = [("", 0.0, float("inf") if mode == "spike" else src.duration(i), {})]
+            st = src.spikes(i) if mode == "spike" else None
+            found = found or st is not None
+            st = np.sort(np.asarray(st, float)) if st is not None else None
+            for letter, t0, t1, part in spans:
+                tag, room = (f"{letter}·" if letter else ""), MAX_ROWS - len(out)
+                if mode == "segment":
                     out.append(Row(i, t0, t1, letter))
-                elif self.rows_mode == "pulse" and mine:
+                elif mode == "pulse":
                     out += [Row(i, r.t0, r.t1, r.label) for r in pulses(letter, t0, t1, part)]
+                elif mode in ("cycle", "bin"):
+                    step = cycle_period(part) if mode == "cycle" else width
+                    n = int(np.floor((t1 - t0) / step + 1e-6)) if step else 0     # whole ones only
+                    out += [Row(i, t0 + k * step, t0 + (k + 1) * step, f"{tag}{k + 1}")
+                            for k in range(max(0, min(n, room)))]
+                elif mode == "spike" and st is not None:
+                    mine = st[(st >= t0) & (st < t1)][:max(0, room)]
+                    out += [Row(i, float(t), float(t), f"{tag}{k + 1}") for k, t in enumerate(mine)]
+            if mode in ("cycle", "bin", "spike") and len(out) >= MAX_ROWS:
+                self.rows_note = (f"Only the first {MAX_ROWS:,} rows are shown: pick one segment"
+                                  + (" or a wider bin" if mode == "bin" else ""))
+                break
+        if mode == "spike" and trials and not found:
+            self.rows_note = "No spikes found yet: find them in the Spikes panel (the rail on the left)"
+        elif mode == "cycle" and trials and not out:
+            self.rows_note = "Nothing here repeats: Each cycle needs a sine, square, triangle or pulse train"
         return out
 
     # -- working it out ---------------------------------------------------------------------
     def compute(self, src: Source, skip: set[int] | None = None) -> Table:
         """The table. Rows of the trials in `skip` (unticked) are listed but not measured."""
         rows = self.rows(src)
+        src = _Traces(src)
         tab = Table(rows)
         self._skip = skip = set(skip or ())
         tab.skipped = [r.trial in skip for r in rows]
@@ -931,6 +1177,8 @@ class Pad:
         live = set()
         for c in self.columns:
             key = json.dumps(c.to_dict(), sort_keys=True) + sig
+            if c.kind == "measure" and c.key in D.SPIKE_KEYS:
+                key += f"|spikes {self.spike_version}"
             cached = self._cache.get(c.name)
             live.add(c.name)
             try:
@@ -970,13 +1218,16 @@ class Pad:
             channel = src.spike_channel() if spiky else c.channel
             found = False
             used = 0
+            sts: dict = {}                           # each trial's spikes, asked for once
             for k, r in enumerate(rows):
                 w = self._window(c, r, row_segments(segs[r.trial], r))
                 wins.append(w)
                 if r.trial in self._skip:
                     continue
                 used += 1
-                st = src.spikes(r.trial, c.units) if spiky else None
+                if spiky and r.trial not in sts:
+                    sts[r.trial] = src.spikes(r.trial, c.units)
+                st = sts.get(r.trial)
                 found = found or st is not None
                 if c.over == "window" and c.sel.is_phase():
                     out[k] = measure_phase(src, r.trial, channel, c.key, c.sel, row_segments(segs[r.trial], r), st)
@@ -1033,10 +1284,13 @@ class Pad:
             tab.units[c.name] = INFO.get(c.key, ("", ""))[1]
         elif c.kind == "formula":
             env = dict(FUNCS)
+            env["prev"] = lambda x: prev_in_trial(x, rows)
             env.update(tab.values)
-            v = eval(compile(c.expr or "nan", f"<{c.name}>", "eval"), {"__builtins__": {}, "nan": np.nan}, env)
+            v = eval(formula_code(c.expr, c.name), {"__builtins__": {}, "nan": np.nan}, env)
             out = np.broadcast_to(np.asarray(v, float), (len(rows),)).copy()
         elif c.kind == "python":
+            if self.code_held:
+                raise ValueError(CODE_HELD)
             out = self._python(c, src, tab, segs)
         if self._skip:                             # unticked trials aren't analyzed
             out[[r.trial in self._skip for r in rows]] = np.nan
@@ -1079,7 +1333,7 @@ class Pad:
                 if w is not None:
                     sl = D.window(t, w[0], w[1] - 0.5 / fs)
                     y, t = y[sl], t[sl]
-                return Trace(y, t * 1000, fs)
+                return Trace(np.array(y, float), t * 1000, fs)     # its own copy: a column may change it
 
             def spikes(sel=None, _i=i, _pick=pick):
                 st = src.spikes(_i)
@@ -1101,10 +1355,11 @@ class Pad:
 
 
 def cycle_period(part: dict) -> float | None:
-    """How long one cycle of a segment lasts (s): a sine's, triangle's or square's 1/freq, a
-    pulse train's interval. None for segments that don't repeat."""
+    """How long one cycle of a segment lasts (s): a sine's, triangle's or square's 1/freq (and
+    that of cycles found on the stimulus channel, _found_cycles), a pulse train's interval.
+    None for segments that don't repeat."""
     kind = part.get("kind")
-    if kind in ("sine", "triangle", "square") and float(part.get("freq", 0) or 0) > 0:
+    if kind in ("sine", "triangle", "square", "cycles") and float(part.get("freq", 0) or 0) > 0:
         return 1.0 / float(part["freq"])
     if kind == "pulse" and int(part.get("count", 1)) > 1 and float(part.get("interval", 0) or 0) > 0:
         return float(part["interval"]) / 1000
@@ -1128,7 +1383,9 @@ def cycles(sel: Selection, segs: list) -> tuple[list[float], float] | None:
 
 def measure_phase(src: Source, i: int, channel: str, key: str, sel: Selection, segs: list,
                   spike_times=None) -> float:
-    """A measurement of the same part of every cycle (degrees ph0–ph1), averaged over the cycles."""
+    """A measurement of the same part of every cycle (degrees ph0–ph1), averaged over the cycles.
+    A time (of the maximum, of the minimum) is counted from its own cycle's start: averaged
+    from the trial's start it would mean nothing."""
     got = cycles(sel, segs)
     if got is None:
         return float("nan")
@@ -1136,7 +1393,8 @@ def measure_phase(src: Source, i: int, channel: str, key: str, sel: Selection, s
     vals = []
     for s0 in starts:
         a, b = s0 + sel.ph0 / 360 * period, s0 + sel.ph1 / 360 * period
-        vals.append(measure_window(src, i, channel, key, (a, b), spike_times))
+        v = measure_window(src, i, channel, key, (a, b), spike_times)
+        vals.append(v - s0 * 1000 if key in D.TIME_KEYS else v)
     vals = np.asarray(vals, float)
     return float(np.nanmean(vals)) if np.isfinite(vals).any() else float("nan")
 
@@ -1160,11 +1418,26 @@ def measure_window(src: Source, i: int, channel: str, key: str, w, spike_times=N
     if w[1] == w[0]:                               # a point: the sample there
         k = int(round(w[0] * fs))
         return float(y[k]) if 0 <= k < len(y) and key not in D.SPIKE_KEYS else float("nan")
-    t = np.arange(len(y)) / fs
-    sl = D.window(t, w[0], min(w[1], t[-1] + 1 / fs) - 0.5 / fs)   # half-open: the next segment's first sample isn't in it
-    if sl.stop - sl.start < 1:
+    n = len(y)
+    if not n:
         return float("nan")
-    return D.measure(key, t[sl], y[sl], fs, spike_times)
+    # half-open: the next segment's first sample isn't in it. A sample a rounding error before
+    # the start is in it (or a bin one sample wide, its edge worked out as start + k × width,
+    # could miss its only sample)
+    i0 = _sample(w[0] - 1e-9, fs, n, "left")
+    i1 = max(i0, _sample(min(w[1], (n - 1) / fs + 1 / fs) - 0.5 / fs, fs, n, "right"))
+    if i1 - i0 < 1:
+        return float("nan")
+    return D.measure(key, np.arange(i0, i1) / fs, y[i0:i1], fs, spike_times)
+
+
+def _sample(x: float, fs: float, n: int, side: str) -> int:
+    """np.searchsorted(np.arange(n) / fs, x, side) without making all n times: a table of
+    thousands of spike or time-bin rows measures each cell in the time its own samples take."""
+    if not np.isfinite(x):
+        return 0 if x < 0 else n
+    k0 = int(min(max(math.floor(x * fs) - 2, 0), n))
+    return k0 + int(np.searchsorted(np.arange(k0, min(n, k0 + 5)) / fs, x, side))
 
 
 _ENV = {"np": np, "seg": lambda a, b=None: _SegBuilder(a, b),

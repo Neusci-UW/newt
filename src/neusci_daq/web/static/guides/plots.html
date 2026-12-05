@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plots and figures</title>
+<link rel="stylesheet" href="../newt.css">
+<link rel="stylesheet" href="guide.css">
+</head>
+<body>
+<div class="gwrap">
+<aside class="gside"></aside>
+<main class="gmain">
+<h1>Plots and figures</h1>
+<p class="lede">How to go from the DataPad's columns to a chart, fit a curve to it, and lay it out as a figure for a
+  report or poster. Nothing is plotted for you: you choose what goes on each axis.</p>
+
+<h2 id="idea">The path a figure takes</h2>
+<div class="flow"><span>DataPad columns</span><em>→</em><span class="on">Plot…</span><em>→</em><span>Single Plot</span>
+  <em>→</em><span class="on">Send to Canvas</span><em>→</em><span>Plot Canvas</span><em>→</em><span>Export</span></div>
+<ul>
+  <li><b>DataPad</b> (<a href="recipes.html">recipes</a>): the numbers. Every chart is made from its columns, so a
+    chart is only as good as its recipe.</li>
+  <li><b>Single Plot</b>: one chart, big, with its settings beside it: what it shows, how it looks, and a fitted curve.</li>
+  <li><b>Plot Canvas</b>: a page to lay figures out on, lettered A, B, C…, and saved as PDF, SVG or PNG.</li>
+</ul>
+<p>A chart stays linked to the DataPad: change a column, untick a row, and the chart follows. A figure on the Canvas
+  follows too, until you <span class="ui">Freeze</span> it.</p>
+
+<h2 id="tutorial">Tutorial: an I–V curve with a fitted line</h2>
+<p>This carries on from the <a href="recipes.html#tutorial">recipes tutorial</a>: a DataPad with a column
+  I<sub>B</sub> (the current step) and a column ΔV (the voltage change it caused).</p>
+<ol class="steps">
+  <li><b>Open a chart from the DataPad</b>
+    <p>Click <span class="ui">Plot…</span> (beside <span class="ui">+ Column</span>). Choose the <span class="ui">Kind</span>,
+      <span class="ui">Y against X</span>; <span class="ui">X</span>, I<sub>B</sub>; and tick ΔV under
+      <span class="ui">Y</span>. Until all three are chosen, the window says what's still to choose. Then
+      <span class="ui">Open chart</span>.</p>
+    <p>Faster: click the I<sub>B</sub> column's header, then <kbd>⌘</kbd>/<kbd>Ctrl</kbd>-click ΔV's, and press
+      <span class="ui">Scatter</span>.</p></li>
+  <li><b>Decide what each point is</b>
+    <p>The chart opens in <span class="path">Analysis › Single Plot</span>. Under <span class="ui">Data</span>, each
+      series is a Y column against an X column. Its average is either <span class="ui">Every trial</span> (a point per
+      row) or <span class="ui">Mean ± SEM at each x</span> (the repeats at each current averaged, with error bars).
+      <span class="ui">Split into groups</span> draws each group of trials in its own color.</p>
+    <p>Each point's style is Points, Line, or Line and points. Measurements at separate currents are points; a line
+      between them claims you know what happens in between.</p></li>
+  <li><b>Label the axes</b>
+    <p>Under <span class="ui">Axes</span>, the labels start as the columns' names and units. Write your own if you like;
+      <code>I_B (nA)</code> shows as I<sub>B</sub> (nA). Set where an axis starts and ends, or leave it
+      <span class="ui">auto</span>; tick <span class="ui">log</span> for a log scale.</p></li>
+  <li><b>Fit a line</b>
+    <p>On the <span class="ui">Fit</span> tab, choose <span class="ui">Polynomial</span> with degree 1, a straight line.
+      Its slope is the input resistance, in MΩ when V is in mV and I in nA. The fit shows its coefficients ± their
+      standard errors and, for a line, r; <span class="ui">Copy the results</span> takes them for your notes.</p>
+    <p>To fit only part of the curve (the linear part, before rectification), set the fit's range, or zoom the x axis
+      to it and press <span class="ui">Use the x axis's range</span>.</p></li>
+  <li><b>Make it look like a figure</b>
+    <p>Under <span class="ui">Look</span>, <span class="ui">Paper</span>, <span class="ui">Poster</span>,
+      <span class="ui">Slide</span> and <span class="ui">Notebook</span> set the text, lines, points and size at once,
+      for where the figure is going. Each section after them (text, lines, ticks, legend, box, grid) changes one part.</p></li>
+  <li><b>Send it to the Canvas</b>
+    <p><span class="ui">Send to Canvas</span> puts the chart on the <span class="path">Plot Canvas</span> as it looks
+      now.</p></li>
+</ol>
+
+<h2 id="kinds">Which chart for which question</h2>
+<table class="ref">
+  <tr><th>Kind</th><th>Shows</th><th>Asks</th></tr>
+  <tr><td>Y against X</td><td>One point per row (or per x, averaged)</td><td>How does one thing depend on another?
+    I–V curves, f–I curves, recruitment, latency against distance.</td></tr>
+  <tr><td>Bars by group</td><td>Each group's mean ± SEM, each row a dot</td><td>Do conditions differ? Control and drug,
+    before and after.</td></tr>
+  <tr><td>Histogram</td><td>How many rows fall in each bin of one column</td><td>How are values spread? Spike sizes,
+    intervals. Its bin width is in the chart's settings.</td></tr>
+</table>
+<p>Single Plot's <span class="ui">Quick charts</span> also opens the Response and Stimulus traces, and, under
+  <span class="ui">Check the spike sorting</span>, the Waveforms and PCA map. <span class="ui">Active charts</span>
+  goes back to any chart already made.</p>
+
+<h2 id="points">Leaving points out, and adding them</h2>
+<p>Tick <span class="ui">Edit points</span> in a chart's settings, then click a point to leave its row out. It stays
+  as a hollow circle (click again to put it back), and its tick in the DataPad goes too, so it leaves every chart and
+  summary. <span class="ui">Add a point…</span> types in a point by hand, drawn as a ◆ so it's never mistaken for a
+  measurement.</p>
+<div class="warn"><p>Leave a point out only for a reason you could write in your methods (the electrode slipped, the
+  cell died), never because it doesn't fit.</p></div>
+
+<h2 id="fits">Fitting curves</h2>
+<table class="ref">
+  <tr><th>Model</th><th>Shape</th><th>For</th></tr>
+  <tr><td>Polynomial (degree 1)</td><td>A straight line</td><td>Ohmic I–V, input resistance, conduction velocity</td></tr>
+  <tr><td>Polynomial (degree 2+)</td><td>A curve with bends</td><td>Describing a trend, not explaining it</td></tr>
+  <tr><td>Exponential decay/rise</td><td>Approaches a level at a rate</td><td>Charging (τ), recovery, adaptation</td></tr>
+  <tr><td>Boltzmann (sigmoid)</td><td>An S: low, a rise, a plateau</td><td>Recruitment, activation curves, threshold</td></tr>
+  <tr><td>Power law</td><td>y = a·x<sup>b</sup></td><td>Stimulus intensity and response (Stevens)</td></tr>
+  <tr><td>Logarithmic</td><td>y = a·ln x + b</td><td>Responses that grow with the log of intensity</td></tr>
+</table>
+<p>A fit's numbers mean something only if the model fits the reason the data look that way. Look at where the points
+  fall off the curve: a pattern in the misses means the wrong model.</p>
+
+<h2 id="canvas">Laying out figures on the Plot Canvas</h2>
+<ul>
+  <li><b>The page</b>: choose a paper (A4, Letter, a 16:9 slide, square) or a size of your own.</li>
+  <li><b>Moving and sizing</b>: drag a figure to move it, a corner to resize it (<kbd>Shift</kbd> keeps its shape).
+    It snaps where its edges or its plot's edges line up with another figure's, and a line shows which; hold
+    <kbd>Alt</kbd> to move freely. The arrow keys move what's picked 1 mm (<kbd>Shift</kbd> 10 mm, <kbd>Alt</kbd>
+    0.1 mm). <span class="ui">Align</span> lines up or evenly spaces the figures picked.</li>
+  <li><b>Panel letters</b> come by themselves, A, B, C… in reading order: top to bottom, left to right.</li>
+  <li><b>Changing a figure</b>: pick it, and its look and fit settings show beside the page. <span class="ui">Open
+    its chart</span> goes back to Single Plot to change what it shows. <span class="ui">Copy look</span> and
+    <span class="ui">Paste look</span> make two figures match; <span class="ui">Apply to every figure</span> matches
+    them all.</li>
+  <li><b>Drawings and pictures</b>: lines, shapes and labels; <span class="ui">Add image…</span> puts in a
+    diagram of the setup or a photo (PNG, JPEG, TIFF, SVG or PDF).</li>
+  <li><b>Freeze</b> keeps the numbers a figure shows now, so later DataPad changes leave it as it is.</li>
+  <li><b>Undo</b> (<kbd>⌘</kbd>/<kbd>Ctrl</kbd> <kbd>Z</kbd>) takes back any change on the page.</li>
+  <li><b>Export…</b> saves the page as PDF or SVG (every line and label its own object, to edit in Illustrator or
+    Inkscape) or PNG.</li>
+</ul>
+
+<h2 id="good">What makes a good figure</h2>
+<ul>
+  <li>Every axis has a label and a unit.</li>
+  <li>Points for measurements; a line only for a fit or a continuous trace.</li>
+  <li>Say what the error bars are (SEM or SD) and what n is, in the legend or the caption.</li>
+  <li>Text you can read at the size it will be printed: the Paper look is set for a single column.</li>
+  <li>Figures that sit together share their look: Copy look, Paste look.</li>
+</ul>
+</main>
+</div>
+<script src="guide.js"></script>
+</body>
+</html>

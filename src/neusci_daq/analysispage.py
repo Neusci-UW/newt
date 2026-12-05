@@ -37,7 +37,7 @@ from .canvas import ChartCanvas
 from .padpage import PadView
 from .plotcanvas import PlotCanvasPage
 from .singleplot import SinglePlotPage
-from .sidepanels import GroupColors, Rail, SettingsPanel, drawer
+from .sidepanels import GroupColors, MinStrip, Rail, SettingsPanel, drawer
 from .stim import Stimulus
 from .repeatfinder import RepeatFinder
 from .spikefinder import SpikeFinder
@@ -101,6 +101,7 @@ class AnalysisPage(QtWidgets.QWidget):
         self.blocks_panel.stimuli_of = lambda i: (len(self.blocks[i].get("stimuli") or [])
                                                   if 0 <= i < len(self.blocks) and self.blocks[i] is not None else 0)
         self.blocks_panel.tick_highlighted.connect(self.tick_highlighted)
+        self.blocks_panel.show_highlighted.connect(self._show_highlighted)
         self.blocks_panel.btn_select.clicked.connect(self.show_all)
         self.blocks_panel.btn_deselect.clicked.connect(self.hide_all)
         self.blocks_panel.hide_changed.connect(self.set_hidden)
@@ -273,7 +274,7 @@ class AnalysisPage(QtWidgets.QWidget):
         self.blocks_panel.add_setting("Stim fit", self.fit_box)
         self.blocks_panel.color_requested.connect(self.pick_color)
         self.blocks_panel.color_cleared.connect(lambda name: self.set_page_color(name, None))
-        # left: the strip and the panel it folds out; right: the picked chart's settings
+        # left: the tabs and the panel they show (or its strip, minimized); right: the DataPad
         self.group_colors = GroupColors(self)
         self.blocks_panel.group_extras.layout().insertWidget(0, self.group_colors)
         self.alike = AlikePanel()
@@ -295,18 +296,32 @@ class AnalysisPage(QtWidgets.QWidget):
             drawer_row.addWidget(w)
             w.hide()
         self.rail.picked.connect(self.open_panel)
+        self.side_box = QtWidgets.QWidget()          # the tabs, over the panel that is open
+        sv = QtWidgets.QVBoxLayout(self.side_box)
+        sv.setContentsMargins(0, 0, 0, 0)
+        sv.setSpacing(0)
+        sv.addWidget(self.rail)
+        sv.addWidget(self.drawer, 1)
+        self.side_min = MinStrip()                   # shown instead while the panels are minimized
+        self.side_min.clicked.connect(
+            lambda: self.open_panel(self.main.settings.value("analysis/panel_last", "trials") or "trials"))
         self.side = SettingsPanel(self)
         self.side_scroll = scroll_column(self.side)
         self.side_scroll.setMinimumWidth(300)         # the settings fit without cutting off their right
         self.side_scroll.setMaximumWidth(340)
         self.body = QtWidgets.QHBoxLayout()
         self.body.setSpacing(0)
-        self.body.addWidget(self.rail)
-        self.body.addWidget(self.drawer)
+        # the panels are a column of their own, the full height of the page: the DataPad (preview
+        # over table) is to their right, and its own left margin is the gap between them
+        self.body.setContentsMargins(10, 6, 0, 6)
+        self.body.addWidget(self.side_min)
+        self.body.addWidget(self.side_box)
+        self.blocks_panel.preview.wanted = False      # the DataPad's preview is right beside the list
         self.body.addWidget(self.pad_view, 1)
         self.side_scroll.hide()                       # shown in Single Plot's chart focus, where charts change
         lay.addLayout(self.body, 1)
         self.open_panel(self.main.settings.value("analysis/panel", "trials"))
+        self._fit_side()
 
         self.btn_prev.clicked.connect(lambda: self.step(-1))
         self.btn_next.clicked.connect(lambda: self.step(1))
@@ -380,7 +395,9 @@ class AnalysisPage(QtWidgets.QWidget):
 
     def update_preview(self) -> None:
         """The Trials list's preview: every recorded channel of the highlighted trial (or of the
-        group's average, with its Average highlighted)."""
+        group's average, with its Average highlighted). Not drawn while it isn't wanted."""
+        if not self.blocks_panel.preview.wanted:
+            return
         if self._avg_shown:
             self._preview_average(self._avg_shown)
             return
@@ -442,34 +459,35 @@ class AnalysisPage(QtWidgets.QWidget):
         if self._dirty or self._paths != self.main.analysis_blocks():
             self.refresh()
 
+    def hasHeightForWidth(self) -> bool:
+        """No: the tab's scroll area would lay a page that says yes out as tall as its parts
+        would like to be, past the bottom of the window. This page fills the room it is given
+        (and scrolls only when the window is smaller than it can be)."""
+        return False
+
     def showEvent(self, ev):
         super().showEvent(ev)
-        self.dock_panels(self.body)               # the Trials, Groups… rail comes home
         self.catch_up()
 
-    def dock_panels(self, lay: QtWidgets.QBoxLayout) -> None:
-        """Put the left rail (Trials, Groups, Channels, Spikes) and its drawer at the start of
-        `lay`: the DataPad's (Single Plot has no rail: trials are picked on the DataPad)."""
-        for k, w in enumerate((self.rail, self.drawer)):
-            if lay.indexOf(w) == k:
-                continue
-            old = w.parentWidget().layout() if w.parentWidget() is not None else None
-            if old is not None:
-                old.removeWidget(w)
-            lay.insertWidget(k, w)
-            w.show() if w is self.rail else w.setVisible(bool(self.panel_key()))
-
-    def panel_key(self) -> str:
-        return self.main.settings.value("analysis/panel", "trials") or ""
-
     def open_panel(self, key: str) -> None:
-        """Fold out one of the left panels (Trials, Groups, Channels, Spikes), or none ("")."""
+        """Show one of the left panels (Trials, Groups, Channels, Spikes) under its tab, or
+        none (""): the panels minimized to their strip, which opens the last one again."""
         key = key if key in self.panels else ""
         self.rail.set_open(key)
+        self.side_box.setVisible(bool(key))
+        self.side_min.setVisible(not key)
         self.drawer.setVisible(bool(key))
         for k, w in self.panels.items():
             w.setVisible(k == key)
         self.main.settings.setValue("analysis/panel", key)
+        if key:
+            self.main.settings.setValue("analysis/panel_last", key)
+
+    def _fit_side(self) -> None:
+        """The Trials panel is as wide as the tabs over it (never under 260): no blank strip beside it."""
+        w = max(260, self.rail.sizeHint().width())
+        self.blocks_panel.setMinimumWidth(w)
+        self.blocks_panel.setMaximumWidth(w)
 
     def panel(self) -> str:
         """The left panel folded out, or ""."""
@@ -480,20 +498,37 @@ class AnalysisPage(QtWidgets.QWidget):
     def _read(self, path: Path) -> dict:
         return self.main.store.read(path)            # shared with review and the Blocks panel
 
-    def _signature_of(self, paths: list[Path], how: str):
-        """sig(i, trace, fs): block i's stimulus on channel `how`, worked out once per file."""
+    def _signature_of(self, paths: list[Path], how: str, gain: float = 1.0):
+        """sig(i, trace, fs): block i's stimulus on channel `how` (with its gain), worked out once per file."""
         store = self.main.store
-        return lambda i, y, fs: store.memo(paths[i], ("stimulus", how), lambda: A.stimulus_signature(y, fs))
+        return lambda i, y, fs: store.memo(paths[i], ("stimulus", how, gain),
+                                           lambda: A.stimulus_signature(y if gain == 1 else y / gain, fs))
 
-    def _fitted_signature_of(self, paths: list[Path], how: str):
-        """Like _signature_of, but reading the stimulus fit when one is chosen (and the gain)."""
-        fit = self._looks["stim_fit"]
+    def _fitted_signature_of(self, paths: list[Path], how: str, blocks: list | None = None, looks: dict | None = None):
+        """Like _signature_of, but reading the stimulus fit when one is chosen (and the gain).
+        blocks and looks: a list of blocks that isn't this tab's (the Acquisition Blocks panel's,
+        which can be ahead of it) and the looks saved with them."""
+        looks = self._looks if looks is None else looks
+        fit, gain = looks["stim_fit"], looks["gains"].get(how, 1.0)
         if not fit or fit == "Off" or how == "notes":
-            return self._signature_of(paths, how)
+            return self._signature_of(paths, how, gain)       # no fit: as recorded, with its gain all the same
         hand, store = self.repeats.setting(), self.main.store
+        if blocks is None:
+            return lambda i, y, fs: store.memo(
+                paths[i], ("stimulus", how, "fit", fit, gain, hand),
+                lambda: A.stimulus_signature(self.trace(i, how), fs))
         return lambda i, y, fs: store.memo(
-            paths[i], ("stimulus", how, "fit", fit, self.gain_of(how), hand),
-            lambda: A.stimulus_signature(self.trace(i, how), fs))
+            paths[i], ("stimulus", how, "fit", fit, gain, hand),
+            lambda: A.stimulus_signature(self._fitted(paths[i], blocks[i], how, fit, gain, hand), fs))
+
+    def _fitted(self, path: Path, b: dict, name: str, fit: str, gain: float, hand: tuple) -> np.ndarray:
+        """A block's stimulus channel with its gain and fit, as trace() reads it (and kept under the
+        same name, so each is worked out once), for blocks that aren't this tab's."""
+        def work():
+            y = b["data"][b["channel_names"].index(name)]
+            return A.fit_stimulus(y if gain == 1 else y / gain, b["sample_rate"], fit, *hand,
+                                  sent=self._sent_of(path, b))
+        return self.main.store.memo(path, ("fit", name, fit, gain, hand), work)
 
     def refresh(self) -> None:
         self._dirty = False
@@ -529,7 +564,7 @@ class AnalysisPage(QtWidgets.QWidget):
         names = self.names()
         self.canvas.channels_changed()
         self._fill_stim_channel(recorded)             # the stimulus is a recorded channel
-        self.raw.set_channels(names)
+        self.raw.set_channels([n for n in names if n != padmodel.SENT])    # (no spikes to sort on what was sent)
         keep = self.gain_channel.currentText()
         self.gain_channel.blockSignals(True)
         self.gain_channel.clear()
@@ -588,7 +623,10 @@ class AnalysisPage(QtWidgets.QWidget):
                 state, events = analysisfile.load(folder, self._stems())
                 if "spikes" in state:             # (not when only the HTML front end's charts were saved)
                     self.raw.restore(state["spikes"], events)
-                self.pad_view.pad.restore(state.get("pad"))
+                try:
+                    self.pad_view.pad.restore(state.get("pad"))
+                finally:
+                    self.pad_view.hold_code()     # the file's Python columns wait for a yes (asked once it's open)
                 self.plot_canvas.restore(state.get("plot_canvas"))
                 b = state.get("baseline") or {}
                 from .padmodel import Selection
@@ -637,14 +675,30 @@ class AnalysisPage(QtWidgets.QWidget):
         return choice == "discard"
 
     def names(self) -> list[str]:
-        """The recorded channels, then the calculated ones."""
+        """The recorded channels, then the calculated ones, then the stimulus as it was sent
+        (padmodel.SENT), when trials saved theirs: a channel to plot and measure like the others."""
         good = [b for b in self.blocks if b is not None]
-        return (list(good[0]["channel_names"]) if good else []) + list(getattr(self, "_calcs", {}))
+        out = (list(good[0]["channel_names"]) if good else []) + list(getattr(self, "_calcs", {}))
+        if padmodel.SENT not in out and any(b.get("stimuli") for b in good):
+            out.append(padmodel.SENT)
+        return out
+
+    def _sent_trace(self, i: int) -> np.ndarray | None:
+        """What block i saved it sent, as a channel, lined up as its segments are."""
+        b, cfg = self.blocks[i], self.main.cfg
+        if not b.get("stimuli"):
+            return None
+        n = len(b["data"][0]) if len(b["data"]) else int(round(b["duration_s"] * b["sample_rate"]))
+        return self.main.store.memo(
+            self._paths[i], ("sent trace", self.stim_channel.currentData() or "", cfg.stim_scale),
+            lambda: padmodel.sent_trace(b["stimuli"], self.send_onsets(i), n, float(b["sample_rate"]), cfg.stim_scale))
 
     def has(self, i: int, name: str) -> bool:
         b = self.blocks[i] if 0 <= i < len(self.blocks) else None
         if b is None:
             return False
+        if name == padmodel.SENT and name not in b["channel_names"]:
+            return bool(b.get("stimuli"))
         calc = getattr(self, "_calcs", {}).get(name)
         return name in b["channel_names"] or (calc is not None and
                                               self._chain.needs.get(name, {""}) <= set(b["channel_names"]))
@@ -661,6 +715,8 @@ class AnalysisPage(QtWidgets.QWidget):
             y = b["data"][b["channel_names"].index(name)]
             g = self.gain_of(name)
             return y if g == 1 else y / g
+        if name == padmodel.SENT:
+            return self._sent_trace(i)
         calc = getattr(self, "_calcs", {}).get(name)
         if calc is None or not self._chain.needs.get(name, {""}) <= set(b["channel_names"]):
             return None
@@ -870,16 +926,19 @@ class AnalysisPage(QtWidgets.QWidget):
     def sent(self, i: int) -> tuple[A.Sent, ...]:
         """The stimuli sent during block i, from the settings saved with it. A stimulus from a
         file that's gone is left out."""
+        return self._sent_of(self._paths[i], self.blocks[i])
+
+    def _sent_of(self, path: Path, b: dict) -> tuple[A.Sent, ...]:
         def rebuild():
             out = []
-            for s in self.blocks[i].get("stimuli", ()):
+            for s in b.get("stimuli", ()):
                 try:
                     stimulus = Stimulus.from_dict(s["settings"])
                     out.append(A.Sent(s["t"], stimulus.waveform(s["rate"]), s["rate"], *stimulus.repeat()))
                 except (ValueError, KeyError, TypeError, OSError):
                     continue
             return tuple(out)
-        return self.main.store.memo(self._paths[i], ("sent",), rebuild)
+        return self.main.store.memo(path, ("sent",), rebuild)
 
     def send_onsets(self, i: int) -> list[float | None]:
         """Where each stimulus sent during block i really started (s), found on the stimulus
@@ -955,6 +1014,8 @@ class AnalysisPage(QtWidgets.QWidget):
         for b in self.blocks:
             if b is not None and name in b["channel_names"]:
                 return b["units"][b["channel_names"].index(name)]
+        if name == padmodel.SENT:
+            return self.main.cfg.stim_units or "V"
         return "V"
 
     # -- stimulus groups ------------------------------------------------------------------
@@ -980,12 +1041,17 @@ class AnalysisPage(QtWidgets.QWidget):
         key = self._settings_key()
         if key:
             self.main.settings.setValue(key, self.stim_channel.currentData() or "")
-        self.main._fill_recorded()                  # the Acquisition Blocks panel groups the same way
-        self.raw.set_channels(self.names())         # the stimulus isn't one to sort spikes on
-        self.repeats.stimulus_channel_changed()
-        self._compute_groups()
-        self.groups_changed()
-        self.pad_view.trials_changed()
+        # every trial's stimulus is read (and fitted) here: a second or two for a long session
+        QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.CursorShape.WaitCursor)
+        try:
+            self.main._fill_recorded()              # the Acquisition Blocks panel groups the same way
+            self.raw.set_channels([n for n in self.names() if n != padmodel.SENT])
+            self.repeats.stimulus_channel_changed()
+            self._compute_groups()
+            self.groups_changed()
+            self.pad_view.trials_changed()
+        finally:
+            QtWidgets.QApplication.restoreOverrideCursor()
 
     def how(self) -> str:
         """Where stimuli come from: a channel name, "sent" (what each trial saved it sent), "notes", or "" (nowhere)."""
@@ -1007,7 +1073,9 @@ class AnalysisPage(QtWidgets.QWidget):
     def stimulus_groups_of(self, paths: list[Path], where: Path | None) -> list[tuple[str, list[int]]]:
         """The stimulus groups of any session's blocks (for the Acquisition Blocks panel),
         the same way this tab would group them, without changing what it shows: the
-        session's saved Stimulus channel, else one called Stim, else the notes."""
+        session's saved Stimulus channel, else one called Stim, else the notes; read with
+        the gain and stimulus fit saved with the session, so both lists give a group one name
+        (and each trial's stimulus is read once, not once for each list)."""
         blocks = []
         for p in paths:
             try:
@@ -1015,7 +1083,9 @@ class AnalysisPage(QtWidgets.QWidget):
             except Exception:
                 blocks.append(None)
         how = self.stimulus_source(paths, where)
-        return self._group(blocks, how, self._signature_of(list(paths), how), *self._stim_units())
+        looks = groupsfile.load(where) if where is not None else self._looks
+        sig = self._fitted_signature_of(list(paths), how, blocks, looks)
+        return self._group(blocks, how, sig, *self._stim_units())
 
     def stimulus_source(self, paths: list[Path], where: Path | None) -> str:
         """Where any session's stimuli come from (as how): its saved Stimulus channel, else one
@@ -1060,11 +1130,19 @@ class AnalysisPage(QtWidgets.QWidget):
         self.groups = shown if auto or changed else []
         self.shown = shown
         self._page_values = self._values_of(shown, how)
-        self.blocks_panel.page_kinds = self._kinds
-        self.picked, self.picked_pages = self._ticked()
         labels = {i: (stem, f"{b['duration_s']:.1f} s" if b is not None else "?", *self._stimuli_note(b),
                       *self._label_note(i))
                   for i, (stem, b) in enumerate(zip(stems, self.blocks))}
+        self._listed = (auto, d, bool(changed), how, labels)
+        self._list_groups()
+
+    def _list_groups(self) -> None:
+        """Fill the Trials list with the groups as last worked out (_compute_groups) and what's
+        ticked now: all a tick needs, with no sorting of the trials into groups again."""
+        auto, d, changed, how, labels = self._listed
+        shown = self.shown
+        self.blocks_panel.page_kinds = self._kinds
+        self.picked, self.picked_pages = self._ticked()
         self.blocks_panel.populate(None, shown, [self.group_color(g) for g in range(max(1, len(shown)))], labels,
                                    lambda i: groupsfile.auto_page(auto, i, d), bool(changed), False,
                                    self._looks["hidden_groups"], self.hidden_blocks())
@@ -1251,18 +1329,18 @@ class AnalysisPage(QtWidgets.QWidget):
                 looks[key] = [n for n in looks[key] if n != stem]
             looks["hidden_trials" if hidden else "shown_trials"].append(stem)
         self._looks = looks
-        self._save_looks()
+        self._save_looks(ticks_only=True)
 
     def show_all(self) -> None:
         """Tick everything, forgetting what you set."""
         self._looks = {**self._looks, "hidden_groups": [], "hidden_trials": [], "shown_trials": []}
-        self._save_looks()
+        self._save_looks(ticks_only=True)
 
     def hide_all(self) -> None:
         """Untick everything, forgetting what you set."""
         self._looks = {**self._looks, "hidden_groups": [n for n, _ in self.shown], "hidden_trials": [],
                        "shown_trials": []}
-        self._save_looks()
+        self._save_looks(ticks_only=True)
 
     def move_group(self, name: str, row: int) -> None:
         """Put a page at this row, as your order."""
@@ -1312,13 +1390,19 @@ class AnalysisPage(QtWidgets.QWidget):
             self._save_looks()
             self._show_color_btns()
 
-    def _save_looks(self) -> None:
+    def _save_looks(self, ticks_only: bool = False) -> None:
+        """Keep the looks and show them. ticks_only: just what's ticked changed, so the groups
+        stand as they are (a tick in a long session is slow otherwise: every trial was sorted
+        into its group again, here and for the Acquisition list, which shows no ticks)."""
         folder = self._folder()
         if folder is not None:
             d = groupsfile.load(folder)
             groupsfile.save(folder, {**d, **{k: self._looks.get(k, "") for k in groupsfile.LOOKS}})
-        self._compute_groups()
-        self.main._fill_recorded()                  # the Acquisition Blocks panel shows them too
+        if ticks_only and getattr(self, "_listed", None) is not None:
+            self._list_groups()
+        else:
+            self._compute_groups()
+            self.main._fill_recorded()              # the Acquisition Blocks panel shows them too
         self.groups_changed()
 
     def _set_look(self, key: str, value: str) -> None:
@@ -1419,14 +1503,25 @@ class AnalysisPage(QtWidgets.QWidget):
         group ticked shows its average of the trials still ticked in it (unticking a trial leaves
         it out of the average, not the average out), as does one whose trials are all ticked; a
         trial ticked on its own, in a group left unticked, shows its trace."""
+        blocks, pages = self._highlighted
+        if self.blocks_panel.chk_show_hl.isChecked() and (blocks or pages):
+            looks = self._only_looks(blocks, pages)    # as Only highlighted would tick, without ticking
+            hidden = chartplan.hidden_blocks(self.shown, [p.stem for p in self._paths], looks)
+            return chartplan.ticked(self.shown, hidden, looks["hidden_groups"])
         return chartplan.ticked(self.shown, self.hidden_blocks(), self._looks["hidden_groups"])
+
+    def _show_highlighted(self, on: bool) -> None:
+        self.groups_changed()
 
     def _blocks_picked(self, picked: list[int]) -> None:
         """Highlighting in the Trials list: just the trial you're looking at (ticks choose what's
         analyzed)."""
+        before = self._highlighted
         self._highlighted = (picked, self.blocks_panel.selected_pages())
         if picked and self.index() not in picked:
             self.current.setValue(picked[0] + 1)
+        if self.blocks_panel.chk_show_hl.isChecked() and self._highlighted != before:
+            self.groups_changed()
 
     def tick_highlighted(self, blocks: list[int], pages: list[str], only: bool) -> None:
         """Tick the highlighted trials and groups; with `only`, untick everything else. A trial
@@ -1435,15 +1530,20 @@ class AnalysisPage(QtWidgets.QWidget):
         stems = {self._paths[i].stem for i in blocks if i < len(self._paths)}
         whole = set(pages)
         if only:
-            looks["hidden_groups"] = [n for n, _ in self.shown if n not in whole]
-            looks["hidden_trials"] = [s for s in looks["hidden_trials"] if s not in stems]
-            looks["shown_trials"] = sorted(stems)
+            looks = self._only_looks(blocks, pages)
         else:
             looks["hidden_groups"] = [n for n in looks["hidden_groups"] if n not in whole]
             looks["hidden_trials"] = [s for s in looks["hidden_trials"] if s not in stems]
             looks["shown_trials"] = sorted(set(looks["shown_trials"]) | stems)
         self._looks = looks
-        self._save_looks()
+        self._save_looks(ticks_only=True)
+
+    def _only_looks(self, blocks: list[int], pages: list[str]) -> dict:
+        """The looks with just these trials and groups ticked."""
+        stems = {self._paths[i].stem for i in blocks if i < len(self._paths)}
+        return {**self._looks, "hidden_groups": [n for n, _ in self.shown if n not in set(pages)],
+                "hidden_trials": [s for s in self._looks["hidden_trials"] if s not in stems],
+                "shown_trials": sorted(stems)}
 
     def _block_clicked(self, data) -> None:
         if isinstance(data, tuple) and data[0] in ("block", "avg"):
@@ -1512,7 +1612,7 @@ class AnalysisPage(QtWidgets.QWidget):
 
     def events_changed(self) -> None:
         self.canvas.events_changed()
-        self.pad_view.data_changed()
+        self.pad_view.spikes_changed()
 
     # -- the canvas ---------------------------------------------------------------------------
     def chart(self, kind: str):
@@ -1535,6 +1635,8 @@ class AnalysisPage(QtWidgets.QWidget):
         self.pad_view.apply_theme(mode)
         self.pad_view.refresh()
         self.rail.restyle(mode)
+        self.side_min.restyle(mode)
+        self._fit_side()
         self.side.restyle(mode)
 
 

@@ -5,13 +5,14 @@ File layout:
   /t           (N,) float64              -- only for software-timed backends
   /comments    compound(t, sample_index, text)
   attrs: sample_rate, hardware_timed, device, backend, start_time,
-         channel_names, physical, units, scale, offset, colors
+         channel_names, physical, units, scale, offset, colors, input_range
          (colors are display-only and may be changed later)
 """
 from __future__ import annotations
 
 import json
 import threading
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -21,6 +22,8 @@ import numpy as np
 from .backends import Backend, Chunk
 from .trialfile import COMMENT_DT, decode_comments, write_comments_dataset
 
+FLUSH_S = 2.0       # what's recorded goes to the file this often: a crash loses at most this much
+LINE_UP_S = 0.25    # a waveform sent begins in the stream within this of when it was sent (and a read)
 
 
 def _block_attrs(f: h5py.File, backend: Backend) -> None:
@@ -38,6 +41,9 @@ def _block_attrs(f: h5py.File, backend: Backend) -> None:
     a["scale"] = [c.scale for c in cfg.channels]
     a["offset"] = [c.offset for c in cfg.channels]
     a["colors"] = [c.color for c in cfg.channels]
+    limits = backend.limits()
+    if limits:                                    # so a trial opened later can say it touched the limit
+        a["input_range"] = np.asarray(limits, float).reshape(-1, 2)
 
 
 def write_block(path: str | Path, backend: Backend, raw: np.ndarray, rate: float,
@@ -72,6 +78,11 @@ class Recorder:
         self.samples_written = 0
         self.last_t = 0.0
         self.last_index = 0
+        self._flushed = 0.0                     # when the file was last flushed (time.monotonic)
+        # stimuli noted whose exact start the backend hasn't given yet (add_stimulus's `known`)
+        self._known = None
+        self._waiting: list[tuple[int, float]] = []   # (which note, latest sample as it was sent)
+        self._began_last = float("-inf")              # the last start a note took
         self._thread = threading.Thread(target=self._consume, daemon=True, name="daq-rec")
         self._thread.start()
 
@@ -98,9 +109,12 @@ class Recorder:
             f.create_dataset("t", shape=(0,), maxshape=(None,), dtype="f8", chunks=(4096,))
         f.create_dataset("comments", shape=(0,), maxshape=(None,), dtype=COMMENT_DT)
         _block_attrs(f, self.backend)
+        f.flush()                               # a whole file from the start: it opens even if the program dies now
         with self._lock:
             self.samples_written = 0
             self._t_offset = None
+            self._waiting, self._began_last = [], float("-inf")
+            self._flushed = time.monotonic()
             self._file, self.path = f, Path(path)
         return self.path
 
@@ -113,6 +127,7 @@ class Recorder:
     def stop(self) -> None:
         with self._lock:
             if self._file is not None:
+                self._line_up()
                 if not self.backend.hardware_timed:
                     self._file.attrs["sample_rate"] = self.backend.actual_rate
                 self._file.close()
@@ -142,14 +157,27 @@ class Recorder:
                 self._file.attrs[key] = value
                 self._file.flush()
 
-    def add_stimulus(self, settings: dict, rate: float, output: str = "", second: dict | None = None) -> None:
+    def add_stimulus(self, settings: dict, rate: float, output: str = "", second: dict | None = None,
+                     known=None, sent_at: float | None = None) -> None:
         """Save what was just sent with the block being recorded, at the latest acquired
         sample, so analysis can line up the known waveform with the recording. `second`
-        is what went to the other output at the same time: {"output", "settings"}."""
+        is what went to the other output at the same time: {"output", "settings"}.
+
+        The note says how its time was found, "timed": "sent" (the latest acquired sample,
+        only good to about a read: "within", s), "exact" (the backend's own start, or found on
+        the stimulus channel) or "matched" (lined up on another channel's response, "on": its
+        name; stimwindows). The DataPad says so when it isn't exact (padmodel.timing).
+
+        `known`: a function giving
+        the stream times (s) at which the backend says the waveforms sent began, if it knows
+        (simulated, as protocols.Capture's): the note's time becomes this one's, exact, once
+        the backend gives it (see _line_up). `sent_at`: the latest acquired sample just before
+        it was sent (stream time, s), to find it by."""
         with self._lock:
             if self._file is not None:
                 sent = json.loads(self._file.attrs.get("stimuli", "[]"))
-                entry = {"t": self.last_t - (self._t_offset or 0.0), "rate": rate, "settings": settings}
+                entry = {"t": self.last_t - (self._t_offset or 0.0), "rate": rate, "settings": settings,
+                         "timed": "sent", "within": self.cfg.chunk_size / max(self.cfg.sample_rate, 1e-9)}
                 if output:
                     entry["output"] = output
                 if second:
@@ -157,6 +185,37 @@ class Recorder:
                 sent.append(entry)
                 self._file.attrs["stimuli"] = json.dumps(sent)
                 self._file.flush()
+                if known is not None:
+                    self._known = known
+                    self._waiting.append((len(sent) - 1, self.last_t if sent_at is None else float(sent_at)))
+
+    def _line_up(self) -> None:
+        """(With the lock, the file open.) Notes waiting for where the backend says their
+        stimulus began get it as their time: the first start after the one the note before
+        took, from a read before the stimulus was sent to LINE_UP_S after (and not past when
+        the next was sent). One the backend never gives keeps the latest acquired sample."""
+        if not self._waiting or self._t_offset is None:
+            return
+        read_s = self.cfg.chunk_size / max(self.cfg.sample_rate, 1e-9)
+        starts = sorted(self._known())
+        sent, keep = None, []
+        for n, (k, at) in enumerate(self._waiting):
+            hi = at + LINE_UP_S + read_s
+            if n + 1 < len(self._waiting):
+                hi = min(hi, self._waiting[n + 1][1])
+            got = [t for t in starts if t > self._began_last and at - read_s <= t < hi]
+            if not got:
+                keep.append((k, at))
+                continue
+            self._began_last, keep = got[0], []          # (one before it still waiting: never given)
+            if sent is None:
+                sent = json.loads(self._file.attrs.get("stimuli", "[]"))
+            if k < len(sent):
+                sent[k]["t"], sent[k]["timed"] = got[0] - self._t_offset, "exact"
+                sent[k].pop("within", None)
+        self._waiting = keep
+        if sent is not None:
+            self._file.attrs["stimuli"] = json.dumps(sent)
 
     def get_comments(self) -> list[dict]:
         """Comments of the block being recorded, as [{t, sample_index, text}]."""
@@ -203,3 +262,8 @@ class Recorder:
                     tds.resize((n0 + k,))
                     tds[n0:] = chunk.t - self._t_offset
                 self.samples_written = n0 + k
+                self._line_up()
+                now = time.monotonic()
+                if now - self._flushed >= FLUSH_S:      # on this thread, not the GUI's: a few chunks to the system
+                    self._file.flush()
+                    self._flushed = now

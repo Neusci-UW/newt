@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neuron map strip mock-up</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Mock-up: the neuron map strip on a lesson page. The lessons' own colors and header styles. */
+:root{
+  --bg:#f3f4f1; --surface:#ffffff; --ink:#1c2220; --muted:#5b6662; --line:#d6dcd8; --accent:#0d6b7c;
+  --on-accent:#ffffff; --accent-soft:#d3e8ec; --accent-wash:#eaf4f6; --warm:#b4582a;
+  --cell:#a9bab4; --cell-hi:#7f9790; --myelin:#ece6d3; --myelin-line:#cfc6a8; --other:#d3d9d6;
+  --font-body:"IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+  --font-mono:"IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#111614; --surface:#191f1d; --ink:#e4eae7; --muted:#97a39e; --line:#2b3431; --accent:#4cb2c4;
+    --on-accent:#0b1a1d; --accent-soft:#1d434b; --accent-wash:#16292d; --warm:#e0915e;
+    --cell:#4d5d58; --cell-hi:#6c807a; --myelin:#3a3527; --myelin-line:#5a523a; --other:#27302d;
+    color-scheme: dark;
+  }
+}
+*{ box-sizing:border-box; }
+body{ margin:0; background:var(--bg); color:var(--ink); font-family:var(--font-body); font-size:15px; line-height:1.5; padding:24px 20px 48px; }
+.wrap{ max-width:1640px; margin:0 auto; display:flex; flex-direction:column; gap:20px; }
+header h1{ font-weight:600; font-size:26px; letter-spacing:-0.01em; margin:0 0 6px; text-wrap:balance; }
+header p{ margin:0; color:var(--muted); max-width:90ch; }
+.intro{ display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr)); gap:12px 16px; margin-top:12px; max-width:1500px; }
+.introbox{ background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:10px 14px; display:flex; flex-direction:column; gap:6px; }
+.sect-title{ font-size:12px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); margin:0; }
+h2.pagesec{ font-size:18px; font-weight:600; margin:0; }
+.card{ background:var(--surface); border:1px solid var(--line); border-radius:10px; }
+a:focus-visible, button:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
+
+/* ---- the strip ---- */
+.mapstrip{ display:flex; flex-wrap:wrap; align-items:center; gap:8px 18px; margin-top:12px; }
+.mapstrip.box{ background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:8px 14px; width:fit-content; max-width:100%; }
+.ms-col{ display:flex; flex-direction:column; gap:6px; min-width:0; }
+.ms-chips{ display:flex; flex-wrap:wrap; align-items:center; gap:5px; }
+.ms-chips a{ font-size:13px; border:1px solid var(--line); background:var(--bg); color:var(--ink); padding:3px 9px; border-radius:8px; text-decoration:none; white-space:nowrap; }
+.ms-chips a:hover{ border-color:var(--accent); }
+.ms-chips a[aria-current]{ background:var(--accent); border-color:var(--accent); color:var(--on-accent); font-weight:500; }
+.ms-chips .n{ font-family:var(--font-mono); margin-right:5px; opacity:.75; }
+.ms-chips .arr{ color:var(--muted); font-size:12px; }
+.ms-cap{ font-size:13px; color:var(--muted); }
+.ms-cap a{ color:var(--accent); font-weight:500; text-decoration:none; }
+.ms-cap a:hover{ text-decoration:underline; }
+
+.mini{ display:block; width:260px; max-width:100%; height:auto; flex:none; }
+.mini .st{ fill:none; stroke:var(--cell); stroke-linecap:round; }
+.mini .fl{ fill:var(--cell); }
+.mini .my{ fill:var(--myelin); stroke:var(--myelin-line); }
+.mini .o{ fill:none; stroke:var(--other); stroke-linecap:round; }
+.mini .hit{ fill:none; stroke:transparent; stroke-width:12; stroke-linecap:round; }
+.mini circle.hit{ fill:transparent; stroke:none; }
+.mini a{ cursor:pointer; }
+.mini a:hover .st{ stroke:var(--cell-hi); }
+.mini a:hover .fl{ fill:var(--cell-hi); }
+.mini a.on .st{ stroke:var(--accent); }
+.mini a.on .fl{ fill:var(--accent); }
+.mini a.on .my{ fill:var(--accent-soft); stroke:var(--accent); }
+.mini.has a:not(.on){ opacity:.55; }
+
+/* drawing beside the title */
+.hd-row{ display:flex; flex-wrap:wrap; align-items:flex-start; gap:12px 28px; }
+.hd-row > .hd-text{ flex:1 1 420px; min-width:0; }
+.mapstrip.side{ margin-top:0; flex-direction:column; align-items:flex-start; gap:4px; }
+.mapstrip.side .mini{ width:290px; }
+
+/* ---- mock-up scaffolding ---- */
+.mock{ max-width:1640px; margin:0 auto 22px; border:1px dashed var(--warm); border-radius:10px; padding:10px 14px; display:flex; flex-direction:column; gap:8px; }
+.mock-t{ font-family:var(--font-mono); font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--warm); }
+.mock-row{ display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; }
+.mock-row > span{ font-size:13px; color:var(--muted); width:52px; }
+.pick{ display:flex; flex-wrap:wrap; gap:5px; }
+.pick button{ font:inherit; font-size:13px; border:1px solid var(--line); background:var(--surface); color:var(--ink); padding:3px 10px; border-radius:8px; cursor:pointer; }
+.pick button:hover{ border-color:var(--warm); }
+.pick button[aria-pressed="true"]{ border-color:var(--warm); color:var(--warm); font-weight:600; }
+.mock-note{ margin:0; font-size:13px; color:var(--muted); min-height:1.5em; }
+.sk{ background:var(--line); border-radius:4px; height:9px; opacity:.75; }
+.sk.block{ height:170px; border-radius:8px; margin:14px; }
+</style>
+</head>
+<body>
+
+<div class="mock" role="group" aria-label="Mock-up controls">
+  <span class="mock-t">Mock-up controls (not part of the lesson)</span>
+  <div class="mock-row"><span>Lesson</span><div class="pick" id="pickLesson"></div></div>
+  <div class="mock-row"><span>Layout</span><div class="pick" id="pickLayout"></div></div>
+  <p class="mock-note" id="mockNote" aria-live="polite">Click a step or a part of the drawing: in the lesson it opens the neuron map at that part.</p>
+</div>
+
+<div class="wrap">
+  <header id="hdr"></header>
+  <h2 class="pagesec">Simulation</h2>
+  <div class="card" aria-hidden="true"><div class="sk block"></div></div>
+</div>
+
+<script>
+// The six steps of the landing page's neuron map.
+const STEPS = [
+  { k:'post', n:1, name:'Post-synapse' },
+  { k:'dend', n:2, name:'Dendrite' },
+  { k:'soma', n:3, name:'Cell body' },
+  { k:'ais',  n:4, name:'AIS', full:'Axon initial segment' },
+  { k:'axon', n:5, name:'Axon' },
+  { k:'pre',  n:6, name:'Pre-synapse' }
+];
+// Each lesson's steps, as the neuron map lists them today (index.html). Titles and text from course.js.
+const LESSONS = [
+  { tab:'Membrane potential', title:'Membrane Potential', steps:['soma'],
+    desc:'Watch ions cross a membrane one by one and see where the resting voltage comes from: charge and capacitance, the Nernst potential, and the GHK equation.' },
+  { tab:'Passive properties: time', title:'Passive Properties: Time', steps:['dend','soma'],
+    desc:'Treat the membrane as a resistor and capacitor: how voltage charges up over time, and what sets the time constant.' },
+  { tab:'Passive properties: space', title:'Passive Properties: Space', steps:['dend','axon'],
+    desc:'Lesson 2\'s patches in a row, as a dendrite or axon: how far a voltage change spreads (the length constant), and how space and time combine.' },
+  { tab:'Action potential', title:'The Action Potential Travels', steps:['ais','axon'],
+    desc:'Fire a spike and watch it run from the cell body down a real axon: a motor neuron, a pain fibre, a squid giant axon. Na⁺ and K⁺ currents, the capacitor, and current spreading ahead of the spike, with diameter and myelin setting the speed.' },
+  { tab:'Hodgkin–Huxley', title:'The Hodgkin–Huxley Model', steps:['ais','axon'],
+    desc:'Inside the spike: lesson 2\'s circuit with the switch replaced by voltage, Na⁺ and K⁺ channels whose gates m, h and n open and close with the voltage. Threshold, why a spike is all-or-none and ends by itself, and Hodgkin and Huxley\'s voltage clamp.' },
+  { tab:'Synapse', title:'The Chemical Synapse', steps:['post','pre'],
+    desc:'From one cell to the next: Ca²⁺ entry, vesicles released by chance, transmitter crossing the cleft and opening receptor channels. The synapse as a conductance with its own battery, AMPA, GABA<sub>A</sub> and glycine, with a synaptic current calculator.' },
+  { tab:'Pre-synapse', title:'The Pre-synapse: SNAREs, Synaptotagmin and Quantal Release', steps:['pre'],
+    desc:'Inside the release step of the synapse lesson: three SNARE proteins zip a vesicle to the membrane, synaptotagmin lets them finish when Ca²⁺ arrives, and botulinum and tetanus toxins cut them. Then record from the downstream cell and count the quanta, failures and minis, as Katz did.' },
+  { tab:'Summation', title:'Summation and the Spike Trigger Zone', steps:['dend','soma','ais'],
+    desc:'How a neuron adds up its inputs and decides to fire: the membrane as a capacitor, temporal and spatial summation, inhibition, and why the spike starts in the axon initial segment.' },
+  { tab:'Plasticity', title:'Spines and Plasticity', steps:['post'],
+    desc:'Where a synapse decides to get stronger or weaker: the EPSP filtered by the spine and dendrite, NMDA receptors as coincidence detectors letting Ca²⁺ into one spine, and LTP and LTD read out with a test pulse before and after.' }
+];
+const LAYOUTS = [
+  { k:'both',  name:'Drawing and steps' },
+  { k:'chips', name:'Steps only' },
+  { k:'side',  name:'Drawing beside the title' }
+];
+let lesson = 1, layout = 'both';
+
+const full = s => s.full || s.name;
+const tip = s => `Open the neuron map at ${s.n} ${full(s)}`;
+
+// A small neuron, the lesson's parts lit. Each part links to the map at that part.
+function mini(lit){
+  const part = (k, inner) => {
+    const s = STEPS.find(x => x.k === k);
+    return `<a class="${lit.includes(k) ? 'on' : ''}" href="index.html#${k}" data-step="${k}"><title>${tip(s)}</title>${inner}</a>`;
+  };
+  return `<svg class="mini${lit.length ? ' has' : ''}" viewBox="0 0 320 84" role="group" aria-label="The neuron, with this lesson's parts highlighted">
+    <path class="o" stroke-width="4" d="M316 4 C 310 26 310 58 316 80"/>
+    ${part('dend', `
+      <path class="hit" d="M107 35 C 94 27 80 22 60 17 C 46 13 32 9 16 6 M60 17 C 48 22 38 28 28 35 M107 49 C 94 57 80 62 60 67 C 46 71 32 75 16 78 M60 67 C 50 62 40 57 30 53 M114 30 C 112 20 108 12 102 5 M122 54 C 123 64 121 72 115 80"/>
+      <path class="st" stroke-width="3.6" d="M107 35 C 94 27 80 22 60 17"/>
+      <path class="st" stroke-width="2.2" d="M60 17 C 46 13 32 9 16 6"/>
+      <path class="st" stroke-width="2.2" d="M60 17 C 48 22 38 28 28 35"/>
+      <path class="st" stroke-width="3.6" d="M107 49 C 94 57 80 62 60 67"/>
+      <path class="st" stroke-width="2.2" d="M60 67 C 46 71 32 75 16 78"/>
+      <path class="st" stroke-width="2.2" d="M60 67 C 50 62 40 57 30 53"/>
+      <path class="st" stroke-width="2.8" d="M114 30 C 112 20 108 12 102 5"/>
+      <path class="st" stroke-width="2.8" d="M122 54 C 123 64 121 72 115 80"/>`)}
+    ${part('post', `
+      <circle class="hit" cx="88" cy="13" r="8"/><circle class="hit" cx="70" cy="10" r="7"/><circle class="hit" cx="83" cy="72" r="7"/>
+      <path class="st" stroke-width="1.8" d="M86 25 L88 15"/><circle class="fl" cx="88.5" cy="12" r="3.6"/>
+      <path class="st" stroke-width="1.6" d="M71 20 L70 12"/><circle class="fl" cx="69.8" cy="9.6" r="2.8"/>
+      <path class="st" stroke-width="1.6" d="M81 61 L83 70"/><circle class="fl" cx="83.5" cy="72.6" r="2.8"/>`)}
+    ${part('soma', `
+      <circle class="fl" cx="118" cy="42" r="13"/>
+      <path class="fl" d="M128 35 C 133 39.5 136 40.2 139 40.2 L139 43.8 C 136 43.8 133 44.5 128 49 Z"/>`)}
+    ${part('ais', `
+      <path class="hit" d="M139 42 L158 42"/>
+      <path class="st" stroke-width="3.6" d="M138 42 L158 42"/>`)}
+    ${part('axon', `
+      <path class="hit" d="M158 42 L264 42"/>
+      <path class="st" stroke-width="2.4" d="M158 42 L264 42"/>
+      <rect class="my" x="163" y="37" width="28" height="10" rx="5"/>
+      <rect class="my" x="196" y="37" width="28" height="10" rx="5"/>
+      <rect class="my" x="229" y="37" width="28" height="10" rx="5"/>`)}
+    ${part('pre', `
+      <path class="hit" d="M264 42 C 274 40 280 30 290 23 M264 42 L296 42 M264 42 C 274 44 280 54 290 61"/>
+      <path class="st" stroke-width="2.2" d="M264 42 C 274 40 280 30 290 23"/>
+      <path class="st" stroke-width="2.2" d="M264 42 L296 42"/>
+      <path class="st" stroke-width="2.2" d="M264 42 C 274 44 280 54 290 61"/>
+      <circle class="fl" cx="293" cy="21" r="4.6"/><circle class="fl" cx="300" cy="42" r="4.6"/><circle class="fl" cx="293" cy="63" r="4.6"/>`)}
+  </svg>`;
+}
+
+// The six steps as chips, the lesson's own lit.
+function chips(lit){
+  return `<div class="ms-chips">` + STEPS.map((s, i) =>
+    (i ? `<span class="arr" aria-hidden="true">→</span>` : '') +
+    `<a href="index.html#${s.k}" data-step="${s.k}" title="${tip(s)}"${lit.includes(s.k) ? ' aria-current="true"' : ''}><span class="n">${s.n}</span>${s.name}</a>`
+  ).join('') + `</div>`;
+}
+
+function strip(lit){
+  const label = `<span class="sect-title">This lesson in the neuron</span>`;
+  if (layout === 'chips')
+    return `<nav class="mapstrip" aria-label="This lesson in the neuron">${label}${chips(lit)}</nav>`;
+  if (layout === 'side'){
+    const names = STEPS.filter(s => lit.includes(s.k))
+      .map(s => `<a href="index.html#${s.k}" data-step="${s.k}" title="${tip(s)}">${s.n} ${full(s)}</a>`).join(' · ');
+    return `<nav class="mapstrip side box" aria-label="This lesson in the neuron">${mini(lit)}<span class="ms-cap">This lesson: ${names}</span></nav>`;
+  }
+  return `<nav class="mapstrip box" aria-label="This lesson in the neuron">${mini(lit)}<div class="ms-col">${label}${chips(lit)}</div></nav>`;
+}
+
+const goals = `<div class="intro" aria-hidden="true"><section class="introbox">
+  <span class="sect-title">You'll be able to</span>
+  <div class="sk" style="width:82%"></div><div class="sk" style="width:74%"></div><div class="sk" style="width:60%"></div>
+</section></div>`;
+
+function render(){
+  const L = LESSONS[lesson];
+  const text = `<h1>${L.title}</h1><p>${L.desc}</p>`;
+  document.getElementById('hdr').innerHTML = layout === 'side'
+    ? `<div class="hd-row"><div class="hd-text">${text}</div>${strip(L.steps)}</div>${goals}`
+    : `${text}${strip(L.steps)}${goals}`;
+  document.getElementById('pickLesson').innerHTML = LESSONS.map((x, i) =>
+    `<button type="button" data-lesson="${i}" aria-pressed="${i === lesson}">${x.tab}</button>`).join('');
+  document.getElementById('pickLayout').innerHTML = LAYOUTS.map(x =>
+    `<button type="button" data-layout="${x.k}" aria-pressed="${x.k === layout}">${x.name}</button>`).join('');
+}
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('button[data-lesson], button[data-layout]');
+  if (b){
+    if (b.dataset.lesson !== undefined) lesson = +b.dataset.lesson; else layout = b.dataset.layout;
+    render();
+    return;
+  }
+  const a = e.target.closest('a[data-step]');
+  if (a){
+    e.preventDefault();
+    const s = STEPS.find(x => x.k === a.dataset.step);
+    document.getElementById('mockNote').textContent =
+      `In the lesson, this opens the neuron map at ${s.n} ${full(s)}, which lists every lesson for that part.`;
+  }
+});
+render();
+</script>
+</body>
+</html>

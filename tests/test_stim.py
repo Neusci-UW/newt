@@ -459,12 +459,29 @@ def test_start_runs_the_run_bar_stimulus(app, win):
     assert win.stim_out.fired == 0
     win.btn_run.setChecked(False)
 
-    win.set_record_stim("simple")                            # Simple: repeats Simple Stimulus's
+    sp = win.simple_page
+    win.set_record_stim("simple")                            # Simple: one stimulus, a buffer each side
+    sp.mode_buttons["single"].setChecked(True)
+    sp.ramp.setChecked(False)
+    sp._changed()
+    buf = sp.buffer_ms() / 1000
     win.btn_run.setChecked(True)
-    pump(app, 0.2)
-    assert win.simple_page.repeating and win.stim_out.fired >= 1
+    pump(app, 0.05)
+    assert win.stim_out.fired == 0                           # the buffer before it, first
+    pump(app, buf + 0.3)
+    assert win.stim_out.fired == 1 and not sp.repeating
+    pump(app, sp.stim_seconds() + buf + 0.8)
+    assert not win.btn_run.isChecked()                       # and the buffer after it: then it stops
+    assert win.stim_out.fired == 1
+
+    sp.mode_buttons["pair"].setChecked(True)                 # Pulse pair: Every and Repeats still apply
+    sp.repeats.setValue(0)
+    sp._changed()
+    win.btn_run.setChecked(True)
+    pump(app, buf + 0.3)
+    assert sp.repeating and win.stim_out.fired >= 2
     win.btn_run.setChecked(False)                            # Stop stops it
-    assert not win.simple_page.repeating
+    assert not sp.repeating
 
 
 def test_fields_show_numbers_under_1000_with_a_prefix(win):

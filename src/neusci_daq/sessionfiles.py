@@ -58,17 +58,17 @@ class SessionFilesMixin:
     def _update_title(self):
         newt = self._newt()
         if newt is not None:
-            where = f"{newt.name}{'*' if self._has_unsaved() else ''} — {'Review' if self.mode == REVIEW else 'Live'}"
+            where = f"{newt.name}{'*' if self._has_unsaved() else ''}"
         elif self.mode == REVIEW and self._review_source is not None:
-            where = f"{self._review_source.name} (imported copy) — Review"
+            where = f"{self._review_source.name} (imported copy)"
         elif self.mode == REVIEW and self.review_dir is not None:
-            where = f"{self.review_dir.name} — Review"
+            where = self.review_dir.name
         elif self.session_dir is not None and self.session_saved:
-            where = f"{self.session_dir.name} — Live"
+            where = self.session_dir.name
         elif self.blocks:
-            where = "Untitled session* — Live"
+            where = "Untitled session*"
         else:
-            where = "Untitled session — Live"
+            where = "Untitled session"
         self.setWindowTitle(f"{where} — NEWT ({self.cfg.device}, {self.cfg.backend})")
 
     def _update_menu_state(self):
@@ -403,34 +403,6 @@ class SessionFilesMixin:
     # ======================================================================
     # File menu: actions (no dialogs, so they can be tested directly)
     # ======================================================================
-    def reopen_last_session(self) -> bool:
-        """On start: carry on with the untitled live session NEWT was last recording into (its
-        trials listed, new ones added to it), if its folder is still there and its channels
-        still fit this setup. True if it was reopened."""
-        last = str(self.settings.value("last_live_session", "") or "")
-        if not last:
-            return False
-        path = Path(last)
-        try:
-            unsaved = path.resolve().parent == self._unsaved_dir().resolve()
-        except OSError:
-            return False
-        blocks = session.list_blocks(path) if path.is_dir() else []
-        if not unsaved or not blocks:
-            return False
-        problems, _ = session.append_check(path, self.cfg)
-        if problems:
-            self.statusBar().showMessage(f"Started a new session: the last one ({path.name}) was recorded with "
-                                         f"other channels. Open it with File › Open.", 15000)
-            return False
-        self.session_dir, self.blocks, self.session_saved = path, blocks, False
-        self._update_title()
-        self._fill_recorded()
-        self.analysis_page.source_changed()
-        self.statusBar().showMessage(f"Reopened your last session ({len(blocks)} trial"
-                                     f"{'' if len(blocks) == 1 else 's'}); File › New starts a fresh one", 15000)
-        return True
-
     def new_session(self) -> bool:
         """Start a blank, untitled session. Asks first if the current one is unsaved."""
         if not self._leave_live():

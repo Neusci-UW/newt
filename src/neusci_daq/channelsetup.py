@@ -163,8 +163,8 @@ class ChannelSetupMixin:
             return refuse(f"Stop recording before changing the {what}.")
         if hasattr(self, "trials_page") and self.trials_page.running:
             return refuse(f"Stop the protocol before changing the {what}.")
-        if self.mode != LIVE:
-            return refuse(f"Go back to live mode to change the {what}.")
+        if self.mode != LIVE and not self.leave_review():   # looking at a trial: live again first
+            return refuse(f"Kept the {what} as they were.")
         rows = self._copy_rows() if rows is None else rows
         changes = {}
         if sample_rate is not None:

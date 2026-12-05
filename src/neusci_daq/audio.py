@@ -98,6 +98,9 @@ class AudioBackend(Backend):
     """Record from an audio input device (config: audio_device; channels in1, in2, …)."""
     hardware_timed = True
 
+    def limits(self):
+        return [(-1.0, 1.0)] * len(self.cfg.channels)       # full scale: louder than this is clipped
+
     def _setup(self):
         if _sd is None:
             raise RuntimeError(_WHY)

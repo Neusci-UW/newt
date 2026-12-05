@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Record page run bar mock-up</title>
+<style>
+/* Mock-up: the Record page's run bar and the stimulator docked under Trials. The app's own colors (style.py). */
+:root{--ink:#1f2328;--muted:#4a5058;--subtle:#5c6370;--ground:#f3f4f6;--panel:#fff;--button:#e3e6ea;--field:#fff;--fb:#c9ced6;--line:#d9dce1;--focus:#1a5fd0;--sel:#eef3fb;--start:#1a5fd0;--stop:#c0392b;--rec:#c62828;--ok:#1e8e3e;--c1:#ff8000;--c2:#00a3d9;--grid:#eceef1;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--ink:#e6e8eb;--muted:#a9b0b9;--subtle:#8b929c;--ground:#1b1d22;--panel:#202328;--button:#2f333a;--field:#24272d;--fb:#3f444c;--line:#3a3f47;--focus:#4d8dff;--sel:#2c3a52;--start:#3a78e8;--stop:#e0574a;--rec:#ef5350;--ok:#4cc26a;--c1:#ff9a33;--c2:#33c3f0;--grid:#2a2e34;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground);color:var(--ink);font:13px system-ui,sans-serif;padding:16px}
+h2{font-size:15px;margin:0 0 4px}
+.note{color:var(--subtle);font-size:12px;margin:0 0 12px;max-width:980px;line-height:1.45}
+.note b{color:var(--ink)}
+.sw{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap;align-items:center}
+.sw button.on{outline:2px solid var(--focus);background:var(--sel)}
+button{font:12px system-ui;padding:4px 10px;border:none;border-radius:6px;background:var(--button);color:var(--ink);cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.go{background:var(--start);color:#fff;font-weight:600}
+.stop{background:var(--stop);color:#fff;font-weight:600}
+.link{background:none;color:var(--focus);padding:0 2px}
+input,select{font:12px system-ui;background:var(--field);color:var(--ink);border:1px solid var(--fb);border-radius:6px;padding:2px 5px;width:76px}
+.muted{color:var(--subtle)}.small{font-size:11px}
+svg{display:block;width:100%;height:auto}
+.win{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden;max-width:1180px;margin-bottom:14px}
+.body{display:grid;grid-template-columns:250px 1fr}
+.left{border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:470px}
+.trials{padding:8px 10px;flex:1}
+.trials ul{list-style:none;margin:6px 0 0;padding:0;color:var(--muted);font-size:12px;line-height:1.7}
+.dock{border-top:1px solid var(--line);background:var(--ground);padding:8px 10px 10px;display:flex;flex-direction:column;gap:6px}
+.dock .head{display:flex;align-items:center;gap:6px}
+.dock .head b{flex:1}
+.lamp{color:var(--ok)}
+.seg{display:inline-flex;gap:2px}
+.seg button.on{background:var(--focus);color:#fff}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:2px 8px}
+.grid2 label{font-size:11px;color:var(--subtle)}
+.grid2 input{width:100%}
+.plots{padding:10px;display:flex;flex-direction:column;gap:8px}
+.plot{flex:1;border:1px solid var(--line);border-radius:6px;position:relative;min-height:150px;background:var(--panel)}
+.plot span{position:absolute;left:8px;top:6px;font-size:11px;color:var(--subtle)}
+.bar{border-top:1px solid var(--line);background:var(--ground);padding:6px 8px;display:flex;flex-direction:column;gap:6px}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.vsep{width:1px;align-self:stretch;background:var(--line)}
+.recb{min-width:128px;text-align:left}
+.recb i{font-style:normal;color:var(--rec)}
+.recb.saving{background:var(--rec);color:#fff}.recb.saving i{color:#fff}
+.does{font-size:12px;color:var(--muted)}
+.does b{color:var(--ink)}
+.does .warn{color:var(--stop);font-weight:600}
+[hidden]{display:none!important}
+ol.ch{margin:0;padding-left:18px;color:var(--muted);font-size:12px;line-height:1.6;max-width:980px}
+ol.ch b{color:var(--ink)}
+</style></head><body>
+
+<h2>Record page: the run bar and the docked stimulator</h2>
+<p class="note">Saved settings used: single pulse 4 V · 100 ms, 10 stimuli one every 2 s, Raise +0.2 V to 8 V.
+The proposed version works: pick a Stimulus, turn Record on or off, press Start.</p>
+
+<div class="sw">
+  <button id="vToday">Today</button><button id="vNew" class="on">Proposed</button>
+  <span id="dockPick" class="row" style="margin-left:14px"><span class="muted">Docked stimulator:</span>
+    <button id="dkSum" class="on">Summary only</button><button id="dkBox">Keeps the stimulus's boxes</button></span>
+</div>
+
+<!-- ======================= TODAY ======================= -->
+<div class="win" id="today" hidden>
+  <div class="body">
+    <div class="left">
+      <div class="trials"><b>Trials</b> (0)<ul><li>● Live</li></ul></div>
+      <div class="dock">
+        <div class="head"><span class="lamp">●</span><b>Stimulator</b><button class="link">more…</button><span class="muted">▾</span></div>
+        <div class="seg"><button class="on">Pulse</button><button>Pair</button><button>Train</button><button>Sine</button><button>Tri</button></div>
+        <svg viewBox="0 0 230 70"><path d="M8 54H70V16H130V54H222" fill="none" stroke="var(--focus)" stroke-width="2"/></svg>
+        <div class="grid2"><label>Amplitude</label><label>Width</label><input value="4 V"><input value="100 ms">
+          <label>Offset</label><span></span><input value="0 V"><span></span></div>
+        <div class="row" style="gap:4px"><button class="go" style="flex:2">Stimulate</button><button style="flex:1">Repeat</button><button style="flex:1" disabled>Stop</button></div>
+        <div class="grid2"><label>Repeat every</label><label>Repeats</label><input value="2 s"><input value="10 times"></div>
+        <label class="small"><input type="checkbox" checked style="width:auto"> Raise +0.2 V each, to 8 V</label>
+        <span class="small muted">Ready</span>
+      </div>
+    </div>
+    <div class="plots">
+      <div class="plot"><span>Ch1 (V)</span><svg viewBox="0 0 800 150" preserveAspectRatio="none" style="height:100%"><path d="M0 80H800" stroke="var(--c1)" stroke-width="1.5" fill="none"/></svg></div>
+      <div class="plot"><span>Ch2 (V)</span><svg viewBox="0 0 800 150" preserveAspectRatio="none" style="height:100%"><path d="M0 80H800" stroke="var(--c2)" stroke-width="1.5" fill="none"/></svg></div>
+    </div>
+  </div>
+  <div class="bar">
+    <div class="row"><span class="muted">Stimulus</span><span class="seg"><button>None</button><button class="on">Simple</button><button>Complex</button></span></div>
+    <div class="row"><button class="go">Start</button><button class="recb"><i>●</i> Record: Off</button><span class="vsep"></span><span class="muted">Sample rate</span><select><option>20 kHz</option></select></div>
+  </div>
+</div>
+
+<!-- ======================= PROPOSED ======================= -->
+<div class="win" id="new">
+  <div class="body">
+    <div class="left">
+      <div class="trials"><b>Trials</b> (<span id="nTrials">0</span>)<ul id="tl"><li>● Live</li></ul></div>
+
+      <!-- Simple, as a summary -->
+      <div class="dock" id="dSimSum">
+        <div class="head"><span class="lamp">●</span><b>Simple Stimulus</b><button class="link">edit…</button></div>
+        <svg viewBox="0 0 230 60"><path d="M8 48H70V12H130V48H222" fill="none" stroke="var(--focus)" stroke-width="2"/></svg>
+        <span>Single pulse · <span class="amp">4 V</span> · 100 ms</span>
+        <span class="small muted">10 stimuli, one every 2 s<br>Raise 4 → 8 V by 0.2: 10 of the 21 steps</span>
+        <button class="sendOne" style="align-self:flex-start">Send one</button>
+        <span class="small muted dstat">Ready</span>
+      </div>
+      <!-- Simple, keeping the stimulus's own boxes -->
+      <div class="dock" id="dSimBox" hidden>
+        <div class="head"><span class="lamp">●</span><b>Simple Stimulus</b><button class="link">more…</button></div>
+        <div class="seg"><button class="on">Pulse</button><button>Pair</button><button>Train</button><button>Sine</button><button>Tri</button></div>
+        <svg viewBox="0 0 230 60"><path d="M8 48H70V12H130V48H222" fill="none" stroke="var(--focus)" stroke-width="2"/></svg>
+        <div class="grid2"><label>Amplitude</label><label>Width</label><input class="ampBox" value="4 V"><input value="100 ms">
+          <label>Offset</label><span></span><input value="0 V"><span></span></div>
+        <button class="sendOne" style="align-self:flex-start">Send one</button>
+        <span class="small muted">10 stimuli, one every 2 s<br>Raise 4 → 8 V by 0.2: 10 of the 21 steps</span>
+        <span class="small muted dstat">Ready</span>
+      </div>
+      <!-- Complex -->
+      <div class="dock" id="dComplex" hidden>
+        <div class="head"><span class="lamp">●</span><b>Complex Stimulus</b><button class="link">edit…</button></div>
+        <svg viewBox="0 0 230 60"><g fill="none" stroke="var(--focus)"><path d="M8 50H30V44H190V50H222" opacity=".35"/><path d="M8 50H30V38H190V50H222" opacity=".35"/><path d="M8 50H30V32H190V50H222" opacity=".35"/><path d="M8 50H30V26H190V50H222" opacity=".35"/><path d="M8 50H30V20H190V50H222" opacity=".35"/><path d="M8 50H30V14H190V50H222" stroke-width="2"/></g></svg>
+        <span>Baseline 10 ms, Step 100 ms</span>
+        <span class="small muted">6 stimuli × 3 repeats = 18 trials, one every 2 s<br>Start adds a Stim channel on ai2 to line the trials up</span>
+        <span class="small muted dstat">Ready</span>
+      </div>
+      <!-- None -->
+      <div class="dock" id="dNone" hidden>
+        <div class="head"><b>Timed acquisition</b></div>
+        <div class="grid2"><label>Acquire for</label><label>Acquisitions</label><input value="10 s"><input value="5"><label>Wait</label><span></span><input value="0 s"><span></span></div>
+        <span class="small muted dstat">Ready</span>
+      </div>
+    </div>
+    <div class="plots">
+      <div class="plot"><span>Ch1 (V)</span><svg viewBox="0 0 800 150" preserveAspectRatio="none" style="height:100%"><path id="tr1" d="M0 80H800" stroke="var(--c1)" stroke-width="1.5" fill="none"/></svg></div>
+      <div class="plot"><span>Ch2 (V)</span><svg viewBox="0 0 800 150" preserveAspectRatio="none" style="height:100%"><path d="M0 80H800" stroke="var(--c2)" stroke-width="1.5" fill="none"/></svg></div>
+    </div>
+  </div>
+  <div class="bar">
+    <div class="row"><span class="muted">Stimulus</span><span class="seg" id="stimSeg"><button data-s="none">None</button><button data-s="simple" class="on">Simple</button><button data-s="complex">Complex</button></span>
+      <span class="does" id="does"></span></div>
+    <div class="row"><button class="go" id="startBtn" style="min-width:64px">Start</button>
+      <button class="recb" id="recBtn"><i>●</i> Record: Off</button>
+      <span class="row" id="saveBox"><span class="muted">Save</span><span class="seg" id="saveSeg"><button data-v="each" class="on">Around each stimulus</button><button data-v="all">Everything</button></span>
+        <span class="row" id="winBox"><input value="100 ms" aria-label="Before"><span class="muted">before,</span><input value="400 ms" aria-label="After"><span class="muted">after</span></span></span>
+      <span class="vsep"></span><span class="muted">Sample rate</span><select><option>20 kHz</option></select></div>
+  </div>
+</div>
+
+<ol class="ch" id="changes">
+  <li><b>One Start, one Stop.</b> The dock's Repeat and Stop are gone; Start does what Repeat did. The line beside Stimulus says what Start will send and what will be saved, before it is pressed.</li>
+  <li><b>Save is beside Record.</b> “Around each stimulus” with its before and after, or “Everything”, in one place for Simple and Complex. It leaves the Simple Stimulus page.</li>
+  <li><b>Record shows it is saving.</b> “Saving · 4 trials” or “Recording · 0:08” while it saves, “Not saving” while a run goes out with Record off.</li>
+  <li><b>A sweep has a start.</b> Raise 4 → 8 V: every Start begins at 4 V, and the Amplitude typed is left alone.</li>
+  <li><b>How many, how often and Raise</b> are set on Simple Stimulus only; the dock says what they are.</li>
+</ol>
+
+<script>
+const $ = id => document.getElementById(id);
+const PLAN = {none: {total: 5, what: "acquires 5 × 10 s"},
+              simple: {total: 10, what: "sends 10 pulses, one every 2 s"},
+              complex: {total: 18, what: "runs 6 stimuli × 3 repeats = 18 trials, one every 2 s"}};
+const LEVELS = [1.5, 2.5, 0.5, 2, 3, 1];
+const S = {stim: "simple", rec: false, save: "each", running: false, sent: 0, saved: 0, dock: "sum", done: "", timer: null, t0: 0};
+const trials = [];
+const volts = v => (Math.round(v * 10) / 10) + " V";
+
+function nameOf(i) {
+  if (S.stim === "simple") return "Pulse " + volts(4 + 0.2 * i);
+  if (S.stim === "complex") return "Step " + volts(LEVELS[i % 6]);
+  return "Trial " + (trials.length + 1);
+}
+function cutNow() { return S.stim === "none" || S.save === "each"; }   // a trial as each one ends
+function tick() {
+  S.sent++;
+  if (S.rec && cutNow()) { trials.push(nameOf(S.sent - 1)); S.saved++; }
+  if (S.sent >= PLAN[S.stim].total) stop();
+  render();
+}
+function start() {
+  S.running = true; S.sent = 0; S.saved = 0; S.done = ""; S.t0 = Date.now();
+  S.timer = setInterval(tick, 700);
+  render();
+}
+function stop() {
+  clearInterval(S.timer);
+  if (S.rec && !cutNow()) {                 // everything was recorded: cut into its stimuli now
+    for (let i = 0; i < S.sent; i++) trials.push(nameOf(i));
+    S.saved = S.sent;
+  }
+  const what = S.stim === "none" ? "Acquired " + S.sent : "Sent " + S.sent;
+  S.done = S.saved ? what + ", saved " + S.saved + " trial" + (S.saved === 1 ? "" : "s") + "."
+                   : what + ". <span class='warn'>Nothing was saved</span>: Record was off.";
+  S.running = false;
+  render();
+}
+function saveText() {
+  if (!S.rec) return "<span class='warn'>Nothing is saved</span>: Record is off.";
+  if (S.stim === "none") return "Each acquisition is saved as a trial.";
+  return S.save === "each" ? "Each stimulus is saved as a trial, 100 ms before it to 400 ms after."
+                           : "Everything is saved, then cut into a trial per stimulus.";
+}
+function render() {
+  const p = PLAN[S.stim], run = S.running;
+  document.querySelectorAll("#stimSeg button").forEach(b => { b.classList.toggle("on", b.dataset.s === S.stim); b.disabled = run; });
+  document.querySelectorAll("#saveSeg button").forEach(b => { b.classList.toggle("on", b.dataset.v === S.save); b.disabled = run; });
+  $("saveBox").hidden = S.stim === "none";
+  $("winBox").hidden = S.save !== "each";
+  $("dSimSum").hidden = !(S.stim === "simple" && S.dock === "sum");
+  $("dSimBox").hidden = !(S.stim === "simple" && S.dock === "box");
+  $("dComplex").hidden = S.stim !== "complex";
+  $("dNone").hidden = S.stim !== "none";
+  $("dockPick").hidden = S.stim !== "simple" || !$("today").hidden;
+  $("startBtn").textContent = run ? "Stop" : "Start";
+  $("startBtn").className = run ? "stop" : "go";
+  const rec = $("recBtn");
+  rec.classList.toggle("saving", run && S.rec);
+  if (run && S.rec) {
+    const secs = Math.round((Date.now() - S.t0) / 350);
+    rec.innerHTML = cutNow() ? "<i>●</i> Saving · " + S.saved + " trial" + (S.saved === 1 ? "" : "s")
+                             : "<i>■</i> Recording · 0:" + String(secs).padStart(2, "0");
+  } else if (run) rec.innerHTML = "<i>●</i> Not saving";
+  else rec.innerHTML = "<i>●</i> Record: " + (S.rec ? "On" : "Off");
+  let now = "Ready";
+  if (run) now = S.stim === "none" ? "Acquisition " + Math.min(S.sent + 1, p.total) + " of " + p.total
+           : S.stim === "simple" ? "Sending · " + S.sent + " of " + p.total + " · next " + volts(4 + 0.2 * S.sent)
+           : "Stimulus " + S.sent + " of " + p.total;
+  document.querySelectorAll(".dstat").forEach(e => e.textContent = now);
+  $("does").innerHTML = run ? "<b>" + now + "</b>" : (S.done ? S.done + " " : "") + "Start <b>" + p.what + "</b>. " + saveText();
+  const amp = volts(run && S.stim === "simple" ? 4 + 0.2 * Math.max(0, S.sent - 1) : 4);
+  document.querySelectorAll(".amp").forEach(e => e.textContent = amp);
+  document.querySelectorAll(".sendOne").forEach(b => b.disabled = run);
+  $("nTrials").textContent = trials.length;
+  $("tl").innerHTML = "<li>● Live</li>" + trials.slice(-7).map(t => "<li>" + t + "</li>").join("");
+}
+$("stimSeg").onclick = e => { if (e.target.dataset.s) { S.stim = e.target.dataset.s; S.done = ""; render(); } };
+$("saveSeg").onclick = e => { if (e.target.dataset.v) { S.save = e.target.dataset.v; render(); } };
+$("recBtn").onclick = () => { S.rec = !S.rec; render(); };
+$("startBtn").onclick = () => S.running ? stop() : start();
+document.querySelectorAll(".sendOne").forEach(b => b.onclick = () => {
+  if (S.rec) trials.push("Pulse 4 V");
+  S.done = S.rec ? "Sent 1, saved 1 trial." : "Sent 1. <span class='warn'>Nothing was saved</span>: Record was off.";
+  render();
+});
+function view(today) {
+  $("today").hidden = !today; $("new").hidden = today; $("changes").hidden = today;
+  $("vToday").classList.toggle("on", today); $("vNew").classList.toggle("on", !today);
+  render();
+}
+$("vToday").onclick = () => view(true);
+$("vNew").onclick = () => view(false);
+function dock(k) { S.dock = k; $("dkSum").classList.toggle("on", k === "sum"); $("dkBox").classList.toggle("on", k === "box"); render(); }
+$("dkSum").onclick = () => dock("sum");
+$("dkBox").onclick = () => dock("box");
+render();
+</script>
+</body></html>

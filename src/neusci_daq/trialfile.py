@@ -4,7 +4,8 @@
   /t           (N,) float64              -- only for software-timed backends
   /comments    compound(t, sample_index, text)  -- the comments typed while recording
   attrs: sample_rate, hardware_timed, device, backend, start_time,
-         channel_names, physical, units, scale, offset, colors, stimuli
+         channel_names, physical, units, scale, offset, colors, stimuli,
+         input_range (n_channels, 2): each input's lowest and highest volts, when the device has them
 
 A trial file is written once, while it's recorded (recorder.py) or imported (matfile.py),
 and never opened for writing again: the original recording doesn't change. What you change
@@ -17,6 +18,7 @@ trial_edits.json, and reading a trial puts those over what the file holds:
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import h5py
@@ -25,6 +27,9 @@ import numpy as np
 from .colors import PALETTE, normalize_color
 
 EDITS = "trial_edits.json"
+LIMIT_EDGE = 0.01        # a sample within this much of the input range's width of either end is at the limit
+# trials recorded before the range was saved: the device's own (the USB-6003's is fixed; audio is full scale ±1)
+_KNOWN_RANGES = {"nidaqmx": (-10.0, 10.0), "multichannelio": (-10.0, 10.0), "audio": (-1.0, 1.0)}
 COMMENT_DT = np.dtype([("t", "f8"), ("sample_index", "i8"), ("text", h5py.string_dtype())])
 
 
@@ -90,17 +95,39 @@ def _edits_path(path: Path) -> Path:
     return Path(path).with_name(EDITS)
 
 
-def load_edits(folder: str | Path) -> dict:
+_edits_read: dict[str, tuple[tuple, dict]] = {}     # the edits file -> (its time and size, what it holds)
+
+
+def _edits(folder: str | Path) -> dict:
+    """A folder's edits as its file holds them, read again only when the file has changed: every
+    trial of a session asks, each time the Trials lists are filled. Not to be changed."""
+    p = os.path.join(folder, EDITS)
     try:
-        d = json.loads((Path(folder) / EDITS).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        d = {}
+        st = os.stat(p)
+    except OSError:
+        _edits_read.pop(p, None)
+        return {}
+    stamp = (st.st_mtime_ns, st.st_size)
+    hit = _edits_read.get(p)
+    if hit is None or hit[0] != stamp:
+        try:
+            with open(p, encoding="utf-8") as f:
+                d = json.load(f)
+        except (OSError, ValueError):
+            d = {}
+        hit = _edits_read[p] = (stamp, d if isinstance(d, dict) else {})
+    return hit[1]
+
+
+def load_edits(folder: str | Path) -> dict:
+    d = _edits(folder)
     return {"comments": dict(d.get("comments", {})), "colors": dict(d.get("colors", {}))}
 
 
 def _save_edits(folder: Path, d: dict) -> None:
     d = {k: v for k, v in d.items() if v}
     p = Path(folder) / EDITS
+    _edits_read.pop(os.path.join(folder, EDITS), None)
     if not d:
         p.unlink(missing_ok=True)
         return
@@ -121,9 +148,9 @@ def edits_stamp(path: str | Path) -> tuple:
 def with_edits(path: str | Path, block: dict) -> dict:
     """A trial as read (read_block or block_info), with its edited comments and colors."""
     path = Path(path)
-    edits = load_edits(path.parent)
-    comments = edits["comments"].get(path.stem)
-    colors = edits["colors"].get(path.stem)
+    edits = _edits(path.parent)
+    comments = edits.get("comments", {}).get(path.stem)
+    colors = edits.get("colors", {}).get(path.stem)
     if comments is None and not colors:
         return block
     out = dict(block)
@@ -137,7 +164,55 @@ def with_edits(path: str | Path, block: dict) -> dict:
     return out
 
 
+# -- the input limit ----------------------------------------------------------------------------
+def at_limit(volts: np.ndarray, limits) -> np.ndarray:
+    """Which channels of `volts` (channels, samples, as the device measured them) reach their
+    input limit: `limits` is each one's (lowest, highest) V. A device can't measure past its
+    range, so a trace that gets there is cut off flat (clipped) and what's measured from it is
+    wrong. One pass for the highest and lowest sample: cheap enough for every read of a
+    running acquisition."""
+    lim = np.asarray(limits, float).reshape(-1, 2)
+    if volts.ndim != 2 or volts.shape[0] != len(lim) or not volts.shape[1]:
+        return np.zeros(len(lim), bool)
+    edge = LIMIT_EDGE * (lim[:, 1] - lim[:, 0])
+    return (volts.max(axis=1) >= lim[:, 1] - edge) | (volts.min(axis=1) <= lim[:, 0] + edge)
+
+
+def limit_note(hits: list[tuple[str, tuple[float, float]]]) -> str:
+    """For the status line: "Vm is at the ±10 V input limit: it may be clipped". `hits` is
+    [(channel, (lowest, highest) V)]; "" when there are none."""
+    if not hits:
+        return ""
+    names = ", ".join(h[0] for h in hits)
+    ranges = {(float(lo), float(hi)) for _, (lo, hi) in hits}
+    lo, hi = next(iter(ranges))
+    size = "" if len(ranges) > 1 else f"±{hi:g} V " if lo == -hi else f"{lo:g} to {hi:g} V "
+    return f"{names} {'is' if len(hits) == 1 else 'are'} at the {size}input limit: {'it' if len(hits) == 1 else 'they'} may be clipped"
+
+
+def _limits(attrs, n: int) -> np.ndarray | None:
+    """Each channel's input range (n, 2) in V: what the file says, else its device's when
+    that's known; None when it isn't (an imported or simulated trial)."""
+    if "input_range" in attrs:
+        lim = np.asarray(attrs["input_range"], float)
+        return lim if lim.shape == (n, 2) else None
+    known = _KNOWN_RANGES.get(str(attrs["backend"]) if "backend" in attrs else "")
+    return np.tile(np.asarray(known, float), (n, 1)) if known else None
+
+
 # -- reading ------------------------------------------------------------------------------------
+def _samples_and_times(f: h5py.File) -> tuple[np.ndarray, np.ndarray | None]:
+    """The samples and (software-timed only) their times, the same length. A recording the
+    program died in is whole up to its last flush (recorder.FLUSH_S), but the two datasets
+    can be cut a read apart: the longer one is trimmed."""
+    raw = f["raw_volts"][:]
+    if "t" not in f:
+        return raw, None
+    t = f["t"][:]
+    n = min(raw.shape[1], t.size)
+    return raw[:, :n], t[:n]
+
+
 def _colors(attrs, n: int) -> list[str]:
     """Saved trace colors, or palette colors for trials recorded before colors were saved."""
     saved = [str(c) for c in attrs["colors"]] if "colors" in attrs else []
@@ -185,11 +260,15 @@ def read_file(path: str | Path) -> dict:
     with h5py.File(path, "r") as f:
         a = f.attrs
         fs = float(a["sample_rate"])
-        raw = f["raw_volts"][:].astype(np.float32, copy=False)
+        raw, t = _samples_and_times(f)
+        raw = raw.astype(np.float32, copy=False)
         scale = np.asarray(a["scale"], dtype=np.float32)[:, None]
         offset = np.asarray(a["offset"], dtype=np.float32)[:, None]
         data = raw * scale + offset
-        t = f["t"][:] if "t" in f else np.arange(raw.shape[1], dtype=np.float64) / fs
+        if t is None:
+            t = np.arange(raw.shape[1], dtype=np.float64) / fs
+        lim = _limits(a, raw.shape[0])
+        hits = np.flatnonzero(at_limit(raw, lim)) if lim is not None else ()
         comments = [(float(c["t"]), c["text"].decode() if isinstance(c["text"], bytes) else str(c["text"]))
                     for c in f["comments"][:]]
         return {
@@ -200,6 +279,8 @@ def read_file(path: str | Path) -> dict:
             "terminal_config": str(a["terminal_config"]) if "terminal_config" in a else None,
             "duration_s": float(t[-1]) if t.size else 0.0,
             "stimuli": json.loads(a.get("stimuli", "[]")),      # what was sent (Recorder.add_stimulus)
+            # channels that reach their input limit, [(name, (lowest, highest) V)]: see limit_note
+            "at_limit": [(str(a["channel_names"][k]), (float(lim[k, 0]), float(lim[k, 1]))) for k in hits],
         }
 
 
@@ -213,10 +294,12 @@ def load_recording(path: str | Path) -> dict:
     (as rows of COMMENT_DT, with your edits) and the file's attributes."""
     with h5py.File(path, "r") as f:
         a = dict(f.attrs)
-        raw = f["raw_volts"][:].astype("f8")
+        raw, t = _samples_and_times(f)
+        raw = raw.astype("f8")
         scale = np.asarray(a["scale"])[:, None]
         offset = np.asarray(a["offset"])[:, None]
-        t = f["t"][:] if "t" in f else np.arange(raw.shape[1]) / a["sample_rate"]
+        if t is None:
+            t = np.arange(raw.shape[1]) / a["sample_rate"]
         rows = f["comments"][:]
     edited = load_edits(Path(path).parent)["comments"].get(Path(path).stem)
     return {"t": t, "data": raw * scale + offset, "raw_volts": raw,

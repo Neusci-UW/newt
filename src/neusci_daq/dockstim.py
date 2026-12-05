@@ -1,9 +1,9 @@
-"""The stimulator docked under Trials on the Record page: Simple Stimulus's main controls
-(pulse type, a small labeled picture, amplitude and width, Stimulate / Repeat / Stop),
-so students can stimulate and watch without changing tabs.
+"""The stimulator docked under Trials on the Record page: what Simple Stimulus is set to
+send (a small labeled picture, the stimulus in a line, how many and how often, Raise) and
+Send one, so students can stimulate and watch without changing tabs.
 
-It holds no settings of its own: it shows and edits the Simple Stimulus page's (`page`),
-so changing one changes the other. The ▾ folds it down to its header.
+It holds no settings of its own and changes none: they are Simple Stimulus's (`page`),
+changed there ("edit…"). Start, on the run bar, sends them all. The ▾ folds it down to its header.
 """
 from __future__ import annotations
 
@@ -12,18 +12,54 @@ from pyqtgraph.Qt import QtCore, QtWidgets
 from . import stim as stimmod
 from . import style
 from .designparts import StimPicture
-from .simplestim import DIM, FIELDS, MARKED, MODES, NAMES, WAVES, PulseDiagram, _repeats_spin, _Spin
+from .simplestim import DIM, MODES, WAVES, PulseDiagram, TimeSpin
+from .simplestimulus import time_text
 
-SHORT = {"single": "Pulse", "pair": "Pair", "train": "Train", "sine": "Sine", "triangle": "Tri"}
+NOUNS = {"single": "pulse", "pair": "pulse pair", "train": "train", "sine": "sine wave", "triangle": "triangle wave"}
 
 
-def _small_spin(lo, hi, decimals, suffix, tip):
-    s = _Spin(minimum=lo, maximum=hi, decimals=decimals)
-    s.setSuffix(f" {suffix}" if suffix else "")
-    s.setStepType(QtWidgets.QAbstractSpinBox.StepType.AdaptiveDecimalStepType)
-    s.setKeyboardTracking(False)
-    s.setToolTip(tip)
-    return s
+def simple_plan(page) -> dict:
+    """What Start sends with Simple Stimulus, from the page's settings: how many stimuli
+    (0: until Stop) and how far apart and, with Raise on, the amplitudes they run through
+    (`steps` of them, from Amplitude to `top`, the last one at or under Raise's limit)."""
+    d = page.values()
+    n, by, to, a = page.run_repeats(), float(d["ramp_by"]), float(d["ramp_to"]), float(d["level"])
+    steps = 0
+    if d["ramp"]:
+        steps = int((to - a) / by + 1e-9) + 1 if by and (to - a) / by >= 0 else 1
+    count = n or steps                           # Repeats on "until Stop": Raise's limit ends it
+    top = a + (steps - 1) * by if steps else a
+    last = a + (min(count, steps) - 1) * by if steps else a
+    return dict(mode=d["mode"], count=count, repeats=n, every=page.spacing_s(), steps=steps, by=by,
+                first=a, last=last, top=top)
+
+
+def plan_lines(page, units: str) -> list[str]:
+    """The docked stimulator's lines for simple_plan: how many and how often, and Raise."""
+    p = simple_plan(page)
+    n, steps = p["count"], p["steps"]
+    out = [f"{n} stimuli, one every {p['every']:.3g} s" if n > 1 else
+           ("1 stimulus" if n == 1 else f"One every {p['every']:.3g} s, until Stop")]
+    if steps > 1:
+        text = f"Raise {p['first']:g} → {p['top']:g} {units} by {abs(p['by']):g}"
+        if p["repeats"] and p["repeats"] < steps:
+            text += f": {p['repeats']} of the {steps} steps"
+        elif p["repeats"] > steps:
+            text += f", then {p['repeats'] - steps} more at {p['top']:g} {units}"
+        out.append(text)
+    return out
+
+
+def timing_line(how: str, more) -> str:
+    """The docked stimulator's notice when a saved trial won't know exactly when its stimulus
+    started (main.stim_timing): rich text with a "Record it…" link, "" when it will."""
+    if not how:
+        return ""
+    if how == "matched":
+        says = f"Saved trials are lined up on {more or 'the first channel'}’s response: it can sit a few ms late."
+    else:
+        says = f"In saved trials its time is good to about {max(1, round(float(more) * 1000))} ms."
+    return f"<b>Not recorded on a channel.</b> {says} <a href='#record'>Record it…</a>"
 
 
 class DockedStimulator(QtWidgets.QFrame):
@@ -31,7 +67,6 @@ class DockedStimulator(QtWidgets.QFrame):
         super().__init__()
         self.main, self.page = main, page
         self._mode = style.LIGHT
-        self._syncing = False
         self.setObjectName("dockStim")
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setFixedWidth(230)
@@ -42,18 +77,18 @@ class DockedStimulator(QtWidgets.QFrame):
         head = QtWidgets.QHBoxLayout()
         head.setSpacing(6)
         self.lamp = QtWidgets.QLabel()
-        self.title = QtWidgets.QLabel("<b>Stimulator</b>")
-        self.btn_more = QtWidgets.QPushButton("more…")
-        self.btn_more.setFlat(True)
-        self.btn_more.setToolTip("Open Acquisition › Simple Stimulus: presets, pulse pairs and trains in full, "
-                                 "and everything sent")
+        self.title = QtWidgets.QLabel("<b>Simple Stimulus</b>")
+        self.btn_edit = QtWidgets.QPushButton("edit…")
+        self.btn_edit.setFlat(True)
+        self.btn_edit.setToolTip("Open Acquisition › Simple Stimulus to change the stimulus, how many are sent "
+                                 "and how often, and Raise")
         self.btn_fold = QtWidgets.QToolButton(autoRaise=True, checkable=True)
         self.btn_fold.setToolTip("Fold the stimulator away")
-        self.btn_fold.setAccessibleName("Show or hide the stimulator's controls")
+        self.btn_fold.setAccessibleName("Show or hide the stimulator")
         head.addWidget(self.lamp)
         head.addWidget(self.title)
         head.addStretch(1)
-        head.addWidget(self.btn_more)
+        head.addWidget(self.btn_edit)
         head.addWidget(self.btn_fold)
         v.addLayout(head)
 
@@ -61,97 +96,39 @@ class DockedStimulator(QtWidgets.QFrame):
         b = QtWidgets.QVBoxLayout(self.body)
         b.setContentsMargins(0, 0, 0, 0)
         b.setSpacing(6)
-        types = QtWidgets.QHBoxLayout()
-        types.setSpacing(1)
-        self.type_buttons = {}
-        self.type_group = QtWidgets.QButtonGroup(self)
-        for key, name in MODES:
-            btn = QtWidgets.QPushButton(SHORT[key], checkable=True)
-            btn.setToolTip(name)
-            btn.setStyleSheet("QPushButton { padding: 3px 2px; }")
-            self.type_group.addButton(btn)
-            self.type_buttons[key] = btn
-            types.addWidget(btn, 1)
-        b.addLayout(types)
         self.diagram = PulseDiagram()
         self.diagram.setMinimumHeight(110)
         self.diagram.setMaximumHeight(110)
         self.diagram.pad = 40
         b.addWidget(self.diagram)
-
-        units = main.cfg.stim_units or "V"
-        self.level = _small_spin(-100000, 100000, 3, units, "How strong each pulse is")
-        self.width = _small_spin(0.01, 10000, 3, "ms", "How long each pulse lasts")
-        self.interval = _small_spin(0.1, 100000, 2, "ms", "From the start of the first pulse to the start of the second")
-        self.rate = _small_spin(0.01, 5000, 2, "Hz", "Pulses per second in the train")
-        self.freq = _small_spin(0.01, 2500, 2, "Hz", "Cycles per second")
-        self.dur = _small_spin(1, 600000, 1, "ms", "How long the wave lasts")
-        self.offset = _small_spin(-100000, 100000, 3, units, "A steady level the whole stimulus sits on (0 = none)")
-        self.count = QtWidgets.QSpinBox(minimum=2, maximum=1000)
-        self.count.setKeyboardTracking(False)
-        self.count.setToolTip("How many pulses in the train")
-        grid = QtWidgets.QGridLayout()
-        grid.setHorizontalSpacing(8)
-        grid.setVerticalSpacing(2)
-        self.labels = {}
-        # (row, column) in a 2-wide grid; boxes that are never shown together share a cell
-        self.boxes = {"level": self.level, "width": self.width, "interval": self.interval, "rate": self.rate,
-                      "count": self.count, "freq": self.freq, "dur": self.dur, "offset": self.offset}
-        cells = {"level": (0, 0), "width": (0, 1), "freq": (0, 1), "interval": (1, 0), "rate": (1, 0),
-                 "dur": (1, 0), "count": (1, 1), "offset": (2, 0)}
-        for key, w in self.boxes.items():
-            lab = QtWidgets.QLabel()
-            self.labels[key] = lab
-            r, c = cells[key]
-            grid.addWidget(lab, r * 2, c)
-            grid.addWidget(w, r * 2 + 1, c)
-        b.addLayout(grid)
-
-        btns = QtWidgets.QHBoxLayout()
-        btns.setSpacing(4)
-        self.btn_fire = QtWidgets.QPushButton("Stimulate")
-        self.btn_fire.setObjectName("start")
-        self.btn_fire.setMinimumHeight(30)
-        self.btn_fire.setToolTip("Send the stimulus once")
-        self.btn_repeat = QtWidgets.QPushButton("Repeat")
-        self.btn_repeat.setToolTip("Send it every few seconds, as many times as set (or until Stop)")
-        self.btn_stop = QtWidgets.QPushButton("Stop")
-        self.btn_stop.setToolTip("Stop sending and set the output to 0 V (Esc)")
-        btns.addWidget(self.btn_fire, 2)
-        btns.addWidget(self.btn_repeat, 1)
-        btns.addWidget(self.btn_stop, 1)
-        b.addLayout(btns)
-        every = QtWidgets.QGridLayout()
-        every.setHorizontalSpacing(8)
-        every.setVerticalSpacing(2)
-        self.every = _small_spin(0.05, 3600, 2, "s", "From the start of one stimulus to the start of the next")
-        self.repeats = _repeats_spin()
-        every.addWidget(QtWidgets.QLabel("Repeat every"), 0, 0)
-        every.addWidget(self.every, 1, 0)
-        every.addWidget(QtWidgets.QLabel("Repeats"), 0, 1)
-        every.addWidget(self.repeats, 1, 1)
-        b.addLayout(every)
-        self.ramp = QtWidgets.QCheckBox()
-        self.ramp.setToolTip("Raise the amplitude after each stimulus (the amount and the limit are on "
-                             "Simple Stimulus)")
-        b.addWidget(self.ramp)
+        self.what = QtWidgets.QLabel()               # Single pulse · 4 V · 100 ms
+        self.what.setWordWrap(True)
+        b.addWidget(self.what)
+        self.plan = QtWidgets.QLabel()               # 10 stimuli, one every 2 s / Raise 4 → 8 V by 0.2
+        self.plan.setWordWrap(True)
+        b.addWidget(self.plan)
+        self.btn_fire = QtWidgets.QPushButton("Send one")
+        self.btn_fire.setMinimumHeight(28)
+        self.btn_fire.setToolTip("Send the stimulus once, now. Start sends them all")
+        b.addWidget(self.btn_fire, 0, QtCore.Qt.AlignmentFlag.AlignLeft)
         self.last = QtWidgets.QLabel()
         self.last.setWordWrap(True)
         b.addWidget(self.last)
+        self.timing = QtWidgets.QLabel()             # the stimulus isn't recorded: how close its time will be
+        self.timing.setObjectName("timing")
+        self.timing.setTextFormat(QtCore.Qt.TextFormat.RichText)
+        self.timing.setWordWrap(True)
+        self.timing.setToolTip("Complex Stimulus › Output › Record on: wire the output to a spare input, "
+                               "and each stimulus is lined up on it exactly")
+        self.timing.linkActivated.connect(lambda _href: main.tabs.show_tab("stim"))
+        self.timing.hide()
+        self._timing_shown = None
+        b.addWidget(self.timing)
         v.addWidget(self.body)
 
-        # ---- signals ----------------------------------------------------------------
-        self.btn_more.clicked.connect(lambda: main.tabs.show_tab("simple"))
+        self.btn_edit.clicked.connect(lambda: main.tabs.show_tab("simple"))
         self.btn_fold.toggled.connect(self._fold)
-        self.type_group.buttonClicked.connect(lambda *_: self._edited())
-        for w in (self.level, self.width, self.interval, self.rate, self.every, self.freq, self.dur, self.offset):
-            w.valueChanged.connect(self._edited)
-        for w in (self.count, self.repeats):
-            w.valueChanged.connect(self._edited)
-        self.ramp.toggled.connect(self._edited)
         self.btn_fire.clicked.connect(page.fire)
-        self.btn_repeat.clicked.connect(page.start_repeat)
-        self.btn_stop.clicked.connect(main.stop_stimulus)
         page.changed.connect(self.sync)
         page.state_changed.connect(self.refresh)
         self.timer = QtCore.QTimer(self, interval=300, timeout=self.refresh)
@@ -160,61 +137,28 @@ class DockedStimulator(QtWidgets.QFrame):
         self._fold(self.btn_fold.isChecked())
         self.sync()
 
-    # -- the page's settings, shown and edited here ------------------------------------
+    # -- the page's settings, shown here (they're changed on Simple Stimulus) ------------
     def sync(self) -> None:
-        if self._syncing:
-            return
-        self._syncing = True
-        try:
-            d = self.page.values()
-            for w, key in ((self.level, "level"), (self.width, "width"), (self.interval, "interval"),
-                           (self.rate, "rate"), (self.count, "count"), (self.every, "every"),
-                           (self.freq, "freq"), (self.dur, "dur"), (self.offset, "offset"),
-                           (self.repeats, "repeats")):
-                if w.value() != d[key] and not w.hasFocus():
-                    w.setValue(d[key])
-            self.type_buttons[d["mode"]].setChecked(True)
-            self.ramp.setChecked(d["ramp"])
-            units = self.main.cfg.stim_units or "V"
-            self.ramp.setText(f"Raise {d['ramp_by']:+g} {units} each, to {d['ramp_to']:g} {units}")
-            mode = d["mode"]
-            for key, w in self.boxes.items():
-                w.setVisible(key in FIELDS[mode])
-                self.labels[key].setVisible(key in FIELDS[mode])
-            self._draw(d)
-        finally:
-            self._syncing = False
-        self.refresh()
-
-    def _edited(self, *_):
-        if self._syncing:
-            return
         d = self.page.values()
-        d.update(mode=next(k for k, b in self.type_buttons.items() if b.isChecked()),
-                 level=self.level.value(), width=self.width.value(), interval=self.interval.value(),
-                 rate=self.rate.value(), count=self.count.value(), every=self.every.value(),
-                 ramp=self.ramp.isChecked(), freq=self.freq.value(), dur=self.dur.value(),
-                 offset=self.offset.value(), repeats=self.repeats.value())
-        self.page._set_values(d)
-        self.page._changed()            # saves, redraws the page, and calls sync() here
+        units = self.main.cfg.stim_units or "V"
+        self.what.setText(f"{dict(MODES)[d['mode']]} · {self.page.describe()}")
+        self.plan.setText("\n".join(plan_lines(self.page, units)))
+        self._draw(d)
+        self.refresh()
 
     def _draw(self, d: dict) -> None:
         units, mode = self.main.cfg.stim_units or "V", d["mode"]
-        labels = {"amp": f"{d['level']:g} {units}", "width": f"{d['width']:g} ms"}
+        labels = {"amp": f"{d['level']:g} {units}", "width": time_text(d['width'])}
         if mode == "pair":
-            labels["gap"] = f"{d['interval']:g} ms"
+            labels["gap"] = time_text(d['interval'])
         elif mode == "train":
             labels["gap"] = f"{d['rate']:g} Hz"
             labels["count"] = f"{d['count']} pulses"
         elif mode in WAVES:
-            labels.update(freq=f"{d['freq']:g} Hz", dur=f"{d['dur']:g} ms")
+            labels.update(freq=f"{d['freq']:g} Hz", dur=time_text(d['dur']))
         t = style.tokens(self._mode)
         self.diagram.show_values(mode, labels, (t["focus"], DIM[self._mode], t["subtle"], t["field_border"]))
-        for key, lab in self.labels.items():
-            lab.setText(f"<span style='color:{DIM[self._mode]}'>■</span> {NAMES[key]}" if key in MARKED[mode]
-                        else NAMES[key])
 
-    # -- state -------------------------------------------------------------------------
     def refresh(self) -> None:
         main, page = self.main, self.page
         t = style.tokens(self._mode)
@@ -224,8 +168,6 @@ class DockedStimulator(QtWidgets.QFrame):
         self.lamp.setText(f"<span style='color:{'#1e8e3e' if ok else t['error']}'>●</span>")
         self.lamp.setToolTip(state)
         self.btn_fire.setEnabled(ok and not busy and not page.repeating)
-        self.btn_repeat.setEnabled(ok and not page.repeating)
-        self.btn_stop.setEnabled(page.repeating or busy or main.repeating)
         last = page.last_sent()
         msg = page.message.text()
         if msg and page.message.styleSheet().find(t["error"]) >= 0:
@@ -238,7 +180,18 @@ class DockedStimulator(QtWidgets.QFrame):
             if msg and ok and not page.repeating:        # why repeating stopped, a preset loaded, …
                 text = f"{msg}\n{text}"
             self.last.setText(text)
+        # with Record on and no channel recording the stimulus: how close its time will be
+        rec = getattr(main, "btn_rec", None)
+        note = timing_line(*main.stim_timing()) if rec is not None and rec.isChecked() else ""
+        if (note, self._mode) != self._timing_shown:
+            self._timing_shown = (note, self._mode)
+            ground, ink = style.NOTICE[self._mode if self._mode in style.NOTICE else style.LIGHT]
+            self.timing.setStyleSheet(f"QLabel#timing {{ background: {ground}; color: {t['ink']};"
+                                      f" border-radius: 6px; padding: 4px 8px; }}")
+            self.timing.setText(note.replace("<b>", f"<b style='color:{ink}'>"))
+            self.timing.setVisible(bool(note))
 
+    # -- state -------------------------------------------------------------------------
     def _fold(self, folded: bool) -> None:
         self.body.setVisible(not folded)
         self.btn_fold.setArrowType(QtCore.Qt.ArrowType.RightArrow if folded else QtCore.Qt.ArrowType.DownArrow)
@@ -257,16 +210,25 @@ class DockedStimulator(QtWidgets.QFrame):
         self._mode = mode
         t = style.tokens(mode)
         self.setStyleSheet(f"QFrame#dockStim {{ background: {t['ground']}; border-top: 1px solid {t['line']}; }}"
-                           f"QPushButton {{ padding: 3px 6px; }}")
-        self.btn_more.setStyleSheet(f"QPushButton {{ color: {t['focus']}; background: transparent; border: none;"
+                           f"QPushButton {{ padding: 3px 10px; }}")
+        self.btn_edit.setStyleSheet(f"QPushButton {{ color: {t['focus']}; background: transparent; border: none;"
                                     f" padding: 0 2px; }}")
+        self.plan.setStyleSheet(f"color: {t['subtle']}")
         self.sync()
+
+
+def complex_plan(tr) -> str:
+    """What Start runs with Complex Stimulus (`tr`: the protocols page, its check passed):
+    6 stimuli × 3 repeats = 18 trials, one every 2 s."""
+    total, reps, gap = tr.chk.n_trials, max(1, tr.protocol.repeats), tr.protocol.gap_s
+    many = f"{total // reps} stimuli × {reps} repeats = {total} trials" if reps > 1 else f"{total} stimuli"
+    return f"{many}, one every {gap:g} s"
 
 
 class DockedDesign(QtWidgets.QFrame):
     """Complex Stimulus's stimulus, docked under Trials instead: a small picture of every
-    trial, what it is, Run (or Send, for one stimulus) and Stop, and the progress. It's
-    changed on Complex Stimulus ("edit…")."""
+    trial, what Start will run, and the progress. It's changed on Complex Stimulus
+    ("edit…"); Start and Stop, on the run bar, run and end it."""
 
     MAX_DRAWN = 10                   # trials drawn in the small picture
 
@@ -299,16 +261,9 @@ class DockedDesign(QtWidgets.QFrame):
         self.what = QtWidgets.QLabel()
         self.what.setWordWrap(True)
         v.addWidget(self.what)
-        btns = QtWidgets.QHBoxLayout()
-        btns.setSpacing(4)
-        self.btn_run = QtWidgets.QPushButton("Run")
-        self.btn_run.setObjectName("start")
-        self.btn_run.setMinimumHeight(30)
-        self.btn_stop = QtWidgets.QPushButton("Stop")
-        self.btn_stop.setToolTip("Stop the protocol or stimulus and set the output to 0 V (Esc)")
-        btns.addWidget(self.btn_run, 2)
-        btns.addWidget(self.btn_stop, 1)
-        v.addLayout(btns)
+        self.plan = QtWidgets.QLabel()               # 6 stimuli × 3 repeats = 18 trials, one every 2 s
+        self.plan.setWordWrap(True)
+        v.addWidget(self.plan)
         self.progress = QtWidgets.QProgressBar()
         self.progress.setTextVisible(False)
         self.progress.setFixedHeight(6)
@@ -318,12 +273,11 @@ class DockedDesign(QtWidgets.QFrame):
         v.addWidget(self.status)
 
         self.btn_edit.clicked.connect(lambda: main.tabs.show_tab("stim"))
-        self.btn_run.clicked.connect(self._run)
-        self.btn_stop.clicked.connect(main.stop_stimulus)
         main.trials_page.placed.connect(self.redraw)
         self.timer = QtCore.QTimer(self, interval=300, timeout=self.refresh)
 
     def _run(self) -> None:
+        """What the run bar's Start does with Stimulus on Complex."""
         tr = self.main.trials_page
         if tr.varying:
             if not tr.run_protocol():
@@ -352,34 +306,30 @@ class DockedDesign(QtWidgets.QFrame):
         main, tr = self.main, self.main.trials_page
         t = style.tokens(self._mode)
         running = tr.running
-        busy = main.stim_out is not None and main.stim_out.busy
+        what, plan = main.describe_stimuli(), ""
         if tr.varying and tr.chk is not None:
-            c = tr.chk
-            what = (f"{tr.protocol.name}: {c.n_trials} stimuli" if c.ok else
-                    (c.errors[0] if c.errors else "Not ready"))
-        else:
-            what = main.describe_stimuli()
+            plan = complex_plan(tr) if tr.chk.ok else (tr.chk.errors[0] if tr.chk.errors else "Not ready")
         self.what.setText(what if len(what) < 140 else what[:137] + "…")
+        self.plan.setText(plan)
+        self.plan.setVisible(bool(plan))
         if running:
             n = min(tr.next_i, len(tr.trials))
             self.progress.setMaximum(max(1, len(tr.trials)))
             self.progress.setValue(n)
             state, ok = f"Stimulus {n} of {len(tr.trials)}" + (" · paused" if tr.paused else ""), True
-        elif main.mode != "live":
-            state, ok = "Go back to live mode to send stimuli.", False
         elif tr.varying and tr.chk is not None and not tr.chk.ok:
             state, ok = "Fix it on Complex Stimulus (edit…).", False
-        elif tr.varying and not main.cfg.stim_monitor:
-            state, ok = "Record the stimulus first (Complex Stimulus › Output).", False
+        elif tr.varying and not any(c.physical == main.cfg.stim_monitor for c in main.cfg.channels):
+            # trials are lined up on the recorded stimulus: Start records it on a spare input
+            spare = main.spare_input()
+            state, ok = ((f"Start adds a Stim channel on {spare} to line the trials up.", True) if spare else
+                         ("No spare input to record the stimulus on: free one up so trials can be lined up.", False))
         else:
             state, ok = "Ready", True
         self.progress.setVisible(running)
         self.status.setText(state)
         self.status.setStyleSheet(f"color: {t['subtle'] if ok else t['error']}")
         self.lamp.setText(f"<span style='color:{'#1e8e3e' if ok else t['error']}'>●</span>")
-        self.btn_run.setText("Run" if tr.varying else "Send")
-        self.btn_run.setEnabled(ok and not running and not busy)
-        self.btn_stop.setEnabled(running or busy or main.repeating)
 
     def showEvent(self, ev):
         super().showEvent(ev)
@@ -398,13 +348,14 @@ class DockedDesign(QtWidgets.QFrame):
         self.btn_edit.setStyleSheet(f"QPushButton {{ color: {t['focus']}; background: transparent; border: none;"
                                     f" padding: 0 2px; }}")
         self.what.setStyleSheet(f"color: {t['muted']}")
+        self.plan.setStyleSheet(f"color: {t['subtle']}")
         self.picture.apply_theme(mode)
         self.redraw()
 
 
 class DockedTimed(QtWidgets.QFrame):
     """With the run bar's Stimulus on None, under Trials: Start acquires for a set time,
-    Repeats times, with an optional wait between (acquiring stops while it waits). With
+    Acquisitions times, with an optional wait between (acquiring stops while it waits). With
     Record on, each one is a trial of its own. Acquiring stops after the last."""
 
     def __init__(self, main):
@@ -425,7 +376,7 @@ class DockedTimed(QtWidgets.QFrame):
         form.setContentsMargins(0, 0, 0, 0)
         form.setSpacing(4)
         st = main.settings
-        self.length = _small_spin(0, 36000, 1, "s", "How long each acquisition lasts after Start. "
+        self.length = TimeSpin(0, 36000, 1, "s", "How long each acquisition lasts after Start. "
                                   "0 (until Stop): Start acquires until you press Stop")
         self.length.setSpecialValueText("until Stop")
         self.length.setValue(float(st.value("timed_s", 0.0)))
@@ -433,11 +384,11 @@ class DockedTimed(QtWidgets.QFrame):
         self.repeats.setKeyboardTracking(False)
         self.repeats.setToolTip("How many acquisitions Start makes; with Record on, each is a trial of its own")
         self.repeats.setValue(int(st.value("timed_n", 1)))
-        self.wait = _small_spin(0, 36000, 1, "s", "Time between one acquisition's end and the next one's start "
+        self.wait = TimeSpin(0, 36000, 1, "s", "Time between one acquisition's end and the next one's start "
                                 "(acquiring stops while waiting). 0: straight after")
         self.wait.setValue(float(st.value("timed_wait", 0.0)))
         form.addRow("Acquire for", self.length)
-        form.addRow("Repeats", self.repeats)
+        form.addRow("Acquisitions", self.repeats)
         form.addRow("Wait", self.wait)
         v.addLayout(form)
         self.progress = QtWidgets.QProgressBar()
@@ -536,8 +487,8 @@ class DockedTimed(QtWidgets.QFrame):
         self.progress.setMaximum(n * 100)
         frac = 0.0 if self.waiting else 1.0 - left / max(t, 1e-9)     # of this one (none yet, waiting)
         self.progress.setValue(int((self.rep - 1 + frac) * 100))
-        self.status.setText(f"Repeat {self.rep} of {n} · next in {left:.0f} s" if self.waiting
-                            else f"Repeat {self.rep} of {n} · {left:.0f} s left")
+        self.status.setText(f"Acquisition {self.rep} of {n} · next in {left:.0f} s" if self.waiting
+                            else f"Acquisition {self.rep} of {n} · {left:.0f} s left")
 
     def apply_theme(self, mode: str) -> None:
         self._mode = mode

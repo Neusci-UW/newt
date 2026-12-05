@@ -887,18 +887,20 @@ class ProtocolsPage(QtWidgets.QWidget):
         cfg = self.main.cfg
         if cfg.stim_monitor and any(ch.physical == cfg.stim_monitor for ch in cfg.channels):
             return True
-        spare = next((phys for _, phys, ok, _ in self.main.monitor_choices() if phys and ok), "")
+        spare = self.main.spare_input()                  # never an input that's recording a channel
         return bool(spare) and self.main.set_stim_monitor(spare)
 
     def run_protocol(self) -> bool:
         main, cfg = self.main, self.main.cfg
+        if hasattr(main, "use_save_window"):
+            main.use_save_window()                       # Before and After are the Record page's
         self._settings_changed()
         c = self.chk
         problem = None
         if main.stim_out is None:
             problem = "Protocols needs the nidaqmx (or simulated) backend to send stimuli."
-        elif main.mode != "live":
-            problem = "Go back to live mode first (Trials panel › Live): protocols record new data."
+        elif main.mode != "live" and not main.leave_review():   # looking at a trial: live again first
+            return False
         elif not self._ensure_stim_recorded():
             problem = "No spare input to record the stimulus on: free one up so stimuli can be lined up."
         elif not c or not c.ok:
@@ -979,6 +981,7 @@ class ProtocolsPage(QtWidgets.QWidget):
         to_units = lambda raw: np.vstack([ch.to_units(raw[i]) for i, ch in enumerate(chans)])
         keep = max(10.0, 3 * (min(p.gap_s, REST_MIN_S) + c.longest_s + (p.before_ms + p.after_ms) / 1000.0) + 2)
         self.capture = T.Capture(rate, mon_row, to_units, keep, read_s=cfg.chunk_size / max(rate, 1e-9))
+        self.capture.after_from_end = True               # as the Record page's Save boxes say
 
     def _start_output(self, first: int) -> bool:
         """Send trials first.. to the end as one waveform, each `Every` after the one before,

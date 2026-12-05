@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stimulus timing notice mock-up</title>
+<style>
+/* Mock-up: telling the student when a trial's stimulus time is only approximate. The app's own colors (style.py). */
+:root{--ink:#1f2328;--muted:#4a5058;--subtle:#5c6370;--ground:#f3f4f6;--panel:#fff;--button:#e3e6ea;--field:#fff;--fb:#c9ced6;--line:#d9dce1;--focus:#1a5fd0;--sel:#eef3fb;--ok:#1e8e3e;--warn:#8a5a00;--warnbg:#fff3d1;--c1:#ff8000;--c2:#00a3d9;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--ink:#e6e8eb;--muted:#a9b0b9;--subtle:#8b929c;--ground:#1b1d22;--panel:#202328;--button:#2f333a;--field:#24272d;--fb:#3f444c;--line:#3a3f47;--focus:#4d8dff;--sel:#2c3a52;--ok:#4cc26a;--warn:#e3b341;--warnbg:#3a2f12;--c1:#ff9a33;--c2:#33c3f0;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground);color:var(--ink);font:13px system-ui,sans-serif;padding:16px}
+h2{font-size:15px;margin:0 0 4px}
+h3{font-size:12px;margin:0 0 8px;color:var(--subtle);font-weight:600}
+.note{color:var(--subtle);font-size:12px;margin:0 0 12px;max-width:980px;line-height:1.45}
+.note b{color:var(--ink)}
+.sw{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap;align-items:center}
+.sw button.on{outline:2px solid var(--focus);background:var(--sel)}
+button{font:12px system-ui;padding:4px 10px;border:none;border-radius:6px;background:var(--button);color:var(--ink);cursor:pointer}
+button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.link{background:none;color:var(--focus);padding:0 2px}
+select{font:12px system-ui;background:var(--field);color:var(--ink);border:1px solid var(--fb);border-radius:6px;padding:2px 5px}
+.muted{color:var(--subtle)}.small{font-size:11px}
+svg{display:block;width:100%;height:auto}
+.cols{display:grid;grid-template-columns:250px 1fr;gap:14px;max-width:1080px;align-items:start}
+@media (max-width:760px){.cols{grid-template-columns:1fr}}
+.win{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:14px}
+.dock{background:var(--ground);border:1px solid var(--line);border-radius:8px;padding:8px 10px 10px;display:flex;flex-direction:column;gap:6px}
+.dock .head{display:flex;align-items:center;gap:6px}
+.lamp{color:var(--ok)}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.warnline{background:var(--warnbg);color:var(--ink);border-radius:6px;padding:5px 8px;font-size:12px;line-height:1.4}
+.warnline b{color:var(--warn)}
+table{border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:3px 12px;border-bottom:1px solid var(--line)}
+th{color:var(--muted);font-weight:600}
+th:first-child,td:first-child{text-align:left}
+.approx{color:var(--warn);font-weight:700;cursor:help}
+.cases td,.cases th{text-align:left;vertical-align:top}
+ol.ch{margin:0;padding-left:18px;color:var(--muted);font-size:12px;line-height:1.6;max-width:980px}
+ol.ch b{color:var(--ink)}
+[hidden]{display:none!important}
+</style></head><body>
+
+<h2>Notice: stimulus times that are only approximate</h2>
+<p class="note"><b>When:</b> a real device with no channel recording the stimulus. A trial's stimulus time then comes from
+when it was sent, good to about one read (50 ms at 2 kHz, 100 samples a read). The simulator, and trials with the stimulus
+recorded on a channel, show no notice. <b>Numbers:</b> the simulator before its fix, 60 ms pulse, Save "Everything"; with
+exact times mean(Ch1, B) is 0.0915, 0.1833, 0.2748, 0.3664, 0.4582 V.</p>
+
+<div class="sw">
+  <button data-v="today">Today</button>
+  <button data-v="a" class="on">A: one line</button>
+  <button data-v="b">B: line, and drawn on the trace</button>
+</div>
+
+<div class="cols">
+  <div>
+    <div class="win">
+      <h3>Record › docked stimulator, before Start</h3>
+      <div class="dock">
+        <div class="head"><span class="lamp">●</span><b>Stimulator</b></div>
+        <svg viewBox="0 0 200 40" role="img" aria-label="A single pulse"><path d="M6 32H70V8H110V32H194" fill="none" stroke="var(--c2)" stroke-width="2"/></svg>
+        <div>Single pulse · 0.2 V · 60 ms</div>
+        <div class="muted small">One every 0.6 s, until Stop<br>Raise 0.2 → 1 V by 0.2</div>
+        <div class="row"><button>Send one</button><button class="link">edit…</button></div>
+        <div class="warnline new"><b>Not recorded on a channel.</b> In saved trials its time is good to about 50 ms.
+          <button class="link">Record it…</button></div>
+      </div>
+    </div>
+    <div class="win">
+      <h3>Analysis › Trials, Stimulus channel</h3>
+      <select aria-label="Stimulus channel" id="pick"><option>None (use the notes)</option></select>
+      <p class="muted small" style="margin:8px 0 0">5 different stimuli (from the notes): tick a group to see just its trials</p>
+    </div>
+  </div>
+
+  <div class="win">
+    <h3>Analysis › DataPad</h3>
+    <svg id="plot" viewBox="0 0 640 215" role="img" aria-label="One trial: the stimulus sent and Ch1, with segments A, B and C"></svg>
+    <div class="warnline new" style="margin:8px 0"><b>Segment times are from when each stimulus was sent:</b> good to about
+      50 ms. For exact times, record the stimulus on a channel and pick it in Trials.</div>
+    <table>
+      <thead><tr><th>Trial</th><th>level(B), V</th><th>mean(Ch1, B), V <span class="approx onlyb"
+        title="Measured over a segment whose times are good to about 50 ms">≈</span></th></tr></thead>
+      <tbody><tr><td>1</td><td>0.2</td><td>0.0634</td></tr><tr><td>2</td><td>0.4</td><td>0.0918</td></tr>
+        <tr><td>3</td><td>0.6</td><td>0.0829</td></tr><tr><td>4</td><td>0.8</td><td>0.1369</td></tr>
+        <tr><td>5</td><td>1.0</td><td>0.1877</td></tr></tbody>
+    </table>
+  </div>
+</div>
+
+<div class="win" style="max-width:1080px">
+  <h3>What each kind of trial says</h3>
+  <table class="cases">
+    <thead><tr><th>How the stimulus time was found</th><th>Notice in the DataPad</th></tr></thead>
+    <tbody>
+      <tr><td>On the stimulus channel</td><td class="muted">none</td></tr>
+      <tr><td>The simulator's own start time</td><td class="muted">none</td></tr>
+      <tr><td>When it was sent (Save "Everything", or one stimulus in a trial)</td>
+        <td>Segment times are from when each stimulus was sent: good to about 50 ms.</td></tr>
+      <tr><td>Matched to the first channel's response (Save "Each stimulus")</td>
+        <td>Segment times are matched to Ch1's response: the pulse can sit a few ms late.</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<ol class="ch">
+  <li><b>A or B.</b> A is a line under the trace. B also shades how far each edge of a segment could be off, and marks
+    columns measured over a segment with ≈.</li>
+  <li><b>"Record it…"</b> on the Record page: open Channel setup, or add a Stim channel as Complex Stimulus does on Start?</li>
+  <li><b>The picker's entry</b> in B reads "None (use the notes, ± 50 ms)"; in A it is unchanged.</li>
+  <li><b>Building it needs</b> each saved note to say how its time was found; older trials with no stimulus channel count
+    as "when it was sent".</li>
+</ol>
+
+<script>
+const X = t => 40 + t * 580 / 400, NS = "http://www.w3.org/2000/svg";
+function el(tag, attrs, text) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text != null) e.textContent = text;
+  return e;
+}
+function draw(v) {
+  const s = document.getElementById("plot");
+  s.replaceChildren();
+  const a = 100, b = 160, late = 35, read = 50;          // ms: segment B, how late the response is, one read
+  s.append(el("rect", {x: X(a), y: 22, width: X(b) - X(a), height: 178, fill: "var(--sel)"}));
+  if (v === "b") for (const edge of [a, b]) {
+    s.append(el("rect", {x: X(edge - read), y: 22, width: X(2 * read) - X(0), height: 178, fill: "var(--warn)", opacity: .16}));
+    s.append(el("text", {x: X(edge), y: 211, "text-anchor": "middle", "font-size": 10, fill: "var(--warn)"}, "± 50 ms"));
+  }
+  for (const edge of [a, b])
+    s.append(el("line", {x1: X(edge), x2: X(edge), y1: 22, y2: 200, stroke: "var(--subtle)", "stroke-dasharray": v === "b" ? "4 3" : "none"}));
+  for (const [name, mid] of [["A", a / 2], ["B", (a + b) / 2], ["C", (b + 400) / 2]])
+    s.append(el("text", {x: X(mid), y: 14, "text-anchor": "middle", "font-size": 12, "font-weight": 600, fill: "var(--ink)"}, name));
+  s.append(el("text", {x: 4, y: 44, "font-size": 10, fill: "var(--subtle)"}, "Sent"));
+  s.append(el("text", {x: 4, y: 150, "font-size": 10, fill: "var(--subtle)"}, "Ch1"));
+  s.append(el("path", {d: `M${X(0)} 70H${X(a)}V34H${X(b)}V70H${X(400)}`, fill: "none", stroke: "var(--c2)", "stroke-width": 1.8}));
+  let d = "";
+  for (let t = 0; t <= 400; t += 1) {                     // an RC response, 35 ms after where the note puts the pulse
+    const on = t - (a + late), off = t - (b + late), tau = 8;
+    const y = on < 0 ? 0 : off < 0 ? 1 - Math.exp(-on / tau) : (1 - Math.exp(-(b - a) / tau)) * Math.exp(-off / tau);
+    d += (t ? "L" : "M") + X(t).toFixed(1) + " " + (190 - 80 * y).toFixed(1);
+  }
+  s.append(el("path", {d, fill: "none", stroke: "var(--c1)", "stroke-width": 1.8}));
+}
+function show(v) {
+  document.querySelectorAll(".sw button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
+  document.querySelectorAll(".new").forEach(e => e.hidden = v === "today");
+  document.querySelectorAll(".onlyb").forEach(e => e.hidden = v !== "b");
+  document.querySelector("#pick option").textContent = v === "b" ? "None (use the notes, ± 50 ms)" : "None (use the notes)";
+  draw(v);
+}
+document.querySelectorAll(".sw button").forEach(b => b.onclick = () => show(b.dataset.v));
+show("a");
+</script>
+</body></html>

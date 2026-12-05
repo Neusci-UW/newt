@@ -160,8 +160,7 @@ class StimulatorMixin:
         if self.stim_out is None:
             self._stim_message("The stimulator needs the nidaqmx (or simulated) backend.", error=True)
             return False
-        if self.mode != LIVE and not self.backend.running:
-            self._stim_message("Go back to live mode first: stimuli are sent while acquiring.", error=True)
+        if self.mode != LIVE and not self.backend.running and not self.leave_review():   # live again first
             return False
         if not self.backend.running:            # a stimulus page's Send starts acquiring too
             if not self.ensure_acquiring():
@@ -179,6 +178,7 @@ class StimulatorMixin:
             return True
         try:
             stimmod.check_limit(wave, self.cfg.stim_max_v)
+            sent_at = self.recorder.last_t
             self.stim_out.fire(wave, self.cfg.stim_rate, channels)
         except (ValueError, RuntimeError) as e:
             self._stim_message(str(e), error=True)
@@ -188,8 +188,14 @@ class StimulatorMixin:
             if stimulus is not None:
                 second = ({"output": self.second_output, "settings": stimulus2.to_dict()}
                           if stimulus2 is not None and len(channels) > 1 else None)
+                # where the backend says it began, if it knows (simulated): the note is then exact,
+                # so a trial with no channel recording the stimulus still lines up on it
+                backend = self.backend
+                known = ((lambda: list(backend.stim_starts))
+                         if hasattr(backend, "stim_starts") and np.any(wave) else None)
                 self.recorder.add_stimulus(stimulus.to_dict(), self.cfg.stim_rate,
-                                           output=self.cfg.stim_output, second=second)
+                                           output=self.cfg.stim_output, second=second,
+                                           known=known, sent_at=sent_at)
         self._stim_sent, self._stim_idle_since = True, None   # acquiring stops after the last one
         ws = getattr(self, "window_saver", None)
         if ws is not None and ws.running and not self.trials_page.running:
@@ -270,6 +276,12 @@ class StimulatorMixin:
                 pair = f" (minus input ai{int(phys[2:]) + 4})" if self.cfg.terminal_config == "DIFF" else ""
                 out.append((phys, phys, True, f"Wire {self.cfg.stim_output} to {phys}{pair}, and AO GND to AI GND"))
         return out
+
+    def spare_input(self) -> str:
+        """An input no channel is using, to record the stimulus on by itself ("" if every
+        input is taken). Never one that's recording something: it would stop recording it."""
+        used = {r.ch.physical for r in self.rows}
+        return next((phys for phys in valid_inputs(self.cfg) if phys not in used), "")
 
     def set_stim_monitor(self, phys: str) -> bool:
         """Record the stimulus on input `phys` (a channel named Stim), or stop recording it ("")."""

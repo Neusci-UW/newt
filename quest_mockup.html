@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Getting started quest: mock-up</title>
+<style>
+  body { font: 13px -apple-system, "Helvetica Neue", sans-serif; color: #1d2330; background: #ececec; margin: 20px; }
+  button, select, input { font: inherit; color: inherit; }
+  .opts { display: flex; gap: 16px; align-items: center; margin: 0 0 10px; color: #555; width: 1160px; }
+  .opts span { flex: 1; }
+  .win { position: relative; width: 1160px; height: 680px; background: #f6f7f9; border: 1px solid #c9ccd3; border-radius: 10px; overflow: hidden; }
+  .b { padding: 5px 10px; border: 1px solid #c3c7cf; border-radius: 6px; background: #fff; cursor: pointer; white-space: nowrap; }
+  .b.on { background: #dfe8ff; border-color: #7d9cf0; }
+  .b.go { background: #1d2330; border-color: #1d2330; color: #fff; }
+  .muted { color: #6b7180; }
+
+  /* the tab rows */
+  .top { display: flex; align-items: center; gap: 4px; padding: 7px 12px 0; background: #e6e8ed; height: 37px; }
+  #groups { display: flex; gap: 2px; align-self: flex-end; }
+  .tab { padding: 7px 12px; border: 1px solid transparent; border-bottom: none; border-radius: 7px 7px 0 0; background: none; cursor: pointer; color: #4a5060; }
+  .tab.on { background: #f6f7f9; border-color: #cfd2d9; color: #1d2330; font-weight: 600; }
+  .corner { margin-left: auto; display: flex; gap: 6px; align-items: center; padding-bottom: 6px; }
+  .dev { position: relative; }
+  #devmenu { position: absolute; right: 0; top: 32px; background: #fff; border: 1px solid #c3c7cf; border-radius: 7px; padding: 4px; width: 190px; z-index: 10; box-shadow: 0 6px 18px rgba(0,0,0,.15); }
+  .mi { padding: 5px 8px 5px 22px; border-radius: 5px; cursor: pointer; position: relative; }
+  .mi:hover { background: #eef1f6; }
+  .mi.on::before { content: "✓"; position: absolute; left: 7px; }
+  #rec.on { background: #fde3e1; border-color: #e0786f; }
+  #start.on { background: #2f7d4f; border-color: #2f7d4f; color: #fff; }
+  #subs { display: flex; gap: 4px; padding: 6px 12px; border-bottom: 1px solid #dcdfe5; height: 26px; }
+  .sub { padding: 3px 10px; border: 1px solid transparent; border-radius: 13px; background: none; cursor: pointer; color: #4a5060; }
+  .sub.on { background: #1d2330; color: #fff; }
+
+  /* the pages */
+  .page { display: none; padding: 14px; gap: 16px; }
+  .page.on { display: flex; }
+  .left { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+  .right { width: 250px; display: flex; flex-direction: column; gap: 12px; }
+  .row { display: flex; gap: 6px; align-items: center; }
+  .row .sp { flex: 1; }
+  fieldset { border: 1px solid #cfd2d9; border-radius: 8px; padding: 6px 10px 10px; margin: 0; background: #fff; }
+  legend { font-weight: 600; font-size: 12px; padding: 0 4px; }
+  fieldset p { margin: 4px 0; }
+  .f { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
+  .f select { padding: 3px 6px; }
+  #board { display: block; width: 100%; }
+  .hole { fill: #9aa0aa; stroke: transparent; stroke-width: 9; cursor: pointer; }
+  .hole:hover { fill: #f5a623; }
+  .stub { display: flex; flex-direction: column; gap: 14px; padding: 6px; }
+  .stub label { margin-right: 18px; }
+  .stub input { width: 48px; padding: 3px 6px; border: 1px solid #c3c7cf; border-radius: 5px; background: #fff; }
+  #chart { display: block; width: 100%; background: #fff; border: 1px solid #cfd2d9; border-radius: 8px; }
+
+  /* the quest */
+  #dim, #ring, #call { position: absolute; pointer-events: none; display: none; }
+  #dim { z-index: 50; box-shadow: 0 0 0 2400px rgba(20, 24, 34, .42); transition: left .22s, top .22s, width .22s, height .22s; }
+  .nodim #dim { box-shadow: none; }
+  #ring { z-index: 51; box-sizing: border-box; border: 2.5px solid #f5a623; animation: pulse 1.4s ease-out infinite; transition: left .22s, top .22s, width .22s, height .22s; }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(245, 166, 35, .75); } 100% { box-shadow: 0 0 0 13px rgba(245, 166, 35, 0); } }
+  @media (prefers-reduced-motion: reduce) { #ring { animation: none; } #dim, #ring { transition: none; } }
+  #call { z-index: 52; width: 236px; background: #1d2330; color: #fff; border-radius: 9px; padding: 9px 12px 10px; box-shadow: 0 8px 22px rgba(0,0,0,.28); }
+  #call small { display: block; color: #f5a623; font-size: 10.5px; letter-spacing: .07em; text-transform: uppercase; margin-bottom: 2px; }
+  #call b { display: block; font-size: 13.5px; }
+  #call span { display: block; margin-top: 3px; color: #cfd4de; font-size: 12.5px; line-height: 1.35; }
+  #call .arr { position: absolute; width: 10px; height: 10px; background: #1d2330; transform: rotate(45deg); }
+  #call.below .arr { top: -5px; }
+  #call.above .arr { bottom: -5px; }
+  #log { position: absolute; right: 12px; bottom: 12px; width: 252px; z-index: 60; background: #fff; border: 1px solid #b9bdc6; border-radius: 10px; overflow: hidden; box-shadow: 0 10px 26px rgba(0,0,0,.22); }
+  .qh { display: flex; align-items: center; gap: 7px; background: #1d2330; color: #fff; padding: 8px 10px; font-weight: 600; }
+  .qh span { color: #f5a623; }
+  .qh button { margin-left: auto; background: none; border: none; color: #cfd4de; cursor: pointer; font-size: 15px; line-height: 1; padding: 0 4px; }
+  .bar { height: 4px; background: #e3e5ea; }
+  .bar i { display: block; height: 100%; background: #f5a623; transition: width .3s; }
+  #log ol { list-style: none; margin: 0; padding: 8px 12px 4px; }
+  #log li { padding: 3px 0 3px 22px; position: relative; color: #6b7180; }
+  #log li::before { content: ""; position: absolute; left: 0; top: 4px; width: 12px; height: 12px; border: 1.5px solid #b3b8c2; border-radius: 3px; }
+  #log li.now { color: #1d2330; font-weight: 600; }
+  #log li.now::before { border-color: #f5a623; box-shadow: 0 0 0 2px rgba(245, 166, 35, .3); }
+  #log li.done { color: #9aa0aa; }
+  #log li.done::before { content: "✓"; border-color: #2f7d4f; background: #2f7d4f; color: #fff; font-size: 10px; line-height: 12px; text-align: center; font-weight: 700; }
+  .qf { display: flex; align-items: center; justify-content: space-between; padding: 6px 12px 9px; color: #6b7180; font-size: 12px; }
+  .qf button { background: none; border: none; color: #6b7180; cursor: pointer; text-decoration: underline; padding: 0; font-size: 12px; }
+  #pill { position: absolute; right: 12px; bottom: 12px; z-index: 60; background: #1d2330; color: #fff; border: none; border-radius: 16px; padding: 7px 13px; cursor: pointer; box-shadow: 0 6px 16px rgba(0,0,0,.22); }
+  #pill span { color: #f5a623; }
+  #veil { position: absolute; inset: 0; z-index: 70; background: rgba(20, 24, 34, .45); display: none; align-items: center; justify-content: center; }
+  .card { width: 380px; background: #fff; border-radius: 12px; padding: 20px 22px 16px; box-shadow: 0 16px 40px rgba(0,0,0,.3); border-top: 4px solid #f5a623; }
+  .card small { color: #b97a0c; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; font-weight: 700; }
+  .card h2 { margin: 4px 0 8px; font-size: 20px; }
+  .card p { margin: 0 0 8px; line-height: 1.45; }
+  .cf { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+</style></head>
+<body>
+<div class="opts">
+  <span>Mock-up: a stand-in window with the real button names. The quest follows what you do, so doing a step another way also counts.</span>
+  <label><input type="checkbox" id="optdim" checked> Dim everything but the next button</label>
+  <button class="b" data-act="restart">Restart mock-up</button>
+</div>
+
+<div class="win" id="win">
+  <div class="top">
+    <div id="groups"></div>
+    <div class="corner">
+      <div class="dev"><button class="b" id="device" data-act="device"></button>
+        <div id="devmenu"><div class="mi" id="dev-ni" data-act="dev" data-v="ni">NI DAQ (USB-6003)</div><div class="mi" id="dev-sim" data-act="dev" data-v="sim">Simulated cells</div></div></div>
+      <button class="b" id="rec" data-act="rec"></button>
+      <button class="b" id="start" data-act="start"></button>
+    </div>
+  </div>
+  <div id="subs"></div>
+
+  <div class="page" id="p-board">
+    <div class="left">
+      <div class="muted">Build a circuit on a breadboard and record from it.</div>
+      <div class="row" id="tools"></div>
+      <div class="row"><button class="b">Save board…</button><button class="b">Open board…</button><span class="sp"></span>
+        <button class="b">Delete part</button><button class="b" data-act="reset">Reset board</button><button class="b" id="btn-clear" data-act="clear">Clear board</button></div>
+      <svg id="board" viewBox="0 0 800 296"></svg>
+    </div>
+    <div class="right">
+      <fieldset><legend>Selected part</legend><div id="panel"></div></fieldset>
+      <fieldset><legend>Probes</legend><div id="probes"></div></fieldset>
+    </div>
+  </div>
+
+  <div class="page" id="p-simple"><div class="stub">
+    <div><label>Amplitude <input value="1" disabled> V</label><label>Width <input value="350" disabled> ms</label></div>
+    <div class="row"><button class="b" id="btn-fire" data-act="fire">Stimulate</button><button class="b">Start repeating</button><button class="b">Stop</button></div>
+  </div></div>
+
+  <div class="page" id="p-rec"><div class="left"><svg id="chart" viewBox="0 0 800 300"></svg></div></div>
+  <div class="page" id="p-other"><div class="muted" id="other"></div></div>
+
+  <div id="dim"></div><div id="ring"></div><div id="call"></div>
+  <div id="log"></div><button id="pill"></button>
+  <div id="veil"></div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s), win = $('#win');
+const GROUPS = {
+  acq: ['Acquisition', [['rec', 'Record'], ['simple', 'Simple Stimulus'], ['stim', 'Complex Stimulus']]],
+  an: ['Analysis', [['pad', 'DataPad'], ['single', 'Single Plot'], ['canvas', 'Plot Canvas']]],
+  sim: ['Data Simulation', [['net', 'Neural network simulator'], ['board', 'Breadboard simulator'], ['bristle', 'Bristle simulator']]],
+  les: ['Lessons', [['home', 'Overview']]]};
+const PAGEGRP = {}, PNAME = {};
+for (const g in GROUPS) for (const [k, n] of GROUPS[g][1]) { PAGEGRP[k] = g; PNAME[k] = n; }
+const TOOLS = [['select', 'Select'], ['vin', 'Input voltage'], ['resistor', 'Resistor'], ['capacitor', 'Capacitor'],
+               ['switch', 'Switch'], ['wire', 'Wire'], ['probe', 'Probe'], ['ground', '⏚ Ground']];
+const NAMES = {vin: 'Input voltage', resistor: 'Resistor', capacitor: 'Capacitor', probe: 'Probe', wire: 'Wire', switch: 'Switch', ground: 'Ground'};
+const ONE_HOLE = ['probe', 'ground'];
+const example = () => [{k: 'vin', a: 'a2', b: 'm2'}, {k: 'resistor', a: 'b2', b: 'b9'}, {k: 'capacitor', a: 'a9', b: 'm9'}, {k: 'probe', a: 'd9', input: 'ai0'}];
+const fresh = () => ({grp: 'acq', page: 'rec', last: {acq: 'rec', an: 'pad', sim: 'net', les: 'home'}, tool: 'select', pend: [],
+                      parts: example(), sel: null, sim: false, menu: false, running: false, fired: false, rec: false,
+                      quest: 'offer', step: 0, hidden: false});
+let S = fresh();
+
+// ---- the board -------------------------------------------------------------------
+const col = id => +id.slice(1);
+const hname = id => (id[0] === 'p' ? '+' : id[0] === 'm' ? '−' : id[0]) + id.slice(1);
+function xy(id) {
+  const r = id[0], x = 36 + (col(id) - 1) * 27;
+  const y = r === 'p' ? 22 : r === 'm' ? 42 : 'abcde'.includes(r) ? 78 + 'abcde'.indexOf(r) * 20 : 196 + 'fghij'.indexOf(r) * 20;
+  return [x, y];
+}
+function boardBase() {
+  let h = '<rect x="1" y="1" width="798" height="294" rx="9" fill="#fbfaf4" stroke="#d6d2c2"/>' +
+          '<path d="M30 12H771" stroke="#d2574b" stroke-width="1.5"/><path d="M30 52H771" stroke="#4a78c8" stroke-width="1.5"/>' +
+          '<text x="12" y="26" font-size="12" font-weight="700" fill="#d2574b">+</text><text x="12" y="46" font-size="12" font-weight="700" fill="#4a78c8">−</text>';
+  for (const r of 'abcdefghij') h += `<text x="12" y="${xy(r + 1)[1] + 4}" font-size="10.5" fill="#8a8f99">${r}</text>`;
+  for (const c of [1, 5, 10, 15, 20, 25]) h += `<text x="${xy('a' + c)[0]}" y="181" font-size="10" text-anchor="middle" fill="#8a8f99">${c}</text>`;
+  for (const r of 'pmabcdefghij') for (let c = 1; c <= 28; c++) { const [x, y] = xy(r + c); h += `<circle class="hole" id="h-${r}${c}" cx="${x}" cy="${y}" r="3.6"/>`; }
+  return h + '<g id="parts" pointer-events="none"></g>';
+}
+function drawPart(p) {
+  const [x1, y1] = xy(p.a), sel = p === S.sel;
+  if (p.k === 'probe') return `<circle cx="${x1}" cy="${y1}" r="${sel ? 8.5 : 7}" fill="#1f6fd0" stroke="#fff" stroke-width="1.5"/>` +
+    `<text x="${x1 + 12}" y="${y1 + 4}" font-size="11" font-weight="600" fill="#1f6fd0">${p.input || 'probe'}</text>`;
+  if (p.k === 'ground') return `<circle cx="${x1}" cy="${y1}" r="6" fill="#444"/><text x="${x1 + 10}" y="${y1 + 4}" font-size="12" fill="#444">⏚</text>`;
+  const [x2, y2] = xy(p.b), mx = (x1 + x2) / 2, my = (y1 + y2) / 2, L = Math.hypot(x2 - x1, y2 - y1) || 1;
+  const ux = (x2 - x1) / L, uy = (y2 - y1) / L, nx = -uy, ny = ux, ink = sel ? '#1f6fd0' : '#444';
+  const lead = g => `<path d="M${x1} ${y1}L${mx - g * ux} ${my - g * uy}M${mx + g * ux} ${my + g * uy}L${x2} ${y2}" stroke="${ink}" stroke-width="2" fill="none"/>` +
+                    `<circle cx="${x1}" cy="${y1}" r="3.2" fill="${ink}"/><circle cx="${x2}" cy="${y2}" r="3.2" fill="${ink}"/>`;
+  if (p.k === 'vin') return lead(9) + `<circle cx="${mx}" cy="${my}" r="9" fill="#fff" stroke="#c0392b" stroke-width="2"/>` +
+    `<text x="${mx}" y="${my + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="#c0392b">V</text>` +
+    `<text x="${x1 + 8}" y="${y1 + 5}" font-size="13" font-weight="700" fill="#c0392b">+</text>`;
+  if (p.k === 'resistor') { let deg = Math.atan2(uy, ux) * 180 / Math.PI; if (deg > 90 || deg < -90) deg += 180;
+    return lead(20) + `<g transform="rotate(${deg} ${mx} ${my})"><rect x="${mx - 20}" y="${my - 7}" width="40" height="14" rx="3" fill="#ecdcb4" stroke="#8a6d3b"/>` +
+      `<text x="${mx}" y="${my + 3.5}" text-anchor="middle" font-size="9.5" fill="#5a4520">10 kΩ</text></g>`; }
+  if (p.k === 'capacitor') { const pl = s => `<path d="M${mx + s * 3 * ux - 9 * nx} ${my + s * 3 * uy - 9 * ny}L${mx + s * 3 * ux + 9 * nx} ${my + s * 3 * uy + 9 * ny}" stroke="${ink}" stroke-width="2.5"/>`;
+    const anchor = nx > .5 ? 'start' : nx < -.5 ? 'end' : 'middle';
+    return lead(3) + pl(-1) + pl(1) + `<text x="${mx + nx * 14}" y="${my + ny * 14 + 4}" text-anchor="${anchor}" font-size="10.5" fill="#444">1 µF</text>`; }
+  return lead(0);
+}
+function holeClick(id) {
+  const t = S.tool;
+  if (t === 'select') S.sel = S.parts.find(p => p.a === id || p.b === id) || null;
+  else if (ONE_HOLE.includes(t)) { const p = {k: t, a: id, input: ''}; S.parts.push(p); S.sel = p; S.tool = 'select'; }
+  else if (!S.pend.length) S.pend = [id];
+  else if (S.pend[0] !== id) { const p = {k: t, a: S.pend[0], b: id}; S.parts.push(p); S.sel = p; S.pend = []; S.tool = 'select'; }
+}
+function panelHTML() {
+  const p = S.sel;
+  if (!p) return '<p class="muted">Click a part to select it, or pick a part above to place one.</p>';
+  let h = `<p><b>${NAMES[p.k]}</b> (${p.b ? hname(p.a) + ' to ' + hname(p.b) : hname(p.a)})</p>`;
+  if (p.k === 'probe') h += '<label class="f">Input <select id="probe-input">' + ['', 'ai0', 'ai1', 'ai2', 'ai3'].map(v =>
+    `<option value="${v}"${p.input === v ? ' selected' : ''}>${v || 'none'}</option>`).join('') + '</select></label>';
+  if (p.k === 'vin') h += '<p class="muted">Source: stimulator output</p>';
+  if (p.k === 'resistor') h += '<p class="muted">Resistance: 10 kΩ</p>';
+  if (p.k === 'capacitor') h += '<p class="muted">Capacitance: 1 µF</p>';
+  return h;
+}
+
+// ---- the Record chart ------------------------------------------------------------
+function chartHTML() {
+  const X = t => 60 + t * 700, Y = v => 250 - v * 170, pr = S.parts.find(p => p.k === 'probe' && p.input);
+  let h = '<path d="M60 30V250H760" stroke="#9aa0aa" fill="none"/>' +
+          [0, .5, 1].map(t => `<text x="${X(t)}" y="268" font-size="11" text-anchor="middle" fill="#6b7180">${t}</text>`).join('') +
+          [0, 1].map(v => `<text x="52" y="${Y(v) + 4}" font-size="11" text-anchor="end" fill="#6b7180">${v}</text>`).join('') +
+          '<text x="410" y="290" font-size="11.5" text-anchor="middle" fill="#6b7180">time (s)</text><text x="22" y="140" font-size="11.5" fill="#6b7180">V</text>';
+  if (!S.running) return h + '<text x="410" y="140" font-size="13" text-anchor="middle" fill="#9aa0aa">Press Start to see the inputs</text>';
+  if (!S.sim || !pr) return h + `<path d="M60 ${Y(0)}H760" stroke="#1f6fd0" stroke-width="2"/><text x="752" y="${Y(0) - 8}" font-size="11.5" text-anchor="end" fill="#1f6fd0">ai0</text>`;
+  const t0 = .3, t1 = .65, tau = .06, pts = [];
+  for (let i = 0; i <= 280; i++) { const t = i / 280;
+    const v = !S.fired || t < t0 ? 0 : t < t1 ? 1 - Math.exp(-(t - t0) / tau) : (1 - Math.exp(-(t1 - t0) / tau)) * Math.exp(-(t - t1) / tau);
+    pts.push(X(t).toFixed(1) + ' ' + Y(v).toFixed(1)); }
+  if (S.fired) h += `<path d="M60 ${Y(0)}H${X(t0)}V${Y(1)}H${X(t1)}V${Y(0)}H760" stroke="#aab0ba" stroke-dasharray="4 3" fill="none"/>` +
+                    `<text x="${X(t1) + 8}" y="${Y(1) + 4}" font-size="11.5" fill="#8a8f99">stimulus</text>`;
+  return h + `<path d="M${pts.join('L')}" stroke="#1f6fd0" stroke-width="2" fill="none"/>` +
+         `<text x="752" y="${Y(0) - 8}" font-size="11.5" text-anchor="end" fill="#1f6fd0">${pr.input}</text>`;
+}
+
+// ---- the quest: each step is done when the app's state says so --------------------
+const OBJ = ['Open the Breadboard simulator', 'Clear the board', 'Place an input voltage', 'Add a resistor', 'Add a capacitor',
+             'Probe the capacitor', 'Start a simulated recording', 'Send a stimulus', 'Keep a trial'];
+const has = k => S.parts.find(p => p.k === k);
+const placing = k => S.tool === k && S.pend.length === 1;
+const boardEnd = p => 'pm'.includes(p.a[0]) ? p.b : p.a;          // the end that is not on a rail
+const vcol = () => has('vin') ? col(boardEnd(has('vin'))) : 4;      // suggestions follow where the parts went
+const rcol = () => { const r = has('resistor'); return !r ? 11 : col(r.a) === vcol() ? col(r.b) : col(r.a); };
+const pendCol = d => S.pend.length ? col(S.pend[0]) : d;
+const STEPS = [
+  {o: 0, page: 'board', done: () => S.page === 'board'},
+  {o: 1, page: 'board', t: '#btn-clear', h: 'Clear the board', p: 'The example goes, so you can build your own.', done: () => !S.parts.length},
+  {o: 2, page: 'board', t: '#tool-vin', h: 'Pick Input voltage', p: 'It plays whatever the stimulator sends.', done: () => S.tool === 'vin' || has('vin')},
+  {o: 2, page: 'board', t: '#h-a4', h: 'Click a hole for its + end', p: 'Any hole works. In a column, a–e are joined, and so are f–j.', done: () => placing('vin') || has('vin')},
+  {o: 2, page: 'board', t: () => '#h-m' + pendCol(4), h: 'Click a − rail for its − end', p: 'The − rails are ground.', done: () => has('vin')},
+  {o: 3, page: 'board', t: '#tool-resistor', h: 'Pick Resistor', done: () => S.tool === 'resistor' || has('resistor')},
+  {o: 3, page: 'board', t: () => '#h-b' + vcol(), h: 'First end: the input’s column', p: 'Same column as the + end, so the two are joined.', done: () => placing('resistor') || has('resistor')},
+  {o: 3, page: 'board', t: () => '#h-b' + Math.min(28, pendCol(vcol()) + 7), h: 'Second end: a column of its own', done: () => has('resistor')},
+  {o: 4, page: 'board', t: '#tool-capacitor', h: 'Pick Capacitor', done: () => S.tool === 'capacitor' || has('capacitor')},
+  {o: 4, page: 'board', t: () => '#h-a' + rcol(), h: 'First end: the resistor’s far column', done: () => placing('capacitor') || has('capacitor')},
+  {o: 4, page: 'board', t: () => '#h-m' + pendCol(rcol()), h: 'Second end: a − rail', done: () => has('capacitor')},
+  {o: 5, page: 'board', t: '#tool-probe', h: 'Pick Probe', p: 'A probe is a recording site.', done: () => S.tool === 'probe' || has('probe')},
+  {o: 5, page: 'board', t: () => '#h-d' + rcol(), h: 'Click the hole to record from', p: 'Between the resistor and the capacitor.', done: () => has('probe')},
+  {o: 5, page: 'board', t: () => S.sel && S.sel.k === 'probe' ? '#probe-input' : '#h-' + has('probe').a,
+   h: () => S.sel && S.sel.k === 'probe' ? 'Give the probe an input' : 'Click your probe to select it',
+   p: 'Record shows this point of the circuit on that input.', done: () => S.parts.some(p => p.k === 'probe' && p.input)},
+  {o: 6, t: () => S.menu ? '#dev-sim' : '#device', h: () => S.menu ? 'Choose Simulated cells' : 'Open the input device list', p: 'The breadboard needs no hardware.', done: () => S.sim},
+  {o: 6, t: '#start', h: 'Press Start', done: () => S.running},
+  {o: 7, page: 'simple', t: '#btn-fire', h: 'Press Stimulate', p: 'One pulse goes to the input voltage on your board.', done: () => S.fired},
+  {o: 7, page: 'rec', done: () => S.page === 'rec'},
+  {o: 8, t: '#rec', h: 'Turn Record on', p: 'From now on, what you see is saved as trials.', done: () => S.rec}];
+function advance() {
+  if (S.quest !== 'on') return;
+  // a step undone within its objective (the wrong part picked, say) is asked for again
+  while (S.step > 0 && S.step < STEPS.length && STEPS[S.step - 1].o === STEPS[S.step].o && !STEPS[S.step - 1].done()) S.step--;
+  while (S.step < STEPS.length && STEPS[S.step].done()) S.step++;
+  if (S.step >= STEPS.length) S.quest = 'done';
+}
+function cur() {          // what to ring now: the step's button, or the tab that leads to it
+  const st = STEPS[S.step], f = v => typeof v === 'function' ? v() : v;
+  if (st.page && S.page !== st.page) { const g = PAGEGRP[st.page];
+    return S.grp !== g ? {o: st.o, t: '#g-' + g, h: 'Open ' + GROUPS[g][0], p: PNAME[st.page] + ' is in this group.'}
+                       : {o: st.o, t: '#t-' + st.page, h: 'Open ' + PNAME[st.page], p: ''}; }
+  return {o: st.o, t: f(st.t), h: f(st.h), p: f(st.p) || ''};
+}
+function place() {
+  const c = S.quest === 'on' ? cur() : null, el = c && c.t ? $(c.t) : null;
+  for (const id of ['#dim', '#ring', '#call']) $(id).style.display = el ? 'block' : 'none';
+  if (!el) return;
+  const w = win.getBoundingClientRect(), r = el.getBoundingClientRect(), hole = el.classList.contains('hole');
+  let x = r.left - w.left - win.clientLeft, y = r.top - w.top - win.clientTop, ww = r.width, hh = r.height;
+  if (hole) { x += ww / 2 - 12; y += hh / 2 - 12; ww = hh = 24; } else { x -= 5; y -= 5; ww += 10; hh += 10; }
+  for (const id of ['#dim', '#ring']) Object.assign($(id).style, {left: x + 'px', top: y + 'px', width: ww + 'px', height: hh + 'px', borderRadius: hole ? '50%' : '9px'});
+  const call = $('#call');
+  call.innerHTML = `<i class="arr"></i><small>Quest · ${c.o + 1} of ${OBJ.length}</small><b>${c.h}</b>${c.p ? `<span>${c.p}</span>` : ''}`;
+  const cw = call.offsetWidth, ch = call.offsetHeight, below = y + hh + 12 + ch < win.clientHeight - 8;
+  const cx = Math.max(8, Math.min(win.clientWidth - cw - 8, x + ww / 2 - cw / 2));
+  call.className = below ? 'below' : 'above';
+  call.style.left = cx + 'px'; call.style.top = (below ? y + hh + 12 : y - 12 - ch) + 'px';
+  call.querySelector('.arr').style.left = Math.max(12, Math.min(cw - 22, x + ww / 2 - cx - 5)) + 'px';
+}
+function questHTML() {
+  const o = cur().o;
+  return `<div class="qh"><span>◆</span> Quest: Your first circuit<button data-act="hide" title="Hide the list">–</button></div>` +
+    `<div class="bar"><i style="width:${o / OBJ.length * 100}%"></i></div>` +
+    `<ol>${OBJ.map((t, i) => `<li class="${i < o ? 'done' : i === o ? 'now' : ''}">${t}</li>`).join('')}</ol>` +
+    `<div class="qf"><span>${o} of ${OBJ.length} done</span><button data-act="quit">Quit quest</button></div>`;
+}
+const CARDS = {
+  offer: '<div class="card"><small>New quest</small><h2>Your first circuit</h2><p>Build a resistor and a capacitor on the breadboard, probe it, and record what a stimulus does to it.</p>' +
+         '<p class="muted">9 objectives. The quest rings the next button and follows what you do.</p>' +
+         '<div class="cf"><button class="b" data-act="quit">Not now</button><button class="b go" data-act="begin">Begin quest</button></div></div>',
+  done: '<div class="card"><small>Quest complete</small><h2>Your first circuit</h2><p>You built a circuit, probed it, recorded from it and kept a trial.</p>' +
+        '<div class="cf"><button class="b" data-act="replay">Replay</button><button class="b go" data-act="quit">Close</button></div></div>'};
+
+// ---- drawing everything from the state --------------------------------------------
+function update() {
+  advance();
+  $('#groups').innerHTML = Object.entries(GROUPS).map(([g, [n]]) => `<button class="tab${S.grp === g ? ' on' : ''}" id="g-${g}" data-act="grp" data-v="${g}">${n}</button>`).join('');
+  $('#subs').innerHTML = GROUPS[S.grp][1].map(([k, n]) => `<button class="sub${S.page === k ? ' on' : ''}" id="t-${k}" data-act="page" data-v="${k}">${n}</button>`).join('');
+  const shown = ['board', 'simple', 'rec'].includes(S.page) ? S.page : 'other';
+  for (const k of ['board', 'simple', 'rec', 'other']) $('#p-' + k).classList.toggle('on', k === shown);
+  $('#other').textContent = PNAME[S.page] + ': not part of this mock-up.';
+  $('#device').textContent = (S.sim ? 'Simulated cells' : 'NI DAQ (USB-6003)') + ' ▾';
+  $('#devmenu').style.display = S.menu ? 'block' : 'none';
+  $('#dev-ni').classList.toggle('on', !S.sim); $('#dev-sim').classList.toggle('on', S.sim);
+  $('#rec').textContent = 'Record: ' + (S.rec ? 'On' : 'Off'); $('#rec').classList.toggle('on', S.rec);
+  $('#start').textContent = S.running ? 'Stop' : 'Start'; $('#start').classList.toggle('on', S.running);
+  $('#tools').innerHTML = TOOLS.map(([k, n]) => `<button class="b${S.tool === k ? ' on' : ''}" id="tool-${k}" data-act="tool" data-v="${k}">${n}</button>`).join('') + '<button class="b">More parts ▾</button>';
+  $('#parts').innerHTML = S.parts.map(drawPart).join('') +
+    (S.pend.length ? `<circle cx="${xy(S.pend[0])[0]}" cy="${xy(S.pend[0])[1]}" r="5" fill="#f5a623"/>` : '');
+  $('#panel').innerHTML = panelHTML();
+  const probes = S.parts.filter(p => p.k === 'probe');
+  $('#probes').innerHTML = probes.length ? probes.map(p => `<p>${hname(p.a)}: ${p.input || '<span class="muted">no input yet</span>'}</p>`).join('')
+                                         : '<p class="muted">No probes yet: pick Probe and click a hole.</p>';
+  $('#chart').innerHTML = chartHTML();
+  const on = S.quest === 'on';
+  $('#log').style.display = on && !S.hidden ? 'block' : 'none';
+  if (on) $('#log').innerHTML = questHTML();
+  const pill = $('#pill');
+  pill.style.display = S.quest === 'off' || (on && S.hidden) ? 'block' : 'none';
+  pill.dataset.act = on ? 'show' : 'begin';
+  pill.innerHTML = on ? `<span>◆</span> Quest: ${cur().o} of ${OBJ.length}` : '<span>◆</span> Getting started quest';
+  $('#veil').style.display = CARDS[S.quest] ? 'flex' : 'none';
+  $('#veil').innerHTML = CARDS[S.quest] || '';
+  place();
+}
+const ACTS = {
+  grp: v => { S.grp = v; S.page = S.last[v]; }, page: v => { S.page = v; S.last[S.grp] = v; },
+  tool: v => { S.tool = v; S.pend = []; },
+  clear: () => { S.parts = []; S.sel = null; S.pend = []; }, reset: () => { S.parts = example(); S.sel = null; S.pend = []; },
+  device: () => { S.menu = !S.menu; }, dev: v => { S.sim = v === 'sim'; },
+  start: () => { S.running = !S.running; }, rec: () => { S.rec = !S.rec; }, fire: () => { S.fired = true; },
+  begin: () => { S.quest = 'on'; S.step = 0; S.hidden = false; }, quit: () => { S.quest = 'off'; },
+  replay: () => { S = fresh(); S.quest = 'on'; }, restart: () => { S = fresh(); },
+  hide: () => { S.hidden = true; }, show: () => { S.hidden = false; }};
+document.addEventListener('click', e => {
+  const hole = e.target.closest('.hole'), el = e.target.closest('[data-act]');
+  if (!hole && !el && !S.menu) return;          // leave an open list (the probe's input) alone
+  if (hole) holeClick(hole.id.slice(2));
+  else if (el) ACTS[el.dataset.act](el.dataset.v);
+  if (!el || el.dataset.act !== 'device') S.menu = false;
+  update();
+});
+document.addEventListener('change', e => {
+  if (e.target.id === 'probe-input') { S.sel.input = e.target.value; update(); }
+  if (e.target.id === 'optdim') win.classList.toggle('nodim', !e.target.checked);
+});
+window.addEventListener('resize', place);
+$('#board').innerHTML = boardBase();
+update();
+</script>
+</body></html>

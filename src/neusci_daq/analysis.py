@@ -64,6 +64,16 @@ def noise_sd(y: np.ndarray) -> float:
     return float(np.median(np.abs(y - np.median(y))) / 0.6745) if y.size else 0.0
 
 
+def _step_noise(y: np.ndarray) -> float:
+    """Noise SD from the sample-to-sample steps: a slow wave or a long step, which spread
+    the samples themselves, leave it alone."""
+    y = np.asarray(y, float)
+    if y.size < 2:
+        return 0.0
+    steps = np.diff(y)
+    return float(np.median(np.abs(steps - np.median(steps))) / 0.6745 / np.sqrt(2))
+
+
 def parse_threshold(text: str, unit: str) -> tuple[str, float]:
     """A threshold as typed: ("sd", 5.0) for "5", "5 SD" or "5 σ"; ("level", value in
     the trace's `unit`) for "50 mV" or "0.05 V" (any prefix of the trace's unit).
@@ -322,7 +332,11 @@ def find_events(blocks: list[tuple[int, np.ndarray, float]], *, threshold: float
     memo = {} if memo is None else memo
     keys = keys if keys is not None else [object() for _ in blocks]      # nothing to remember
     if level is None:
-        noise = [memo.setdefault(("noise", k), noise_sd(y)) if not fixed else 0.0 for k, (_, y, _) in zip(keys, blocks)]
+        noise = []
+        for k, (_, y, _) in zip(keys, blocks):
+            if not fixed and ("noise", k) not in memo:      # (setdefault would work it out every time)
+                memo[("noise", k)] = noise_sd(y)
+            noise.append(0.0 if fixed else memo[("noise", k)])
         level = abs(threshold) if fixed else abs(threshold) * float(np.median(noise))
     if level <= 0:
         raise ValueError("The threshold is 0: these trials look flat.")
@@ -434,11 +448,27 @@ def stimulus_times(y: np.ndarray, fs: float, one_way: bool = False) -> np.ndarra
     """Onsets (s) of the pulses on a stimulus channel: where it moves past half its
     largest swing from the baseline, at most one per millisecond. Empty if it's only
     noise. A sine's peaks and troughs both count, unless `one_way`: then only the
-    swings the way its largest one goes (once a cycle)."""
+    swings the way its largest one goes (once a cycle). A step that's on for half the
+    trial or more is found too: its baseline is where the trial starts and ends."""
     y = np.asarray(y, float)
     d = y - np.median(y) if y.size else y
+    n = max(5, int(round(0.002 * fs)))                  # the trial's first and last 2 ms
+    if y.size >= 4 * n:
+        # A stimulus on for about half the trial or more (a long step): the median is its
+        # level, or somewhere between, not the baseline. Then the baseline is where the
+        # trial starts and ends, if it's the same at both and the stimulus goes one way.
+        head, tail = float(np.median(y[:n])), float(np.median(y[-n:]))
+        r = y - (head + tail) / 2
+        swing = float(np.abs(r).max())
+        if swing > 0 and abs(head - tail) < 0.1 * swing:
+            at_rest = float(np.mean(np.abs(r) < 0.25 * swing))
+            goes_one_way = r.min() > -0.25 * swing or r.max() < 0.25 * swing
+            if at_rest <= 0.6 and goes_one_way:
+                d = r
     a = np.abs(d)
-    if not a.size or a.max() < 10 * max(noise_sd(y), 1e-12):
+    # the noise is the smaller of two estimates: a long step spreads the samples (the
+    # first), but not their sample-to-sample steps (the second)
+    if not a.size or a.max() < 10 * max(min(noise_sd(y), _step_noise(y)), 1e-12):
         return np.empty(0)
     on = (np.sign(d[np.argmax(a)]) * d if one_way else a) > 0.5 * a.max()
     rises = np.flatnonzero(np.diff(np.r_[0, on.astype(np.int8)]) == 1)
@@ -615,9 +645,7 @@ def stimulus_present(y: np.ndarray) -> bool:
     y = np.nan_to_num(np.asarray(y, float))
     if y.size < 2:
         return False
-    steps = np.diff(y)
-    noise = np.median(np.abs(steps - np.median(steps))) / 0.6745 / np.sqrt(2)
-    return bool(np.abs(y - np.median(y)).max() >= 10 * max(noise, 1e-12))
+    return bool(np.abs(y - np.median(y)).max() >= 10 * max(_step_noise(y), 1e-12))
 
 
 def stimulus_signature(y: np.ndarray, fs: float) -> tuple | None:
@@ -636,7 +664,7 @@ def stimulus_signature(y: np.ndarray, fs: float) -> tuple | None:
     high = a > 0.5 * a.max()
     # one way, starting and ending at rest (a pulse on most of the block shifts the median)
     one_way = bool((np.all(d[high] > 0) or np.all(d[high] < 0)) and not high[0] and not high[-1])
-    pulsy = a.max() >= 10 * max(noise_sd(y), 1e-12) and (
+    pulsy = a.max() >= 10 * max(float(np.median(a)) / 0.6745, 1e-12) and (     # (the noise: noise_sd)
         np.mean(high) < 0.3 or (one_way and np.mean(high) < 0.5))
     if pulsy:
         burst = burst_signature(y, fs)
@@ -1016,6 +1044,44 @@ def _piecewise(y: np.ndarray) -> np.ndarray:
     return out
 
 
+def _sine_fit(wave, t: np.ndarray, y: np.ndarray, guess) -> np.ndarray:
+    """The sine that fits y(t) best (least squares), from a near guess: amplitude, Hz, phase,
+    offset. Fitted to a couple of thousand of the samples first, then moved onto all of them
+    by steps worked out directly: the same sine as a fit to every sample from the start,
+    which took 8 ms a trial (seconds, for a session's worth)."""
+    k = len(t) // 2000
+    if k < 2:
+        return optimize.curve_fit(wave, t, y, p0=guess)[0]
+    p = np.array(optimize.curve_fit(wave, t[::k], y[::k], p0=guess)[0], float)
+    mid = float(t[len(t) // 2])
+    tau = t - mid                                    # from the middle, so frequency and phase pull apart
+    p[2] += 2 * np.pi * p[1] * mid
+    last, kept, span = np.inf, p, float(max(tau[-1], -tau[0]))
+    for _ in range(6):
+        angle = 2 * np.pi * p[1] * tau + p[2]
+        s, c = np.sin(angle), p[0] * np.cos(angle)
+        miss = y - (p[0] * s + p[3])
+        sse = float(miss @ miss)
+        if not sse <= last:                          # that step made it worse: the one before
+            p = kept
+            break
+        last, kept = sse, p
+        slopes = (s, 2 * np.pi * tau * c, c, np.ones_like(s))      # the sine's change with each of the four
+        try:
+            step = np.linalg.solve([[u @ v for v in slopes] for u in slopes], [u @ miss for u in slopes])
+        except np.linalg.LinAlgError:
+            break
+        if not np.all(np.isfinite(step)):
+            break
+        p = p + step
+        moved = abs(step[0]) + abs(step[3]) + abs(p[0]) * (2 * np.pi * abs(step[1]) * span + abs(step[2]))
+        if moved < 1e-8 * abs(p[0]):                 # the sine no longer moves
+            break
+    p = p.copy()
+    p[2] -= 2 * np.pi * p[1] * mid
+    return p
+
+
 def _sine(y: np.ndarray, fs: float) -> np.ndarray:
     """A sine through each unbroken run of full cycles, carried on past either end for as
     long as it still matches, so a block's first and last cycles are fitted too and a pause
@@ -1034,7 +1100,7 @@ def _sine(y: np.ndarray, fs: float) -> np.ndarray:
         hz = fs / float(np.median(np.diff(run, axis=1)))
         guess = (np.ptp(y[a:b]) / 2, hz, -2 * np.pi * hz * run[0, 0] / fs, float(np.mean(y[a:b])))
         try:
-            best = optimize.curve_fit(wave, t, y[a:b], p0=guess)[0]
+            best = _sine_fit(wave, t, y[a:b], guess)
         except RuntimeError:
             best = guess
         lo = int(np.ceil(runs[k - 1][-1, 1])) if k else 0

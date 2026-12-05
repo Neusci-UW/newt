@@ -1063,6 +1063,16 @@ class PlotCanvasPage(QtWidgets.QWidget):
             if url.isLocalFile():
                 self.add_image(url.toLocalFile())
 
+    def arriving_width(self) -> float:
+        """How wide a figure sent here arrives, in mm: two fit side by side between the page's
+        margins (and no wider than a chart's figure is made, 120)."""
+        return round(max(40.0, min(120.0, (self.paper_mm()[0] - 2 * MARGIN - 6.0) / 2)), 1)
+
+    def covered(self, p: "Panel") -> bool:
+        """Does this figure share some of the page with another (no room was left for it)?"""
+        box = lambda q: (q.pos().x() / PX, q.pos().y() / PX, q.spec["w_mm"], q.spec["h_mm"])
+        return any(figpage._overlap(box(p), box(q)) for q in self.panels if q is not p)
+
     def _free_spot(self, spec) -> tuple[float, float]:
         """The next place along the rows, left to right, top to bottom."""
         taken = [(p.pos().x() / PX, p.pos().y() / PX, p.spec["w_mm"], p.spec["h_mm"]) for p in self.panels]

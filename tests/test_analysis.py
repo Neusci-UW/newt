@@ -1,6 +1,4 @@
 """Analysis: block lists, event detection, spike sorting, and the Analysis tab."""
-import json
-
 import numpy as np
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 import pytest
@@ -102,8 +100,10 @@ def test_up_down_step_through_the_blocks_panel(app, win):
     record(app, win, 3)
     win.show()
     assert win.mode == "live"
-    win.step_block(1)                                                # ↓ from Live: the first block
-    assert win.mode == REVIEW and win.block_combo.currentIndex() == 0
+    win.step_block(1)                                                # ↓ from Live: the group's Average is first
+    assert win.mode == REVIEW and win._showing_average
+    win.step_block(1)                                                # then its trials
+    assert not win._showing_average and win.block_combo.currentIndex() == 0
     win.step_block(1)
     win.step_block(1)
     assert win.block_combo.currentIndex() == 2
@@ -112,7 +112,9 @@ def test_up_down_step_through_the_blocks_panel(app, win):
     win.step_block(-1)
     assert win.block_combo.currentIndex() == 1
     win.step_block(-1)
-    win.step_block(-1)                                               # ↑ past the first: Back to Live
+    win.step_block(-1)                                               # back up to the Average
+    assert win.mode == REVIEW and win._showing_average
+    win.step_block(-1)                                               # ↑ past the first: Live
     assert win.mode == "live" and len(win.blocks) == 3
 
 
@@ -308,7 +310,8 @@ def test_comparison_traces_derivatives_and_triggered_averages(app, win):
     put(ap, "Response")
     pump(app, 0.2)
     response = ap.chart("Response")
-    assert len(response._plots) == 2 and "Stim" not in response.names()   # Ch1 and Ch2: Stimulus has its own chart
+    assert response.names() == ["Ch1", "Ch2"]                         # the stimulus (Stim, and as sent) has its own chart
+    assert len(response._plots) == 2
     response.series.item(1, 1).setCheckState(QtCore.Qt.CheckState.Checked)   # + Ch2 dV/dt
     assert len(response._plots) == 3
     ap.chart("Response").layout_mode.setCurrentIndex(1)                               # overlaid
@@ -625,8 +628,9 @@ def test_any_waveform_on_the_stimulus_channel_is_a_stimulus():
     groups = AnalysisPage._group(blocks, "Stim")
     assert [b for _, b in groups] == [[0, 1, 2], [3, 4], [5, 6], [7], [8]]
     names = [n for n, _ in groups]
-    assert names[0].startswith("Sine 5 Hz") and names[2].startswith("Sine 10 Hz")
-    assert names[3].startswith("Square wave 10 Hz") and names[4] == "No stimulus found"
+    assert names[0].startswith("5Hz 5") and names[1].startswith("5Hz 7") and names[2].startswith("10Hz 5")
+    assert all(n.endswith("mV") for n in names[:4])                  # a sine is just its frequency and size
+    assert names[3].startswith("Square 10Hz") and names[4] == "No stimulus found"
     assert len(set(names)) == len(names)                             # every stimulus its own name
     assert A.unique_names({1: "Sine 5 Hz", 2: "Sine 5 Hz", 3: "X"}) == {1: "Sine 5 Hz", 2: "Sine 5 Hz (2)", 3: "X"}
 
@@ -645,8 +649,7 @@ def test_a_sine_in_bursts_is_named_as_one_and_grouped_by_frequency():
     blocks = [block(20), block(20), block(50), block(50, 0.5), block(20, 0.0)]
     groups = AnalysisPage._group(blocks, "Stim")
     assert [b for _, b in groups] == [[0, 1], [2], [3], [4]]
-    assert [n for n, _ in groups][:3] == ["Sine 20 Hz bursts, ±1 V", "Sine 50 Hz bursts, ±1 V",
-                                          "Sine 50 Hz bursts, ±500 mV"]
+    assert [n for n, _ in groups] == ["20Hz 1V bursts", "50Hz 1V bursts", "50Hz 500mV bursts", "No stimulus found"]
     sig = A.stimulus_signature(blocks[0]["data"][0], fs)
     assert sig[0] == "burst" and sig[1] == pytest.approx(20, abs=0.5) and sig[2] == pytest.approx(1, abs=0.02)
     # a train of pulses one way is still pulses, and its size isn't 0
@@ -680,7 +683,8 @@ def test_the_lab_recording_sorts_into_its_25_sine_stimuli():
         pytest.skip("the lab recording isn't on this computer")
     groups = AnalysisPage._group([trialfile.read_block(p) for p in paths], "Channel 1")
     assert len(groups) == 25 and all(len(b) == 10 for _, b in groups)
-    assert groups[0][1] == list(range(10)) and groups[0][0].startswith("Sine 5 Hz")
+    assert groups[0][1] == list(range(10)) and groups[0][0].startswith("5Hz ")
+    assert [n.split()[0] for n, _ in groups[:5]] == ["5Hz", "10Hz", "15Hz", "20Hz", "25Hz"]
 
 
 # ---------------------------------------------------------------- spread across trials
@@ -742,7 +746,7 @@ def test_measurements():
     assert m["rms"] == pytest.approx(np.sqrt(3), abs=1e-3) and m["freq"] == pytest.approx(7, abs=0.01)
     assert m["area"] == pytest.approx(1, abs=1e-3)
     bump = np.exp(-((t - 0.3) / 0.01) ** 2)
-    assert D.measure("tmax", t, bump, fs) == pytest.approx(0.3) and D.measure("tmin", t, -bump, fs) == pytest.approx(0.3)
+    assert D.measure("tmax", t, bump, fs) == pytest.approx(300) and D.measure("tmin", t, -bump, fs) == pytest.approx(300)   # ms
     assert m["rise"] == pytest.approx(4 * np.pi * 7, rel=1e-3) and m["spikes"] == 3
     w = D.window(t, 0.2, 0.3)
     assert t[w][0] == pytest.approx(0.2) and t[w][-1] == pytest.approx(0.3)
@@ -1129,7 +1133,7 @@ def test_the_raster_has_a_row_for_each_chosen_block(app, win):
     ev = raw.find()
     vb = C(raw, "Raster").plot.getPlotItem().vb
     assert vb.viewRange()[1] == pytest.approx([0.5, 2.5])
-    assert set(C(raw, "Raster").raster_dots.data["y"]) <= {1, 2} and C(raw, "Raster").raster_dots.opts["size"] == 2
+    assert set(C(raw, "Raster").raster_dots.data["y"]) <= {1, 2} and C(raw, "Raster").raster_dots.opts["size"] == 4
     assert np.array_equal(C(raw, "Raster").raster_dots.data["y"], np.where(ev.block == 0, 1, 2))
     assert not C(raw, "Raster").plot.getPlotItem().getAxis("left").style["showValues"]   # no block numbers
     ap.current.setValue(2)                                           # not chosen: no highlighted row
@@ -1169,14 +1173,16 @@ def test_spikes_per_second_during_a_block():
     assert np.isnan(rates[None][0, 1]) and A.mean_spread(rates[None])[0].tolist() == [1.5, 2.0]   # not pulled down
 
 
-def test_new_charts_go_where_there_is_room_and_the_block_bar_picks_the_trial(app, win):
+def test_new_charts_go_where_there_is_room_and_the_trials_list_picks_the_trial(app, win):
     ap, raw = _spike_sorting(app, win)
     places = [c.dock.place for c in ap.canvas.here()]
     assert all(not a.intersects(b) for i, a in enumerate(places) for b in places[i + 1:])   # none on another
-    assert ap.block_bar.isVisible() and ap.blocks_panel.isVisible()  # the highlighted trial, above the board
-    ap.slider.setValue(2)
+    assert ap.blocks_panel.isVisible() and not ap.block_bar.isVisible()   # no trial bar: the Trials list picks it
+    ap._block_clicked(("block", 1))                                  # a trial clicked in the Trials list
     assert ap.index() == 1
-    ap._block_clicked(("block", 1))                                  # the Trials browser picks it too
+    ap.step(-1)                                                      # ← and → step from it
+    assert ap.index() == 0
+    ap.step(1)
     assert ap.index() == 1
     ap.select_blocks([2, 3])                                         # and it stays among the chosen ones
     assert ap.index() == 2
@@ -1225,6 +1231,8 @@ def test_color_maps_run_across_pages_and_trials(app, win):
     assert ap.group_color(0) == cm.sample("Viridis", 0).name()
     assert groupsfile.load(ap._folder())["page_map"] == "Viridis"
     ap.select_blocks([0, 1, 2])
+    chart = R(raw)                                                   # a whole group ticked: its average, until
+    chart.view_pick.setCurrentIndex(chart.view_pick.findData("trials"))   # the chart's Show is All trials
     ap.trial_map.setCurrentText("Opacity")
     alphas = sorted(item.opts["pen"].color().alpha() for item in trial_curves(R(raw)))
     assert len(alphas) == 3 and alphas[0] < alphas[-1] == 255
@@ -1344,9 +1352,12 @@ def test_charts_open_close_and_are_remembered_with_their_layout(app, win, tmp_pa
     assert not canvas.here() and canvas.space.hint.isVisible()
     canvas.add("Raster")
     canvas.save()
-    w2 = MainWindow(make_cfg(tmp_path), settings=win.settings)        # open it again: remembered
-    w2._ask_unsaved = lambda: "discard"
-    assert [c.kind for c in w2.analysis_page.canvas.here()] == ["Raster"]
+    w2 = MainWindow(make_cfg(tmp_path), settings=win.settings)        # open it again: an empty board, not
+    w2._ask_unsaved = lambda: "discard"                               # the charts left open last time
+    c2 = w2.analysis_page.canvas
+    assert not c2.here() and c2.layouts.currentText() == "Board"
+    c2.restore_app_state(canvas.app_state())                         # a .newt file brings its own back
+    assert [c.kind for c in c2.here()] == ["Raster"]
     w2.close()
     canvas.reset()                                                   # Clear: the board is empty again
     pump(app, 0.1)
@@ -1419,64 +1430,6 @@ def test_a_pinned_chart_keeps_its_blocks(app, win):
     assert raster.blocks() == [1, 2]
 
 
-def test_a_copy_is_the_same_size_as_its_chart_and_goes_beside_it(app, win):
-    ap, raw = _spike_sorting(app, win)
-    first = C(raw, "Raster")
-    first.dock.place.setSize(QtCore.QSizeF(500, 300))
-    ap.canvas.space.place_all()
-    second = ap.canvas.copy(first)
-    pump(app, 0.2)
-    assert second.dock.place.size() == first.dock.place.size()
-    assert not second.dock.place.intersects(first.dock.place)
-    from neusci_daq.canvas import SIZE
-    assert all(c.dock.place.size() == QtCore.QSizeF(*SIZE.get(c.kind, (400, 280)))
-               for c in ap.canvas.here() if c not in (first, second))   # nothing else was resized
-
-
-def test_charts_move_snap_and_resize_on_the_board(app, win):
-    from neusci_daq import board as B
-    ap, raw = _spike_sorting(app, win)
-    space = ap.canvas.space
-    raster, rate = C(raw, "Raster"), C(raw, "Rate")
-    f = raster.dock
-    space.title_pressed(f, _mouse(QtCore.QPointF(0, 0)))
-    space.drag_to(_mouse(QtCore.QPointF(33, 47)))
-    space.drag_done()
-    assert f.place.x() % B.GRID == 0 and f.place.y() % B.GRID == 0    # snapped to the grid
-    left = rate.dock.place.left()
-    space.title_pressed(f, _mouse(QtCore.QPointF(0, 0)))
-    space.drag_to(_mouse(QtCore.QPointF(left - f.place.left() + 4, 0)))
-    assert f.place.left() == left and space.guide_x == left           # lined up with another chart
-    space.drag_done()
-    space.grip_pressed(f, _mouse(QtCore.QPointF(0, 0)))
-    space.drag_to(_mouse(QtCore.QPointF(-1000, -1000)))
-    space.drag_done()
-    assert (f.place.width(), f.place.height()) == (B.MIN_W, B.MIN_H)
-    space.zoom_about(0.5)                                            # smaller on screen, same place on the board
-    assert abs(f.width() - B.MIN_W * 0.5) <= 1 and f.place.width() == B.MIN_W
-
-
-def test_a_chart_moves_when_dragged_by_its_name(app, win):
-    from pyqtgraph.Qt import QtTest
-    ap, raw = _spike_sorting(app, win)
-    win.show()
-    f = C(raw, "Raster").dock
-    f.bar.show()                                                       # the mouse is on the chart
-    pump(app, 0.1)
-    before = QtCore.QPointF(f.place.topLeft())
-    at = QtCore.QPoint(f.bar.name.x() + 10, f.bar.height() // 2)          # on the name, as most clicks are
-    under = f.bar.childAt(at) or f.bar
-    assert under is not f.bar.name                                     # the name lets the click through to the bar
-    left = QtCore.Qt.MouseButton.LeftButton
-    QtTest.QTest.mousePress(under, left, QtCore.Qt.KeyboardModifier.NoModifier, under.mapFrom(f.bar, at))
-    to = at + QtCore.QPoint(80, 60)
-    QtWidgets.QApplication.sendEvent(under, QtGui.QMouseEvent(
-        QtCore.QEvent.Type.MouseMove, QtCore.QPointF(under.mapFrom(f.bar, to)), QtCore.QPointF(f.bar.mapToGlobal(to)),
-        QtCore.Qt.MouseButton.NoButton, left, QtCore.Qt.KeyboardModifier.NoModifier))
-    QtTest.QTest.mouseRelease(under, left, QtCore.Qt.KeyboardModifier.NoModifier, under.mapFrom(f.bar, to))
-    assert f.place.topLeft() != before
-
-
 def test_the_left_panel_takes_only_the_room_it_shows(app, win):
     ap, raw = _spike_sorting(app, win)
     win.show()
@@ -1491,54 +1444,29 @@ def test_the_left_panel_takes_only_the_room_it_shows(app, win):
     assert ap.panel() == "" and not ap.drawer.isVisible()
 
 
-def test_picking_several_charts_changes_them_together(app, win):
+def test_the_quick_charts_menu_offers_only_the_basics(app, win):
+    """Single Plot's Quick charts ▾: the basic charts (canvas.TOP), then a submenu of the two spike
+    sorting checks (canvas.GROUPS). The analyses (Raster, Rate, the cycle charts…) aren't handed
+    out: a student builds them in the DataPad. Their charts are still known, for saved layouts."""
+    from neusci_daq.canvas import GROUPS, TOP
     ap, raw = _spike_sorting(app, win)
-    canvas, side = ap.canvas, ap.side
-    raster, rate = C(raw, "Raster"), C(raw, "Rate")
-    canvas.space.pick([raster.dock, rate.dock])
-    pump(app, 0.05)
-    assert set(canvas.picked()) == {raster, rate} and side.multi.isVisible() and "2 charts" in side.heading.text()
-    first = canvas.picked()[0]
-    first.dock.place.setSize(QtCore.QSizeF(600, 200))
-    side.btn_size.click()                                            # all the size of the first picked
-    assert raster.dock.place.size() == rate.dock.place.size() == QtCore.QSizeF(600, 200)
-    side.btn_line.click()
-    assert raster.dock.place.top() == rate.dock.place.top()
-    side.btn_remove.click()
-    assert ap.chart("Raster") is None and ap.chart("Rate") is None
+    menu = QtWidgets.QMenu()
+    ap.single_plot._fill_quick(menu)
+    heads = [a.text() for a in menu.actions() if a.menu() is not None]
+    assert heads == list(GROUPS) == ["Check the spike sorting"]
+    assert [a.text() for a in menu.actions() if a.menu() is None] == list(TOP)
 
-
-def test_the_board_has_a_color_of_its_own_for_each_mode(app, win, monkeypatch):
-    from neusci_daq import style
-    win.show()
-    win.tabs.pick(0, "analysis")
-    pump(app, 0.2)
-    canvas = win.analysis_page.canvas
-    monkeypatch.setattr(QtWidgets.QColorDialog, "getColor", staticmethod(lambda *a: QtGui.QColor("#335577")))
-    canvas.floating.btn_color.click()                                # the swatch beside Grid
-    assert canvas.space.color == "#335577" and win.settings.value("analysis/board_color/light") == "#335577"
-    assert canvas.space._dot_color().lightness() < QtGui.QColor("#335577").lightness()   # darker dots in light mode
-    assert "board_color" not in json.dumps(canvas.state_of(canvas.space))   # not part of a layout
-    canvas.apply_theme(style.DARK)
-    assert canvas.space.color is None                                # dark mode keeps its own
-    canvas.floating.btn_color.click()
-    assert canvas.space._dot_color().lightness() > QtGui.QColor("#335577").lightness()   # lighter in dark mode
-    canvas._default_board_color()                                    # right-click › Default
-    assert canvas.space.color is None
-    canvas.apply_theme(style.LIGHT)
-    assert canvas.space.color == "#335577"
-
-
-def test_the_add_chart_menu_is_grouped_by_x_axis(app, win):
-    from neusci_daq.canvas import GROUPS
-    ap, raw = _spike_sorting(app, win)
-    menu = ap.canvas.add_menu
-    ap.canvas._fill_add_menu(menu, None)
-    heads = [a.text() for a in menu.actions() if a.isSeparator() and a.text()]
-    assert heads == list(GROUPS) and "Sorting spikes" not in heads
-    items = {a.text().split("\t")[0].split("  (")[0]: a.text() for a in menu.actions() if not a.isSeparator()}
-    assert items["Rate"].endswith("\tspikes/s") and items["Raster"].endswith("\ttrial")   # its y axis, on the right
-    assert "(1 open)" in items["Response"] and "Trials" not in items
+    def leaves(m):
+        return [x for a in m.actions() for x in (leaves(a.menu()) if a.menu() is not None else [a])]
+    items = {a.text(): a for a in leaves(menu)}
+    assert set(items) == {"Response", "Stimulus", "Scatter", "Bars", "Histogram", "Waveforms", "PCA map"}
+    assert set(items) < set(KINDS) and {"Raster", "Rate", "Intervals", "Spikes per phase"} <= set(KINDS)
+    check = next(a.menu() for a in menu.actions() if a.text() == "Check the spike sorting")
+    assert [a.text() for a in check.actions()] == ["Waveforms", "PCA map"]
+    assert items["Histogram"].toolTip() == KINDS["Histogram"].tip
+    n = len(ap.canvas.here())
+    items["Histogram"].trigger()                                     # a new one, opened here to change
+    assert len(ap.canvas.here()) == n + 1 and ap.single_plot.focus_chart.kind == "Histogram"
 
 
 def test_old_traces_and_trials_charts_open_as_response(app, win):
@@ -1571,71 +1499,33 @@ def test_a_chart_can_show_its_own_groups(app, win):
     ap, raw = two_stimulus_charts(app, win)
     first, second = ap.shown[0][0], ap.shown[1][0]
     trials = R(raw)
-    ap.canvas.select(trials)
-    pump(app, 0.05)
-    groups = ap.side.groups
-    assert groups.same.isChecked() and not groups.own.isChecked()
-    groups.own.setChecked(True)                                      # Choose: starts with the page's groups
-    assert trials.pin is not None and set(trials.pin["pages"]) == {n for n, _ in ap.shown}
+    assert trials.pin is None and set(trials.blocks()) == set(ap.shown[0][1]) | set(ap.shown[1][1])   # the page's
     trials.set_own_groups([second])
     pump(app, 0.1)
-    assert second in trials.dock.bar.tag.text()
+    assert trials.pin["pages"] == [second] and second in trials.tag()
     assert set(trials.blocks()) == set(ap.shown[1][1])
     ap.set_hidden(("page", second), True)                            # hidden on the page: still its own
     assert set(trials.blocks()) == set(ap.shown[1][1]) and not set(C(raw, "Raster").blocks()) & set(ap.shown[1][1])
-    groups.show_for([trials])
-    groups.same.setChecked(True)
-    assert trials.pin is None
+    trials.set_own_groups(None)                                      # the page's again
+    assert trials.pin is None and not set(trials.blocks()) & set(ap.shown[1][1])
 
 
-def test_the_repeats_show_with_whichever_phase_chart_was_clicked(app, win):
+def test_the_repeats_show_with_whichever_phase_chart_is_open(app, win):
     ap, raw = _spike_sorting(app, win)
     put(ap, "Response")
     pump(app, 0.1)
     one, other = ap.chart("Spikes per phase"), ap.chart("Stimulus cycle")
-    ap.canvas.open_settings(one)
+    ap.single_plot.focus(one)                                        # opened in Single Plot, its settings beside it
     pump(app, 0.05)
     assert ap.repeats.cycle_len.isVisible() and ap.repeats.parent() is one.options
-    ap.canvas.open_settings(other)
-    assert ap.repeats.parent() is other.options
-    ap.canvas.close_chart(other)                                     # they outlive it
+    ap.single_plot.focus(other)
     pump(app, 0.05)
+    assert ap.repeats.cycle_len.isVisible() and ap.repeats.parent() is other.options
+    ap.single_plot._close_chart()                                    # the × at its corner: they outlive it
+    pump(app, 0.05)
+    assert other not in ap.canvas.here()
     ap.repeats.cycle_len.setValue(50)
     assert ap.repeats.setting()[0] == pytest.approx(0.05)
-
-
-def test_your_own_layouts_keep_their_charts_and_settings(app, win):
-    ap, raw = _spike_sorting(app, win)
-    canvas = ap.canvas
-    C(raw, "Raster").point_size.setValue(6)
-    canvas.copy(C(raw, "Raster")).name_box.setText("Second")
-    canvas.here()[-1]._renamed()
-    canvas.save_as("Lab 3")
-    pump(app, 0.2)
-    assert canvas.layouts.currentText() == "Lab 3" and canvas.space.name == "Lab 3"
-    assert sum(c.kind == "Raster" for c in canvas.here()) == 2
-    assert {c.name for c in canvas.here() if c.kind == "Raster"} == {"Raster", "Second"}
-    assert all(c.point_size.value() == 6 for c in canvas.here() if c.kind == "Raster")
-    canvas.show_layout("Board")
-    canvas.show_layout("Lab 3")
-    canvas.reset()                                                   # your own: deleted
-    assert canvas.layouts.findText("Lab 3") < 0 and canvas.space.name == "Board"
-
-
-def test_the_layout_can_be_locked(app, win):
-    ap, raw = _spike_sorting(app, win)
-    canvas = ap.canvas
-    canvas.lock.setChecked(True)
-    pump(app, 0.05)
-    dock = C(raw, "Raster").dock
-    assert not canvas.btn_add.isEnabled() and not dock.bar.btn_close.isVisible() and not dock.grip.isVisible()
-    before = QtCore.QRectF(dock.place)
-    canvas.space.title_pressed(dock, _mouse(QtCore.QPointF(0, 0)))
-    canvas.space.drag_to(_mouse(QtCore.QPointF(200, 200)))
-    canvas.space.drag_done()
-    assert dock.place == before                                      # locked: it stays put
-    canvas.lock.setChecked(False)
-    assert canvas.btn_add.isEnabled() and dock.bar.btn_close.isVisible()
 
 
 def test_charts_against_time_zoom_together_unless_told_not_to(app, win):
@@ -1650,136 +1540,51 @@ def test_charts_against_time_zoom_together_unless_told_not_to(app, win):
     assert rate.plot.getPlotItem().viewRange()[0] == pytest.approx([0.1, 0.2], abs=0.01)
 
 
-def test_clicking_a_chart_shows_its_settings(app, win):
+def test_opening_a_chart_shows_its_settings(app, win):
     ap, raw = _spike_sorting(app, win)
-    canvas = ap.canvas
+    canvas, sp = ap.canvas, ap.single_plot
     chart = C(raw, "Rate")
-    chart.plot.setFocus()
-    canvas._focus_moved(None, chart.plot)
+    assert not ap.side.isVisible()                                   # not beside the DataPad
+    canvas.focus_requested.emit(chart)                               # double-clicked (Active charts ▾ does the same)
     pump(app, 0.05)
+    assert sp.focus_chart is chart and win.tabs.is_visible("singleplot")
     assert canvas.active is chart and canvas.options.currentWidget() is chart.options_panel
-    assert ap.side.isVisible() and "Rate" in ap.side.heading.text()  # beside the board, not in a window
-
-
-def test_a_quick_click_inside_a_chart_picks_it(app, win):
-    ap, raw = _spike_sorting(app, win)
-    canvas = ap.canvas
-    first, chart = C(raw, "Raster"), C(raw, "Rate")
-    canvas.select(first)
-    at = QtCore.QPointF(20, 20)
-    view = chart.plot.viewport()
-    QtWidgets.QApplication.sendEvent(view, QtGui.QMouseEvent(
-        QtCore.QEvent.Type.MouseButtonPress, at, view.mapToGlobal(at), QtCore.Qt.MouseButton.LeftButton,
-        QtCore.Qt.MouseButton.LeftButton, QtCore.Qt.KeyboardModifier.NoModifier))
-    assert canvas.picked() == [chart]                                # no holding, no focus needed
-    QtWidgets.QApplication.sendEvent(first.plot.viewport(), QtGui.QMouseEvent(
-        QtCore.QEvent.Type.MouseButtonPress, at, view.mapToGlobal(at), QtCore.Qt.MouseButton.LeftButton,
-        QtCore.Qt.MouseButton.LeftButton, QtCore.Qt.KeyboardModifier.ShiftModifier))
-    assert set(canvas.picked()) == {first, chart}                    # shift adds
-
-
-def test_title_bars_show_only_while_the_mouse_is_on_the_chart(app, win):
-    ap, raw = _spike_sorting(app, win)
-    win.show()
-    f = C(raw, "Rate").dock
-    pump(app, 0.05)
-    assert not f.bar.isVisible()
-    QtWidgets.QApplication.sendEvent(f, QtGui.QEnterEvent(QtCore.QPointF(5, 5), QtCore.QPointF(5, 5),
-                                                          QtCore.QPointF(f.mapToGlobal(QtCore.QPoint(5, 5)))))
-    assert f.bar.isVisible() and f.bar.y() <= 1                      # over the chart's top: nothing moves
-    QtWidgets.QApplication.sendEvent(f, QtCore.QEvent(QtCore.QEvent.Type.Leave))
-    assert not f.bar.isVisible()
-
-
-def test_the_board_stays_put_when_a_panel_folds(app, win):
-    ap, raw = _spike_sorting(app, win)
-    win.show()
-    f = C(raw, "Rate").dock
-    ap.open_panel("trials")
-    pump(app, 0.1)
-    before = f.mapTo(win, QtCore.QPoint(0, 0))
-    ap.open_panel("")
-    pump(app, 0.1)
-    assert abs(f.mapTo(win, QtCore.QPoint(0, 0)).x() - before.x()) <= 1
-    ap.open_panel("spikes")
-    pump(app, 0.1)
-    assert abs(f.mapTo(win, QtCore.QPoint(0, 0)).x() - before.x()) <= 1
-
-
-def test_the_grid_can_be_hidden_and_is_remembered(app, win):
-    ap, raw = _spike_sorting(app, win)
-    space = ap.canvas.space
-    ap.canvas.floating.btn_grid.setChecked(False)
-    assert not space.grid and space.state()["grid"] is False
-    space.restore({**space.state(), "grid": True})
-    assert space.grid
-
-
-def test_an_area_of_the_board_exports_as_a_figure(app, win, tmp_path):
-    from neusci_daq import figure
-    ap, raw = _spike_sorting(app, win)
-    win.show()
-    f = C(raw, "Rate").dock
-    pump(app, 0.1)
-    area = f.place.adjusted(-10, -10, 10, 10)
-    for fmt in ("pdf", "svg", "png", "tiff"):
-        path = figure.save(ap.canvas.space, area, fmt, tmp_path / f"fig.{fmt}", dpi=150)
-        assert path.exists() and path.stat().st_size > 1000
-    img = QtGui.QImage(str(tmp_path / "fig.png"))
-    assert img.width() == round(area.width() * 150 / 72)              # the board's size, at 150 dpi
-    assert "<svg" in (tmp_path / "fig.svg").read_text()[:400]
-    copied = figure.save(ap.canvas.space, area, "copy", dpi=72)
-    assert not QtWidgets.QApplication.clipboard().image().isNull() and copied.width() == round(area.width())
-
-
-def test_the_export_tool_drags_a_box_over_the_charts(app, win, monkeypatch):
-    from neusci_daq import board as B
-    ap, raw = _spike_sorting(app, win)
-    win.show()
-    f = C(raw, "Rate").dock
-    pump(app, 0.1)
-    got = []
-    space = ap.canvas.space
-    monkeypatch.setattr(ap.canvas, "export", got.append)
-    space.export_requested.disconnect()
-    space.export_requested.connect(ap.canvas.export)
-    ap.canvas.set_tool(B.EXPORT)
-    r = f.geometry()
-    ov = space.overlay
-    ov.mousePressEvent(_mouse(QtCore.QPointF(r.center())))           # starting on a chart
-    ov.mouseMoveEvent(_mouse(QtCore.QPointF(r.center() + QtCore.QPoint(60, 40))))
-    ov.mouseReleaseEvent(_mouse(QtCore.QPointF(r.center() + QtCore.QPoint(60, 40))))
-    assert len(got) == 1 and got[0].width() > 0
-    ov.mousePressEvent(_mouse(QtCore.QPointF(5, 5)))
-    ov.mouseReleaseEvent(_mouse(QtCore.QPointF(5, 5)))               # a click: the same box again
-    assert len(got) == 2 and got[1] == got[0]
-    ap.canvas.set_tool(B.SELECT)
+    assert ap.side.isVisible() and "Rate" in ap.side.heading.text()  # beside the chart, not in a window
+    assert sp.right.tabText(sp.right.currentIndex()) == "Chart"
+    sp.leave_focus()
+    assert sp.focus_chart is None and not ap.side.isVisible() and chart.parent() is chart.dock   # back on the board
 
 
 def test_a_charts_look_line_thickness_grid_and_axis_ranges(app, win):
     ap, raw = _spike_sorting(app, win)
     win.show()
     chart = C(raw, "Rate")
-    ap.canvas.select(chart)
+    sp = ap.single_plot
+    sp.focus(chart)                                                  # its look is Single Plot's Figure tab:
     pump(app, 0.1)
-    look = ap.side.look
-    assert look.isVisible()
+    assert not ap.side.look.isVisible() and sp.right.indexOf(ap.side_scroll) == 0   # not a box among its settings
     pi = chart.plot.getPlotItem()
-    widths = [i.opts["pen"].widthF() for i in pi.listDataItems() if i.opts.get("pen") is not None]
-    look.thick.setValue(2.0)
-    after = [i.opts["pen"].widthF() for i in pi.listDataItems() if i.opts.get("pen") is not None]
-    assert after == [2 * (w or 1.0) for w in widths]
-    look.grid.setChecked(False)
+    assert chart.look["thick"] == 1.0 and pi.ctrl.xGridCheck.isChecked()
+    sp.lw.setValue(2 * sp.lw.value())                                # Line width: twice as thick
+    pump(app, 0.05)
+    assert chart.look["thick"] == 2.0
+    sp.grid.setCurrentIndex(sp.grid.findData("none"))
+    pump(app, 0.05)
     assert not pi.ctrl.xGridCheck.isChecked()
-    box, auto = look.edges[("y", 1)]
-    box.setValue(123.0)
-    assert not auto.isChecked() and chart.look["y"][1] == 123.0
+    sp.y0.setText("0")
+    sp.y1.setText("123")
+    sp.y1.editingFinished.emit()
+    pump(app, 0.05)
+    assert chart.look["y"] == [0.0, 123.0]
     assert pi.vb.viewRange()[1][1] == pytest.approx(123.0)
     chart.redraw()
     assert pi.vb.viewRange()[1][1] == pytest.approx(123.0)           # stays when drawn again
     state = chart.state()
     assert state["look"]["thick"] == 2.0 and state["look"]["grid"] is False
-    auto.setChecked(True)
+    sp.y0.setText("")                                                # blank: the data's range again
+    sp.y1.setText("")
+    sp.y1.editingFinished.emit()
+    pump(app, 0.05)
     assert chart.look["y"] == [None, None]
 
 
@@ -1797,12 +1602,6 @@ def test_the_left_strip_folds_out_one_panel_at_a_time(app, win):
     assert ap.panel() == "" and not ap.stim_channel.isVisible()
     ap.open_panel("groups")
     assert ap.spread_box.isVisibleTo(ap) and ap.group_colors.isVisibleTo(ap)
-
-
-def _mouse(at: QtCore.QPointF):
-    """A left-button press or move at a screen place, for the board's drag handlers."""
-    return QtGui.QMouseEvent(QtCore.QEvent.Type.MouseButtonPress, at, at, QtCore.Qt.MouseButton.LeftButton,
-                             QtCore.Qt.MouseButton.LeftButton, QtCore.Qt.KeyboardModifier.NoModifier)
 
 
 def two_stimulus_charts(app, win):
@@ -1895,11 +1694,16 @@ def test_scale_bars_replace_the_axes_and_follow_the_zoom(app, win):
     win.resize(1600, 1000)
     pump(app, 0.1)
     p = R(raw).plots()[0].getPlotItem()
+    raster = C(raw, "Raster").plot.getPlotItem()
     assert p.getAxis("left").isVisible() and getattr(p, "_scale_bar", None) is None
-    ap.canvas.bars.setChecked(True)
+    R(raw).bars.setChecked(True)                                     # each chart's own Scale bars box
     pump(app, 0.05)
     bar = p._scale_bar
-    assert not p.getAxis("left").isVisible() and not C(raw, "Raster").plot.getPlotItem().getAxis("left").isVisible()
+    assert not p.getAxis("left").isVisible() and raster.getAxis("left").isVisible()   # just this chart's
+    for kind in ("Raster", "Stimulus"):
+        C(raw, kind).bars.setChecked(True)
+    pump(app, 0.05)
+    assert not raster.getAxis("left").isVisible()
     assert bar.x_text.endswith("s") and bar.y_text.endswith("V")
     assert C(raw, "Stimulus").plot.getPlotItem()._scale_bar.x_text == ""       # it shares the time below
     data = p.vb.sceneBoundingRect()
@@ -1921,16 +1725,19 @@ def test_scale_bars_replace_the_axes_and_follow_the_zoom(app, win):
     R(raw).redraw()                                              # redrawing keeps it there
     p = R(raw).plots()[0].getPlotItem()                              # (Response draws its plots anew)
     assert p._scale_bar.gap == gap
-    ap.canvas.bars.setChecked(False)
+    resp = R(raw)
+    resp.bars.setChecked(False)
     assert p.getAxis("left").isVisible() and p._scale_bar is None
-    assert win.settings.value("analysis/scale_bars", True, type=bool) is False
-    R(raw).series.item(0, 0).setCheckState(QtCore.Qt.CheckState.Checked)   # Ch1 too: two rows
+    assert resp.state()["fields"]["bars"] is False                   # kept with the chart, in its layout
+    resp.series.item(0, 0).setCheckState(QtCore.Qt.CheckState.Checked)   # Ch1 too: two rows
     pump(app, 0.1)
-    ap.canvas.bars.setChecked(True)
-    plots = ap.chart("Response")._plots
-    assert len(plots) == 2
-    assert not plots[0].getPlotItem()._scale_bar.x_text                 # the time only on the last row (or below)
-    ap.canvas.bars.setChecked(False)
+    resp.bars.setChecked(True)
+    x_text = lambda: [pw.getPlotItem()._scale_bar.x_text for pw in resp._plots]
+    assert len(resp._plots) == 2
+    assert not x_text()[0] and x_text()[1].endswith("s")             # the time only on the last row
+    resp.bar_time.setCurrentIndex(resp.bar_time.findData("each"))    # Time bar: On every plot
+    assert all(t.endswith("s") for t in x_text())
+    resp.bars.setChecked(False)
 
 
 def test_a_trace_drawn_small_regroups_when_its_plot_grows(app, win):
@@ -2044,7 +1851,7 @@ def test_repeats_can_be_typed_or_marked_and_a_one_off_says_so(app, win):
     assert ap.repeats._cycle_start is None
     marks = [i for pw in ap.chart("Response")._plots for i in pw.getPlotItem().items
              if isinstance(i, __import__("pyqtgraph").ScatterPlotItem)]
-    assert not marks                                                 # the cuts aren't marked on the traces
+    assert not any(len(i.data) for i in marks)                       # the cuts aren't marked on the traces
 
 
 def test_a_pulse_recording_has_no_cycles_to_overlay_when_it_is_one_pulse():
@@ -2057,10 +1864,12 @@ def test_every_analysis_chart_zooms_by_the_same_rules(app, win):
     from neusci_daq.plotzoom import WheelViewBox
     for kind in KINDS:
         win.analysis_page.canvas.add(kind)
-    plots = win.analysis_page.findChildren(__import__("pyqtgraph").PlotWidget)
-    assert plots and all(isinstance(pw.getPlotItem().vb, WheelViewBox) for pw in plots)
+    zooms = lambda pw: any(pw.getPlotItem().vb.state["mouseEnabled"])
+    assert not zooms(win.analysis_page.alike.plot)                   # the alike map is a still picture: left out
+    plots = [pw for pw in win.analysis_page.findChildren(__import__("pyqtgraph").PlotWidget) if zooms(pw)]
+    assert len(plots) >= len(KINDS) and all(isinstance(pw.getPlotItem().vb, WheelViewBox) for pw in plots)
     assert all(isinstance(pw.getPlotItem().vb, WheelViewBox) for pw in win.findChildren(__import__("pyqtgraph").PlotWidget)
-               if pw is not getattr(win.sim_page, "diagram", None))
+               if zooms(pw) and pw is not getattr(win.sim_page, "diagram", None))
 
 
 def test_every_help_topic_opens(app, win):

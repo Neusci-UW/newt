@@ -75,6 +75,16 @@
       ],
       "url": "http://127.0.0.1:18560",
       "port": 18560
+    },
+    {
+      "name": "newt-web-sim",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "PYTHONPATH=src exec .venv/bin/python -m neusci_daq.web --serve --backend simulated --port 18580 --key dev --data /private/tmp/claude-501/-Users-kyobi--claude-spares-spare-GYTtFo/0b30b303-aa94-4a33-8d79-9850151e56fc/scratchpad/webdata"
+      ],
+      "url": "http://127.0.0.1:18580",
+      "port": 18580
     }
   ]
 }

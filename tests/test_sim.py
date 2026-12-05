@@ -243,7 +243,7 @@ def test_simulation_tab_edits_the_running_network(app, win):
     assert net.weights()[0, 2] == -8 and net.cells[1].threshold_mv == -45
     assert win.backend.cfg.sim_network is net                       # the running backend sees it
     page.recs.cellWidget(1, 1).setCurrentIndex(1)                   # ai1: extracellular
-    page.recs.cellWidget(1, 0).setCurrentIndex(2)                   # recording cell 3
+    page.recs.cellWidget(1, 0).setCurrentIndex(3)                   # recording cell 3 (the first is None)
     rec = sim.recording_for(win.cfg.sim_network, "ai1")
     assert rec.kind == "extracellular" and rec.cell == 2
     page.cells.item(0, 0).setText("lots")                           # bad: message, nothing stored

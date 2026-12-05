@@ -238,8 +238,7 @@ class MediaMixin:
             return False
         setup = lambda c: (c.channels, c.spare_channels, c.sample_rate)
         new_channels = setup(cfg) != setup(self.cfg)
-        if new_channels and self.mode != LIVE:
-            QtWidgets.QMessageBox.information(self, "Busy", "Go back to live first: that input has other channels.")
+        if new_channels and self.mode != LIVE and not self.leave_review():   # live again first
             return False
         if backend == "simulated" and self.cfg.backend != "simulated":   # the real device, for Switch to live
             self.settings.setValue("live_input", json.dumps({"backend": self.cfg.backend,

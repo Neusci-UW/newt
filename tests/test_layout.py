@@ -23,7 +23,7 @@ def tab_texts(bar):
 def test_starts_on_acquisition_record_with_sub_pages(win):
     assert shown(win) == ["acq"]
     pane = win.tabs.panes[0]
-    assert tab_texts(pane.bar) == ["Acquisition", "Analysis", "Data Simulation", "Lessons"]
+    assert tab_texts(pane.bar) == ["Start", "Acquisition", "Analysis", "Data Simulation", "Lessons"]
     assert tab_texts(pane.sub_bar) == ["Record", "Simple Stimulus", "Complex Stimulus"]
     assert pane.sub_bar.currentIndex() == 0 and not pane.sub_head.isHidden()
 
@@ -33,7 +33,7 @@ def test_sub_page_bar_only_under_tabs_that_have_sub_pages(win):
     win.tabs.pick_group(0, "analysis")
     assert shown(win) == ["analysis"] and not pane.sub_head.isHidden()
     assert tab_texts(pane.sub_bar) == ["DataPad", "Single Plot", "Plot Canvas"]
-    assert pane.bar.currentIndex() == 1
+    assert pane.bar.currentIndex() == 2                      # Start, Acquisition, Analysis
     win.tabs.pick_group(0, "acquisition")
     assert shown(win) == ["acq"] and not pane.sub_head.isHidden()
 
@@ -49,7 +49,7 @@ def test_a_tab_comes_back_to_the_sub_page_last_used(win):
 def test_clicking_the_sub_page_bar_picks_the_page(win):
     pane = win.tabs.panes[0]
     pane.sub_bar.tabBarClicked.emit(1)
-    assert shown(win) == ["simple"] and pane.bar.currentIndex() == 0
+    assert shown(win) == ["simple"] and pane.bar.currentIndex() == 1
 
 
 def test_any_page_can_go_in_either_half(win):
@@ -121,16 +121,17 @@ def test_toolbar_follows_visible_tabs(app, win):
     win.resize(1300, 600)
     win.show()
     pump(app, 0.05)
-    assert win.comment_edit.isVisible() and win.btn_comments.isVisible() and win.btn_run.isVisible()
+    shown = lambda: [w.isVisible() for w in (win.btn_comments, win.btn_run, win.btn_rec, win.rate_box)]
+    assert all(shown())
+    assert not win.comment_edit.isVisible()                  # no box on a bar: C opens it while recording
     win.tabs.pick(0, "stim")
     pump(app, 0.05)
-    assert not win.comment_edit.isVisible()
-    assert not win.btn_comments.isVisible() and not win.btn_run.isVisible()   # they're on the Record page
-    assert win.btn_theme.isVisible()                         # the toolbar's right end shows on every tab
+    assert not any(shown())                                  # they're on the Record page
+    assert win.btn_theme.isVisible()                         # the tab row's right end shows on every tab
     win.tabs.set_layout(SIDE)
     win.tabs.pick(1, "acq")                                  # Complex Stimulus | Record
     pump(app, 0.05)
-    assert win.comment_edit.isVisible() and win.btn_run.isVisible()
+    assert all(shown()) and win.btn_theme.isVisible()
 
 
 # ---------------------------------------------------------------- hover strips
@@ -259,6 +260,7 @@ def test_chip_shows_on_every_tab_while_repeating_and_stops_it(app, win):
     win.btn_run.setChecked(True)
     pump(app, 0.2)
     assert not win.stim_chip.isVisible()
+    pump(app, win.simple_page.buffer_ms() / 1000 + 0.2)   # Start's own stimulus goes out after its buffer
     win.stim_page.btn_repeat.click()
     pump(app, 0.05)
     assert win.stim_chip.isVisible() and win.stim_chip_text.text() == "Stimulating"
@@ -348,8 +350,8 @@ def test_everything_fits_on_a_1024_px_wide_window(app, scaled_win, mode):
         win.set_repeat(True)                                   # chip showing too
         win.btn_comments.setText("Comments (88)")              # longest button text
         pump(app, 0.2)
-        for w in (win.btn_run, win.btn_rec, win.lbl_rate, win.rate_box, win.window_readout, win.comment_edit,
-                  win.stim_chip, win.btn_comments, win.btn_theme):
+        for w in (win.btn_run, win.btn_rec, win.lbl_rate, win.rate_box, win.window_readout,
+                  win.stim_chip, win.btn_comments, win.btn_theme, win.logo):     # (the comment box is a popup: C)
             assert w.isVisible(), w                            # not in the overflow menu
             right = w.mapTo(win, w.rect().topRight()).x()
             assert right < win.width(), w
@@ -357,8 +359,9 @@ def test_everything_fits_on_a_1024_px_wide_window(app, scaled_win, mode):
         assert win.btn_rec.text().endswith("0:00") or win.btn_rec.text().endswith("0:01")
         win.stop_stimulus()
         win.btn_rec.setChecked(False)
-        assert win.btn_rec.text() == "Record: Off"
+        assert win.btn_rec.text() == "Not saving"             # still acquiring, with Record off
         win.btn_run.setChecked(False)
+        assert win.btn_rec.text() == "Record: Off"
     finally:
         style._applied["mode"] = None
         app.setStyleSheet(old_sheet)
@@ -375,8 +378,9 @@ def test_record_text_is_always_in_full_on_the_run_bar(app, win):
     pump(app, 0.1)
     assert win.btn_rec.text().startswith("Stop recording · ") and win.lbl_rate.isVisible()
     win.btn_rec.setChecked(False)
-    assert win.btn_rec.text() == "Record: Off"
+    assert win.btn_rec.text() == "Not saving"                 # still acquiring, with Record off
     win.btn_run.setChecked(False)
+    assert win.btn_rec.text() == "Record: Off"
 
 
 def test_closing_stops_the_redraw_timer(app, win):
@@ -391,21 +395,23 @@ def test_closing_stops_the_redraw_timer(app, win):
     win._refresh()                                             # and is harmless if it does run
 
 
-def test_theme_control_sits_on_the_toolbar_row(app, win):
-    """On the toolbar, the comment box's row, at the right end, on every tab and in split view."""
+def test_theme_control_sits_on_the_tab_row(app, win):
+    """There's no toolbar row: the theme control is at the right end of the tab row, before the
+    logo, on every tab; side by side, on the right-hand half's row."""
     win.resize(1300, 600)
     win.show()
+    assert win.toolbar.parent() is None                      # the old row isn't in the window
     for pick, mode in (("acq", ONE), ("stim", ONE), ("analysis", SIDE)):
         win.tabs.pick(0, pick)
         win.tabs.set_layout(mode)
         pump(app, 0.05)
-        assert win.btn_theme.isVisible()
+        assert win.btn_theme.isVisible() and win.logo.isVisible()
+        pane = win.tabs.panes[1 if mode == SIDE else 0]
+        assert win.tab_corner.parent() is pane.head_layout.parentWidget()
         mid = lambda w: w.mapTo(win, w.rect().center()).y()
-        assert abs(mid(win.btn_theme) - mid(win.toolbar)) <= 2
+        assert abs(mid(win.btn_theme) - mid(pane.bar)) <= 2  # level with the tabs
         right = win.btn_theme.mapTo(win, win.btn_theme.rect().topRight()).x()
-        assert right > win.width() - 40                      # right end of the toolbar
-    for pane in win.tabs.panes:                              # nothing left on the tab bars
-        assert win.tab_corner.parent() is not pane.head_layout.parentWidget()
+        assert win.width() - 40 - win.logo.width() - 6 < right < win.width()      # only the logo after it
 
 
 def test_long_comment_labels_are_shortened_on_the_plot(app, win):
@@ -677,7 +683,6 @@ def test_zoomed_out_traces_average_without_shimmer(app):
     curve.refresh()
     _, yp = curve.getData()
     assert yp.max() > 3                                      # min/max keeps the extremes
-    TraceCurve.mode = "mean"
     pw.close()
     pw.deleteLater()                                         # not left to the garbage collector,
     pump(app, 0.05)                                          # which crashes pyqtgraph later
@@ -686,15 +691,15 @@ def test_zoomed_out_traces_average_without_shimmer(app):
 def test_zoomed_out_trace_mode_is_a_remembered_menu_choice(app, win, tmp_path):
     from neusci_daq.gui import MainWindow
     from neusci_daq.plotzoom import TraceCurve
-    assert win.act_trace_mode["mean"].isChecked()            # average by default
-    win.act_trace_mode["peak"].trigger()
-    assert TraceCurve.mode == "peak" and win.settings.value("trace_mode") == "peak"
+    assert win.act_trace_mode["peak"].isChecked()            # min and max by default: spikes show
+    win.act_trace_mode["mean"].trigger()
+    assert TraceCurve.mode == "mean" and win.settings.value("trace_mode") == "mean"
     w2 = MainWindow(make_cfg(tmp_path), settings=win.settings)
-    assert w2.act_trace_mode["peak"].isChecked()
+    assert w2.act_trace_mode["mean"].isChecked()
     w2.close()
     w2.deleteLater()
     pump(app, 0.05)
-    win.set_trace_mode("mean")
+    win.set_trace_mode("peak")
 
 
 def test_zooming_time_out_doesnt_shrink_the_auto_scaled_voltage_axis(app, win):

@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en" data-theme="light"><head><meta charset="utf-8">
+<title>Newt fonts: mock-up</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400..700&family=Hanken+Grotesk:wght@400..700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=Instrument+Sans:wght@400..700&family=Schibsted+Grotesk:wght@400;500;600;700&family=Albert+Sans:wght@400;500;600;700&family=Rethink+Sans:wght@400;500;600;700&family=Host+Grotesk:wght@400;500;600;700&family=Onest:wght@400;500;600;700&family=Be+Vietnam+Pro:wght@400;500;600;700&family=Atkinson+Hyperlegible+Next:wght@400;500;600;700&family=Mona+Sans:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,400..700&family=Newsreader:opsz,wght@6..72,400..700&family=Fraunces:opsz,wght@9..144,400..700&display=swap">
+<style>
+/* Newt's own tokens and rules, copied from web/static/newt.css */
+:root{
+  --bg:#f3f4f1; --surface:#ffffff; --ink:#1c2220; --muted:#5b6662; --line:#d6dcd8; --accent:#0d6b7c;
+  --bad:#c0392b; --dim:#d9822b;
+  --font-body:"IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+  --font-mono:"IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+:root[data-theme="dark"]{
+  --bg:#111614; --surface:#191f1d; --ink:#e4eae7; --muted:#97a39e; --line:#2b3431; --accent:#4cb2c4;
+  --bad:#f0646b; --dim:#f0a35a;
+  color-scheme: dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:15px;line-height:1.5;padding:16px 20px 32px}
+.wrap{max-width:1320px;margin:0 auto;display:flex;flex-direction:column;gap:20px}
+header h1{font-weight:600;font-size:26px;letter-spacing:-0.01em;margin:0 0 6px}
+header p{margin:0;color:var(--muted);max-width:90ch}
+.top{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:20px;align-items:start}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px}
+.stage{display:flex;flex-direction:column;gap:12px;min-width:0}
+.panel{display:flex;flex-direction:column;gap:16px}
+.panel .card{display:flex;flex-direction:column;gap:10px}
+.runbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.runlab{font-size:14px;font-weight:600}
+.spacer{flex:1}
+.status{font-size:13px;color:var(--muted)}
+button{font:inherit;font-size:14px;cursor:pointer;border-radius:7px;border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:7px 12px}
+button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--surface);font-weight:500;min-width:76px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden}
+.seg button{border:0;border-radius:0;font-size:13px;padding:5px 12px}
+.seg button[aria-pressed=true]{background:var(--accent);color:var(--surface)}
+.sect-title{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0}
+.caption{font-size:13px;color:var(--muted);margin:0}
+fieldset{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.row{display:grid;grid-template-columns:62px minmax(0,1fr) 64px;align-items:center;gap:10px;font-size:14px}
+.row output{font-family:var(--font-mono);font-size:12.5px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+input[type=range]{width:100%;accent-color:var(--accent)}
+input[type=checkbox]{accent-color:var(--accent);width:16px;height:16px}
+.vbox{display:flex;flex-direction:column;gap:2px}
+.vnum{font-family:var(--font-mono);font-size:40px;font-weight:500;line-height:1.1;font-variant-numeric:tabular-nums}
+.vrow{display:flex;justify-content:space-between;gap:10px;font-size:13.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.vrow b{color:var(--ink);font-family:var(--font-mono);font-weight:500;white-space:nowrap}
+.apptabs{display:flex;gap:4px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.apptabs a{border-bottom:2px solid transparent;color:var(--muted);font-weight:500;font-size:15px;padding:8px 14px;margin-bottom:-1px;text-decoration:none;white-space:nowrap}
+.apptabs a.on{color:var(--ink);border-bottom-color:var(--accent)}
+
+/* the mock-up's own chrome: stays in the system font so it never changes */
+.opts{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;font:13px system-ui,-apple-system,"Helvetica Neue",sans-serif;color:var(--muted)}
+.opts .seg button{font:inherit}
+.app{display:flex;flex-direction:column;gap:20px}
+.check{display:flex;align-items:center;gap:8px;font-size:14px}
+svg text{font-family:var(--font-mono);font-size:11px;fill:var(--muted)}
+.cols{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+@media (max-width:1100px){.cols{grid-template-columns:repeat(2,minmax(0,1fr))}.top{grid-template-columns:1fr}}
+.spec{display:flex;flex-direction:column;gap:10px;cursor:pointer}
+.spec.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.spec .name{display:flex;align-items:baseline;gap:8px;font-size:13px;color:var(--muted);font-family:system-ui,-apple-system,sans-serif}
+.spec h3{font-weight:600;font-size:26px;letter-spacing:-0.01em;margin:0;line-height:1.2}
+.spec .tabs{display:flex;gap:14px;font-size:15px;font-weight:500;color:var(--muted)}
+.spec .tabs b{color:var(--ink);font-weight:500}
+.spec p{margin:0}
+.spec .btns{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.spec .glyphs{font-size:20px;letter-spacing:.02em}
+.spec .wts span{margin-right:10px}
+.spec .note{font-size:12px}
+.spec .name b{color:var(--ink);font-weight:600}
+.opts select{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:7px;padding:5px 8px}
+/* serif headings, the way Anthropic pairs its sans with a serif */
+.serifhead header h1,.serifhead .spec h3{font-family:var(--font-display);font-weight:500;letter-spacing:0}
+</style></head>
+<body>
+<div class="wrap">
+
+  <div class="opts">
+    <span>Font</span>
+    <select id="fonts"></select>
+    <span>Headings</span>
+    <select id="heads">
+      <option value="">Same as body</option>
+      <option value='"Source Serif 4", Georgia, serif'>Source Serif 4</option>
+      <option value='"Newsreader", Georgia, serif'>Newsreader</option>
+      <option value='"Fraunces", Georgia, serif'>Fraunces</option>
+    </select>
+    <span class="seg" id="theme">
+      <button data-t="light" aria-pressed="true">Light</button>
+      <button data-t="dark" aria-pressed="false">Dark</button>
+    </span>
+    <span>Numbers and axes stay IBM Plex Mono in every option. Needs a network connection for the fonts.</span>
+  </div>
+
+  <!-- a Newt page, in the chosen font -->
+  <div class="app">
+    <nav class="apptabs">
+      <a>Live</a><a>Stimulator</a><a>Analysis</a><a>DataPad</a><a>Single Plot</a><a>Canvas</a><a class="on">Simulators</a><a>Lessons</a><a>Help</a>
+    </nav>
+    <header>
+      <h1>Membrane potential</h1>
+      <p>Inject current into a model neuron and watch the voltage across its membrane. Intracellular K<sup>+</sup> is high and extracellular Na<sup>+</sup> is high, so each ion pulls the voltage toward its own equilibrium potential.</p>
+    </header>
+    <div class="top">
+      <div class="card stage">
+        <div class="runbar">
+          <span class="runlab">Current clamp</span>
+          <span class="seg"><button aria-pressed="true">Step</button><button aria-pressed="false">Sine</button><button aria-pressed="false">Pulse train</button></span>
+          <span class="spacer"></span>
+          <span class="status">Trial 12 of 250 · 20 kHz</span>
+          <button>Reset</button>
+          <button class="primary">Start</button>
+        </div>
+        <svg viewBox="0 0 800 280" role="img" aria-label="A voltage trace with one action potential">
+          <g stroke="var(--line)" stroke-width="1">
+            <line x1="56" y1="20" x2="790" y2="20"/><line x1="56" y1="80" x2="790" y2="80"/>
+            <line x1="56" y1="140" x2="790" y2="140"/><line x1="56" y1="200" x2="790" y2="200"/>
+            <line x1="56" y1="240" x2="790" y2="240"/>
+          </g>
+          <path d="M56,178 L270,178 C292,178 300,170 308,150 C318,110 322,26 332,26 C345,26 349,196 368,204 C400,212 440,181 490,178 L790,178"
+                fill="none" stroke="var(--accent)" stroke-width="2"/>
+          <text x="48" y="24" text-anchor="end">+40</text><text x="48" y="84" text-anchor="end">0</text>
+          <text x="48" y="144" text-anchor="end">−40</text><text x="48" y="204" text-anchor="end">−80</text>
+          <text x="56" y="256" text-anchor="middle">0</text><text x="239" y="256" text-anchor="middle">5</text>
+          <text x="423" y="256" text-anchor="middle">10</text><text x="606" y="256" text-anchor="middle">15</text>
+          <text x="790" y="256" text-anchor="end">20</text>
+          <text x="423" y="274" text-anchor="middle">Time (ms)</text>
+          <text x="14" y="130" text-anchor="middle" transform="rotate(-90 14 130)">V<tspan dy="3" font-size="8">m</tspan><tspan dy="-3"> (mV)</tspan></text>
+        </svg>
+        <p class="caption">The membrane behaves like a resistor and a capacitor side by side. By Ohm's law the steady voltage change is the current times the resistance, ΔV<sub>m</sub> = I<sub>inj</sub> × R<sub>in</sub>, and it is reached with time constant τ = R<sub>m</sub>C<sub>m</sub>.</p>
+      </div>
+      <div class="panel">
+        <div class="card">
+          <p class="sect-title">Membrane potential</p>
+          <div class="vbox">
+            <span class="vnum">−65.0 mV</span>
+            <div class="vrow"><span>E<sub>Na</sub></span><b>+55 mV</b></div>
+            <div class="vrow"><span>E<sub>K</sub></span><b>−90 mV</b></div>
+            <div class="vrow"><span>Input resistance R<sub>in</sub></span><b>100 MΩ</b></div>
+            <div class="vrow"><span>Time constant τ</span><b>12.0 ms</b></div>
+          </div>
+        </div>
+        <div class="card">
+          <p class="sect-title">Conductances and current</p>
+          <fieldset>
+            <label class="row"><span>g<sub>Na</sub></span><input type="range" value="60"><output>120 mS</output></label>
+            <label class="row"><span>g<sub>K</sub></span><input type="range" value="36"><output>36 mS</output></label>
+            <label class="row"><span>I<sub>inj</sub></span><input type="range" value="20"><output>0.20 nA</output></label>
+          </fieldset>
+          <label class="check"><input type="checkbox" checked> Na<sup>+</sup>/K<sup>+</sup> pump running</label>
+          <p class="caption">Drag I<sub>inj</sub> up until the neuron fires, then note the threshold.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- the same lines in each font; click a card to put that font on the page above -->
+  <p class="sect-title" style="font-family:system-ui,-apple-system,sans-serif">Side by side</p>
+  <div class="cols" id="cols"></div>
+</div>
+
+<template id="spec">
+  <div class="card spec">
+    <div class="name"><b class="nm"></b><span class="note"></span></div>
+    <h3>Membrane potential</h3>
+    <div class="tabs"><b>Live</b><span>Analysis</span><span>DataPad</span><span>Lessons</span></div>
+    <p>By Ohm's law the voltage is the current times the resistance: V<sub>m</sub> = I<sub>R</sub> × R<sub>m</sub>. Intracellular K<sup>+</sup> is high; extracellular Na<sup>+</sup> is high.</p>
+    <p class="caption">Trial 12 of 250 · 20 kHz · 4 channels · saved 3:42 pm</p>
+    <p class="sect-title">Stimulus</p>
+    <div class="btns">
+      <button class="primary">Start</button><button>Reset</button>
+      <span class="seg"><button aria-pressed="true">Step</button><button aria-pressed="false">Sine</button></span>
+    </div>
+    <p>E<sub>Na</sub> +55 mV · τ = 12 ms · R<sub>in</sub> 100 MΩ · 20 µA · Ca<sup>2+</sup> Cl<sup>−</sup></p>
+    <p class="glyphs">Il1 O0 rn m ag y RQ &amp; ? 0123456789</p>
+    <p class="wts"><span style="font-weight:400">Regular</span><span style="font-weight:500">Medium</span><span style="font-weight:600">Semibold</span><span style="font-weight:700">Bold</span></p>
+  </div>
+</template>
+
+<script>
+const TAIL = '"IBM Plex Sans", "Helvetica Neue", Arial, sans-serif';   // Greek (τ, Ω) falls back to Plex
+const F = (name, note, group) => ({name, note, group, stack: name === 'IBM Plex Sans' ? TAIL : `"${name}", ` + TAIL});
+const FONTS = {
+  plex:       F('IBM Plex Sans',              'what Newt uses now',               'Now'),
+  hanken:     F('Hanken Grotesk',             'closest overall',                  'First three'),
+  instrument: F('Instrument Sans',            'crisp, like Styrene',              'First three'),
+  dm:         F('DM Sans',                    'round and friendly',               'First three'),
+  schibsted:  F('Schibsted Grotesk',          'sturdy, warm grotesk',             'More'),
+  albert:     F('Albert Sans',                'clean Scandinavian grotesk',       'More'),
+  rethink:    F('Rethink Sans',               'soft, drawn for screens',          'More'),
+  host:       F('Host Grotesk',               'wide and warm',                    'More'),
+  onest:      F('Onest',                      'open, easy shapes',                'More'),
+  vietnam:    F('Be Vietnam Pro',             'round, a little wide',             'More'),
+  atkinson:   F('Atkinson Hyperlegible Next', 'most legible: Il1 and O0 all differ', 'More'),
+  mona:       F('Mona Sans',                  "GitHub's grotesk, very even",      'More'),
+};
+const sel = document.getElementById('fonts'), cols = document.getElementById('cols'), tpl = document.getElementById('spec');
+const groups = {};
+for (const [key, f] of Object.entries(FONTS)) {
+  if (!groups[f.group]) { groups[f.group] = document.createElement('optgroup'); groups[f.group].label = f.group; sel.appendChild(groups[f.group]); }
+  groups[f.group].appendChild(new Option(f.name, key));
+  const card = tpl.content.firstElementChild.cloneNode(true);
+  card.dataset.f = key;
+  card.style.fontFamily = f.stack;
+  card.querySelector('.nm').textContent = f.name;
+  card.querySelector('.note').textContent = f.note;
+  card.addEventListener('click', () => pick(key));
+  cols.appendChild(card);
+}
+function pick(key) {
+  document.documentElement.style.setProperty('--font-body', FONTS[key].stack);
+  sel.value = key;
+  for (const c of cols.children) c.classList.toggle('on', c.dataset.f === key);
+}
+sel.addEventListener('change', () => pick(sel.value));
+document.getElementById('heads').addEventListener('change', e => {
+  const v = e.target.value;
+  document.documentElement.classList.toggle('serifhead', !!v);
+  if (v) document.documentElement.style.setProperty('--font-display', v);
+});
+document.getElementById('theme').addEventListener('click', e => {
+  const t = e.target.dataset.t; if (!t) return;
+  document.documentElement.dataset.theme = t;
+  for (const b of document.querySelectorAll('#theme button')) b.setAttribute('aria-pressed', b.dataset.t === t);
+});
+pick('plex');
+</script>
+</body></html>

@@ -1,0 +1,18 @@
+Section,Supplier,Item,Description,Manufacturer part number,Qty,Unit price (USD),Line total (USD),Link,Notes
+Controller,DigiKey,Microcontroller,"Raspberry Pi Pico H (RP2040, headers fitted)",SC0917,1,5.00,5.00,https://www.digikey.com/en/products/detail/raspberry-pi/SC0917/16608257,Makes the servo pulses and LED levels; powered from its USB cable; out of stock at Adafruit
+Servo,DigiKey,Micro hobby servo,"5 V micro servo, TowerPro SG92R (Adafruit 169)",169,1,6.96,6.96,https://www.digikey.com/en/products/detail/adafruit-industries-llc/169/5154651,5.95 at Adafruit but out of stock there; DigiKey snapshots ranged 6.55-6.96
+Servo,DigiKey,Bulk capacitor,"470 uF 16 V aluminum electrolytic, radial",,1,0.40,0.40,https://www.digikey.com/en/products/result?keywords=470uF%2016V%20radial%20electrolytic,Search link; price approximate; goes across 5 V and GND next to the servo
+LED channels (4),DigiKey,Op-amp,"Dual rail-to-rail op-amp, 1 MHz, DIP-8",MCP6002-I/P,2,0.44,0.88,https://www.digikey.com/en/products/detail/microchip-technology/MCP6002-I-P/500875,One chip per two LED channels
+LED channels (4),DigiKey,Transistor,"NPN, 40 V 1 A, TO-92",PN2222ABU,4,0.32,1.28,https://www.digikey.com/en/products/detail/on-semiconductor/PN2222ABU/PN2222AFS-ND/6534,One per LED channel
+LED channels (4),DigiKey,Sense resistor,"6.8 ohm 5% 1/4 W carbon film",CF14JT6R80,4,0.10,0.40,https://www.digikey.com/en/products/result?keywords=CF14JT6R80,Sets about 150 mA at 3.3 V in; search link; price assumed same as the other CF14 values
+LED channels (4) and servo input,DigiKey,Resistor,"22 kohm 5% 1/4 W carbon film",CF14JT22K0,5,0.10,0.50,https://www.digikey.com/en/products/detail/stackpole-electronics-inc/CF14JT22K0/1741350,Input divider (top): four LED inputs and the servo position input
+LED channels (4) and servo input,DigiKey,Resistor,"10 kohm 5% 1/4 W carbon film",CF14JT10K0,5,0.10,0.50,https://www.digikey.com/en/products/detail/stackpole-electronics-inc/CF14JT10K0/1741265,Input divider (bottom)
+LED channels (4),DigiKey,Resistor,"100 ohm 5% 1/4 W carbon film",CF14JT100R,4,0.10,0.40,https://www.digikey.com/en/products/detail/stackpole-electronics-inc/CF14JT100R/1741261,Transistor base
+LED channels (4),DigiKey,Capacitor,"0.1 uF 50 V X7R ceramic, radial (cut tape)",C320C104K5R5TA7301,6,0.32,1.92,https://www.digikey.com/en/products/detail/kemet/C320C104K5R5TA7301/3726156,Two for op-amp decoupling; four smooth the Pico's PWM on each LED input
+Power,Adafruit,Power supply,"5 V 2 A switching wall adapter, 2.1 mm barrel plug, centre positive",Adafruit 276,1,7.95,7.95,https://www.adafruit.com/product/276,Powers the LEDs and servo; in stock when checked
+Power,Adafruit,Barrel jack,"Breadboard-friendly 2.1 mm DC barrel jack",Adafruit 373,1,0.95,0.95,https://www.adafruit.com/product/373,Plugs straight into the breadboard; in stock when checked
+Other,Adafruit,Breadboard,"Full-size solderless breadboard, 830 tie points",Adafruit 239,1,5.95,5.95,https://www.adafruit.com/product/239,Skip if you have one; in stock when checked
+SUBTOTAL DigiKey,,,,,,,18.24,,Prices from cached search results
+SUBTOTAL Adafruit,,,,,,,14.85,,Prices read from Adafruit's live pages
+TOTAL (priced lines),,,,,,,33.09,,"Excludes LEDs, micro-USB cable, hookup wire, shipping and tax; resistors are far cheaper in tens"
+Load,,LED,LED rated for 150 mA or more,,4,,,,Not priced

@@ -16,7 +16,7 @@ from pyqtgraph.Qt import QtCore, QtWidgets
 from . import style, theme
 from .stimmeasures import MEASURES
 
-LIVE, BACK = "live", "back"
+LIVE = "live"
 ROLE = QtCore.Qt.ItemDataRole.UserRole
 SORTS = [("pc1", "Along the map"), *((k, name) for k, (name, _) in MEASURES.items()), ("trials", "Number of trials")]
 
@@ -101,6 +101,7 @@ class SortPicker(QtWidgets.QToolButton):
 class TrialPreview(QtWidgets.QWidget):
     """The highlighted trial, every channel in a short strip of its own on a shared time axis."""
     HEIGHT = 170                                  # the strips share this, so more channels mean shorter strips
+    wanted = True                                 # False where a page shows the trial beside the list itself
 
     def __init__(self):
         super().__init__()
@@ -129,6 +130,9 @@ class TrialPreview(QtWidgets.QWidget):
     def show_trial(self, title: str, channels: list[tuple[str, np.ndarray, float]], color: str | None = None) -> None:
         """channels: (name, samples, sample rate); color: the trial's group color, if it has one."""
         self._last = (title, channels, color)
+        if not self.wanted:
+            self.hide()
+            return
         self.caption.setText(f"<b>{title}</b>" if channels else "")
         self.view.clear()
         first = None
@@ -253,7 +257,7 @@ class GroupTree(QtWidgets.QTreeWidget):
 
 
 class TrialsBrowser(QtWidgets.QWidget):
-    activated = QtCore.Signal(object)           # LIVE, BACK or ("block", i)
+    activated = QtCore.Signal(object)           # LIVE or ("block", i)
     selection = QtCore.Signal(list)              # the block indices selected (a page: all its blocks)
     rename_requested = QtCore.Signal(str)        # a page's name
     move_requested = QtCore.Signal(int, str)     # block, page ("" asks for a new page's name)
@@ -275,6 +279,7 @@ class TrialsBrowser(QtWidgets.QWidget):
     split_page_requested = QtCore.Signal(str)    # a page you combined: back into its stimuli
     page_kinds: dict = {}                        # set by the owner: {page name: "alike" or "combined"}
     tick_highlighted = QtCore.Signal(list, list, bool)   # blocks, pages; True: untick everything else
+    show_highlighted = QtCore.Signal(bool)               # the charts plot the highlighted, not the ticked
     step_requested = QtCore.Signal(int)
     step_extend_requested = QtCore.Signal(int)   # Shift+Up/Down: the next trial too (Record page)          # Up or Down in the list: the trial before or after
 
@@ -393,6 +398,11 @@ class TrialsBrowser(QtWidgets.QWidget):
         hl.addWidget(self.btn_deselect, 1, 1)
         hl.addWidget(self.btn_combine, 2, 0)
         hl.addWidget(self.btn_split, 2, 1)
+        self.chk_show_hl = QtWidgets.QCheckBox("Charts show highlighted")
+        self.chk_show_hl.setToolTip("Plot just the highlighted groups and trials, leaving the ticks as they are. "
+                                    "With nothing highlighted the charts plot the ticked ones")
+        self.chk_show_hl.toggled.connect(lambda on: self.later(lambda: self.show_highlighted.emit(on)))
+        hl.addWidget(self.chk_show_hl, 3, 0, 1, 2)
         if for_analysis:
             lay.addLayout(hl)
         else:
@@ -402,6 +412,7 @@ class TrialsBrowser(QtWidgets.QWidget):
             self.btn_deselect.hide()
             self.btn_tick_hl.hide()
             self.btn_only_hl.hide()
+            self.chk_show_hl.hide()
         self.tree = GroupTree()
         self.tree.setHeaderHidden(True)
         self.tree.setIndentation(12)
@@ -459,6 +470,7 @@ class TrialsBrowser(QtWidgets.QWidget):
     def eventFilter(self, obj, ev):
         if ev.type() == QtCore.QEvent.Type.MouseButtonPress and isinstance(obj, QtWidgets.QWidget) \
                 and obj.window() is self.window() and self.isVisible() and self.tree.selectedItems() \
+                and not self.chk_show_hl.isChecked() \
                 and not self.isAncestorOf(obj) and obj is not self:
             self.tree.clearSelection()
         return False
@@ -495,7 +507,7 @@ class TrialsBrowser(QtWidgets.QWidget):
     def populate(self, top: str | None, pages: list[tuple[str, list[int]]], colors: list[str],
                  labels: dict[int, tuple], home, can_reset: bool, busy: bool,
                  hidden_pages=(), hidden_blocks=()) -> None:
-        """top: LIVE, BACK or None; pages: [(name, block indices)]; labels: block ->
+        """top: LIVE or None; pages: [(name, block indices)]; labels: block ->
         (file stem, duration text, and maybe a note); home(i): block i's stimulus page;
         hidden_pages, hidden_blocks: what's unticked, by page name and block index."""
         self._pages, self._home = pages, home
@@ -510,7 +522,7 @@ class TrialsBrowser(QtWidgets.QWidget):
             return item
 
         if top is not None:
-            item = bold(QtWidgets.QTreeWidgetItem(["● Live" if top == LIVE else "● Back to Live"]))
+            item = bold(QtWidgets.QTreeWidgetItem(["● Live"]))
             item.setData(0, ROLE, top)
             tree.addTopLevelItem(item)
         n_blocks = 0
@@ -602,8 +614,8 @@ class TrialsBrowser(QtWidgets.QWidget):
                 yield top.child(c)
 
     def stops(self) -> list:
-        """What ↑ ↓ step through: Live / Back to Live and the blocks, in order."""
-        return [it for it in self.items() if it.data(0, ROLE) in (LIVE, BACK)
+        """What ↑ ↓ step through: Live and the blocks, in order."""
+        return [it for it in self.items() if it.data(0, ROLE) == LIVE
                 or (isinstance(it.data(0, ROLE), tuple) and it.data(0, ROLE)[0] == "block")]
 
     def mark(self, want, overlay: list[int]) -> None:

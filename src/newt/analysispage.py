@@ -413,7 +413,7 @@ class AnalysisPage(QtWidgets.QWidget):
                 title, color = f"{name} {blocks.index(i) + 1}", self.group_color(g)
                 break
         self.blocks_panel.preview.show_trial(
-            title, [(n, self.recorded(i, n), b["sample_rate"]) for n in names], color)
+            title, [(n, self._shown_recorded(i, n), b["sample_rate"]) for n in names], color)
 
     def _preview_average(self, name: str) -> None:
         """Every recorded channel averaged sample by sample over the group's trials, each from
@@ -430,7 +430,7 @@ class AnalysisPage(QtWidgets.QWidget):
         idx = [i for i in idx if self.blocks[i]["sample_rate"] == fs]
         chans = []
         for n in first["channel_names"]:
-            rows = [np.asarray(self.recorded(i, n), float) for i in idx if n in self.blocks[i]["channel_names"]]
+            rows = [np.asarray(self._shown_recorded(i, n), float) for i in idx if n in self.blocks[i]["channel_names"]]
             if not rows:
                 continue
             Y = np.full((len(rows), max(len(r) for r in rows)), np.nan)
@@ -706,6 +706,11 @@ class AnalysisPage(QtWidgets.QWidget):
     def gain_of(self, name: str) -> float:
         return self._looks["gains"].get(name, 1.0)
 
+    def _shown_recorded(self, i: int, name: str) -> np.ndarray | None:
+        """recorded, with the stimulus's channel in the stimulus's units (shown_k)."""
+        y, k = self.recorded(i, name), self.shown_k(name)
+        return y * k if y is not None and k != 1 else y
+
     def recorded(self, i: int, name: str) -> np.ndarray | None:
         """A channel of block i with its gain, before any stimulus fit."""
         b = self.blocks[i] if 0 <= i < len(self.blocks) else None
@@ -888,11 +893,21 @@ class AnalysisPage(QtWidgets.QWidget):
         return y[max(0, int(round(w[0] * fs))):int(round(w[1] * fs))]
 
     def chart_trace(self, i: int, name: str) -> np.ndarray | None:
-        """trace(), as the quick charts see it: just the selection, with only the selection on."""
-        return self._crop(i, self._less_baseline(i, name, self.trace(i, name)))
+        """trace(), as the quick charts see it: just the selection, with only the selection on, and
+        the stimulus's channel in the stimulus's units (shown_k; label it with shown_unit)."""
+        return self._in_shown(name, self._crop(i, self._less_baseline(i, name, self.trace(i, name))))
 
     def chart_recorded(self, i: int, name: str) -> np.ndarray | None:
-        return self._crop(i, self.recorded(i, name))
+        return self._in_shown(name, self._crop(i, self.recorded(i, name)))
+
+    def _in_shown(self, name: str, y: np.ndarray | None) -> np.ndarray | None:
+        k = self.shown_k(name)
+        return y * k if y is not None and k != 1 else y
+
+    def shown_unit(self, name: str) -> str:
+        """The unit the charts show channel `name` in: the stimulus's units for the channel that
+        recorded it (converts), else its own."""
+        return (self.main.cfg.stim_units or "V") if self.converts(name) else self.unit_of(name)
 
     def chart_events(self, ev):
         """The spikes, as the quick charts see them: those in the selection, timed from its start."""
@@ -1006,6 +1021,26 @@ class AnalysisPage(QtWidgets.QWidget):
         """A gain or fit changes what every analysis reads."""
         self._save_looks()
         self.pad_view.data_changed()
+
+    def converts(self, name: str) -> bool:
+        """Whether channel `name` is shown in the stimulus's units (Setup ▸ Stimulus units): the
+        session's Stimulus channel (else the live one recording it), recorded in volts, while the
+        stimulus converts. Not "shown_k != 1": V / R over 1 MΩ is exactly 1 µA a volt."""
+        cfg = self.main.cfg
+        if (cfg.stim_units == "V" and cfg.stim_scale == 1) or not name or name == padmodel.SENT:
+            return False
+        pick = getattr(self, "stim_channel", None)
+        if name != ((pick.currentData() if pick is not None else "") or self.main.monitor_name()):
+            return False
+        recorded = next((b["units"][b["channel_names"].index(name)] for b in self.blocks
+                         if b is not None and name in b["channel_names"]), None)
+        return recorded == "V"
+
+    def shown_k(self, name: str) -> float:
+        """The channel that recorded the stimulus is shown and measured in the stimulus's units
+        (converts): so many of them to a volt; 1 for any other channel, and while nothing
+        converts. Lining stimuli up, fitting and grouping them stay in volts."""
+        return (self.main.cfg.stim_scale or 1.0) if self.converts(name) else 1.0
 
     def unit_of(self, name: str) -> str:
         calc = getattr(self, "_calcs", {}).get(name)

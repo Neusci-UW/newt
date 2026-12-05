@@ -1,4 +1,5 @@
 """Changing channels from inside the app."""
+import json
 import time
 
 import numpy as np
@@ -6,6 +7,7 @@ import pytest
 
 from newt import config, session, trialfile
 from newt.config import Channel
+from newt.stim import Stimulus
 
 
 def make_cfg(tmp_path, n=2, rate=2000):
@@ -25,6 +27,8 @@ def win(tmp_path, app):
     from pyqtgraph.Qt import QtCore
     from newt.gui import MainWindow
     st = QtCore.QSettings(str(tmp_path / "s.ini"), QtCore.QSettings.Format.IniFormat)
+    # Complex Stimulus starts with no segments; the tests start from a single pulse, as it once did
+    st.setValue("stimulus", json.dumps(Stimulus.from_dict({}).to_dict()))
     w = MainWindow(make_cfg(tmp_path), settings=st, config_path=tmp_path / "config.toml")
     w._ask_unsaved = lambda: "discard"
     yield w

@@ -7,7 +7,7 @@ import pyqtgraph as pg
 from pyqtgraph.Qt import QtCore, QtWidgets
 
 from . import style, theme
-from .units import best_prefix
+
 
 
 COMBO_CHARS = 8                 # the narrowest a settings drop-down gets, in characters
@@ -176,17 +176,14 @@ def style_plot(pw: pg.PlotWidget, th) -> None:
 
 
 def with_unit(v: float, unit: str) -> str:
-    """12.3 mV/s: the prefix goes on the part before any '/'."""
-    head, _, tail = unit.partition("/")
-    if head in ("V", "A"):
-        n, head = best_prefix(v, head)
-        return f"{n:.3g} {head}" + (f"/{tail}" if tail else "")
-    return f"{v:.3g} {unit}"
+    """v in `unit` as the channel's strip sets it, no prefix of its own: 0.0123 V stays V."""
+    return f"{v:.3g} {unit}".strip()
 
 
 def label_axis(p: pg.PlotItem, side: str, text: str, unit: str) -> None:
-    """Label an axis with `unit`, letting pyqtgraph add prefixes (mV, µV/s) when it's SI."""
-    si = unit.split("/")[0] in ("V", "A", "s")
+    """Label an axis with `unit` as the channel's strip sets it (0.1 V stays V); time alone gets
+    pyqtgraph's prefixes (ms)."""
+    si = unit == "s"
     p.setLabel(side, text, units=unit if si else None)
     if not si and unit:
         p.setLabel(side, f"{text} ({unit})")

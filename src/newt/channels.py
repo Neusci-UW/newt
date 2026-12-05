@@ -144,6 +144,7 @@ class ChannelStrip(QtWidgets.QFrame):
                  is_stim: bool = False, on_stim=None):
         super().__init__()
         self.row = row
+        self._on_change = on_change
         self.setObjectName("channelStrip")
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setFixedWidth(STRIP_WIDTH)
@@ -240,11 +241,18 @@ class ChannelStrip(QtWidgets.QFrame):
                              "trials by stimulus. Only one channel can")
         self.stim.setVisible(on_stim is not None)
         lay.addWidget(self.stim, 6, 0, 1, 3)
-        info = QtWidgets.QLabel(f"{row.ch.units} · scale ×{row.ch.scale:g}")
-        info.setToolTip("Units and scale come from the config file")
-        info.setStyleSheet("color: gray")
-        lay.addWidget(info, 7, 1, 1, 2)
-        lay.setRowStretch(8, 1)
+        # The channel's unit, set here once: recordings, the DataPad and the charts all show it.
+        self.units = QtWidgets.QLineEdit(row.ch.units)
+        self.units.setToolTip("The unit this channel records in (mV, pA…). Newt shows it as you set it, "
+                              "everywhere: live, in recordings, the DataPad and the charts")
+        self.per_volt = QtWidgets.QLineEdit(f"{row.ch.scale:g}")
+        self.per_volt.setToolTip("How many of that unit one volt at the input makes: 1000 for mV. Behind an "
+                                 "amplifier, divide by its gain: 1000 mV per V ÷ gain 1000 = 1")
+        lay.addWidget(QtWidgets.QLabel("Unit"), 7, 0)
+        lay.addWidget(self.units, 7, 1, 1, 2)
+        lay.addWidget(QtWidgets.QLabel("Per volt"), 8, 0)
+        lay.addWidget(self.per_volt, 8, 1, 1, 2)
+        lay.setRowStretch(9, 1)
 
         # Defer: the strip is rebuilt after a change, and must not be deleted
         # while its own signal is still running.
@@ -254,6 +262,9 @@ class ChannelStrip(QtWidgets.QFrame):
         self.name.editingFinished.connect(later(lambda: self.name.text().strip() != row.ch.name
                                                 and on_change(self, "name", self.name.text().strip())))
         self.remove.clicked.connect(later(lambda: on_remove(self)))
+        self.units.editingFinished.connect(later(lambda: self.units.text().strip() != row.ch.units
+                                                 and on_change(self, "units", self.units.text().strip() or "V")))
+        self.per_volt.editingFinished.connect(later(self._per_volt_typed))
         if on_width is not None:
             self.line_width.valueChanged.connect(lambda v: on_width(self, float(v)))
         if on_stim is not None:
@@ -273,6 +284,16 @@ class ChannelStrip(QtWidgets.QFrame):
             w.setEnabled(True)
         vb.sigYRangeChanged.connect(self._show_y)
         self._show_y(vb, vb.viewRange()[1])
+
+    def _per_volt_typed(self) -> None:
+        try:
+            k = float(self.per_volt.text().replace(",", "."))
+        except ValueError:
+            k = 0.0
+        if not k or k != k:                         # not a number, or 0: back to what it was
+            self.per_volt.setText(f"{self.row.ch.scale:g}")
+        elif k != self.row.ch.scale:
+            self._on_change(self, "scale", k)
 
     def set_ink(self, ink: str | None) -> None:
         """Draw the scale buttons' icons in the app's text color (None: the current theme's)."""

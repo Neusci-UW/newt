@@ -282,7 +282,8 @@ class DockedDesign(QtWidgets.QFrame):
                 ids.append(t)
             except (ValueError, OSError):
                 pass
-        self.picture.set_data(waves, [], [], -1, [], main.cfg.stim_rate, "V", 1.0, trial_ids=ids, n_trials=n)
+        self.picture.set_data(waves, [], [], -1, [], main.cfg.stim_rate, main.cfg.stim_units or "V",
+                              main.cfg.stim_scale or 1.0, trial_ids=ids, n_trials=n)
         self.refresh()
 
     def refresh(self) -> None:

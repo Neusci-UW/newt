@@ -4,8 +4,9 @@ one, to be split into three:
 
 1. Your first circuit: a resistor and a capacitor side by side on the Breadboard, fed by an input
    with a 1 MΩ series resistance (a near-constant current, I = V / R_s), probed and recorded;
-   V_max measured on the flat top of the pulse and τ found, then R = V_max / I and C = τ / R
-   worked out in the DataPad, each checked against the part on the board.
+   the stimulus shown as a current; V_max measured on the flat top of the pulse, I measured on
+   Stimulus sent (what was delivered, not worked out from the Level) and τ found; then
+   R = V_max / I and C = τ / R worked out in the DataPad, each checked against the part on the board.
 
 Trials recorded before a quest's own recording (another circuit) are asked to be unticked, so a
 quest never needs a new file.
@@ -95,36 +96,33 @@ _WHICH = ("How to", "recording.html#stimulating", "None, Simple, Complex: which 
 _SCATTER = ("Idea", "stats-relationships.html#scatter", "Scatter plots: one thing against another")
 _PLOT = ("How to", "plots.html#tutorial", "Opening a chart from the DataPad")
 FIRST_HELP = {
-    0: (("How to", "breadboard.html#idea", "What the Breadboard simulator is"),),
     1: (("How to", "breadboard.html#idea", "What the Breadboard simulator is"),),
     3: (_PARTS, _HOLES),
     4: (_CURRENT, ("How to", "breadboard.html#settings", "A part’s settings")),
     5: (_PARTS, _HOLES),
     6: (_SIDE, _HOLES),
     7: (("How to", "breadboard.html#probes", "Probes, and recording them"),),
-    8: (_TAU, ("How to", "recording.html#stimulating", "Simple Stimulus"),
+    8: (_CURRENT,),
+    9: (_TAU, ("How to", "recording.html#stimulating", "Simple Stimulus"),
         ("How to", "breadboard.html#settings", "The page’s time constant")),
-    9: (_WHICH,),
-    10: (("How to", "breadboard.html#probes", "Record the stimulus too"),),
-    11: (_IDLE,), 12: (_IDLE,), 13: (_IDLE,),
-    14: (_TICK,),
-    15: (("Idea", "circuits.html#charging", "Why the voltage levels off, and what V<sub>max</sub> is"),
+    10: (_WHICH,),
+    11: (("How to", "breadboard.html#probes", "Record the stimulus too"),),
+    12: (_IDLE,), 13: (_IDLE,), 14: (_IDLE,),
+    15: (_TICK,),
+    16: (("Idea", "circuits.html#charging", "Why the voltage levels off, and what V<sub>max</sub> is"),
          _MEASURES, _FORMULA),
-    16: (_TAU, _MEASURES),
-    17: (("Idea", "circuits.html#charging", "On the flat top, all the current goes through R"),
-         _CURRENT, _OHM, _FORMULA),
-    18: (_TAU, _FORMULA),
-    19: (_COMPLEX,), 20: (_COMPLEX,), 21: (_COMPLEX,), 22: (_COMPLEX,), 23: (_COMPLEX,),
-    24: (_WHICH,),
-    25: (_IDLE, ("How to", "recording.html#stimulating", "Each stimulus saved as its own trial")),
-    26: (_TICK,),
-    27: (_CURRENT,),
-    28: (_MEASURES, _FORMULA),
-    29: (_OHM, _FORMULA),
-    30: (_TAU, _FORMULA, ("How to", "recipes.html#problems", "When a column is blank or wrong")),
-    31: (_OHM, _SCATTER, _PLOT, ("How to", "plots.html#kinds", "Which chart for which question")),
-    32: (_OHM, _SCATTER, _PLOT),
-    33: (_TAU, _SCATTER, _PLOT),
+    17: (_CURRENT, _MEASURES, _FORMULA),
+    18: (_TAU, _MEASURES),
+    19: (("Idea", "circuits.html#charging", "On the flat top, all the current goes through R"),
+         _OHM, _FORMULA),
+    20: (_TAU, _FORMULA, ("How to", "recipes.html#problems", "When a column is blank or wrong")),
+    21: (_COMPLEX,), 22: (_COMPLEX,), 23: (_COMPLEX,), 24: (_COMPLEX,), 25: (_COMPLEX,),
+    26: (_WHICH,),
+    27: (_IDLE, ("How to", "recording.html#stimulating", "Each stimulus saved as its own trial")),
+    28: (_TICK,),
+    29: (_OHM, _SCATTER, _PLOT, ("How to", "plots.html#kinds", "Which chart for which question")),
+    30: (_OHM, _SCATTER, _PLOT),
+    31: (_TAU, _SCATTER, _PLOT),
 }
 
 
@@ -137,7 +135,7 @@ class Quest(QtCore.QObject):
         self._told: tuple = ()                  # what `moved` last told of
         self.state = "off"                      # "off" | "offer" | "on" | "done"
         self.step = 0
-        self.hidden = False                     # the list, folded to a pill
+        self.hidden = True                      # the list, folded to a pill (folded at the start)
         self._flags: set[str] = set()           # things seen since the quest began (Start pressed, say)
         self._base: dict = {}                   # how things stood when it began (columns, tests run…)
         self._zeroed: set[int] = set()          # the steps whose boxes have been emptied, this time through
@@ -221,6 +219,38 @@ class Quest(QtCore.QObject):
                 return "Give the probe an input"
             return "Pick Select" if view.tool != "select" else "Click your probe to select it"
 
+        # the probe's channel, in mV: set once on its strip, every part of Newt shows it so
+        def probe_strip():
+            ins = {p.input for p in parts() if p.kind == "probe" and p.input}
+            return next((s for s in m.strips if hasattr(s, "units") and s.row.ch.physical in ins), None)
+
+        def in_mv() -> bool:
+            s = probe_strip()
+            return s is not None and s.row.ch.units == "mV" and abs(s.row.ch.scale - 1000) < 1e-6
+
+        def mv_target() -> tuple:
+            s = probe_strip()
+            if s is None:
+                return w(m.btn_add_ch)
+            if not s.units.isVisible():
+                return w(s)
+            return w(s.units) if s.row.ch.units != "mV" else w(s.per_volt)
+
+        def mv_title() -> str:
+            s = probe_strip()
+            if s is None:
+                return "Add a channel"
+            if not s.units.isVisible():
+                return "Point at this channel to open it"
+            return "Set its Unit to mV" if s.row.ch.units != "mV" else "Set its Per volt"
+
+        def mv_text() -> str:
+            s = probe_strip()
+            name = s.row.ch.name if s is not None else "the probe’s channel"
+            return (f"The probe records on {name}, in volts at the input. Give {name} the Unit mV, and as Per volt "
+                    "how many mV one volt makes. Newt then shows it in mV everywhere: live, in your recordings "
+                    "and in the DataPad.")
+
         def tau() -> float:                     # the circuit's slowest time constant (s); 0 with none
             board = m.cfg.sim_breadboard
             if self._tau[0] is not board:
@@ -234,7 +264,7 @@ class Quest(QtCore.QObject):
         S = Step
         volts = lambda x: x / (m.cfg.stim_scale or 1.0)          # a level box's value, in volts at the output
         # 10 V, said in the stimulator's units too when they aren't volts (Setup ▸ Stimulus units)
-        in_units = lambda v: (f"{v:g} V" if (m.cfg.stim_units or "V") == "V" else
+        in_units = lambda v: (f"{v:g} V" if (m.cfg.stim_units or "V") == "V" and m.cfg.stim_scale == 1 else
                               f"{v * m.cfg.stim_scale:.4g} {m.cfg.stim_units} ({v:g} V)")
 
         live = lambda: m.mode == LIVE
@@ -293,6 +323,32 @@ class Quest(QtCore.QObject):
             taken = {h for x in parts() for h in (x.a, x.b) if h}
             return next((f"t-{k}" for k in range(c, bb.COLS + 1) if f"t-{k}" not in taken), f"t-{c}")
 
+        def width_text() -> str:                # how many τ the Width is, and how charged that leaves the capacitor
+            t, ms = tau(), m.simple_page.width.value()
+            say = ("Long enough for the capacitor to finish charging, then sit there a while: you will measure "
+                   "V<sub>max</sub> on that flat part. In each τ (about R C) the capacitor charges 63% of the rest "
+                   "of the way: 95% by 3 τ, 99% by 5 τ.")
+            if t <= 0:
+                return say + " The Breadboard page gives your circuit’s time constant."
+            say += f" Your circuit’s τ is {si(t, 's')} (the Breadboard page gives it too)."
+            if ms > 0:
+                n = ms / 1000 / t
+                pct = "over 99%" if n >= 5 else f"{100 * (1 - math.exp(-n)):.0f}%"
+                say += f" Your Width is {n:.2g} τ: the capacitor is {pct} charged when the pulse ends."
+                if n < 6:
+                    say += " How many τ should it be, to charge and then stay flat a while?"
+            return say
+
+        # the stimulus shown as a current (Setup ▸ Stimulus units), before the pulse is set: its Level is then
+        # typed in µA, and Stimulus sent reads in amperes (I is measured on it later)
+        current = lambda: (m.cfg.stim_units or "V") in dict(SU.CURRENT)
+
+        def setup_target() -> tuple:            # Setup ▸ Stimulus units… (the menu bar's, when in the window)
+            bar = m.menuBar()
+            if not bar.isNativeMenuBar() and bar.isVisible():
+                return bar, bar.actionGeometry(m.setup_menu.menuAction()), False
+            return w(m.simple_page.level)           # (a Mac's menu bar is outside the window): where the units show
+
         first = [
             S(0, lambda: m.cfg.backend == "simulated", "acq", lambda: w(m.btn_input_mode),
               "Press Switch to Simulated cells", "The breadboard needs no hardware."),
@@ -324,28 +380,32 @@ class Quest(QtCore.QObject):
               "Click the hole to record from", "The input’s column: the voltage across the resistor and the capacitor."),
             S(7, lambda: any(p.kind == "probe" and p.input for p in parts()), "board", probe_target,
               probe_title, "Record shows this point of the circuit on that input."),
-            S(8, lambda: abs(volts(m.simple_page.level.value()) - 10) < 1e-6, "simple",
+            S(7, in_mv, "acq", mv_target, mv_title, mv_text),
+            S(8, current, "simple", setup_target, "Show the stimulus as a current",
+              "Before you set the pulse. Setup ▸ Stimulus units…: tick Convert the stimulus, use <code>V / R</code> "
+              "in µA, and Import from breadboard for Resistance (R), your input’s series resistance. The pulse’s "
+              "Level is then typed in µA, the current the input sends (I = V / R<sub>s</sub>), and Stimulus sent "
+              "reads in amperes."),
+            S(9, lambda: abs(volts(m.simple_page.level.value()) - 10) < 1e-6, "simple",
               lambda: w(m.simple_page.level), lambda: f"Set the pulse’s Level to {in_units(10)}",
               "Through 1 MΩ, a current you can see across your parts.", zero=lambda: [m.simple_page.level]),
             # Simple Stimulus's pulse starts out far shorter than a capacitor takes to charge
-            S(8, lambda: m.simple_page.width.value() >= max(1.0, 6000 * tau()), "simple",
+            S(9, lambda: m.simple_page.width.value() >= max(1.0, 6000 * tau()), "simple",
               lambda: w(m.simple_page.width), "Set the pulse’s Width",
-              "Long enough for the capacitor to finish charging, then sit there a while: you will measure "
-              "V<sub>max</sub> on that flat part. The Breadboard page gives your circuit’s time constant.",
-              zero=lambda: [m.simple_page.width]),
+              width_text, zero=lambda: [m.simple_page.width]),
             # Start sends the stimulator picked on the run bar; the quest begins with None picked
-            S(9, lambda: m.stim_out is None or m.settings.value("record_stim", "none") == "simple", "acq",
+            S(10, lambda: m.stim_out is None or m.settings.value("record_stim", "none") == "simple", "acq",
               lambda: w(m.stim_mode_buttons["simple"]), "Pick the Simple stimulus",
               "Start then sends the pulse you just set to your board, again and again until you press Stop."),
-            S(10, stim_on, "acq", stim_target, stim_title,
+            S(11, stim_on, "acq", stim_target, stim_title,
               "On a channel other than the probe’s. It then records what the stimulator sends, so each "
               "trial carries its own stimulus: when it came, and how big it was."),
             # old() >= 0: the trials there before this recording are counted now, not after it
-            R(11, lambda: old() >= 0 and m.btn_rec.isChecked(), "acq", lambda: w(m.btn_rec),
+            R(12, lambda: old() >= 0 and m.btn_rec.isChecked(), "acq", lambda: w(m.btn_rec),
               "Turn Record on", "What you record is then kept as trials."),
-            R(12, lambda: self._seen("ran", m.btn_run.isChecked()), "acq", lambda: w(m.btn_run),
+            R(13, lambda: self._seen("ran", m.btn_run.isChecked()), "acq", lambda: w(m.btn_run),
               "Press Start", "It acquires, and sends the stimulus."),
-            R(13, lambda: "ran" in self._flags and not m.btn_run.isChecked(), "acq", lambda: w(m.btn_run),
+            R(14, lambda: "ran" in self._flags and not m.btn_run.isChecked(), "acq", lambda: w(m.btn_run),
               "Press Stop", "Once you have watched the capacitor charge at a stimulus or two."),
         ]
         sp, ap = m.simple_page, m.analysis_page
@@ -474,21 +534,125 @@ class Quest(QtCore.QObject):
         vmax_col = lambda: next((c for c in reversed(flat_cols()) if c.kind == "measure"),
                                 next((c for c in reversed(pv.pad.columns) if c.kind == "measure" and not is_when(c)), None))
         uses_vmax = lambda c: re.search(r"\bV_max\b", c.expr or "") is not None
+        # τ: a Find time when column with V_max in its Value, timed over segment B (the pulse) from its start
+        tau_cols = lambda: [c for c in pv.pad.columns if is_when(c) and uses_vmax(c) and nums(c)]
+        on_b = lambda c: (c.over != "row" and c.sel.first == "B" and c.sel.last == "B"
+                          and c.sel.mode in ("all", "first"))
+        off_b = lambda: next((c for c in reversed(tau_cols()) if not on_b(c)), None) \
+            if not any(on_b(c) for c in tau_cols()) else None
+        tau_target = lambda: head(off_b()) if off_b() is not None and not editing() else w(pv.btn_col)
+        tau_col = lambda: next((c for c in reversed(tau_cols()) if on_b(c)), None)
+
+        def tau_text() -> str:
+            c = off_b()
+            if c is None:
+                return ("+ Column ▸ Measure ▸ Timing ▸ Find time when. τ is when the capacitor has charged 63% of "
+                        "the way to V<sub>max</sub>: give that as its Value, a formula with <code>V_max</code> in it. "
+                        "Over Its own window, click segment B under Segments: the pulse, where the charging starts. "
+                        "Press Done when it’s set.")
+            why = ("it times from the row’s stretch" if c.over == "row" else
+                   "its Part starts after B does" if c.sel.first == "B" == c.sel.last else
+                   "it isn’t timed over segment B")
+            return (("" if editing() else "Double-click its header to open its settings. ")
+                    + f"Not yet: {why}. τ is timed from where the charging starts, at the start of the pulse: "
+                    "set Over to Its own window, click B under Segments, and keep Part at Whole (or First). "
+                    "Press Done when it’s set.")
         # Formula columns, and the one (if any) whose numbers come out at a part's value
         formulas = lambda: [c for c in cols("formula", "python") if nums(c)]
         value_of = lambda c: sorted(nums(c))[len(nums(c)) // 2]
+        prefix = {"p": 1e-12, "n": 1e-9, "µ": 1e-6, "μ": 1e-6, "u": 1e-6, "m": 1e-3, "": 1.0, "k": 1e3,
+                  "M": 1e6, "G": 1e9}
+
+        def k_of(c) -> float:                   # the column's Unit, as so many Ω or F: "MΩ" 1e6, "µF" 1e-6
+            u = (c.unit or "").strip().replace("ohm", "Ω").replace("Ohm", "Ω")
+            for base in ("Ω", "F"):
+                if u.endswith(base) and u[:-len(base)] in prefix:
+                    return prefix[u[:-len(base)]]
+            return 1.0
+
+        si_of = lambda c: value_of(c) * k_of(c)  # a formula column's value in Ω or F, by the Unit it was given
 
         def solved(x, tol: float):
             if x is None or x.value <= 0:
                 return None
-            return next((c for c in formulas() if abs(value_of(c) / x.value - 1) <= tol), None)
+            return next((c for c in formulas() if abs(si_of(c) / x.value - 1) <= tol), None)
 
         def off(x, unit: str, tol: float, other=None) -> str:   # what the newest other Formula column gives, if not x
             c = next((c for c in reversed(formulas()) if c is not other), None)
             if c is None or x is None or solved(x, tol) is not None:
                 return ""
-            return (f" Your <code>{c.name}</code> column comes out at {value_of(c):.3g}; the part on your board is "
-                    f"{si(x.value, unit)}. Mind the units.")
+            v = value_of(c)
+            if not (c.unit or "").strip() and any(abs(v * f / x.value - 1) <= tol for f in prefix.values()):
+                return (f" Your <code>{c.name}</code> column comes out at {v:.3g}, with no Unit: {v:.3g} what? The "
+                        f"part on your board is {si(x.value, unit)}. Give the column its Unit (double-click its "
+                        f"header), or work it out in {unit}.")
+            return (f" Your <code>{c.name}</code> column comes out at {v:.3g}"
+                    + (f" {c.unit.strip()}" if (c.unit or "").strip() else "")
+                    + f"; the part on your board is {si(x.value, unit)}. Mind the units.")
+
+        i_col = lambda: next((c for c in pv.pad.columns if c.name == "I" and nums(c)), None)
+        uses_i = lambda c: re.search(r"\bI\b", c.expr or "") is not None
+
+        def pulse_i() -> float:                 # the preview trial's pulse, in the stimulus's units
+            try:
+                lv = [float((part or {}).get("level") or 0) for *_, part in pv.src.segments(pv.preview_trial())]
+                return max(lv, key=abs, default=0.0) * (m.cfg.stim_scale or 1.0)
+            except Exception:
+                return 0.0
+
+        rec_stim = lambda: ap.stim_channel.currentData() or m.monitor_name()   # the session's Stimulus channel
+
+        def i_why() -> str:                     # why the I column isn't the current sent while the pulse is on
+            c = i_col()
+            if c is None or c.kind != "measure" or is_when(c):
+                return "none"
+            rec = rec_stim()                    # the channel that recorded the stimulus: what was really sent
+            if c.channel == P.SENT:
+                return "sent"
+            if not rec:
+                return "pick"
+            if c.channel != rec:
+                return "channel"
+            if not ap.converts(c.channel):
+                return "volts"                  # the stimulus isn't converted: it reads in volts
+            want = pulse_i()
+            return "" if (abs(value_of(c) / want - 1) <= 0.1 if want else value_of(c) != 0) else "off"
+
+        def i_text() -> str:
+            c, why = i_col(), i_why()
+            rec = rec_stim() or "the channel that recorded the stimulus"
+            if why == "pick":
+                return ("Under Trials, set Stimulus channel to the channel that recorded the stimulus: it then "
+                        "reads in amperes.")
+            if why == "sent":
+                return (f"Your <code>I</code> column measures {P.SENT}: the current you asked for. Pick {rec} in "
+                        "its ▾: the current the input really sent, as recorded. Press Done when it’s set.")
+            if why == "channel":
+                return (f"Your <code>I</code> column measures {c.channel}. Pick {rec} in its ▾: the channel that "
+                        "recorded the stimulus. Press Done when it’s set.")
+            if why == "volts":
+                return (f"{rec} reads in volts: the stimulus isn’t converted. Setup ▸ Stimulus units…: tick Convert "
+                        "the stimulus, and it reads in amperes.")
+            if why == "off":
+                unit = pv._included_table().units.get(c.name, "")
+                return (f"Your <code>I</code> column comes out at {value_of(c):.3g} {unit}; the pulse sent "
+                        f"{pulse_i():.3g} {m.cfg.stim_units}. Measure it while the pulse is on, where the current "
+                        "flows. Press Done when it’s set.")
+            return (f"+ Column ▸ Measure, on {rec}, the channel that recorded the stimulus: the current the input "
+                    "sent while the pulse was on, measured, not worked out. Set its Variable name to <code>I</code>. "
+                    "Press Done when it’s set.")
+
+        r_one = lambda: next((c for c in formulas() if uses_i(c) and res() is not None and res().value > 0
+                              and abs(si_of(c) / res().value - 1) <= 0.1), None)
+
+        def r_text() -> str:
+            c = solved(res(), 0.1)
+            hint = (f" Your <code>{c.name}</code> column comes out right, but with a number for the current: use "
+                    "<code>I</code>, the current you measured." if c is not None and not uses_i(c)
+                    else off(res(), "Ω", 0.1))
+            return ("+ Column ▸ Formula. Once the capacitor has charged, all of I flows through the resistor, so "
+                    "V<sub>max</sub> = I R. Solve for R, in Ω, with <code>V_max</code> and <code>I</code>."
+                    + hint + " Press Done when it’s set.")
 
         # trials to tick: from `since()` on, those still unticked (new trials start unticked)
         def unticked(since) -> list[int]:
@@ -529,32 +693,31 @@ class Quest(QtCore.QObject):
                      lambda: tick_title(since), text)
 
         first += [
-            S(14, lambda: tabs.is_visible("analysis"), "analysis"),
-            stale_step(14),
-            tick_step(14, old, "The DataPad measures the ticked ones."),
-            S(15, lambda: bool(flat_cols()) or dragged_flat(), "analysis", flat_target, flat_title, flat_text),
-            S(15, lambda: bool(flat_cols()), "analysis", lambda: w(pv.preview.quick_scroll),
+            S(15, lambda: tabs.is_visible("analysis"), "analysis"),
+            stale_step(15),
+            tick_step(15, old, "The DataPad measures the ticked ones."),
+            S(16, lambda: bool(flat_cols()) or dragged_flat(), "analysis", flat_target, flat_title, flat_text),
+            S(16, lambda: bool(flat_cols()), "analysis", lambda: w(pv.preview.quick_scroll),
               "Measure V<sub>max</sub> there",
               "Under the probe’s channel: which measure of that stretch gives the voltage the capacitor settles at?"),
-            S(15, lambda: any(c.name == "V_max" for c in flat_cols()),
+            S(16, lambda: any(c.name == "V_max" for c in flat_cols()),
               "analysis", lambda: head(vmax_col()), "Set its Variable name to <code>V_max</code>",
               "In its settings (double-click its header to open them again). A formula calls a column by its "
               "Variable name: the next steps use this one."),
-            S(16, lambda: any(is_when(c) and uses_vmax(c) and nums(c) for c in pv.pad.columns) and not editing(),
-              "analysis", lambda: w(pv.btn_col), "Find τ",
-              "+ Column ▸ Measure ▸ Timing ▸ Find time when. τ is when the capacitor has charged 63% of the way "
-              "to V<sub>max</sub>: give that as its Value, a formula with <code>V_max</code> in it, over a window "
-              "that starts where the charging starts. Press Done when it’s set."),
-            S(17, lambda: solved(res(), 0.1) is not None and not editing(), "analysis", lambda: w(pv.btn_col),
-              "Add a Formula column for R",
-              lambda: "+ Column ▸ Formula. The input sends I = V / R<sub>s</sub>, its Level over its series "
-                      "resistance. Once the capacitor has charged, all of I flows through the resistor, so "
-                      "V<sub>max</sub> = I R. Solve for R, in Ω, with <code>V_max</code>." + off(res(), "Ω", 0.1)
-                      + " Press Done when it’s set."),
-            S(18, lambda: solved(cap(), 0.2) is not None and not editing(), "analysis", lambda: w(pv.btn_col),
+            S(17, lambda: i_why() == "" and not editing(), "analysis", lambda: head(i_col()),
+              "Add a column for I", i_text),
+            S(18, lambda: any(on_b(c) for c in tau_cols()) and not editing(), "analysis", tau_target,
+              lambda: "Click segment B" if off_b() is not None else "Find τ", tau_text),
+            S(18, lambda: any(c.name == "tau" for c in tau_cols() if on_b(c)) and not editing(),
+              "analysis", lambda: head(tau_col()), "Set its Variable name to <code>tau</code>",
+              "In its settings (double-click its header to open them again). The formula for C calls τ by "
+              "this name."),
+            S(19, lambda: r_one() is not None and not editing(), "analysis", lambda: head(solved(res(), 0.1)),
+              "Add a Formula column for R", r_text),
+            S(20, lambda: solved(cap(), 0.2) is not None and not editing(), "analysis", lambda: w(pv.btn_col),
               "Add a Formula column for C",
-              lambda: "+ Column ▸ Formula. τ is R times C. Solve for C, in F, with your τ and R columns’ "
-                      "Variable names." + off(cap(), "F", 0.2, solved(res(), 0.1)) + " Press Done when it’s set."),
+              lambda: "+ Column ▸ Formula. τ is R times C. Solve for C, in F, with <code>tau</code> and your R "
+                      "column’s Variable name." + off(cap(), "F", 0.2, solved(res(), 0.1)) + " Press Done when it’s set."),
         ]
 
         # -- a family of pulses from Complex Stimulus: −5 V to +5 V, 10 trials, 3 of each --------------
@@ -595,20 +758,8 @@ class Quest(QtCore.QObject):
             return (len(v) == 10 and abs(v[0] + 5) < 0.02 and abs(v[-1] - 5) < 0.02
                     and all(b > a for a, b in zip(v, v[1:])))
 
-        current = lambda: (m.cfg.stim_units or "V") in dict(SU.CURRENT)
-
-        def setup_target() -> tuple:            # Setup ▸ Stimulus units… (the menu bar's, when in the window)
-            bar = m.menuBar()
-            if not bar.isNativeMenuBar() and bar.isVisible():
-                return bar, bar.actionGeometry(m.setup_menu.menuAction()), False
-            if ap.stim_channel.isVisible():         # (a Mac's menu bar is outside the window)
-                return w(ap.stim_channel)
-            return w(pv.preview.glw) if pv.preview.glw.isVisible() else w(pv.btn_col)
-
-        i_col = lambda: next((c for c in pv.pad.columns if c.name == "I" and nums(c)), None)
-        uses_i = lambda c: re.search(r"\bI\b", c.expr or "") is not None
         every_row = lambda c, x, tol: (x is not None and x.value > 0 and len(nums(c)) > 1
-                                       and all(abs(v / x.value - 1) <= tol for v in nums(c)))
+                                       and all(abs(v * k_of(c) / x.value - 1) <= tol for v in nums(c)))
         r_all = lambda: next((c for c in formulas() if uses_i(c) and every_row(c, res(), 0.1)), None)
         c_all = lambda: next((c for c in formulas() if every_row(c, cap(), 0.2)), None)
         r_col = lambda: r_all() or solved(res(), 0.1)
@@ -622,59 +773,43 @@ class Quest(QtCore.QObject):
                 for ch in ap.canvas.every())
 
         first += [
-            S(19, lambda: tabs.is_visible("stim"), "stim"),
-            S(20, lambda: kinds()[:1] == ["base"], "stim", lambda: w(spg.btn_add), "Add a Baseline", build_text),
-            S(20, lambda: kinds()[:2] == ["base", "pulse"], "stim", lambda: w(spg.btn_add), "Add a Pulse after it",
+            S(21, lambda: tabs.is_visible("stim"), "stim"),
+            S(22, lambda: kinds()[:1] == ["base"], "stim", lambda: w(spg.btn_add), "Add a Baseline", build_text),
+            S(22, lambda: kinds()[:2] == ["base", "pulse"], "stim", lambda: w(spg.btn_add), "Add a Pulse after it",
               build_text),
-            S(20, lambda: kinds() == ["base", "pulse", "base"], "stim", lambda: w(spg.btn_add),
+            S(22, lambda: kinds() == ["base", "pulse", "base"], "stim", lambda: w(spg.btn_add),
               "Add a Baseline after the pulse", build_text),
-            S(21, lambda: off_simple() == "", "stim", lambda: w(spg.picture), "Time it as Simple Stimulus’s pulse",
+            S(23, lambda: off_simple() == "", "stim", lambda: w(spg.picture), "Time it as Simple Stimulus’s pulse",
               lambda: f"Not yet: {off_simple()}. Give each segment the timing of the pulse you sent from Simple "
                       "Stimulus, so every trial lines up with the ones you measured: your V<sub>max</sub> "
-                      "stretch then fits them too. Click a segment on the picture to set it."),
-            S(22, lambda: spg.n_trials.value() == 10, "stim", lambda: w(spg.n_trials), "Make 10 trials",
+                      "and I stretches then fit them too. Click a segment on the picture to set it."),
+            S(24, lambda: spg.n_trials.value() == 10, "stim", lambda: w(spg.n_trials), "Make 10 trials",
               "How many different stimuli: here, ten pulse sizes."),
-            S(22, family_ok, "stim", lambda: w(spg.picture),
+            S(24, family_ok, "stim", lambda: w(spg.picture),
               lambda: f"Run B from {in_units(-5)} to {in_units(5)}",
               "Trial 1 at the bottom, trial 10 at the top, evenly spaced. Click B on the picture: the dashed box "
               "under its level says how it changes from one trial to the next."),
-            S(23, lambda: tr.repeats.value() == 3, "stim", lambda: w(tr.repeats), "Repeat each 3 times",
+            S(25, lambda: tr.repeats.value() == 3, "stim", lambda: w(tr.repeats), "Repeat each 3 times",
               "Three of each size: 30 trials, so each size has a spread to see."),
-            R(24, lambda: fam() >= 0 and (m.stim_out is None or m.settings.value("record_stim", "none") == "complex"),
+            R(26, lambda: fam() >= 0 and (m.stim_out is None or m.settings.value("record_stim", "none") == "complex"),
               "acq", lambda: w(m.stim_mode_buttons["complex"]), "Pick the Complex stimulus",
               "Start then runs Complex Stimulus’s trials."),
-            R(25, lambda: fam() >= 0 and m.btn_rec.isChecked(), "acq", lambda: w(m.btn_rec), "Turn Record on",
+            R(27, lambda: fam() >= 0 and m.btn_rec.isChecked(), "acq", lambda: w(m.btn_rec), "Turn Record on",
               "Each stimulus is kept as a trial of its own."),
-            R(25, lambda: self._seen("family", tr.running), "acq", lambda: w(m.btn_run), "Press Start",
+            R(27, lambda: self._seen("family", tr.running), "acq", lambda: w(m.btn_run), "Press Start",
               "It runs all 30 trials."),
-            R(25, lambda: "family" in self._flags and not tr.running and not m.btn_run.isChecked(), "acq",
+            R(27, lambda: "family" in self._flags and not tr.running and not m.btn_run.isChecked(), "acq",
               lambda: w(m.run_plan) if tr.running else w(m.btn_run),
               lambda: "Let all 30 go out" if tr.running else "Press Stop",
               lambda: "The run bar counts them." if tr.running else "The family is recorded."),
-            S(26, lambda: tabs.is_visible("analysis"), "analysis"),
-            tick_step(26, fam, "Tick the family’s: the DataPad’s columns then cover every trial."),
-            S(27, current, "analysis", setup_target, "Show the stimulus as a current",
-              "Setup ▸ Stimulus units…: Current, and Import from breadboard for R, the input’s series "
-              "resistance. The stimulus as sent then reads in amperes."),
-            S(28, lambda: i_col() is not None and not editing(), "analysis", lambda: w(pv.btn_col),
-              "Add a column for I",
-              "+ Column ▸ Measure, on the stimulus as sent: the current each trial injects, while the pulse is on. "
-              "Set its Variable name to <code>I</code>."),
-            S(29, lambda: r_all() is not None and not editing(), "analysis", lambda: head(r_col()),
-              "R for every trial",
-              lambda: "Your R column used one current for every trial; now each has its own. Change its formula "
-                      "to use <code>I</code> (double-click its header). Mind the units." if r_col() is not None
-                      else "A Formula column that works out R from V<sub>max</sub> and I, in Ω."),
-            S(30, lambda: c_all() is not None and not editing(), "analysis", lambda: head(c_col()),
-              "C for every trial",
-              "Each trial’s C from its own τ and R. If some rows are off, look at which ones: what is different "
-              "about them?"),
-            S(31, lambda: plotted(lambda: "V_max"), "analysis", lambda: w(pv.btn_plot),
+            S(28, lambda: tabs.is_visible("analysis"), "analysis"),
+            tick_step(28, fam, "Tick the family’s: the DataPad’s columns then cover every trial."),
+            S(29, lambda: plotted(lambda: "V_max"), "analysis", lambda: w(pv.btn_plot),
               "Plot V<sub>max</sub> against I", "Plot… What should it look like, if the resistor obeys Ohm’s law?"),
-            S(32, lambda: plotted(r_col), "analysis", lambda: w(pv.btn_plot), "Plot R against I",
+            S(30, lambda: plotted(r_col), "analysis", lambda: w(pv.btn_plot), "Plot R against I",
               "Does the resistance depend on the current?"),
-            S(33, lambda: plotted(c_col), "analysis", lambda: w(pv.btn_plot), "Plot C against I",
-              "And the capacitance?"),
+            S(31, lambda: plotted(c_col), "analysis", lambda: w(pv.btn_plot), "Plot C against I",
+              "And the capacitance? If some points are off, look at which ones: what is different about them?"),
         ]
 
         def one_pulse() -> None:
@@ -699,16 +834,15 @@ class Quest(QtCore.QObject):
             Level("Your first circuit",
                   "Build a resistor and a capacitor side by side on the breadboard, fed a near-constant current,<br>"
                   "probe them, record what a pulse does, and work out R and C.",
-                  "You built a circuit, probed it, recorded it, and worked out R and C from V<sub>max</sub> and τ.",
+                  "You built a circuit, probed it, recorded it, and worked out R and C from V<sub>max</sub>, the current you measured and τ.",
                   ("Switch to Simulated cells", "Open the Breadboard simulator", "Clear the board",
                    "Place an input voltage", "Give it a series resistance", "Add a resistor",
-                   "Add a capacitor beside it", "Probe them", "Set the pulse", "Pick the Simple stimulus", "Record the stimulus too",
+                   "Add a capacitor beside it", "Probe them", "Show the stimulus as a current", "Set the pulse", "Pick the Simple stimulus", "Record the stimulus too",
                    "Turn Record on", "Press Start", "Stop the recording", "Tick your trials",
-                   "Measure V<sub>max</sub>", "Find τ", "Solve for R", "Solve for C",
-                   "Open Complex Stimulus", "Build baseline, pulse, baseline", "Time it as Simple Stimulus’s",
-                   "Make a family of 10", "Repeat each 3 times", "Pick the Complex stimulus", "Record the family",
-                   "Tick the family", "Show the stimulus as a current", "Add a column for I", "R for every trial",
-                   "C for every trial", "Plot V<sub>max</sub> against I", "Plot R against I", "Plot C against I"), first,
+                   "Measure V<sub>max</sub>", "Measure I", "Find τ",
+                   "Solve for R", "Solve for C", "Open Complex Stimulus", "Build baseline, pulse, baseline",
+                   "Time it as Simple Stimulus’s", "Make a family of 10", "Repeat each 3 times",
+                   "Pick the Complex stimulus", "Record the family", "Tick the family", "Plot V<sub>max</sub> against I", "Plot R against I", "Plot C against I"), first,
                   start=one_pulse, xp=QUEST_XP["circuit"], help=FIRST_HELP, key="circuit"),
         ]
 
@@ -769,7 +903,7 @@ class Quest(QtCore.QObject):
 
     def begin(self) -> None:
         self._build()
-        self.state, self.step, self.hidden, self._key, self._go, self._review = "on", 0, False, None, -1, None
+        self.state, self.step, self.hidden, self._key, self._go, self._review = "on", 0, True, None, -1, None
         self._flags.clear()
         self._base.clear()
         self._zeroed.clear()

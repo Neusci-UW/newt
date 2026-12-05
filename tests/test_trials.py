@@ -272,9 +272,8 @@ def test_protocols_are_part_of_the_complex_stimulus_page(win):
 
 def test_run_records_the_stimulus_and_starts_acquiring_itself(app, win):
     tp = win.trials_page
-    win.set_stimulus(Stimulus.from_dict({}))                         # a pulse (Complex Stimulus starts empty)
     tp._load_protocol_into_widgets(T.Protocol(a=T.Variable("amplitude_v", "range", 0.5, 1, 0.5), repeats=1,
-                                              gap_s=0.2))
+                                              gap_s=0.3))
     assert not win.cfg.stim_monitor and tp.btn_run.isEnabled()       # nothing to set up first
     assert not win.btn_run.isChecked()
     assert tp.run_protocol()                                         # no need to press Start first

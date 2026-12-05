@@ -6,6 +6,19 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 
+def pytest_configure(config):
+    config.addinivalue_line("markers", "new_trials_unticked: new trials start unticked in Analysis, as in the app")
+
+
+@pytest.fixture(autouse=True)
+def _new_trials_ticked(request, monkeypatch):
+    """Trials recorded in a test start ticked (in the app they start unticked, for students to
+    find), unless the test is marked new_trials_unticked."""
+    if "new_trials_unticked" not in request.keywords:
+        from newt import groupsfile
+        monkeypatch.setattr(groupsfile, "untick", lambda folder, stems: None)
+
+
 @pytest.fixture(autouse=True)
 def _no_dialog_about_analysis(monkeypatch):
     """Closing a window in a test doesn't stop to ask about unsaved analysis."""

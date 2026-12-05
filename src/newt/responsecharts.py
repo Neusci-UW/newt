@@ -304,7 +304,7 @@ class ResponseChart(Chart):
             ys = {b: y for b, y in ys.items() if y is not None}
             if not ys:
                 continue
-            unit = page.unit_of(name)
+            unit = page.shown_unit(name)
             binned = lambda y: A.bin_average(y, fs, self.bin.value())      # Average in bins (Off: as it is)
             if c == 0:
                 series.append((name, unit, {b: binned(y) for b, y in ys.items()}, (name, c)))
@@ -799,7 +799,7 @@ class StaChart(_AverageChart):
                 sp.plot(t, mean, pen=pg.mkPen(color, width=2))
                 total += n
         if total:
-            label_axis(sp, "left", name, page.unit_of(name))
+            label_axis(sp, "left", name, page.shown_unit(name))
         tag = {"sd": ", ± SD", "sem": ", ± SEM"}.get(spread, "")
         sp.setTitle(f"Spike-triggered average of {name} ({total} spikes{tag})" if total else
                     "Spike-triggered average: no spikes far enough from the trial ends", color=self._fg())
@@ -858,7 +858,7 @@ class FitChart(Chart):
         self.fit_rec.setData(t, np.asarray(y, float))
         self.fit_line.setData(t, line)
         self.resid_line.setData(t, y - line)
-        unit = page.unit_of(stim)
+        unit = page.shown_unit(stim)
         rms = float(np.sqrt(np.nanmean((y - line) ** 2)))
         self.fit_plot.getPlotItem().setTitle(f"Stimulus fit: {fit}, trial {b + 1} (red, over the recording)",
                                              color=self._fg())
@@ -1024,7 +1024,7 @@ class StimulusCycleChart(CycleChart):
         left = sum(r.left_out for r in found)
         p.setTitle(f"Stimulus ({total} cycles {how}, about {hz:.3g} Hz" + (f", {left} left out)" if left else ")"),
                    color=self._fg())
-        label_axis(p, "left", stim, page.unit_of(stim))
+        label_axis(p, "left", stim, page.shown_unit(stim))
         p.enableAutoRange(axis="y")
 
 
@@ -1060,7 +1060,7 @@ class ResponseCycleChart(CycleChart):
             if spread:
                 draw_band(p, x, mean, sd if spread == "sd" else sem, color)
             p.plot(x, mean, pen=pg.mkPen(color, width=2.4), name=f"{name} (n={len(R)})" if len(sets) > 1 else None)
-        label_axis(p, "left", resp, self.page.unit_of(resp))
+        label_axis(p, "left", resp, self.page.shown_unit(resp))
         p.enableAutoRange(axis="y")
 
 
@@ -1097,8 +1097,8 @@ class LoopChart(CycleChart):
             mean = A.mean_spread(R)[0]
             loop_x = S[rows].mean(0)
             p.plot(np.r_[loop_x, loop_x[0]], np.r_[mean, mean[0]], pen=pg.mkPen(color, width=2.4))
-        label_axis(p, "left", resp, page.unit_of(resp))
-        label_axis(p, "bottom", stim, page.unit_of(stim))
+        label_axis(p, "left", resp, page.shown_unit(resp))
+        label_axis(p, "bottom", stim, page.shown_unit(stim))
         p.enableAutoRange()
 
 

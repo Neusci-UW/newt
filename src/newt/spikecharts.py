@@ -96,7 +96,7 @@ class StimulusChart(SpikeChart):
 
     def scale_bars(self) -> list[tuple]:
         how = self.page.how()
-        return [(self.plot, self.page.unit_of(how) if how and how not in ("notes", "sent") else None, None)]
+        return [(self.plot, self.page.shown_unit(how) if how and how not in ("notes", "sent") else None, None)]
 
     def draw(self) -> None:
         """The chosen blocks' stimulus channel (or the notes' times)."""
@@ -138,7 +138,7 @@ class StimulusChart(SpikeChart):
             sp.addItem(item)
             item.set_traces(Y[[rows[i] for i in blocks]], fs)
             self.stim_items.append(item)
-        label_axis(sp, "left", how, self.page.unit_of(how))
+        label_axis(sp, "left", how, self.page.shown_unit(how))
 
 
 class RasterChart(SpikeChart):

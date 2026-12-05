@@ -94,16 +94,18 @@ def record(app, win, n):
         win.btn_rec.setChecked(False)
         pump(app, 0.05)
     win.btn_run.setChecked(False)
-    tick_new(win)
 
 
-def tick_new(win):
-    """New trials start unticked in Analysis (students tick them): tick them, as a student would."""
-    from newt import groupsfile
-    if win.session_dir is not None:
-        d = groupsfile.load(win.session_dir)
-        groupsfile.save(win.session_dir, {**d, "hidden_trials": []})
-        win.analysis_page.source_changed()
+@pytest.mark.new_trials_unticked
+def test_new_trials_start_unticked_and_their_group_ticks_them(app, win):
+    record(app, win, 1)
+    ap = win.analysis_page
+    ap.catch_up()
+    assert ap.hidden_blocks() == {0}                                 # students find and tick them
+    head = ap.blocks_panel.tree.topLevelItem(0)
+    assert head.checkState(0) == QtCore.Qt.CheckState.Unchecked      # none of its trials ticked: nor is it
+    ap.set_hidden(head.data(0, QtCore.Qt.ItemDataRole.UserRole), False)
+    assert ap.hidden_blocks() == set()                               # ticking the group ticks them all
 
 
 def test_up_down_step_through_the_blocks_panel(app, win):

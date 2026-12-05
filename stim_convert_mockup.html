@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mock-up: stimulus conversion (checkbox, formula, variables, your own units)</title>
+<style>
+  body { margin: 0; padding: 28px; background: #e9ecf1; font: 13px/1.45 -apple-system, "Segoe UI", sans-serif; color: #1f2430; }
+  h1 { font-size: 17px; margin: 0 0 4px; }
+  .lede { color: #5b6270; margin: 0 0 22px; max-width: 980px; }
+  .row { display: flex; gap: 28px; align-items: flex-start; flex-wrap: wrap; }
+  .tag { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #8b929c; margin: 0 0 6px; }
+  .sub { color: #5b6270; font-size: 12px; margin: -2px 0 8px; max-width: 500px; }
+  .win { background: #f4f5f7; border: 1px solid #c9ced8; border-radius: 10px; box-shadow: 0 8px 28px rgba(20,30,50,.14); width: 500px; overflow: hidden; }
+  .bar { background: #3a3d42; color: #c9ccd2; padding: 7px 12px; font-weight: 600; display: flex; gap: 7px; align-items: center; }
+  .bar span.t { flex: 1; text-align: center; margin-right: 50px; }
+  .dot { width: 11px; height: 11px; border-radius: 50%; display: inline-block; }
+  .body { padding: 14px 16px 12px; }
+  .chk { display: flex; gap: 8px; align-items: center; font-weight: 600; margin-bottom: 10px; cursor: pointer; }
+  .chk input { width: 15px; height: 15px; margin: 0; }
+  .inner { padding-left: 23px; transition: opacity .12s; }
+  .inner.off { opacity: .42; pointer-events: none; }
+  .grid { display: grid; grid-template-columns: 112px 1fr; gap: 8px 10px; align-items: center; margin-bottom: 8px; }
+  label.l { color: #3c4352; }
+  input[type=text], select { font: inherit; padding: 4px 7px; border: 1px solid #c3c9d3; border-radius: 5px; background: #fff; }
+  input.err { border-color: #d64545; background: #fff5f5; }
+  .formula { display: flex; align-items: center; gap: 6px; }
+  .formula .f { flex: 1; min-width: 0; font-family: "SF Mono", Menlo, monospace; }
+  .formula .u { width: 64px; }
+  .sect { font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #8b929c; margin: 12px 0 6px; }
+  .vars .grid { margin-bottom: 6px; }
+  .val { display: flex; gap: 6px; align-items: center; }
+  .val .v { width: 70px; }
+  .val .unused { color: #9aa1ab; font-size: 11px; }
+  .custom { display: flex; gap: 4px; align-items: center; }
+  .custom .nm { width: 66px; } .custom .sym { width: 26px; text-align: center; font-family: "SF Mono", Menlo, monospace; padding: 4px 3px; }
+  .x { border: 0; background: none; color: #8b929c; font-size: 15px; cursor: pointer; padding: 0 4px; }
+  .x:hover { color: #d64545; }
+  .btn { font: inherit; padding: 4px 11px; border: 1px solid #c3c9d3; border-radius: 5px; background: #fbfbfc; cursor: pointer; }
+  .btn.primary { background: #2a6fd6; color: #fff; border-color: #2a6fd6; }
+  .btn.small { padding: 2px 9px; font-size: 12px; }
+  .btn.add { margin-top: 2px; }
+  .hint { color: #6b7280; font-size: 12px; }
+  .live { margin-top: 12px; padding: 8px 10px; background: #fff; border: 1px solid #dbe1ea; border-radius: 6px; min-height: 38px; }
+  .live b { font-size: 14px; }
+  .live.bad { background: #fff5f5; border-color: #f1caca; color: #a32b2b; }
+  .live.idle { color: #6b7280; }
+  .foot { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 16px; border-top: 1px solid #e1e4ea; }
+  .note { max-width: 1030px; margin-top: 26px; color: #3c4352; }
+  .note h2 { font-size: 14px; margin: 18px 0 6px; }
+  .note li { margin: 3px 0; }
+  code { font-family: "SF Mono", Menlo, monospace; font-size: 12px; background: #fff; padding: 0 4px; border-radius: 3px; }
+</style>
+</head>
+<body>
+<h1>Stimulus units: a checkbox, a formula, named variables and your own units</h1>
+<p class="lede">Option B, revised: <b>Gain (G)</b> and <b>Resistance (R)</b> are always there; <b>Add custom variable</b>
+makes more (a name, a one-letter symbol, a value). The formula uses V and the symbols. All live: type, add and remove
+variables, tick and untick the box. Typing an unknown symbol offers to add it.</p>
+
+<datalist id="units">
+  <option>V</option><option>mV</option><option>µV</option>
+  <option>A</option><option>mA</option><option>µA</option><option>nA</option><option>pA</option>
+</datalist>
+
+<div class="row">
+  <div><p class="tag">Current through a resistor, after a gain</p>
+    <p class="sub">An amplifier of gain 10 after the stimulator drives a 1 MΩ series resistor; shown in µA.</p>
+    <div id="one"></div></div>
+  <div><p class="tag">With a custom variable</p>
+    <p class="sub">An isolator rated in µA per volt, added as its own variable. G and R are not in the formula, so they say so.</p>
+    <div id="two"></div></div>
+  <div><p class="tag">Off</p>
+    <p class="sub">Unticked: everything below the box keeps what was typed but is greyed, and nothing is converted.</p>
+    <div id="off"></div></div>
+</div>
+
+<div class="note">
+  <h2>How it works</h2>
+  <ul>
+    <li><b>Gain (G)</b> has no unit and starts at 1. <b>Resistance (R)</b> has Ω / kΩ / MΩ and <i>Import from breadboard</i>.
+      Neither can be removed; one the formula doesn't use is marked <i>not in formula</i> and ignored.</li>
+    <li><b>Custom variables</b>: a name (for you), a symbol (for the formula; letters, not V, G or R, no repeats), a value
+      and an optional Ω unit. ✕ removes one. A symbol in the formula that isn't a variable yet gives <i>Add K</i> in the readout.</li>
+    <li><b>Units are yours</b>: suggestions (V, mV, µA, nA…) or anything typed (mm, % max). If the formula's answer is a voltage
+      or a current (Newt knows V is volts and Ω is ohms) and the unit is of the same kind, it converts:
+      <code>G × V / R</code> in µA with 10 and 1 MΩ gives 10 µA per volt. Otherwise the number is taken in your units as is:
+      <code>V × K</code> in µA with K = 10 is 10 µA per volt.</li>
+    <li><b>Still a gain</b>: a straight line through 0, saved as one number per volt (<code>[stimulator] units</code>, <code>scale</code>);
+      levels are still sent and saved in volts. The formula, units, tick and every variable are saved too, so the dialog reopens as left.</li>
+  </ul>
+</div>
+
+<script>
+const VOLT = { V: 1, mV: 1e-3, "µV": 1e-6, uV: 1e-6 };
+const AMP = { A: 1, mA: 1e-3, "µA": 1e-6, uA: 1e-6, nA: 1e-9, pA: 1e-12 };
+const SI = { p: 1e-12, n: 1e-9, u: 1e-6, "µ": 1e-6, m: 1e-3, k: 1e3, K: 1e3, M: 1e6, G: 1e9 };
+const OHM = { "": 1, "Ω": 1, "kΩ": 1e3, "MΩ": 1e6 };
+const fmt = x => { if (!isFinite(x)) return "—"; const a = Math.abs(x);
+  return (a !== 0 && (a < 1e-3 || a >= 1e6)) ? x.toExponential(2).replace("e", "×10^") : (+x.toPrecision(3)).toLocaleString(); };
+const symbols = f => [...new Set((f.replace(/(\d)\s*[pnuµmkKMG](?![A-Za-z])/g, "$1").match(/[A-Za-z_]\w*/g) || []).filter(n => n !== "V"))];
+
+class Missing extends Error { constructor(s) { super(`${s} isn't a variable yet`); this.sym = s; } }
+
+// so many of the chosen units per volt; throws on a bad formula
+function perVolt(f, vars, unit) {
+  let ohmic = /Ω/.test(f);
+  let t = f.replace(/×/g, "*").replace(/÷/g, "/").replace(/−/g, "-").replace(/\^/g, "**").replace(/,/g, "");
+  t = t.replace(/(\d+\.?\d*|\.\d+)\s*([pnuµmkKMG]?)Ω/g, (m, n, p) => `(${n}*${p ? SI[p] : 1})`);
+  t = t.replace(/(\d+\.?\d*|\.\d+)\s*([pnuµmkKMG])(?![A-Za-z_])/g, (m, n, p) => `(${n}*${SI[p]})`);
+  t = t.replace(/[A-Za-z_]\w*/g, s => {
+    if (s === "V") return "V";
+    const e = vars.find(x => x.sym === s);
+    if (!e) throw new Missing(s);
+    if (e.v === "" || isNaN(+e.v)) throw new Error(`Give ${e.name || s} (${s}) a value`);
+    if (e.u) ohmic = true;
+    return `(${+e.v * OHM[e.u]})`;
+  });
+  if (!t.trim()) throw new Error("Type a formula, like G × V / R");
+  let fn; try { fn = new Function("V", "return " + t); } catch { throw new Error("That isn't a formula Newt can read"); }
+  const a = fn(1), b = fn(2), z = fn(0);
+  if (!isFinite(a)) throw new Error("That formula gives no number");
+  if (Math.abs(z) > 1e-15 || Math.abs(b - 2 * a) > 1e-9 * Math.abs(a)) throw new Error("A formula must be a straight line through 0: so many units per volt");
+  if (ohmic && unit in AMP) return a / AMP[unit];
+  if (!ohmic && unit in VOLT) return a / VOLT[unit];
+  return a;
+}
+
+function make(id, init, on = true) {
+  const root = document.getElementById(id);
+  const vars = [
+    { name: "Gain", sym: "G", v: "1", u: "", fixed: true },
+    { name: "Resistance", sym: "R", v: "1", u: "MΩ", fixed: true, ohms: true },
+  ];
+  for (const [s, v] of Object.entries(init.set || {})) Object.assign(vars.find(x => x.sym === s), v);
+  vars.push(...(init.custom || []));
+  root.innerHTML = `<div class="win">
+    <div class="bar"><span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#5d5f63"></span><span class="dot" style="background:#28c840"></span><span class="t">Stimulus units</span></div>
+    <div class="body">
+      <label class="chk"><input type="checkbox" ${on ? "checked" : ""}> Convert the stimulus to other units</label>
+      <div class="inner">
+        <div class="grid"><label class="l">Formula</label>
+          <div class="formula"><input type="text" class="f" value="${init.f}"><span>in</span><input type="text" class="u" list="units" value="${init.u}"></div>
+          <div></div><div class="hint">V is the stimulator's output, in volts. Use the symbols below, numbers (10k, 1 MΩ), + − × ÷ and brackets.</div>
+        </div>
+        <div class="sect">Variables</div>
+        <div class="vars"></div>
+        <div class="grid"><div></div><div><button class="btn small add">+ Add custom variable</button></div></div>
+      </div>
+      <div class="live"></div>
+    </div>
+    <div class="foot"><button class="btn">Cancel</button><button class="btn primary">OK</button></div></div>`;
+  const $ = s => root.querySelector(s);
+  const chk = $(".chk input"), inner = $(".inner"), f = $(".f"), u = $(".u"), live = $(".live"), box = $(".vars");
+
+  const unitSel = x => `<select class="un">${Object.keys(OHM).map(k => `<option ${k === x.u ? "selected" : ""} value="${k}">${k || "—"}</option>`).join("")}</select>`;
+  function drawVars() {
+    const used = symbols(f.value);
+    box.innerHTML = vars.map((x, i) => {
+      const left = x.fixed ? `<label class="l">${x.name} (<b>${x.sym}</b>)</label>`
+        : `<div class="custom"><input type="text" class="nm" value="${x.name}" placeholder="Name">(<input type="text" class="sym" value="${x.sym}" maxlength="3">)</div>`;
+      const right = `<div class="val" data-i="${i}"><input type="text" class="v" value="${x.v}" placeholder="value">
+        ${x.sym === "G" ? "" : unitSel(x)}
+        ${x.ohms ? `<button class="btn small imp">Import from breadboard</button>` : ""}
+        ${x.fixed ? "" : `<button class="x" title="Remove">✕</button>`}
+        ${x.fixed && !used.includes(x.sym) ? `<span class="unused">not in formula</span>` : ""}</div>`;
+      return `<div class="grid" data-i="${i}">${left}${right}</div>`;
+    }).join("");
+    box.querySelectorAll(".grid").forEach(row => {
+      const x = vars[+row.dataset.i], q = s => row.querySelector(s);
+      q(".v").oninput = e => { x.v = e.target.value; update(); };
+      if (q(".un")) q(".un").onchange = e => { x.u = e.target.value; update(); };
+      if (q(".imp")) q(".imp").onclick = () => { x.v = "1"; x.u = "MΩ"; drawVars(); update(); };
+      if (q(".x")) q(".x").onclick = () => { vars.splice(vars.indexOf(x), 1); drawVars(); update(); };
+      if (q(".nm")) q(".nm").oninput = e => { x.name = e.target.value; update(); };
+      if (q(".sym")) q(".sym").oninput = e => { x.sym = e.target.value.trim(); update(); };
+      if (!chk.checked) row.querySelectorAll("input,select,button").forEach(e => e.disabled = true);
+    });
+  }
+  function addVar(sym) {
+    const taken = new Set(vars.map(x => x.sym).concat("V"));
+    sym = sym || [..."KABCDEFHJLMNPQSTUWXYZ"].find(s => !taken.has(s));
+    vars.push({ name: "", sym, v: "", u: "" });
+    drawVars(); update();
+    box.querySelector(".grid:last-child .nm").focus();
+  }
+  function badSymbol() {
+    const seen = new Set(["V"]);
+    for (const x of vars) {
+      if (!/^[A-Za-z]\w*$/.test(x.sym)) return `A symbol must start with a letter${x.name ? ` (${x.name})` : ""}`;
+      if (seen.has(x.sym)) return x.sym === "V" ? "V is the stimulator's output; pick another symbol" : `Two variables share the symbol ${x.sym}`;
+      seen.add(x.sym);
+    }
+  }
+  function update() {
+    inner.classList.toggle("off", !chk.checked);
+    inner.querySelectorAll("input,select,button").forEach(e => e.disabled = !chk.checked);
+    box.querySelectorAll(".unused").forEach(e => e.remove());
+    const used = symbols(f.value);
+    box.querySelectorAll(".grid").forEach(row => { const x = vars[+row.dataset.i];
+      if (x.fixed && !used.includes(x.sym)) row.querySelector(".val").insertAdjacentHTML("beforeend", `<span class="unused">not in formula</span>`); });
+    f.classList.remove("err"); live.className = "live";
+    if (!chk.checked) { live.classList.add("idle"); live.innerHTML = "Levels show in volts, as they are sent."; return; }
+    const unit = u.value.trim() || "units";
+    try {
+      const bad = badSymbol(); if (bad) throw new Error(bad);
+      const k = perVolt(f.value, vars, unit);
+      live.innerHTML = `<b>1 V → ${fmt(k)} ${unit}</b> · 10 V → ${fmt(10 * k)} ${unit}<br>So an Amplitude of 10 ${unit} sends ${fmt(10 / k)} V.`;
+    } catch (e) {
+      f.classList.add("err"); live.classList.add("bad"); live.textContent = e.message + (e.sym ? " " : "");
+      if (e.sym) { const b = document.createElement("button"); b.className = "btn small"; b.textContent = `Add ${e.sym}`;
+        b.onclick = () => addVar(e.sym); live.appendChild(b); }
+    }
+  }
+  chk.onchange = () => { drawVars(); update(); };
+  f.oninput = update;
+  u.oninput = update;
+  $(".add").onclick = () => addVar();
+  drawVars(); update();
+}
+
+make("one", { f: "G × V / R", u: "µA", set: { G: { v: "10" } } });
+make("two", { f: "V × K", u: "µA", custom: [{ name: "Isolator", sym: "K", v: "10", u: "" }] });
+make("off", { f: "V / R", u: "µA" }, false);
+</script>
+</body>
+</html>

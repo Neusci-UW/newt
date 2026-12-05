@@ -15,7 +15,7 @@ from . import style
 from .channels import ColorButton
 from .helpview import add_help
 from .unitbox import UnitSpinBox
-from .units import best_prefix
+
 from .viewkit import View
 
 
@@ -350,9 +350,8 @@ class SpikeFinder(View):
         return self.page.unit_of(self.channel.currentText())
 
     def fmt(self, v: float) -> str:
-        """A level in the channel's unit, with a sensible prefix: 0.0374 V -> 37.4 mV."""
-        n, u = best_prefix(v, self.unit())
-        return f"{n:.3g} {u}"
+        """A level in the channel's unit, as its strip sets it: 0.0374 V stays V."""
+        return f"{v:.3g} {self.unit()}".strip()
 
     def _threshold(self) -> tuple[str, float]:
         """("sd", n) or ("level", trace units), as typed. Raises ValueError."""

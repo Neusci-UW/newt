@@ -636,7 +636,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self.input_menu.setToolTipsVisible(True)
         self.input_menu.aboutToShow.connect(self._fill_input_menu)
         self.act_stim_units = s.addAction("&Stimulus units…", self.stim_units_dialog)
-        self.act_stim_units.setToolTip("Show the stimulus as a current, worked out by Ohm's law")
+        self.act_stim_units.setToolTip("Show the stimulus in other units: a gain, or a current by Ohm's law")
         s.addSeparator()
         self.act_live_lessons = s.addAction("Lessons from the &live site")
         self.act_live_lessons.setCheckable(True)

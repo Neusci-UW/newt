@@ -270,23 +270,47 @@ class StimulatorMixin:
         try:
             d = json.loads(self.settings.value("stim_units", "") or "{}")
             if d and float(d["scale"]) > 0:
+                from .config import stim_vars_from
                 self.cfg.stim_units, self.cfg.stim_scale = str(d["units"]) or "V", float(d["scale"])
-                self.cfg.stim_formula, self.cfg.stim_r = str(d.get("formula", "")), float(d.get("r", 0.0))
+                self.cfg.stim_convert = bool(d.get("convert", self.cfg.stim_units != "V" or self.cfg.stim_scale != 1))
+                self.cfg.stim_formula, self.cfg.stim_vars = str(d.get("formula", "")), stim_vars_from(d)
+                self.cfg.stim_formula_unit = str(d.get("formula_unit", ""))
         except (ValueError, KeyError, TypeError):
             pass
+
+    def monitor_units(self, ch) -> tuple[str, float]:
+        """How live channel `ch` is shown: in the stimulus's units when it records the stimulus in
+        volts and Setup ▸ Stimulus units converts it (units, so many to a volt); else in its own
+        (units, 1). Its file keeps the volts it recorded."""
+        cfg = self.cfg
+        if (cfg.stim_monitor and ch.physical == cfg.stim_monitor and ch.units == "V"
+                and (cfg.stim_units != "V" or cfg.stim_scale != 1)):
+            return cfg.stim_units or "V", cfg.stim_scale or 1.0
+        return ch.units, 1.0
+
+    def monitor_name(self) -> str:
+        """The live channel the stimulus is recorded on, or ""."""
+        return next((r.ch.name for r in self.rows if self.cfg.stim_monitor
+                     and r.ch.physical == self.cfg.stim_monitor), "")
 
     def stim_units_dialog(self) -> None:
         from .stimunitsdialog import StimUnitsDialog
         StimUnitsDialog(self).exec()
 
-    def set_stim_units(self, units: str, scale: float, formula: str = "", r: float = 0.0) -> None:
+    def set_stim_units(self, units: str, scale: float, formula: str = "", variables: list | None = None,
+                       convert: bool | None = None, formula_unit: str = "") -> None:
         """Show (and type) stimulus levels in `units`, `scale` of them to a volt. What is sent and
-        saved stays in volts: Simple Stimulus's boxes keep the volts they send."""
+        saved stays in volts: Simple Stimulus's boxes keep the volts they send. `formula`,
+        `variables`, `formula_unit` and `convert` (Setup ▸ Stimulus units' tick) are kept so the
+        dialog reopens as left."""
         old = self.cfg.stim_scale or 1.0
         self.cfg.stim_units, self.cfg.stim_scale = units or "V", float(scale)
-        self.cfg.stim_formula, self.cfg.stim_r = formula, float(r)
+        self.cfg.stim_formula, self.cfg.stim_vars = formula, list(variables or [])
+        self.cfg.stim_formula_unit = formula_unit
+        self.cfg.stim_convert = (units != "V" or scale != 1) if convert is None else bool(convert)
         self.settings.setValue("stim_units", json.dumps({"units": self.cfg.stim_units, "scale": self.cfg.stim_scale,
-                                                         "formula": formula, "r": float(r)}))
+                                                         "convert": self.cfg.stim_convert, "formula": formula,
+                                                         "vars": self.cfg.stim_vars, "formula_unit": formula_unit}))
         if hasattr(self, "simple_page"):
             self.simple_page.units_changed(old)
         self.stim_page.sync()
@@ -295,11 +319,17 @@ class StimulatorMixin:
         if hasattr(self, "trials_page"):
             self.trials_page.stimulus_changed()
         if hasattr(self, "dock_stim"):
+            self.dock_stim.redraw()
             self.dock_stim.refresh()
+        if hasattr(self, "analysis_page"):         # Stimulus sent (and the DataPad's columns on it) in the new units
+            self.analysis_page.source_changed()
+        if hasattr(self, "_build_live_plots"):     # the channel recording the stimulus, live, too
+            self._build_live_plots()
+            self._redraw_live()
         if hasattr(self, "_show_run_plan"):
             self._show_run_plan()
         self.statusBar().showMessage("Stimulus levels in " + (f"{units} ({scale:.4g} {units} per volt)"
-                                                              if units != "V" else "volts"), 6000)
+                                                              if units != "V" or scale != 1 else "volts"), 6000)
 
     def monitor_choices(self) -> list[tuple[str, str, bool, str]]:
         """Inputs the stimulus can be recorded on: (label, input, usable, tooltip)."""
@@ -344,6 +374,9 @@ class StimulatorMixin:
 
     def _stim_monitor_changed(self, phys: str) -> None:
         """Show where the stimulus is recorded everywhere that cares."""
+        if self.cfg.stim_units != "V" or self.cfg.stim_scale != 1:   # it is shown in the stimulus's units
+            self._build_live_plots()
+            self._redraw_live()
         for strip in self.strips:
             if isinstance(strip, ChannelStrip):
                 strip.stim.blockSignals(True)

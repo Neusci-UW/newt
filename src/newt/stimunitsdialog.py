@@ -1,16 +1,18 @@
-"""Setup ▸ Stimulus units…: show the stimulus as a voltage, or as a current worked out by
-Ohm's law from a formula in V and R (stimunits.py). R can be imported from the Breadboard
-simulator's Input voltage (its series resistance). OK sets [stimulator] units and scale
-for the whole app (main.set_stim_units); levels are still sent and saved in volts."""
+"""Setup ▸ Stimulus units…: a tick turns conversion on; then a formula in V (the stimulator's
+output, in volts) and variables (Gain G, Resistance R, and custom ones the student adds) give
+the stimulus in units of the student's choosing: a gain, an isolator's µA per volt, or a current
+by Ohm's law (stimunits.py). R can be imported from the Breadboard simulator's Input voltage (its
+series resistance). OK sets [stimulator] units and scale for the whole app (main.set_stim_units);
+levels are still sent and saved in volts."""
 from __future__ import annotations
 
-from pyqtgraph.Qt import QtWidgets
+from pyqtgraph.Qt import QtCore, QtWidgets
 
 from . import stimunits as SU
 from . import style
-from .unitbox import UnitSpinBox
 
-OHMS = [("Ω", 1.0), ("kΩ", 1e3), ("MΩ", 1e6)]
+GREEN = "#2f9a5d"
+FIXED = ("G", "R")
 
 
 def board_input(cfg):
@@ -27,133 +29,240 @@ class StimUnitsDialog(QtWidgets.QDialog):
         cfg = main.cfg
         t = style.tokens(main._app_mode()) if hasattr(main, "_app_mode") else style.tokens(style.LIGHT)
         self._t = t
+        self._board = board_input(cfg)
         v = QtWidgets.QVBoxLayout(self)
-        g = QtWidgets.QGridLayout()
-        g.setHorizontalSpacing(10)
-        g.setVerticalSpacing(8)
 
-        self.btn_v = QtWidgets.QPushButton("Voltage", checkable=True)
-        self.btn_i = QtWidgets.QPushButton("Current", checkable=True)
-        group = QtWidgets.QButtonGroup(self)
-        seg = QtWidgets.QHBoxLayout()
-        seg.setSpacing(2)
-        for b in (self.btn_v, self.btn_i):
-            group.addButton(b)
-            seg.addWidget(b)
-        seg.addStretch(1)
-        g.addWidget(QtWidgets.QLabel("Show it as"), 0, 0)
-        g.addLayout(seg, 0, 1)
+        self.convert = QtWidgets.QCheckBox("Convert the stimulus to other units")
+        font = self.convert.font()
+        font.setBold(True)
+        self.convert.setFont(font)
+        v.addWidget(self.convert)
 
+        self.inner = QtWidgets.QWidget()
+        iv = QtWidgets.QVBoxLayout(self.inner)
+        iv.setContentsMargins(22, 2, 0, 0)
+        iv.setSpacing(6)
         self.formula = QtWidgets.QLineEdit(cfg.stim_formula or SU.DEFAULT_FORMULA)
-        self.formula.setToolTip("V is the stimulator's output, in volts. Use V, R, numbers (10k, 1M), "
-                                "+ − × ÷ and brackets")
+        self.formula.setToolTip("V is the stimulator's output, in volts. Use the symbols below, numbers "
+                                "(10k, 1 MΩ), + − × ÷ and brackets")
         self.unit = QtWidgets.QComboBox()
-        for u, _ in SU.CURRENT:
-            self.unit.addItem(u)
+        self.unit.setEditable(True)
+        self.unit.addItems(SU.SUGGESTED)
+        self.unit.setMinimumWidth(80)
+        self.unit.setToolTip("Pick or type any units. V is volts and Ω is ohms: an answer that is a voltage, or a "
+                             "current (an Ω in it), is converted to a unit of its kind (V / R in µA); otherwise it "
+                             "is taken in your units as it is (V × 10 in µA: 10 µA per volt)")
         row = QtWidgets.QHBoxLayout()
-        row.addWidget(QtWidgets.QLabel("<b>I =</b>"))
+        lab = QtWidgets.QLabel("Formula")
+        lab.setMinimumWidth(104)
+        row.addWidget(lab)
         row.addWidget(self.formula, 1)
+        row.addWidget(QtWidgets.QLabel("in"))
         row.addWidget(self.unit)
-        g.addWidget(QtWidgets.QLabel("Formula"), 1, 0)
-        g.addLayout(row, 1, 1)
-
-        self.r = UnitSpinBox(0, 1e12, "Ω", families=OHMS, step=1)
-        self.r.setMinimumWidth(110)
-        self.r.setToolTip("The resistance the current goes through: your own value, or the breadboard's")
-        self.btn_import = QtWidgets.QPushButton("Import from breadboard")
+        iv.addLayout(row)
+        hint = self._muted("V is the stimulator’s output, in volts. Use the symbols below, numbers (10k, 1 MΩ), "
+                           "+ − × ÷ and brackets.")
+        hint.setContentsMargins(110, 0, 0, 0)
+        iv.addWidget(hint)
+        sect = self._muted("<b>VARIABLES</b>")
+        sect.setContentsMargins(0, 6, 0, 0)
+        iv.addWidget(sect)
+        self.vgrid = QtWidgets.QGridLayout()
+        self.vgrid.setHorizontalSpacing(6)
+        self.vgrid.setVerticalSpacing(6)
+        self.vgrid.setColumnMinimumWidth(0, 104)
+        self.vgrid.setColumnStretch(5, 1)
+        iv.addLayout(self.vgrid)
+        self.btn_add = QtWidgets.QPushButton("+ Add custom variable")
+        self.btn_add.setToolTip("A value of your own, with a name and a symbol to use in the formula")
         row = QtWidgets.QHBoxLayout()
-        row.addWidget(self.r)
-        row.addWidget(self.btn_import)
+        row.addSpacing(110)
+        row.addWidget(self.btn_add)
         row.addStretch(1)
-        g.addWidget(QtWidgets.QLabel("R"), 2, 0)
-        g.addLayout(row, 2, 1)
-        self.r_from = QtWidgets.QLabel("The resistance the current goes through. Your own value, or the breadboard's.")
-        self.r_from.setWordWrap(True)
-        g.addWidget(self.r_from, 3, 1)
-        v.addLayout(g)
+        iv.addLayout(row)
+        v.addWidget(self.inner)
 
         self.live = QtWidgets.QLabel()
         self.live.setWordWrap(True)
         self.live.setMinimumHeight(44)
-        v.addWidget(self.live)
-        hint = QtWidgets.QLabel("A formula must be a straight line through 0: so many units per volt. Levels are "
+        self.btn_missing = QtWidgets.QPushButton()
+        self.btn_missing.hide()
+        row = QtWidgets.QHBoxLayout()
+        row.setContentsMargins(0, 8, 0, 0)
+        row.addWidget(self.live, 1)
+        row.addWidget(self.btn_missing, 0, QtCore.Qt.AlignmentFlag.AlignTop)
+        v.addLayout(row)
+        v.addWidget(self._muted("The formula must be a straight line through 0: so many units per volt. Levels are "
                                 "still sent and saved in volts; Simple and Complex Stimulus, the run bar and the "
-                                "DataPad show them in these units.")
-        hint.setWordWrap(True)
-        hint.setStyleSheet(f"color: {t['muted']}")
-        v.addWidget(hint)
+                                "DataPad show them in these units."))
         self.buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Ok
                                                   | QtWidgets.QDialogButtonBox.StandardButton.Cancel)
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
         v.addWidget(self.buttons)
-        self.setMinimumWidth(480)
+        self.setMinimumWidth(520)
 
-        current = cfg.stim_units in dict(SU.CURRENT)
-        (self.btn_i if current else self.btn_v).setChecked(True)
-        if current:
-            self.unit.setCurrentText(cfg.stim_units)
-        else:
-            self.unit.setCurrentText("µA")
-        p = board_input(cfg)
-        self.r.setValue(cfg.stim_r if cfg.stim_r > 0 else (p.r_s if p is not None else 1e6))
-        self.btn_import.setEnabled(p is not None)
-        self.btn_import.setToolTip("Use the series resistance of the breadboard's Input voltage" if p is not None
-                                   else "The breadboard has no Input voltage with a series resistance")
-        group.buttonClicked.connect(lambda *_: self._show())
+        # the variables: Gain and Resistance first (always there), then the student's own
+        saved = {x["sym"]: x for x in cfg.stim_vars}
+        r0 = self._board.r_s if self._board is not None else 1e6
+        self.vars = []
+        for d in SU.default_vars(r0):
+            self.vars.append(self._model({**d, **saved.get(d["sym"], {}), "name": d["name"]}, fixed=True))
+        self.vars += [self._model(x) for x in cfg.stim_vars if x["sym"] not in FIXED]
+
+        self.convert.setChecked(cfg.stim_convert)
+        self.unit.setCurrentText(cfg.stim_formula_unit or (cfg.stim_units if cfg.stim_convert else "µA"))
+        self.convert.toggled.connect(lambda *_: self._show())
         self.formula.textChanged.connect(lambda *_: self._show())
-        self.unit.currentIndexChanged.connect(lambda *_: self._show())
-        self.r.valueChanged.connect(self._r_typed)
-        self.btn_import.clicked.connect(self.import_from_board)
+        self.unit.currentTextChanged.connect(lambda *_: self._show())
+        self.btn_add.clicked.connect(lambda: self.add_var())
+        self.btn_missing.clicked.connect(lambda: self.add_var(self.btn_missing.property("sym")))
+        self._build_rows()
+
+    def _muted(self, text: str) -> QtWidgets.QLabel:
+        lab = QtWidgets.QLabel(text)
+        lab.setWordWrap(True)
+        lab.setStyleSheet(f"color: {self._t['muted']}")
+        return lab
+
+    @staticmethod
+    def _model(d: dict, fixed: bool = False) -> dict:
+        return {"name": d.get("name", ""), "sym": d.get("sym", ""), "text": f"{float(d.get('value', 0)):g}"
+                if d.get("value", "") != "" else "", "unit": d.get("unit", ""), "fixed": fixed, "note": ""}
+
+    # -- the variables' rows -------------------------------------------------------------
+    def _build_rows(self) -> None:
+        while self.vgrid.count():
+            w = self.vgrid.takeAt(0).widget()
+            if w is not None:
+                w.setParent(None)
+                w.deleteLater()
+        for i, x in enumerate(self.vars):
+            self._add_row(i, x)
         self._show()
 
-    # -- what OK would set ---------------------------------------------------------------
-    def result_units(self) -> tuple[str, float, str, float]:
-        """(units, units per volt, formula, R). Raises ValueError while the formula is wrong."""
-        if self.btn_v.isChecked():
-            return "V", 1.0, "", 0.0
-        f, unit, r = self.formula.text().strip(), self.unit.currentText(), self.r.value()
-        return unit, SU.scale_for(f, r, unit), f, r if SU.uses_r(f) else 0.0
+    def _add_row(self, i: int, x: dict) -> None:
+        if x["fixed"]:
+            self.vgrid.addWidget(QtWidgets.QLabel(f"{x['name']} (<b>{x['sym']}</b>)"), i, 0)
+        else:
+            left = QtWidgets.QWidget()
+            h = QtWidgets.QHBoxLayout(left)
+            h.setContentsMargins(0, 0, 0, 0)
+            h.setSpacing(3)
+            name = QtWidgets.QLineEdit(x["name"], placeholderText="Name")
+            name.setFixedWidth(70)
+            sym = QtWidgets.QLineEdit(x["sym"], maxLength=3)
+            sym.setFixedWidth(34)
+            sym.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+            sym.setToolTip("Its symbol in the formula")
+            for w in (name, QtWidgets.QLabel("("), sym, QtWidgets.QLabel(")")):
+                h.addWidget(w)
+            name.textChanged.connect(lambda s, x=x: (x.update(name=s), self._show()))
+            sym.textChanged.connect(lambda s, x=x: (x.update(sym=s.strip()), self._show()))
+            x["_name"] = name
+            self.vgrid.addWidget(left, i, 0)
+        val = QtWidgets.QLineEdit(x["text"], placeholderText="value")
+        val.setFixedWidth(80)
+        val.textEdited.connect(lambda s, x=x: (x.update(text=s, note=""), self._show()))
+        self.vgrid.addWidget(val, i, 1)
+        if x["sym"] != "G" or not x["fixed"]:
+            unit = QtWidgets.QComboBox()
+            units = [u for u, _ in SU.OHMS] if x["fixed"] else ["—"] + [u for u, _ in SU.OHMS]
+            unit.addItems(units)
+            unit.setCurrentText(x["unit"] or "—")
+            unit.currentTextChanged.connect(lambda s, x=x: (x.update(unit="" if s == "—" else s, note=""),
+                                                             self._show()))
+            self.vgrid.addWidget(unit, i, 2)
+        if x["fixed"] and x["sym"] == "R":
+            imp = QtWidgets.QPushButton("Import from breadboard")
+            imp.setEnabled(self._board is not None)
+            imp.setToolTip("Use the series resistance of the breadboard's Input voltage" if self._board is not None
+                           else "The breadboard has no Input voltage with a series resistance")
+            imp.clicked.connect(lambda *_, x=x: self.import_from_board(x))
+            self.vgrid.addWidget(imp, i, 3)
+        elif not x["fixed"]:
+            rm = QtWidgets.QToolButton(text="✕", objectName="remove", toolTip="Remove this variable")
+            rm.clicked.connect(lambda *_, x=x: self.remove_var(x))
+            self.vgrid.addWidget(rm, i, 3)
+        x["_note"] = QtWidgets.QLabel()
+        self.vgrid.addWidget(x["_note"], i, 4)
 
-    def import_from_board(self) -> None:
+    def add_var(self, sym: str | None = None) -> None:
+        taken = {x["sym"] for x in self.vars} | {"V"}
+        sym = sym or next(s for s in "KABCDEFHJLMNPQSTUWXYZ" if s not in taken)
+        self.vars.append(self._model({"sym": sym}))
+        self._build_rows()
+        self.vars[-1]["_name"].setFocus()
+
+    def remove_var(self, x: dict) -> None:
+        self.vars.remove(x)
+        self._build_rows()
+
+    def import_from_board(self, x: dict) -> None:
         p = board_input(self.main.cfg)
         if p is None:
             return
-        self.r.blockSignals(True)
-        self.r.setValue(p.r_s)
-        self.r.blockSignals(False)
-        self.r_from.setText(f"<span style='color:#2f9a5d'>✓ From the breadboard’s Input voltage at {p.a}: "
-                            f"{self.r.text()} series resistance.</span>")
-        self._show()
+        o = SU.ohms(p.r_s)
+        x.update(text=f"{o['value']:g}", unit=o["unit"],
+                 note=f"<span style='color:{GREEN}'>✓ the breadboard’s, at {p.a}</span>")
+        self._build_rows()
 
-    def _r_typed(self, *_):
-        self.r_from.setText("Your own value.")
-        self._show()
+    # -- what OK would set ---------------------------------------------------------------
+    def _values(self, strict: bool) -> list[dict]:
+        """The variables as stimunits takes them. Strict: a variable the formula uses must have a
+        number (ValueError); otherwise one that hasn't counts as 0."""
+        used, out = SU.symbols(self.formula.text()), []
+        for x in self.vars:
+            try:
+                value = SU.number(x["text"])
+            except ValueError:
+                if strict and x["sym"] in used:
+                    raise ValueError(f"Give {x['name'] or x['sym']} ({x['sym']}) a value") from None
+                value = 0.0
+            out.append({"name": x["name"], "sym": x["sym"], "value": value, "unit": x["unit"]})
+        return out
+
+    def result_units(self) -> tuple[str, float]:
+        """(units, units per volt) OK would set. Raises ValueError while the formula is wrong."""
+        if not self.convert.isChecked():
+            return "V", 1.0
+        unit = self.unit.currentText().strip()
+        return unit, SU.per_volt(self.formula.text().strip(), self._values(strict=True), unit)
 
     def _show(self) -> None:
-        current = self.btn_i.isChecked()
-        for w in (self.formula, self.unit, self.r, self.btn_import):
-            w.setEnabled(current and (w is not self.btn_import or board_input(self.main.cfg) is not None))
-        t, ok = self._t, True
-        if not current:
-            self.live.setText("Levels are shown and typed in <b>V</b>.")
-            self.live.setStyleSheet("")
+        on = self.convert.isChecked()
+        self.inner.setEnabled(on)
+        used = SU.symbols(self.formula.text())
+        for x in self.vars:
+            note = x["note"] or (f"<span style='color:{self._t['muted']}'>not in formula</span>"
+                                 if x["fixed"] and x["sym"] not in used else "")
+            x["_note"].setText(note)
+        self.btn_missing.hide()
+        ok = True
+        if not on:
+            self.live.setText("Levels are shown and typed in <b>V</b>, as they are sent.")
+            self.live.setStyleSheet(f"color: {self._t['muted']}")
         else:
             try:
-                unit, k, _, _ = self.result_units()
+                unit, k = self.result_units()
                 self.live.setText(f"<b>1 V → {k:.4g} {unit}</b> &nbsp;·&nbsp; 10 V → {10 * k:.4g} {unit}<br>"
                                   f"So an Amplitude of 10 {unit} sends {10 / k:.4g} V.")
                 self.live.setStyleSheet("")
             except ValueError as e:
                 ok = False
                 self.live.setText(str(e))
-                self.live.setStyleSheet(f"color: {t['error']}")
+                self.live.setStyleSheet(f"color: {self._t['error']}")
+                if isinstance(e, SU.Unknown):
+                    self.btn_missing.setText(f"Add {e.sym}")
+                    self.btn_missing.setProperty("sym", e.sym)
+                    self.btn_missing.show()
         self.buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Ok).setEnabled(ok)
 
     def accept(self) -> None:
         try:
-            units, k, formula, r = self.result_units()
+            units, k = self.result_units()
         except ValueError:
             return
-        self.main.set_stim_units(units, k, formula, r)
+        self.main.set_stim_units(units, k, self.formula.text().strip(), self._values(strict=False),
+                                 self.convert.isChecked(), self.unit.currentText().strip())
         super().accept()

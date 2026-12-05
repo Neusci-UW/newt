@@ -1047,7 +1047,7 @@ class BreadboardPage(QtWidgets.QWidget):
             self.part_info.setText("Current flows from + to − only, once + is more than the forward voltage above −.")
             return
         amps = self.view.lit.get(i, 0.0)
-        x, u = best_prefix(amps, "A", ("µ", "m", ""))
+        x, u = best_prefix(amps, "A", ("n", "µ", "m", ""))
         if amps <= 0:
             state = "<b>Off</b>: no current flows forward."
         elif amps > part.value:

@@ -767,7 +767,8 @@ class _FollowerViewBox(pg.ViewBox):
 
 
 def _si(unit: str) -> bool:
-    return unit.split("/")[0] in ("V", "A", "s")
+    """Time alone gets pyqtgraph's prefixes (ms); a channel's unit shows as its strip sets it."""
+    return unit == "s"
 
 
 class MultiAxis:

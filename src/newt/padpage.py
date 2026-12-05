@@ -58,9 +58,15 @@ class PageSource(P.Source):
             return None
         if hasattr(self.page, "_less_baseline"):  # the baseline, when it's subtracted, is off here too
             y = self.page._less_baseline(i, channel, y)
-        return np.asarray(y, float), float(self.page.blocks[i]["sample_rate"])
+        k = self.page.shown_k(channel) if hasattr(self.page, "shown_k") else 1.0
+        return np.asarray(y, float) * k, float(self.page.blocks[i]["sample_rate"])
 
     def unit(self, channel):
+        """The channel's own unit, as set up when it was recorded (mV, pA…), or the stimulus's
+        units for the channel that recorded it. No prefix of the DataPad's own: set the channel's
+        unit and scale in its setup to measure it in mV."""
+        if channel and hasattr(self.page, "converts") and self.page.converts(channel):
+            return self.page.main.cfg.stim_units or "V"
         return self.page.unit_of(channel) if channel else ""
 
     def segments(self, i):
@@ -362,9 +368,9 @@ class Preview(QtWidgets.QWidget):
         self.btn_add.setShortcut(QtGui.QKeySequence("Ctrl+D"))
         head.addWidget(self.btn_add)
         self.stim_ch = QtWidgets.QComboBox()
-        self.stim_ch.setToolTip("The channel drawn on top: the stimulus")
+        self.stim_ch.setToolTip("The stimulus channel: the smaller plot")
         self.resp_ch = QtWidgets.QComboBox()
-        self.resp_ch.setToolTip("The channel drawn below: the response")
+        self.resp_ch.setToolTip("The response channel: the larger plot, where you measure")
         for w in (self.stim_ch, self.resp_ch):
             # as wide as its longest channel name: at a fixed 4 characters "Channel 1" lost its number
             w.setSizeAdjustPolicy(QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToContents)
@@ -376,10 +382,6 @@ class Preview(QtWidgets.QWidget):
                               "from its start. Stimulus phase: every cycle of the selected segment laid over "
                               "each other, 0–360° (sine, square, triangle, pulse trains)")
         head.addWidget(self.xmode)
-        self.btn_all = QtWidgets.QToolButton(text="⤢")
-        self.btn_all.setAutoRaise(True)
-        self.btn_all.setToolTip("Show the whole trial (the wheel zooms, the right button drags)")
-        head.addWidget(self.btn_all)
         lay.addLayout(head)
         self.glw = pg.GraphicsLayoutWidget()
         self.glw.setMinimumHeight(140)
@@ -392,6 +394,12 @@ class Preview(QtWidgets.QWidget):
         self.glw.ci.layout.setRowStretchFactor(1, 3)
         self.glw.ci.layout.setSpacing(2)
         self.p_resp.setXLink(self.p_stim)
+        # the whole trial again: a small button on the response plot's bottom-right corner
+        self.btn_all = QtWidgets.QToolButton(self.glw, text="⤢")
+        self.btn_all.setObjectName("fitAll")
+        self.btn_all.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+        self.btn_all.setToolTip("Show the whole trial (the wheel zooms, the right button drags)")
+        self.btn_all.setFixedSize(22, 22)
         self.p_stim.hideAxis("bottom")
         for p in (self.p_stim, self.p_resp):
             p.setClipToView(True)
@@ -399,8 +407,9 @@ class Preview(QtWidgets.QWidget):
             p.hideButtons()
             p.setMenuEnabled(False)
             p.getAxis("left").setWidth(56)
+            p.getAxis("left").enableAutoSIPrefix(False)   # the channel's own unit, as the table gives it
             p.getViewBox().setMouseEnabled(x=True, y=False)
-        self.p_resp.getAxis("bottom").setLabel("time", "s")
+        self._x_label("time", "s")
         # the plots over their segment strip, and the quick measurements beside them: under the
         # plots they took the height the traces need
         body = QtWidgets.QHBoxLayout()
@@ -438,10 +447,10 @@ class Preview(QtWidgets.QWidget):
         self.value.setZValue(20)
         self.p_resp.addItem(self.value, ignoreBounds=True)
         self.p_resp.getViewBox().sigRangeChanged.connect(lambda *_: (self.strip.update(), self._place_value()))
-        self.p_resp.getViewBox().sigResized.connect(lambda *_: self.strip.update())
+        self.p_resp.getViewBox().sigResized.connect(lambda *_: (self.strip.update(), self._place_fit_all()))
         self.strip.clicked.connect(self.segment_clicked.emit)
         self.btn_fold.toggled.connect(self.set_folded)
-        self.btn_all.clicked.connect(lambda: self.p_resp.enableAutoRange(axis="x"))
+        self.btn_all.clicked.connect(self.fit_all)
         self._wpos = None
         self.xf: tuple = ("trial",)              # how trial time maps onto the x axis (show_trial)
         self.xmode.currentIndexChanged.connect(lambda *_: self.xmode_changed.emit())
@@ -450,8 +459,19 @@ class Preview(QtWidgets.QWidget):
         self.p_resp.addItem(self.spikes)          # in the plot's range: marks under downward spikes show too
         self.apply_theme(style.LIGHT)
 
+    def _place_fit_all(self) -> None:
+        """Keep the whole-trial button in the response plot's bottom-right corner, inside the axes."""
+        r = self.glw.mapFromScene(self.p_resp.getViewBox().sceneBoundingRect()).boundingRect()
+        b = self.btn_all
+        b.move(r.right() - b.width() - 3, r.bottom() - b.height() - 3)
+        b.raise_()
+
     def apply_theme(self, mode: str) -> None:
         t = style.tokens(mode)
+        self.btn_all.setStyleSheet(
+            f"QToolButton#fitAll {{ background: {t['panel']}; color: {t['subtle']}; border: 1px solid {t['line']};"
+            f" border-radius: 4px; padding: 0; }}"
+            f" QToolButton#fitAll:hover {{ color: {t['focus']}; border-color: {t['focus']}; }}")
         sel = QtGui.QColor(t["focus"])
         sel.setAlpha(26)
         self.colors = dict(wave=t["focus"], dim=DIM[mode], text=t["subtle"], ink=t["ink"], line=t["line"], sel=sel,
@@ -521,8 +541,37 @@ class Preview(QtWidgets.QWidget):
             out.append((np.arange(n) / n * 360.0, np.nanmean(np.vstack(rows), axis=0), True))
         return out
 
+    def _x_label(self, text: str, unit: str | None = None) -> None:
+        for p in (self.p_stim, self.p_resp):          # on both: either can be the lower plot
+            p.getAxis("bottom").setLabel(text, unit)
+
+    def fit_all(self) -> None:
+        """Both plots out to the whole recording, in time and in voltage."""
+        for p in (self.p_stim, self.p_resp):
+            vb = p.getViewBox()
+            vb.enableAutoRange()                       # before new data, too: a zoomed view clips what it's given
+            vb.updateAutoRange()                       # already on: fit again, now the traces are showing
+
+    def order_plots(self) -> None:
+        """The two plots in their channels' own order (the stimulus isn't put on top); the
+        response keeps the larger one."""
+        stim_first = self.stim_ch.currentIndex() <= self.resp_ch.currentIndex()
+        top, low = (self.p_stim, self.p_resp) if stim_first else (self.p_resp, self.p_stim)
+        if self.glw.getItem(0, 0) is top:
+            return
+        ci = self.glw.ci
+        ci.removeItem(self.p_stim)
+        ci.removeItem(self.p_resp)
+        ci.addItem(top, row=0, col=0)
+        ci.addItem(low, row=1, col=0)
+        ci.layout.setRowStretchFactor(0, 1 if stim_first else 3)
+        ci.layout.setRowStretchFactor(1, 3 if stim_first else 1)
+        top.hideAxis("bottom")
+        low.showAxis("bottom")
+
     def show_trial(self, i: int, others: list[int]) -> None:
-        """Draw trial i on the x axis chosen. Only when the trial, channels or axis change."""
+        """Draw trial i on the x axis chosen, all of it. Only when the trial, channels or axis change."""
+        self.fit_all()
         src = self.view.src
         t = self.colors
         faint = QtGui.QColor(t["wave"])
@@ -551,10 +600,9 @@ class Preview(QtWidgets.QWidget):
             plot.getAxis("left").setLabel(ch, src.unit(ch))
         phase = self.xf[0] == "phase"
         if phase:
-            self.p_resp.getAxis("bottom").setLabel("phase (°)")
+            self._x_label("phase (°)")
         else:
-            self.p_resp.getAxis("bottom").setLabel("time" + (" from the selection's start" if self.xf[0] == "time"
-                                                            else ""), "s")
+            self._x_label("time" + (" from the selection's start" if self.xf[0] == "time" else ""), "s")
         segs = src.segments(i)
         for p, b in self._bands:
             p.removeItem(b)
@@ -571,11 +619,12 @@ class Preview(QtWidgets.QWidget):
         self._show_timing(i)
         self.strip.setVisible(not phase)
         self.strip.update()
-        self.p_resp.enableAutoRange(axis="x")
+        self.fit_all()
 
     def show_average(self, trials: list[int], title: str) -> None:
         """The average of these trials, stimulus and response, sample by sample from each
         trial's start (bold), over the trials themselves (faint), in trial time."""
+        self.fit_all()
         src = self.view.src
         t = self.colors
         faint = QtGui.QColor(t["wave"])
@@ -613,7 +662,7 @@ class Preview(QtWidgets.QWidget):
                 c.setData(x, y)
                 c.show()
             plot.getAxis("left").setLabel(ch, src.unit(ch))
-        self.p_resp.getAxis("bottom").setLabel("time", "s")
+        self._x_label("time", "s")
         for p, b in self._bands:
             p.removeItem(b)
         self._bands = []
@@ -624,7 +673,25 @@ class Preview(QtWidgets.QWidget):
         self.show_spikes(np.array([]), np.array([]), [])
         self.show_window(set(), None, "")
         self.info.setText(title)
-        self.p_resp.enableAutoRange(axis="x")
+        self.fit_all()
+
+    def show_blank(self, note: str) -> None:
+        """Nothing drawn (an unticked trial): empty plots, and the note why."""
+        for curves in self._curves.values():
+            for c in curves:
+                c.setData([], [])
+                c.hide()
+        for p, b in self._bands:
+            p.removeItem(b)
+        self._bands = []
+        self.strip.segs = []
+        self.strip.update()
+        self._show_timing(None)
+        self.show_spikes(np.array([]), np.array([]), [])
+        self.show_window(set(), None, "")
+        self.show_baseline(None)
+        self.quick.show_values("", [])
+        self.info.setText(note)
 
     def show_baseline(self, region: tuple[float, float] | None) -> None:
         """The baseline window, shaded grey with a "baseline" tag, when it's subtracted."""
@@ -1633,6 +1700,7 @@ class PadView(QtWidgets.QWidget):
             self.cur_row = next((k for k, r in enumerate(self.tab.rows) if r.trial == i), -1)
         if self.isVisible():
             self.draw_preview()
+            self.preview.fit_all()                     # a trial clicked again: the whole of it again too
             self._mark_row()
 
     def refresh(self) -> None:
@@ -1754,6 +1822,7 @@ class PadView(QtWidgets.QWidget):
         return self.page.index()
 
     def draw_preview(self, force: bool = False) -> None:
+        self.preview.order_plots()
         k = self.cur_row - len(self.tab.rows)
         rows = getattr(self, "_sum_rows", [])
         if 0 <= k < len(rows) and rows[k][1]:         # a summary row picked: its average
@@ -1765,6 +1834,11 @@ class PadView(QtWidgets.QWidget):
             return
         i = self.preview_trial()
         if not (0 <= i < len(self.page.blocks)) or self.page.blocks[i] is None:
+            return
+        if i in self.excluded():                       # unticked: its row is listed, but it isn't measured or drawn
+            if force or self._shown != ("off", i):
+                self._shown = ("off", i)
+                self.preview.show_blank(f"trial {i + 1} is unticked: tick it in the Trials list to measure it")
             return
         others: list[int] = []                         # just the row's trial
         xf = self._xform(i)
@@ -1820,6 +1894,8 @@ class PadView(QtWidgets.QWidget):
 
     def _preview_spikes(self, i: int) -> None:
         """Mark the ticked units' spikes on the response, when it's the channel they were found on."""
+        if i in self.excluded():                       # an unticked trial isn't drawn
+            return
         ev = self.page.events
         ch = self.preview.resp_ch.currentText()
         if ev is None or ch != self.src.spike_channel():
@@ -1851,6 +1927,8 @@ class PadView(QtWidgets.QWidget):
     def _preview_window(self) -> None:
         c = self.current()
         i = self.preview_trial()
+        if i in self.excluded():                       # an unticked trial: the preview stays blank
+            return
         k = self.cur_row
         row = self.tab.rows[k] if 0 <= k < len(self.tab.rows) else None
         segs = self.src.segments(i)
@@ -2097,6 +2175,9 @@ class PadView(QtWidgets.QWidget):
         on every channel."""
         q = self.quick_sel
         i = self.preview_trial()
+        if i in self.excluded():                       # an unticked trial isn't measured
+            self.preview.quick.show_values("", [])
+            return
         if not (0 <= i < len(self.page.blocks)) or self.page.blocks[i] is None:
             self.preview.quick.show_values("", [])
             return

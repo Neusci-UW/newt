@@ -20,7 +20,7 @@ from .plotzoom import MultiAxis, TraceCurve, light_grid
 from .stim import Stimulus
 from .ringbuffer import RingBuffer
 from . import colors, theme, trialfile
-from .mainparts import LIVE, REVIEW, WINDOW_MAX, _SI_BASE, _TraceViewBox
+from .mainparts import LIVE, REVIEW, WINDOW_MAX, _TraceViewBox
 from .units import whole
 
 KEEP_S = 60.0          # seconds the live display always holds, however far you zoom in
@@ -76,13 +76,9 @@ class LiveMixin:
         p = pw.getPlotItem()
         self.plot_widgets.append(pw)
         self.plot_units.append(unit)
-        if unit in _SI_BASE:
-            p.setLabel("left", name, units=unit)       # pyqtgraph adds m, µ, k as needed
-        else:
-            # A prefix on a unit that already has one (mV, µA) or isn't SI (mmHg)
-            # would read "kmV", so show it as it is.
-            p.setLabel("left", f"{name} ({unit})" if unit else name)
-            p.getAxis("left").enableAutoSIPrefix(False)
+        # the channel's unit as its strip sets it: no prefix of pyqtgraph's own (0.1 V stays V)
+        p.setLabel("left", f"{name} ({unit})" if unit else name)
+        p.getAxis("left").enableAutoSIPrefix(False)
         p.getAxis("left").setWidth(70)   # same width on every plot, so time axes line up
         p.showGrid(x=True, y=True, alpha=0.2)
         light_grid(p)
@@ -476,9 +472,10 @@ class LiveMixin:
             strip.set_locked(locked)
             self.strips.append(strip)
             if r.ch.enabled:
-                content = self._new_plot(r.ch.name, r.ch.units, r.ch.color, r.ch.width)
+                unit = self.monitor_units(r.ch)[0]      # the stimulus's, on the channel recording it
+                content = self._new_plot(r.ch.name, unit, r.ch.color, r.ch.width)
                 p = content.getPlotItem()
-                strip.attach_plot(p.vb, r.ch.units, r.ch.units in _SI_BASE, self._autoscale_view,
+                strip.attach_plot(p.vb, unit, False, self._autoscale_view,
                                   on_hold=lambda p=p: self._unfitted.discard(p))
             else:
                 content = QtWidgets.QLabel("off")
@@ -529,7 +526,7 @@ class LiveMixin:
             pw.setToolTip("Double-click to add a comment")
             pw.scene().sigMouseClicked.connect(lambda ev, pw=pw: self._plot_clicked(pw, ev))
             p = pw.getPlotItem()
-            strip.attach_plot(p.vb, unit, unit in _SI_BASE, self._autoscale_view,
+            strip.attach_plot(p.vb, unit, False, self._autoscale_view,
                               on_hold=lambda p=p: self._unfitted.discard(p))
             row_w = ChannelRowWidget(strip, pw)
             row_w.set_compact(self._compact_strips)
@@ -899,6 +896,7 @@ class LiveMixin:
             self._stretch_start = join
             if new_run:
                 self._saved_until = None
+                self._set_axis_zero(join)        # each Start reads from 0 s; the kept trace sits at negative times
             if self.mode == LIVE:
                 self._fit_window()
             if new_run:
@@ -1298,7 +1296,7 @@ class LiveMixin:
             curve = self.curves[k] if k < len(self.curves) else None
             unit = self.plot_units[k] if k < len(self.plot_units) else ""
             x, y = curve.getOriginalDataset() if curve is not None else (None, None)
-            fmt = lambda v: format_y(float(v), unit, unit in _SI_BASE)
+            fmt = lambda v: format_y(float(v), unit, False)
             text = ""
             if x is not None and len(x):
                 if x1 is None:
@@ -1327,10 +1325,17 @@ class LiveMixin:
         self._readout_items, self._readout_at = [], None
         return had
 
+    def _shown(self, ch, y):
+        """A live channel's samples as drawn: in its units, and the stimulus's on the channel
+        recording it (monitor_units)."""
+        y = ch.to_units(y)
+        k = self.monitor_units(ch)[1]
+        return y * k if k != 1 else y
+
     def _redraw_live(self):
         if self.buf_t.size and self.buf_y.shape[0] == len(self.cfg.channels) <= len(self.curves):
             for ch, curve, y in zip(self.cfg.channels, self.curves, self.buf_y):
-                curve.setData(self.buf_t - self._axis_zero, ch.to_units(y))
+                curve.setData(self.buf_t - self._axis_zero, self._shown(ch, y))
             self._draw_calc_live()
             self._curves_updated()
 
@@ -1407,7 +1412,7 @@ class LiveMixin:
         start = max(t_end - win, min(0.0, t_min))
         self.plots[0].setXRange(start, start + win, padding=0)
         for ch, curve, y in zip(self.cfg.channels, self.curves, buf_y):
-            curve.setData(x, ch.to_units(y))
+            curve.setData(x, self._shown(ch, y))
         self._draw_calc_live()
         self._curves_updated()
         if self._joins and self._joins[0][0] < float(self.ring.t[0]) - 1e-9:

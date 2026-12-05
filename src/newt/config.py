@@ -8,6 +8,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from . import breadboard, bristle, simulation
+from . import stimunits as SU
 from .colors import fill_colors
 from .dsp import Calculation
 from .units import whole
@@ -68,8 +69,10 @@ class Config:
     stim_monitor: str = ""        # input that records the stimulus (wired from the output), or ""
     stim_units: str = "V"         # units the Stimulator shows levels in, e.g. "µA" behind an isolator
     stim_scale: float = 1.0       # stim_units per volt at the output; levels are still stored in volts
-    stim_formula: str = ""        # how stim_scale was worked out (Setup ▸ Stimulus units): "V / R", or ""
-    stim_r: float = 0.0           # the R that formula uses, Ω
+    stim_convert: bool = False    # Setup ▸ Stimulus units' tick: levels shown in stim_units (else in volts)
+    stim_formula: str = ""        # how stim_scale was worked out there: "G × V / R", or ""
+    stim_vars: list = field(default_factory=list)   # that formula's variables: [{name, sym, value, unit}]
+    stim_formula_unit: str = ""   # the units typed there, kept while unticked (stim_units is then "V")
     # Simulated backend only: the cells it simulates and what each input records
     sim_network: simulation.Network = field(default_factory=simulation.default_network)
     sim_breadboard: breadboard.Board = field(default_factory=breadboard.default_board)
@@ -123,8 +126,11 @@ def load(path: str | Path) -> Config:
         stim_monitor=str(st.get("monitor", "")).lower(),
         stim_units=str(st.get("units", "V")).strip() or "V",
         stim_scale=float(st.get("scale", 1.0)),
+        stim_convert=bool(st.get("convert", str(st.get("units", "V")).strip() not in ("", "V")
+                                 or float(st.get("scale", 1.0)) != 1.0)),
         stim_formula=str(st.get("formula", "")).strip(),
-        stim_r=float(st.get("r", 0.0)),
+        stim_vars=stim_vars_from(st),
+        stim_formula_unit=str(st.get("formula_unit", "")).strip(),
         sim_network=simulation.from_toml(sim),
         sim_breadboard=breadboard.from_toml(sim),
         sim_bristle=bristle.from_toml(sim),
@@ -198,6 +204,20 @@ def validate(cfg: Config) -> None:
         warnings.warn("chunk_size/sample_rate > 0.5 s: display will update sluggishly.")
 
 
+def stim_vars_from(d: dict) -> list[dict]:
+    """[stimulator] variables (or the settings' "vars"), or Gain and the one R (r = …) of a config
+    from before them; [] when there are none."""
+    vs = d.get("variables", d.get("vars"))
+    if isinstance(vs, list):
+        try:
+            return [{"name": str(x.get("name", "")), "sym": str(x.get("symbol", x.get("sym"))),
+                     "value": float(x.get("value", 0.0)), "unit": str(x.get("unit", ""))} for x in vs]
+        except (TypeError, ValueError, AttributeError):
+            pass
+    r = float(d.get("r", 0.0) or 0.0)
+    return SU.default_vars(r) if r > 0 else []
+
+
 def _s(x: str) -> str:
     return json.dumps(x, ensure_ascii=False)  # JSON strings are valid TOML basic strings
 
@@ -227,8 +247,13 @@ def dumps(cfg: Config) -> str:
     ]
     if cfg.stim_units != "V" or cfg.stim_scale != 1.0:
         lines += [f"units = {_s(cfg.stim_units)}", f"scale = {cfg.stim_scale:.10g}"]
-        if cfg.stim_formula:
-            lines += [f"formula = {_s(cfg.stim_formula)}", f"r = {cfg.stim_r:.10g}"]
+    if cfg.stim_formula:
+        lines += [f"convert = {'true' if cfg.stim_convert else 'false'}", f"formula = {_s(cfg.stim_formula)}",
+                  f"formula_unit = {_s(cfg.stim_formula_unit)}"]
+        if cfg.stim_vars:
+            lines.append("variables = [" + ", ".join(
+                f"{{ name = {_s(x['name'])}, symbol = {_s(x['sym'])}, value = {x['value']:.10g}, unit = {_s(x['unit'])} }}"
+                for x in cfg.stim_vars) + "]")
     for c in cfg.calculations:
         lines += ["", "[[calculations]]", f"name = {_s(c.name)}", f"formula = {_s(c.formula)}", f"unit = {_s(c.unit)}"]
     if cfg.sim_network != simulation.default_network():      # only when it's been changed

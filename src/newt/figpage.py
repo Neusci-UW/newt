@@ -24,7 +24,7 @@ from . import stim as stimmod
 
 PAPERS = {"Square": (200, 200), "A4 portrait": (210, 297), "A4 landscape": (297, 210),
           "Letter portrait": (216, 279), "Letter landscape": (279, 216), "Slide 16:9": (338, 190)}
-PAPER = "Square"                  # a new page's
+PAPER = "Slide 16:9"              # a new page's: wide
 CUSTOM = "Custom"                 # a size of your own
 SIDE_MM = (40, 1300)              # the shortest and longest a side can be (a poster is 1189)
 MARGIN = 12.0                     # mm

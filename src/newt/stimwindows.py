@@ -51,9 +51,10 @@ class StimWindows:
         mon = next((i for i, ch in enumerate(chans) if cfg.stim_monitor and ch.physical == cfg.stim_monitor), 0)
         to_units = lambda raw: np.vstack([ch.to_units(raw[i]) for i, ch in enumerate(chans)])
         keep = max(10.0, 3 * (before_ms + after_ms) / 1000.0 + 2)
-        # no Stim channel: where the backend says each stimulus began, if it knows (simulated)
+        # where the backend says each stimulus began, when it knows (simulated): the stimulus sent, not a fit,
+        # sets each trial's start, Stim channel or not. (Hardware: found on the Stim channel, else matched.)
         stim_ch = any(cfg.stim_monitor and ch.physical == cfg.stim_monitor for ch in chans)
-        known = None if stim_ch else lambda: list(getattr(self.source.backend, "stim_starts", ()))
+        known = ((lambda: list(backend.stim_starts)) if hasattr(backend, "stim_starts") else None)
         self._read_s = cfg.chunk_size / max(rate, 1e-9)
         # how a window's stimulus time is found, for its note: on the Stim channel, else matched
         # to this channel's response

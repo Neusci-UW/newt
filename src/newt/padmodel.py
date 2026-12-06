@@ -48,7 +48,9 @@ KINDS = {"measure": "Measure a channel", "level": "Stimulus level", "duration": 
          "info": "Trial info", "formula": "Formula", "python": "Python"}
 SENT = "Stimulus sent"             # the channel made from what each trial saved it sent (sent_trace)
 INFO = {"trial": ("Trial", ""), "group": ("Group", ""), "n_in_group": ("Trial in group", ""),
-        "start": ("Row start", "ms")}
+        "start": ("Row start", "ms"),
+        # the breadboard the trial was recorded from (its first part of that kind): nothing to type
+        "resistor": ("Board resistor", "Ω"), "capacitor": ("Board capacitor", "F")}
 ROWS = {"trial": "Each trial", "segment": "Each segment", "pulse": "Each pulse", "cycle": "Each cycle",
         "bin": "Each time bin", "spike": "Each spike", "manual": "By hand"}
 SEG_ROWS = ("segment", "pulse", "cycle", "bin", "spike")     # the row kinds a segment letter narrows
@@ -515,8 +517,8 @@ def free_name(base: str, taken: list[str]) -> str:
 
 
 WORDS = {"value": "", "mean": "Mean", "max": "Max", "min": "Min", "p2p": "Peak-to-Peak", "amp": "Peak Amplitude of",
-         "start": "Starting", "end": "Ending", "sd": "SD of", "rms": "RMS", "area": "Area of",
-         "absarea": "Absolute Area of", "slope": "Slope of", "rise": "Max Rise of", "fall": "Max Fall of",
+         "start": "Starting", "end": "Ending", "sd": "SD of", "rms": "RMS", "area": "Sum of",
+         "absarea": "Absolute Sum of", "slope": "Slope of", "rise": "Max Rise of", "fall": "Max Fall of",
          "tmax": "Time of Max", "tmin": "Time of Min", "freq": "Dominant Frequency of"}
 
 
@@ -614,7 +616,8 @@ def new_column(kind: str, key: str, taken: list[str], sel: Selection, over: str,
         return Column(free_name(f"t_{sel.first or 'x'}", taken), "duration", sel=sel)
     if kind == "info":
         key = key or "trial"
-        return Column(free_name({"start": "t_start"}.get(key, key), taken), "info", key)
+        return Column(free_name({"start": "t_start", "resistor": "R_board", "capacitor": "C_board"}.get(key, key), taken),
+                      "info", key)
     if kind == "python":
         return Column(free_name("p", taken), "python")
     return Column(free_name("f", taken), "formula")
@@ -1079,6 +1082,12 @@ class Pad:
         # Combine by: the rows that share a value of `by` (ALL_ROWS: every row, one combined row; "group": the Trials list's groups, by
         # number; or a column's name; None: not combined), as their center and spread
         self.combine: dict = {"by": None, "center": "mean", "spread": "sd"}
+        # where the Group column's groups come from, one or more (GROUP_FROM): the Trials list's own (the stimulus
+        # sent), and/or the breadboard each trial was recorded from: 1 MΩ · Step 5 µA
+        self.group_from: list[str] = ["shape", "list"]
+        # the level above the groups: the groups in each series (one of group_from; "" for none). A chart colors
+        # by series and splits it into its own line or set of bars: V_max against I, one line for each resistor
+        self.series_from: str = "shape"         # a series for each stimulus shape (the name you gave it)
         self.version = 0                         # bumped when the recordings change (gain, fit, baseline)
         self.spike_version = 0                   # bumped when the spikes found, or the units ticked, change
         self.code_held = False                   # Python columns that came with a file wait for a yes (CODE_HELD)
@@ -1116,7 +1125,8 @@ class Pad:
     def state(self) -> dict:
         return {"columns": [c.to_dict() for c in self.columns], "rows": self.rows_mode,
                 "rows_seg": self.rows_seg, "rows_bin": self.rows_bin, "rows_span": self.rows_span,
-                "manual": list(self.manual), "combine": dict(self.combine)}
+                "manual": list(self.manual), "combine": dict(self.combine), "group_from": list(self.group_from),
+                "series_from": self.series_from}
 
     def restore(self, state: dict | None) -> None:
         state = state or {}
@@ -1138,6 +1148,10 @@ class Pad:
         except (TypeError, ValueError):
             self.rows_span = None
         self.manual = list(state.get("manual", []))
+        gf = [k for k in (state.get("group_from") or []) if k in GROUP_FROM]
+        self.group_from = gf or (["list"] if "group_from" in state else ["shape", "list"])
+        sf = state.get("series_from", "" if "group_from" in state else "shape") or ""
+        self.series_from = sf if sf in self.group_from else ""
         cb = state.get("combine") or {}
         self.combine = {"by": cb.get("by") if isinstance(cb.get("by"), str) else None,
                         "center": "median" if cb.get("center") == "median" else "mean",
@@ -1220,6 +1234,8 @@ class Pad:
             key = json.dumps(c.to_dict(), sort_keys=True) + sig
             if c.kind == "measure" and c.key in D.SPIKE_KEYS:
                 key += f"|spikes {self.spike_version}"
+            if c.kind == "info":                              # the groups' names follow where they come from
+                key += f"|groups {self.group_from}"
             cached = self._cache.get(c.name)
             live.add(c.name)
             try:
@@ -1326,6 +1342,9 @@ class Pad:
                     out[k] = src.group(r.trial)[1]
                 elif c.key == "start":
                     out[k] = (r.t0 or 0.0) * 1000
+                elif c.key in ("resistor", "capacitor"):
+                    part = getattr(src, "board_value", lambda i, kind: np.nan)
+                    out[k] = part(r.trial, c.key)
             tab.units[c.name] = INFO.get(c.key, ("", ""))[1]
         elif c.kind == "formula":
             env = dict(FUNCS)
@@ -1540,6 +1559,9 @@ def _why(e: Exception) -> str:
     return f"{type(e).__name__}: {e}"
 
 
+GROUP_FROM = {"resistor": "Board resistor", "capacitor": "Board capacitor",
+              "shape": "Stimulus shape (the name you gave it)",
+              "list": "The Trials list (the stimulus sent)"}     # in the order they make up a group's name
 ALL_ROWS = "(all)"               # Combine by every row at once: one combined row (never a column's name)
 ALL_ROWS_NAME = "All rows"
 

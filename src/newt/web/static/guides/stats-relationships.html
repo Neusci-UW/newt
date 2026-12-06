@@ -135,6 +135,35 @@
 </ol>
 <p>This turns a question about a trend back into a question about groups, with the right n: the number of cells.</p>
 
+<h2 id="curves">Are two curves different?</h2>
+<p>Sometimes there is one curve per condition and no way to split it into per-cell numbers. One cell's I–V line
+  before and after a drug is one example. Another is an activation curve for control and one for a mutant. To ask
+  whether the two curves really differ, fit the same model two ways:</p>
+<ol>
+  <li><b>One curve each.</b> Fit each line on its own. This always fits at least as well, because it has twice the
+    parameters to bend with.</li>
+  <li><b>One shared curve.</b> Fit a single curve through both lines' points together.</li>
+</ol>
+<p>If the two lines are really the same, the shared curve misses the points by only a little more than the separate
+  ones. The <b>extra-sum-of-squares F test</b> asks whether that extra miss is more than the extra parameters would
+  buy by chance. A small p means one curve can't stand in for both, so the curves differ. A large p means the
+  data can't tell them apart. That is not proof that they're the same.</p>
+<p>In Newt: <span class="path">Single Plot › Fit</span>, pick the model and the <span class="ui">Series</span>, then
+  pick the other line in <span class="ui">Compare with</span>. Both lines get the same model and the same x range.
+  The result shows F, its two degrees of freedom and p.</p>
+<div class="note"><p>Each point counts as one independent measurement. That holds when the points come from one cell.
+  When each point is an average over cells, the honest n is the number of cells, not the number of points. Then
+  use the two-step way above instead: fit each cell, then compare the parameters as groups.</p></div>
+<details class="more"><summary>How F is worked out</summary>
+  <p>Add up each fit's squared misses (residuals): RSS<sub>shared</sub> for the one curve, RSS<sub>separate</sub> for
+    the two together. With k parameters in the model, n points in all and two lines:</p>
+  <p style="font-family:var(--font-mono);margin-left:16px">F = ((RSS<sub>shared</sub> − RSS<sub>separate</sub>) ÷ k)
+    ÷ (RSS<sub>separate</sub> ÷ (n − 2k))</p>
+  <p>The top is the extra miss per parameter given up. The bottom is the scatter left when each line has its own
+    curve. Compare F with the F distribution with k and n − 2k degrees of freedom to get p. For straight lines this
+    tests the slope and the intercept together. Two parallel lines that are offset still count as different.</p>
+</details>
+
 <h2 id="report">Reporting a relationship</h2>
 <div class="note"><p>"Latency increased with distance along the nerve (slope 0.042 ± 0.003 ms/mm, r = 0.98, n = 8
   positions, p &lt; 0.0001), a conduction velocity of 24 m/s."</p></div>

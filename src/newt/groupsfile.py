@@ -21,9 +21,9 @@ What you change is kept in the session folder, in pages.json:
   hidden_groups, hidden_trials  the pages and block file stems left out of everything
   shown_trials  blocks you ticked yourself: they stay in, even on a page left out
   order    the pages in the order you dragged them
-  sorts    [[measure, 1 smallest first or -1 biggest]...]: kept sorted by these, the first
-           first (stimmeasures.MEASURES, "pc1" along the map, "trials"); [] your order.
-           (Older files have sort, "frequency" or "amplitude", read as sorts.)
+  sorts    [["first", 1]] by acquisition order (each page's first trial), [["shape", 1]] by
+           stimulus shape (the name you gave it, then along the map, then frequency, pulse width, pulses, window length,
+           amplitude); [] your order. (Older files' other sorts are read as your order.)
   alike    Group alike stimuli: {"feats": the measures (and "shape") the map is made of,
            "by": "n" (a number of groups) or "close" (how close counts as alike),
            "n": how many groups (0: each stimulus its own), "close": 0-100% of the
@@ -44,7 +44,8 @@ from pathlib import Path
 FILE = "pages.json"
 ALL = "All trials"                # the one group when there's nothing to group by
 ALIKE = {"feats": [], "by": "n", "n": 0, "close": 0}
-OLD_SORTS = {"frequency": [["freq", 1]], "amplitude": [["amp", 1]]}    # older files' "sort"
+SORT_KEYS = ("first", "shape")
+SHAPE_ORDER = ("named", "pc1", "freq", "width", "count", "len", "amp")    # what "shape" sorts by, in turn
 # what the Analysis page keeps as it's set and writes back; the rest is changed in the file itself
 LOOKS = ("colors", "page_map", "trial_map", "base_color", "light_color", "dark_color", "first_color", "last_color",
          "trial_opacity", "gains",
@@ -123,8 +124,7 @@ def load(folder: str | Path | None) -> dict:
         out["stim_fit"] = str(d.get("stim_fit", ""))
         for key in ("hidden_groups", "hidden_trials", "shown_trials", "order"):
             out[key] = [str(x) for x in d.get(key, [])]
-        out["sorts"] = [[str(k), -1 if s == -1 else 1] for k, s in d.get("sorts", [])] \
-            if "sorts" in d else list(OLD_SORTS.get(str(d.get("sort", "")), []))
+        out["sorts"] = [[str(k), 1] for k, _ in d.get("sorts", []) if k in SORT_KEYS][:1]
         a = d.get("alike") or {}
         out["alike"] = {"feats": [str(f) for f in a.get("feats", [])], "by": "close" if a.get("by") == "close" else "n",
                         "n": int(a.get("n", 0) or 0), "close": int(a.get("close", 0) or 0)}
@@ -168,9 +168,10 @@ def arrange(shown: list[tuple[str, list[int]]], d: dict, measure) -> list[tuple[
         def key(page):
             out = []
             for k, way in sorts:
-                v = values[page[0]].get(k)
-                missing = v is None or v != v
-                out.append((missing, 0.0 if missing else way * float(v)))
+                for sub in (SHAPE_ORDER if k == "shape" else (k,)):
+                    v = values[page[0]].get(sub)
+                    missing = v is None or v != v
+                    out.append((missing, 0.0 if missing else way * float(v)))
             return out
         return sorted(shown, key=key)
     order = {name: r for r, name in enumerate(d.get("order", []))}

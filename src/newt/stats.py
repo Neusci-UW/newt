@@ -4,8 +4,9 @@ Two groups of rows: a t-test (Welch's, which lets the groups' spreads differ, or
 which assumes they are equal) or the Mann–Whitney U test (ranks). Two columns of the same
 rows: the paired t-test or the Wilcoxon signed-rank test. Three or more groups: one-way
 ANOVA or the Kruskal–Wallis test. Two columns as a trend: Pearson's r or Spearman's ρ. Counts
-of rows in categories: the chi-square test or Fisher's exact test. Plain numpy and scipy, so
-it's tested without a window.
+of rows in categories: the chi-square test or Fisher's exact test. Two or more fitted curves:
+the extra-sum-of-squares F test, one curve through them all against one each. Plain numpy and
+scipy, so it's tested without a window.
 """
 from __future__ import annotations
 
@@ -78,6 +79,16 @@ class TrendResult:                       # two columns, as a trend
     stat: float
     p: float                             # two-sided
     n: int
+
+
+@dataclass
+class CurvesResult:                      # two or more lines, the same model fitted to each
+    model: str
+    F: float
+    df: tuple[int, int]                  # the parameters the separate fits add; what's left over
+    p: float
+    rss: tuple[float, float]             # the squared misses: one shared curve; a curve each
+    n: tuple[int, ...]                   # each line's points
 
 
 @dataclass
@@ -238,3 +249,35 @@ def counts(test: str, table) -> CountsResult:
         return CountsResult(test, None, None, None, float(S.fisher_exact(obs.astype(int)).pvalue), obs, expected)
     r = S.chi2_contingency(obs, correction=False)       # as taught: no continuity correction
     return CountsResult(test, "χ²", float(r.statistic), int(r.dof), float(r.pvalue), obs, expected)
+
+
+def _rss(f, x, y) -> float:
+    return float(np.sum((y - f.predict(x)) ** 2))
+
+
+def same_curve(model: str, lines, degree: int = 1) -> CurvesResult:
+    """The extra-sum-of-squares F test: is one curve of `model` through all the lines' points
+    as good, given its fewer parameters, as a curve through each line? `lines` is [(x, y)].
+    F = ((RSS shared − RSS separate) ÷ the parameters added) ÷ (RSS separate ÷ its degrees of
+    freedom). Raises ValueError with a reason when it can't."""
+    from .fitting import fit
+    clean = []
+    for x, y in lines:
+        x, y = np.asarray(x, float), np.asarray(y, float)
+        ok = np.isfinite(x) & np.isfinite(y)
+        clean.append((x[ok], y[ok]))
+    if len(clean) < 2:
+        raise ValueError("Comparing curves needs 2 lines or more")
+    fits = [fit(model, x, y, degree) for x, y in clean]          # each says why it can't, if it can't
+    k, n = len(fits[0].params), tuple(x.size for x, _ in clean)
+    X, Y = np.concatenate([x for x, _ in clean]), np.concatenate([y for _, y in clean])
+    shared = fit(model, X, Y, degree)
+    rss_sep = sum(_rss(f, x, y) for f, (x, y) in zip(fits, clean))
+    rss_one = _rss(shared, X, Y)
+    df1, df2 = k * (len(clean) - 1), sum(n) - k * len(clean)
+    if df2 < 1:
+        raise ValueError(f"Too few points: {k * len(clean) + 1} or more are needed in all")
+    if rss_sep <= 0:
+        raise ValueError("The separate curves go through every point: there is no scatter to test against")
+    F = max(0.0, (rss_one - rss_sep) / df1) / (rss_sep / df2)   # a shared nonlinear fit can land a hair under
+    return CurvesResult(model, float(F), (df1, df2), float(S.f.sf(F, df1, df2)), (rss_one, rss_sep), n)

@@ -85,7 +85,8 @@ def new_part(kind: str, level: float | None = None, dur: float | None = None) ->
     (an EPSC's shape); points straight lines (or steps, `join`) through [ms, V] `points`,
     each V × level; file the file's volts × level."""
     p = {"kind": kind, "level": 0.0, "dur": 10.0, "d_level": "", "d_dur": "", "offset": 0.0}
-    p.update({"step": {"level": 1.0, "dur": 10.0},
+    p.update({"base": {"dur": 100.0},
+              "step": {"level": 1.0, "dur": 10.0},
               "ramp": {"level": 1.0, "dur": 20.0, "start": 0.0},
               "pulse": {"level": 1.0, "dur": 1.0, "count": 1, "interval": 100.0, "biphasic": False},
               "sine": {"level": 1.0, "dur": 100.0, "freq": 10.0, "offset": 0.0},
@@ -259,6 +260,7 @@ class Stimulus:
     file: str = ""                 # file
     file_rate: float = 0.0         # file: rate of a one-column file (0 = output rate)
     parts: list = field(default_factory=_default_parts)       # segments: see new_part
+    name: str = ""                 # your name for it: its trials' group takes it
 
     # -- description -----------------------------------------------------
     def describe(self, units: str = "V", scale: float = 1.0) -> str:
@@ -752,7 +754,7 @@ def to_segments(s: Stimulus) -> Stimulus:
                          else {**new_part("ramp", b, seg["duration_ms"]), "start": a})
     elif s.shape == "file":
         parts.append({**new_part("file", 1.0), "file": s.file, "file_rate": float(s.file_rate)})
-    return Stimulus(shape="segments", parts=parts)
+    return Stimulus(shape="segments", parts=parts, name=s.name)
 
 
 # The part and field an older shape's protocol setting became (see to_segments):

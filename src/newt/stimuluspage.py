@@ -56,6 +56,14 @@ class StimulusPage(QtWidgets.QWidget):
         self.summary_label = QtWidgets.QLabel()
         top.addWidget(self.summary_label)
         top.addStretch(1)
+        top.addWidget(QtWidgets.QLabel("Name"))
+        self.name = QtWidgets.QLineEdit()
+        self.name.setPlaceholderText("Optional")
+        self.name.setMinimumWidth(140)
+        self.name.setToolTip("Your name for this stimulus: its trials are grouped under it, and the DataPad "
+                             "makes each name a series (Stimulus shape)")
+        self.name.setAccessibleName("Stimulus name")
+        top.addWidget(self.name)
         top.addWidget(QtWidgets.QLabel("Offset"))
         self.offset = level_spin(stim._unit_label, stim._scale,
                                  "A steady level the whole stimulus sits on, baselines included (0 = none). "
@@ -278,6 +286,7 @@ class StimulusPage(QtWidgets.QWidget):
         self.btn_once.clicked.connect(self._send_once)
         self.offset.valueChanged.connect(
             lambda v: self._push_stimulus(replace(self._stimulus(), offset_v=v / (self.stim._scale or 1.0))))
+        self.name.editingFinished.connect(self._name_edited)
         self.progress_timer = QtCore.QTimer(self, interval=250, timeout=self._show_progress)
         self.progress_timer.start()
         self.place()
@@ -323,6 +332,16 @@ class StimulusPage(QtWidgets.QWidget):
     def _stimulus(self) -> stimmod.Stimulus:
         s = self.main.stimulus2 if self.which == 1 and self.main.stimulus2 is not None else self.main.stimulus
         return stimmod.to_segments(s)
+
+    def _name_edited(self) -> None:
+        """The first output's stimulus takes the name typed (Ohm as Ω, u as µ: 10 kOhm 1uF is 10 kΩ 1µF)."""
+        from .units import symbols
+        text = symbols(self.name.text().strip(), unit=True)
+        self.name.setText(text)
+        s = stimmod.to_segments(self.main.stimulus)
+        if s.name != text:
+            self.main.set_stimulus(stimmod.respread(replace(s, name=text), self.n_trials.value()))
+            self.refresh(editor=False)
 
     def _push(self, parts: list[dict], editor: bool = False) -> None:
         """Use these segments for the stimulus being edited. `editor`: rebuild the segment's
@@ -417,6 +436,8 @@ class StimulusPage(QtWidgets.QWidget):
         """Redraw the picture (and, with `editor`, the picked segment's settings)."""
         main, stim = self.main, self.stim
         s = self._stimulus()
+        if not self.name.hasFocus():
+            self.name.setText(self.main.stimulus.name)
         parts = s.parts
         self.panel.setVisible(bool(parts))
         if not parts:                                   # nothing yet: + Add segment

@@ -230,6 +230,9 @@ def scatter_scene(snap: dict, *, x: str, ys: list[str], shown: dict, look: dict,
             keep &= y > 0
         idx = np.flatnonzero(keep)
         mine = [t for t in typed if t.get("xcol") == x and t["col"] == c]
+        if look.get("connect") and len(idx) > 1:      # a line through them, left to right
+            o = idx[np.argsort(xv[idx], kind="stable")]
+            S["curves"].append(_curve(xv[o], y[o], color_of[c], 1.5))
         S["points"].append({"name": plain_name(name), "x": [float(v) for v in xv[idx]] + [t["x"] for t in mine],
                             "y": [float(v) for v in y[idx]] + [t["y"] for t in mine]})
         yu = snap["units"].get(c, "")
@@ -257,11 +260,13 @@ def scatter_scene(snap: dict, *, x: str, ys: list[str], shown: dict, look: dict,
 
 
 def scatter_groups_scene(got: list[tuple], *, spec: dict, x: str, ys: list[str], err: str, shown: dict,
-                         units: dict, look: dict, size: float) -> dict:
+                         units: dict, look: dict, size: float, series: list | None = None) -> dict:
     """One point per group of Combine by (as it was when chosen): each Y column's mean (or
     median) there, against X's (X being what it combines by: its own value in the group), with
     err, that Y column's own SD (or MAD) in the group above and below it (never another
-    column's: an error bar says how its own point varies). got: pad_view.combined_rows(spec)."""
+    column's: an error bar says how its own point varies). got: pad_view.combined_rows(spec).
+    series: each group's series (the DataPad's Group ▾ Series), when set: a color, its own points
+    and a key entry for each, its groups joined by a line in X's order."""
     from . import padmodel as P
     by = spec.get("by")
     center = P.CENTERS.get(spec.get("center"), "mean")
@@ -292,31 +297,40 @@ def scatter_groups_scene(got: list[tuple], *, spec: dict, x: str, ys: list[str],
     dots = _marks(size + 1)
     span = float(np.nanmax(xv) - np.nanmin(xv)) if np.isfinite(xv).any() else 0.0
     cap = 0.015 * span if span > 0 else 0.1
+    ser = list(series) if series and any(series) else None
+    order = list(dict.fromkeys(ser)) if ser else [None]
     for k, c in enumerate(ys):
-        color = SERIES[k % len(SERIES)]
-        name = f"{shown.get(c, c)} {center}"
-        mark = _mark_of(look, name)
         y = of(c)
         e = of(c, 1) if err else None                 # its own spread in each group
-        keep = np.isfinite(xv) & np.isfinite(y)
-        if xlog:
-            keep &= xv > 0
-        if ylog:
-            keep &= y > 0
-        idx = np.flatnonzero(keep)
-        S["points"].append({"name": plain_name(shown.get(c, c)), "x": [float(v) for v in xv[idx]],
-                            "y": [float(v) for v in y[idx]]})
-        for i in idx:
-            g = got[i][0]
-            tip = f"{what} {g}\n{name} {_num(y[i], units.get(c, ''))}"
-            if e is not None and np.isfinite(e[i]):
-                tip += f" ± {_num(e[i])} ({spread})"
-            _add(dots, xv[i], y[i], color, symbol=mark, tip=tip)
-        S["legend"].append({"key": name, "name": name, "marker": mark, "color": color, "filled": True})
-        if e is not None:
-            bx, by_ = _bars_err(xv[idx], y[idx], e[idx], cap)
-            if bx:
-                S["curves"].append(_curve(bx, by_, color, 1.5))
+        for j, s in enumerate(order):
+            color = SERIES[(k * len(order) + j) % len(SERIES)]
+            name = f"{shown.get(c, c)} {center}" + (f" · {s}" if s is not None and len(ys) > 1 else "")
+            name = s if s is not None and len(ys) == 1 else name
+            mark = _mark_of(look, name)
+            keep = np.isfinite(xv) & np.isfinite(y)
+            if s is not None:
+                keep &= np.array([v == s for v in ser])
+            if xlog:
+                keep &= xv > 0
+            if ylog:
+                keep &= y > 0
+            idx = np.flatnonzero(keep)
+            S["points"].append({"name": plain_name(name), "x": [float(v) for v in xv[idx]],
+                                "y": [float(v) for v in y[idx]]})
+            for i in idx:
+                g = got[i][0]
+                tip = (f"{s}\n" if s is not None else "") + f"{what} {g}\n{shown.get(c, c)} {center} {_num(y[i], units.get(c, ''))}"
+                if e is not None and np.isfinite(e[i]):
+                    tip += f" ± {_num(e[i])} ({spread})"
+                _add(dots, xv[i], y[i], color, symbol=mark, tip=tip)
+            S["legend"].append({"key": name, "name": name, "marker": mark, "color": color, "filled": True})
+            if s is not None and idx.size > 1:            # a series' groups joined, in X's order
+                o = idx[np.argsort(xv[idx])]
+                S["curves"].append(_curve(list(xv[o]), list(y[o]), color, 1.2))
+            if e is not None:
+                bx, by_ = _bars_err(xv[idx], y[idx], e[idx], cap)
+                if bx:
+                    S["curves"].append(_curve(bx, by_, color, 1.5))
     S["marks"] = [dots] if dots["x"] else []
     if not got:
         S["empty"] = "No points: Combine by's column is gone, or no rows are ticked"
@@ -339,7 +353,7 @@ def group_color(snap: dict, g: str, order: list[str]) -> str:
 
 
 def groups_scene(snap: dict, *, cols: list[str], show: str, error: str, each: bool, shown: dict, look: dict,
-                 size: float, typed: list[dict] = (), removed: list[dict] = ()) -> dict:
+                 size: float, typed: list[dict] = (), removed: list[dict] = (), test: str = "") -> dict:
     """Each group's values of each column, side by side: as a bar (the mean, ± the error bar),
     a box (the quartiles), a violin (the smoothed distribution) or the dots alone (with the
     mean ± the error bar). Each row's dot over it, unless that's turned off."""
@@ -434,7 +448,55 @@ def groups_scene(snap: dict, *, cols: list[str], show: str, error: str, each: bo
     S["marks"] = [m for m in (hollow, dots, centers, hand) if m["x"]]
     if not drew:
         S["empty"] = why_empty(snap, cols, shown)
+    elif test:
+        _test_brackets(S, snap, cols, order, test, error, shown)
     return S
+
+
+def _test_brackets(S: dict, snap: dict, cols: list[str], order: list[str], test: str, error: str,
+                   shown: dict) -> None:
+    """A significance test of each column's groups (stats.py): a bracket over the groups it
+    compares, its p above it, and the whole result said in words (S["test"]). Two groups: the
+    test chosen; three or more: one test of them all at once (ANOVA, or Kruskal–Wallis for a
+    rank test). Typed-in values aren't in it: only the rows measured."""
+    from . import stats as ST
+    rows, groups = snap["rows"], snap["groups"]
+    G = max(1, len(order))
+    S["notes"], S["test"] = [], []
+    for j, c in enumerate(cols):
+        y = np.asarray(snap["cols"].get(c, [np.nan] * len(rows)), float)
+        vals = [y[[i for i in range(len(rows)) if groups[i] == g and np.isfinite(y[i])]] for g in order]
+        name = plain_name(shown.get(c, c))
+        try:
+            if len(order) == 2:
+                t = test if test in ST.UNPAIRED else ("mwu" if test == "kruskal" else "welch")
+                r = ST.compare(t, vals[0], vals[1])
+                df = f"({r.df:.3g})" if r.df is not None else ""
+                said = (f"{name}: {ST.TESTS[t][0]}, {r.stat_name}{df} = {r.stat:.3g}, {ST.p_text(r.p)}; "
+                        f"n = {r.n[0]}, {r.n[1]}")
+                if r.ci is not None:
+                    said += f"; difference {r.diff:.3g} (95% CI {r.ci[0]:.3g} to {r.ci[1]:.3g})"
+            elif len(order) >= 3:
+                t = "kruskal" if test in ("mwu", "kruskal") else "anova"
+                r = ST.compare_many(t, vals)
+                df = "(" + ", ".join(f"{d:.3g}" for d in r.df) + ")"
+                said = f"{name}: {ST.TESTS[t][0]}, {r.stat_name}{df} = {r.stat:.3g}, {ST.p_text(r.p)}"
+            else:
+                S["test"].append(f"{name}: a test needs two groups or more")
+                continue
+        except ValueError as e:
+            S["test"].append(f"{name}: {e}")
+            continue
+        S["test"].append(said)
+        # the bracket: over the tallest thing drawn in the column's groups, its ends down a little
+        tops = [float(np.max(v)) for v in vals if v.size]
+        tops += [float(np.mean(v) + spread_of(v, error)) for v in vals if v.size]
+        lows = [float(np.min(v)) for v in vals if v.size] + [0.0]
+        top, span = max(tops), max(tops) - min(lows) or 1.0
+        h, leg = top + 0.08 * span, 0.03 * span
+        x0, x1 = float(j * (G + 1)), float(j * (G + 1) + G - 1)
+        S["curves"].append(_curve([x0, x0, x1, x1], [h - leg, h, h, h - leg], "ink", 1.2))
+        S["notes"].append({"x": (x0 + x1) / 2, "y": h, "text": ST.p_text(r.p), "color": "ink"})
 
 
 def _box(S: dict, at: float, v: np.ndarray, color: str) -> None:

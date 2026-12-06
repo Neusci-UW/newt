@@ -278,6 +278,7 @@ class PadPlot {
     for (const p of S.polys || []) p[axis].forEach(take);
     for (const c of S.curves || []) c[axis].forEach(take);
     for (const m of S.marks || []) m[axis].forEach(take);
+    for (const n of S.notes || []) take(n[axis]);       // a test's p over its bracket: room for it
     const log = axis === 'x' ? this.look.xlog : this.look.ylog;
     const vals = log ? out.filter((v) => v > 0) : out;
     if (!vals.length) return log ? [1, 10] : [0, 1];
@@ -455,6 +456,14 @@ class PadPlot {
       }
     }
     for (const c of S.curves || []) this._curve(ctx, c, X, Y, C, dpr, lw);
+    for (const n of S.notes || []) {                 // words on the plot (a test's p, over its bracket)
+      const tick = (this.px.tick || 11) * dpr;
+      ctx.font = `${tick}px ${getComputedStyle(this.root).getPropertyValue('--face')}`;
+      ctx.fillStyle = this._color(n.color || 'ink', C);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(n.text, X(n.x), Y(n.y) - 3 * dpr);
+    }
     const fit = this.state.fit;
     if (fit && fit.x && fit.x.length) this._curve(ctx, fit, X, Y, C, dpr, 1);
     const ms = P.ms;
@@ -596,6 +605,11 @@ class PadPlot {
     t.style.color = shown(f.color, this.state.theme === 'dark');
     const b = this._bbox(), w = f.where || 'tl';
     t.style.left = t.style.right = t.style.top = t.style.bottom = '';
+    if (w === 'custom' && (f.pos || []).length === 2) {          // dragged: its top left, as shares of the plot
+      t.style.left = (b.left + f.pos[0] * b.width) + 'px';
+      t.style.top = (b.top + f.pos[1] * b.height) + 'px';
+      return;
+    }
     const box = this.plotEl.getBoundingClientRect();
     if (w.includes('r')) t.style.right = (box.width - (b.left + b.width) + 6) + 'px'; else t.style.left = (b.left + 6) + 'px';
     if (w.includes('b')) t.style.bottom = (box.height - (b.top + b.height) + 6) + 'px'; else t.style.top = (b.top + 6) + 'px';
@@ -917,7 +931,7 @@ class PadPlot {
     }
   }
 
-  // the fit's numbers, dragged (Select): they go to the plot's nearest corner
+  // the fit's numbers, dragged (Select): they stay where dropped (Position: Custom)
   _fitDown(e) {
     if (e.button !== 0 || this._tool() !== 'select') return;
     e.stopPropagation();
@@ -936,11 +950,10 @@ class PadPlot {
       window.removeEventListener('mouseup', up);
       if (this._fitDragged) {
         const b = this._bbox(), q = t.getBoundingClientRect();
-        const cx = q.left - box.left + q.width / 2, cy = q.top - box.top + q.height / 2;
-        const where = (cy > b.top + b.height / 2 ? 'b' : 't') + (cx > b.left + b.width / 2 ? 'r' : 'l');
-        if (this.state.fit) this.state.fit.where = where;
+        const pos = [(q.left - box.left - b.left) / b.width, (q.top - box.top - b.top) / b.height];
+        if (this.state.fit) Object.assign(this.state.fit, {where: 'custom', pos});
         this._fitText();
-        this.call('legend', JSON.stringify({op: 'fit', where}));
+        this.call('legend', JSON.stringify({op: 'fit', where: 'custom', pos}));
       }
       setTimeout(() => { this._fitDragged = false; }, 0);
     };

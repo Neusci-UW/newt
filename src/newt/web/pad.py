@@ -36,7 +36,7 @@ PAD, BASELINE, CHARTS = "pad", "baseline", analysisfile.PAD_CHARTS
 STIM_UNITS = ("V", 1.0)                 # (unit, per volt) of a stimulus level: the stimulator's volts
 QUICK_KEYS = ("value", "mean", "max", "min", "p2p", "slope", "area")
 QUICK_SHORT = {"value": "Value", "mean": "Mean", "max": "Max", "min": "Min", "p2p": "Peak-to-peak",
-               "slope": "Slope", "area": "Area"}
+               "slope": "Slope", "area": "Sum"}
 SERIES = ("#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9")   # a chart's Y columns, when several
 ROW_ORDER = "#row"                      # a chart's X: the rows in order (as padcharts.ROW_ORDER)
 FAINT = 30                              # an average's own trials drawn faint behind it, at most

@@ -125,12 +125,13 @@ def _series_color(spec: dict, given: str, group_color, k: int) -> str:
 
 FITS = {"": "None", **fitting.MODELS}
 FIT_LOOK = {"fit_color": "#c62828", "fit_width": 1.5,    # the fitted curve: its color, width (pt), line
-            "fit_style": "dash", "fit_show": [], "fit_where": "tl",   # and what's written beside it, where
+            "fit_style": "dash", "fit_show": [], "fit_where": "tl", "fit_pos": [],   # what's written beside it, where
             "fit_span": "plot"}                       # drawn across the whole plot, or just the fitted points
 FIT_SPANS = {"plot": "Full axis range", "data": "Fitted range"}
 FIT_STYLES = {"dash": "Dashed", "solid": "Solid", "dot": "Dotted"}
 FIT_SHOW = {"eq": "Equation", "coef": "Parameters", "p": "p-values", "r2": "R²", "r": "r"}
-FIT_WHERE = {"tl": "Upper left", "tr": "Upper right", "bl": "Lower left", "br": "Lower right"}
+FIT_WHERE = {"tl": "Upper left", "tr": "Upper right", "bl": "Lower left", "br": "Lower right",
+             "custom": "Custom"}   # custom: dragged, fit_pos [x, y] of its top left as shares of the plot
 _MPL_STYLE = {"dash": "--", "solid": "-", "dot": ":"}
 
 
@@ -170,7 +171,7 @@ def new_spec(x: str = "", y: str = "", kind: str = "xy") -> dict:
             "xlim": [None, None], "ylim": [None, None], "xlog": False, "ylog": False,
             "font": 9.0, "font_ticks": 0.0, "font_title": 0.0, "ticks": "out", "tick_len": 3.5,
             "lw": 1.2, "ms": 4.0, "grid": False, "legend": "best", "despine": True,
-            "zero": False, "fit": "", "fit_degree": 1, "fit_line": 0, "fit_x": [None, None],
+            "zero": False, "fit": "", "fit_degree": 1, "fit_line": 0, "fit_vs": -1, "fit_x": [None, None],
             **{k: list(v) if isinstance(v, list) else v for k, v in FIT_LOOK.items()},
             "w_mm": 80.0, "h_mm": 60.0, "points": True}
 
@@ -467,8 +468,13 @@ def _draw(ax, spec: dict, data: dict, frame=None, pad_pt: float = 10.8) -> None:
             ax.set_ylim(yl)
             text = fit_text(spec, f)
             if text:
-                where = spec.get("fit_where", "tl")
-                ax.text(0.97 if "r" in where else 0.03, 0.03 if "b" in where else 0.97, "\n".join(text),
+                where, pos = spec.get("fit_where", "tl"), list(spec.get("fit_pos") or [])
+                if where == "custom" and len(pos) == 2:
+                    xy, where = (pos[0], 1 - pos[1]), "tl"
+                else:
+                    where = "tl" if where == "custom" else where
+                    xy = (0.97 if "r" in where else 0.03, 0.03 if "b" in where else 0.97)
+                ax.text(*xy, "\n".join(text),
                         transform=ax.transAxes, ha="right" if "r" in where else "left",
                         va="bottom" if "b" in where else "top", color=color, zorder=9,
                         fontsize=float(spec.get("font", 9) or 9) * 0.9,
@@ -789,6 +795,9 @@ def _shapes(ax, spec, data):
         edge = _ink(g.get("edge"), "") if g.get("edge") else "none"
         ax.add_patch(Polygon(xy, closed=True, facecolor=to_rgba(_ink(g.get("color")), float(g.get("alpha", 1.0))),
                              edgecolor=edge, linewidth=float(g.get("width") or 0) * pt_px, zorder=3))
+    for n in data.get("notes", []):                   # words on the plot: a test's p over its bracket
+        ax.annotate(n["text"], (n["x"], n["y"]), xytext=(0, 2), textcoords="offset points", ha="center",
+                    va="bottom", color=_ink(n.get("color", "ink")), fontsize=float(spec.get("font_ticks") or float(spec.get("font") or 9) * 0.9), zorder=5)
     if data.get("rects") or data.get("polys"):
         ax.autoscale_view()
 
@@ -1346,6 +1355,51 @@ def _fit_now(spec: dict, data: dict):
     return name, f, x[m]
 
 
+def _in_range(spec: dict, x, y):
+    """A line's points inside the fit's x range."""
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    lo, hi = (list(spec.get("fit_x") or []) + [None, None])[:2]
+    m = np.isfinite(x) & np.isfinite(y)
+    if lo is not None:
+        m &= x >= lo
+    if hi is not None:
+        m &= x <= hi
+    return x[m], y[m]
+
+
+def curves_test(spec: dict, data: dict):
+    """(the other line's name, stats.CurvesResult) when the Fit tab compares the fitted line
+    with another (fit_vs), else None. Raises ValueError with a reason when it can't."""
+    k, vs = int(spec.get("fit_line", 0)), int(spec.get("fit_vs", -1))
+    if not spec.get("fit") or vs < 0 or vs == k:
+        return None
+    lines = _fit_sources(spec, data)
+    if vs >= len(lines) or k >= len(lines):
+        return None
+    from .stats import same_curve
+    pair = [_in_range(spec, *lines[i][1]()) for i in (k, vs)]
+    return lines[vs][0], same_curve(spec["fit"], pair, int(spec.get("fit_degree", 1)))
+
+
+def _curves_html(spec: dict, data: dict) -> str:
+    """The F test's result for the Fit tab, or "" when there's none to run."""
+    import html
+    from .stats import p_text
+    grey = "color:#888"
+    try:
+        got = curves_test(spec, data)
+    except ValueError as e:
+        return f"<p style='color:#c62828; margin-top:8px'>Compare: {html.escape(str(e))}</p>"
+    if got is None:
+        return ""
+    other, r = got
+    return (f"<p style='margin-top:8px'><b>Against {html.escape(other)}</b><br>"
+            f"<span style='{grey}'>Extra-sum-of-squares F test: one shared curve, or one each?</span><br>"
+            f"F({r.df[0]}, {r.df[1]}) = {r.F:.3g}, {p_text(r.p)}"
+            f" &nbsp;&nbsp; <span style='{grey}'>RSS</span>&nbsp;{r.rss[0]:.4g} shared, {r.rss[1]:.4g} separate"
+            f" &nbsp;&nbsp; <span style='{grey}'>n</span>&nbsp;{r.n[0]}, {r.n[1]}</p>")
+
+
 def _pm(v: float, e: float) -> tuple[str, str]:
     """A value and its standard error, the value rounded to the error's second figure:
     9.8818 ± 0.0118 → ("9.882", "0.012")."""
@@ -1393,5 +1447,5 @@ def fit_report(spec: dict, data: dict) -> str:
         notes.append(f"Units are the axes': {'; '.join(axes)}.")
     return (f"<b>{name}</b><br><span style='{grey}'>{f.equation}</span>"
             f"<table cellspacing=0 style='margin-top:6px; margin-bottom:6px'>{head}{rows}</table>"
-            f"{fit_line}"
+            f"{fit_line}{_curves_html(spec, data)}"
             f"<p style='{grey}; font-size:small; margin-top:6px'>{'<br>'.join(notes)}</p>")

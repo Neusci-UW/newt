@@ -107,9 +107,8 @@ class StimUnitsDialog(QtWidgets.QDialog):
 
         # the variables: Gain and Resistance first (always there), then the student's own
         saved = {x["sym"]: x for x in cfg.stim_vars}
-        r0 = self._board.r_s if self._board is not None else 1e6
-        self.vars = []
-        for d in SU.default_vars(r0):
+        self.vars = []                          # R starts at 1 Ω: Import from breadboard puts the input's in
+        for d in SU.default_vars(1.0):
             self.vars.append(self._model({**d, **saved.get(d["sym"], {}), "name": d["name"]}, fixed=True))
         self.vars += [self._model(x) for x in cfg.stim_vars if x["sym"] not in FIXED]
 

@@ -18,8 +18,8 @@ MEASUREMENTS = {
                                                          "(signed). The start is one sample, so noise is in it"),
     "sd": ("SD", "{u}", "Standard deviation of the samples"),
     "rms": ("RMS", "{u}", "Root mean square"),
-    "area": ("Area", "{u}·ms", "Integral of the trace over the window (from zero), with time in ms"),
-    "absarea": ("Absolute area", "{u}·ms", "Integral of |trace|, with time in ms"),
+    "area": ("Sum", "{u}·ms", "The trace summed over the window, each sample times its ms: the area under the curve (from zero)"),
+    "absarea": ("Absolute sum", "{u}·ms", "|trace| summed over the window, each sample times its ms: the area between the curve and zero"),
     "slope": ("Slope", "{u}/ms", "Straight-line fit: the change per ms (mV/ms is V/s)"),
     # times are in ms, as a row's start and a segment's length are: one subtracts from the other. Areas, slopes
     # and rates are per ms too, so a slope times a duration is a change and an area over a duration is a mean

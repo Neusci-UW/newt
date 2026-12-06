@@ -35,6 +35,9 @@ def _block_attrs(f: h5py.File, backend: Backend) -> None:
     a["device"], a["backend"] = cfg.device, cfg.backend
     a["terminal_config"] = cfg.terminal_config
     a["start_time"] = datetime.now().isoformat()
+    board = board_parts(cfg)
+    if board:                                     # the breadboard it was recorded from: its parts' values
+        a["board"] = json.dumps(board)
     a["channel_names"] = [c.name for c in cfg.channels]
     a["physical"] = [c.physical for c in cfg.channels]
     a["units"] = [c.units for c in cfg.channels]
@@ -44,6 +47,14 @@ def _block_attrs(f: h5py.File, backend: Backend) -> None:
     limits = backend.limits()
     if limits:                                    # so a trial opened later can say it touched the limit
         a["input_range"] = np.asarray(limits, float).reshape(-1, 2)
+
+
+def board_parts(cfg) -> list[dict]:
+    """The simulated breadboard's parts, [{kind, value, r_s}], when a probe records from it (else [])."""
+    board = getattr(cfg, "sim_breadboard", None)
+    if cfg.backend != "simulated" or board is None or not any(p.kind == "probe" and p.input for p in board.parts):
+        return []
+    return [{"kind": p.kind, "value": float(p.value), "r_s": float(p.r_s)} for p in board.parts if p.kind != "probe"]
 
 
 def write_block(path: str | Path, backend: Backend, raw: np.ndarray, rate: float,

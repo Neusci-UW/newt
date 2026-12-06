@@ -153,7 +153,7 @@
   <tr><td><code>value</code></td><td>Value</td><td>The value at one moment</td></tr>
   <tr><td><code>start</code>, <code>end</code></td><td>Value at start, end</td><td>The window's first, last sample</td></tr>
   <tr><td><code>sd</code>, <code>rms</code></td><td>SD, RMS</td><td>How much it varies; root mean square</td></tr>
-  <tr><td><code>area</code>, <code>absarea</code></td><td>Area, absolute area</td><td>The integral over the window, with time in ms (mV·ms on a mV channel). Divided by the window's duration in ms, it comes close to the mean</td></tr>
+  <tr id="sum"><td><code>area</code>, <code>absarea</code></td><td>Sum, absolute sum</td><td>Each sample times the ms it lasts, added up over the window (mV·ms on a mV channel): the area under the curve (below). Divided by the window's duration in ms, it comes close to the mean</td></tr>
   <tr><td><code>slope</code></td><td>Slope</td><td>A straight line fitted to the window: the change per ms (mV/ms, which is the same number in V/s)</td></tr>
   <tr><td><code>rise</code>, <code>fall</code></td><td>Max rate of rise, fall</td><td>The largest and most negative rate of
     change (dV/dt on a voltage channel), from one sample to the next (units/ms; mV/ms is V/s)</td></tr>
@@ -164,6 +164,11 @@
   <tr><td><code>spikes</code>, <code>rate</code></td><td>Spike count, rate</td><td>Spikes found in the window; the firing rate, count ÷
     its length (spikes/s)</td></tr>
 </table>
+<p><b>Sum is the area under the curve.</b> Cut the window into thin strips, one per sample: each is as tall as the
+  trace there and as wide as one sample's time, so its area is the value times that time. Add the strips up and you
+  have the area between the curve and zero. <span class="ui">Sum</span> counts the strips below zero as negative, so a
+  dip cancels a bump; <span class="ui">Absolute sum</span> counts every strip as positive, so it says how much there is
+  in all. On a current, the sum is the charge it carried (µA·ms is nC).</p>
 
 <h2 id="formulas">Formulas</h2>
 <p>A formula is one line of arithmetic on other columns, by their <span class="ui">Variable names</span>:
@@ -199,18 +204,29 @@ return fit_exp(v).tau</code></pre>
     Nothing is deleted: clear it to see them all. <code>=</code> matches to the figures you type, so
     <code>= 12.5</code> takes 12.46.</td></tr>
   <tr><td>Combine by</td><td>Combines the rows that share a value, of <span class="ui">Group</span> (the Trials
-    panel's groups) or of a column. The table then shows a row for each value: every column's center (mean or median)
+    panel's groups) or of a column, or <span class="ui">All rows</span> at once (every trial one estimate of the
+    same thing). The table then shows a row for each value: every column's center (mean or median)
     and spread (SD, SEM, 95% CI or MAD) there, and how many trials. Click a combined row to see its trials' average in the preview.</td></tr>
 </table>
 <p>Combine by and the charts use the rows that show: a row filtered out, or a trial unticked, is in neither.</p>
+<h3 id="groups">Groups and series</h3>
+<p>The table's <span class="ui">Group ▾</span> column says which group each trial is in. Click its name to choose
+  where groups come from, one or more of: the <b>Trials list</b> (a group for each stimulus sent), the
+  <b>Board resistor</b> or the <b>Board capacitor</b> (the breadboard each trial was recorded from, so nothing is typed).
+  Ticked together they nest: 1 MΩ · Step 5 µA, then 1 MΩ · Step 6 µA, … then 470 kΩ · Step 5 µA.</p>
+<p><span class="ui">Series</span>, in the same menu, is the level above the groups: say the resistor. Charts then
+  give each series its own color, and a Scatter of Combine by Group joins each series' points with its own line:
+  V<sub>max</sub> against I, one line for each resistor. Combine by Group still makes one row for each group.</p>
+<p>Each trial's breadboard values are columns too: <span class="ui">+ ▸ Trial ▸ Board resistor</span>.</p>
 <div class="note"><p>Rows combine when their value <b>reads the same in the table</b>. A current you sent is exact, so
   every repeat of it combines. A value you measured varies a little from trial to trial (0.1001, 0.0999), so how many
   figures its column shows decides which rows count as the same: set them with <span class="ui">Format</span> in the
   column's settings.</p></div>
 <p>To plot the combined rows, press <span class="ui">Plot…</span> while the table combines them: a Scatter plots
   what the table shows, one point per group, ± each Y column's own spread in the group, the one Combine by shows.
-  For a point per row, set Combine by to Nothing first. The chart keeps what it was made from: a Scatter of the rows
-  and one of the groups can sit side by side.
+  For a point per row, set Combine by to Nothing first. A Groups chart plotted then draws a bar, box or violin for
+  each of Combine by's groups: with <span class="ui">All rows</span>, one, of every row. A chart keeps what it was
+  made from: a Scatter of the rows and one of the groups can sit side by side.
   <a href="plots.html#sure">SD, SEM and the 95% confidence interval</a> says what each one tells a reader: the SD
   is how much the trials vary, the SEM and the 95% CI how well their mean is known. Those two go with a mean, the
   MAD with a median.</p>

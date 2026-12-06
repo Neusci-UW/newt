@@ -39,13 +39,14 @@ class UnitSpinBox(QtWidgets.QDoubleSpinBox):
     whichever prefix keeps the number between 1 and 999: 10000 ms shows as "10 s",
     0.5 V as "500 mV". Typed units are converted ("1 s" in a ms box: value() is 1000)
     and the kind of unit typed is kept (mV vs µA when both are accepted). A bare
-    number is in the unit shown, and the arrows step in it.
+    number is in the unit shown (or in `bare`, when set), and the arrows step in it.
     `families` lists other units it takes: [(unit, how many base units one is)]."""
 
     def __init__(self, lo, hi, unit, families=None, decimals=4, step=1.0):
         super().__init__(minimum=lo, maximum=hi, decimals=decimals, singleStep=step)
         self.setKeyboardTracking(False)       # update when you finish typing, not on every digit
         self.unit = ""
+        self.bare = ""                        # a bare number's unit, whatever is shown ("" = the unit shown)
         self.set_unit(unit, families)
 
     def set_unit(self, unit: str, families=None) -> None:
@@ -105,7 +106,7 @@ class UnitSpinBox(QtWidgets.QDoubleSpinBox):
         if self.specialValueText() and text == self.specialValueText():
             return self.minimum()
         try:
-            v, unit = parse_quantity(text, self._convert, self.shown)
+            v, unit = parse_quantity(text, self._convert, self.bare or self.shown)
         except ValueError:
             return self.value()
         self.shown = self._tidy(unit)          # show what was typed from now on
@@ -118,7 +119,7 @@ class UnitSpinBox(QtWidgets.QDoubleSpinBox):
         if self.specialValueText() and text == self.specialValueText():
             return S.Acceptable, text, pos
         try:
-            v, _ = parse_quantity(text, self._convert, self.shown)
+            v, _ = parse_quantity(text, self._convert, self.bare or self.shown)
         except ValueError:
             return S.Intermediate, text, pos   # still typing; Qt puts the old value back if left like this
         ok = self.minimum() - 1e-9 <= v <= self.maximum() + 1e-9

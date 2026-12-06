@@ -136,13 +136,22 @@ def sent_names(keys: dict, units: str, scale: float) -> dict:
     different stimuli with the same short name get the long one (with widths and
     durations), then (2), (3)..."""
     def name(k, long: bool) -> str:
+        own = [s.name.strip() for s, _ in sent_stimuli(k) if s.name.strip()]
+        if own:                                     # named when entered: the trials take that name
+            return own[0] if len(set(own)) == 1 else f"{own[0]} to {own[-1]}"
         ns = [stimulus_name(s, units, scale, long) + (f" & {stimulus_name(s2, units, scale, long)}" if s2 else "")
               for s, s2 in sent_stimuli(k)]
         return ns[0] if len(ns) == 1 else f"{ns[0]} to {ns[-1]}"     # several: a run not split
     sent = [k for k in dict.fromkeys(keys.values()) if isinstance(k, tuple) and k[0] == "sent"]
     short = {k: name(k, False) for k in sent}
     taken = list(short.values())
-    return A.unique_names({k: name(k, True) if taken.count(short[k]) > 1 else short[k] for k in sent})
+
+    def auto(k) -> str:                             # what it would be called without your name
+        ns = [stimulus_name(s, units, scale) for s, _ in sent_stimuli(k)]
+        return ns[0] if len(ns) == 1 else f"{ns[0]} to {ns[-1]}"
+    # one name on several stimuli (a family sent at several sizes): the name, then what each is
+    return A.unique_names({k: (f"{short[k]} · {auto(k)}" if any(s.name.strip() for s, _ in sent_stimuli(k))
+                               else name(k, True)) if taken.count(short[k]) > 1 else short[k] for k in sent})
 
 def stimuli_note(b: dict | None) -> tuple:
     """("20 stimuli",) for a block that holds several."""

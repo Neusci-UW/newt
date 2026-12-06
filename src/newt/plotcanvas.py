@@ -259,7 +259,11 @@ TOOLS = (("select", "Select", "Pick, move and resize things (Delete removes what
          ("line", "Line", "Drag to draw a line"),
          ("arrow", "Arrow", "Drag to draw an arrow, pointing where you let go"),
          ("rect", "Rectangle", "Drag to draw a rectangle (Shift: a square)"),
-         ("ellipse", "Ellipse", "Drag to draw an ellipse or circle"))
+         ("ellipse", "Ellipse", "Drag to draw an ellipse or circle"),
+         ("artboard", "Artboard", "Drag to mark out an area of the page in mm (or type its place and size once "
+                                  "it's picked): the figures in it move with it, and Export with it picked saves it "
+                                  "alone. Its outline isn't printed"))
+ARTBOARD = "#2f7de1"                    # an artboard's outline and size: a guide on the screen, never exported
 
 
 def pt_px(pt: float) -> float:
@@ -324,7 +328,18 @@ class AnnShape(QtWidgets.QGraphicsObject):
         self.setFlags(QtWidgets.QGraphicsItem.GraphicsItemFlag.ItemIsMovable
                       | QtWidgets.QGraphicsItem.GraphicsItemFlag.ItemIsSelectable)
         self.setAcceptHoverEvents(True)
-        self.setZValue(40)
+        self.setZValue(-50 if kind == "artboard" else 40)     # an artboard: under the figures it holds
+
+    def rect_mm(self) -> QtCore.QRectF:
+        """Where it is on the page, in mm."""
+        r = QtCore.QRectF(self.p0, self.p1).normalized().translated(self.pos())
+        return QtCore.QRectF(r.x() / PX, r.y() / PX, r.width() / PX, r.height() / PX)
+
+    def set_rect_mm(self, x: float, y: float, w: float, h: float) -> None:
+        self.prepareGeometryChange()
+        self.setPos(0, 0)
+        self.p0, self.p1 = QtCore.QPointF(x * PX, y * PX), QtCore.QPointF((x + w) * PX, (y + h) * PX)
+        self.update()
 
     def set_end(self, p1: QtCore.QPointF) -> None:
         self.prepareGeometryChange()
@@ -356,14 +371,15 @@ class AnnShape(QtWidgets.QGraphicsObject):
 
     def boundingRect(self):
         m = pt_px(self.width) + pt_px(6) + 8             # (its line's width, an arrow's head, a handle)
-        return QtCore.QRectF(self.p0, self.p1).normalized().adjusted(-m, -m, m, m)
+        r = QtCore.QRectF(self.p0, self.p1).normalized().adjusted(-m, -m, m, m)
+        return r.adjusted(0, -16, 90, 0) if self.kind == "artboard" else r    # (its size, written above it)
 
     def shape(self):
         path = QtGui.QPainterPath()
         if self.kind in ("line", "arrow"):
             path.moveTo(self.p0)
             path.lineTo(self.p1)
-        elif self.kind == "rect":
+        elif self.kind in ("rect", "artboard"):
             path.addRect(QtCore.QRectF(self.p0, self.p1).normalized())
         else:
             path.addEllipse(QtCore.QRectF(self.p0, self.p1).normalized())
@@ -386,11 +402,19 @@ class AnnShape(QtWidgets.QGraphicsObject):
             self._pull = which
             ev.accept()
             return
+        if self.kind == "artboard":                      # moved: the figures in it go along
+            self._carry = [(q, q.pos()) for q in self.canvas.contents(self)]
+            self._from = self.pos()
         super().mousePressEvent(ev)
 
     def mouseMoveEvent(self, ev):
         if self._pull is None:
-            return super().mouseMoveEvent(ev)
+            super().mouseMoveEvent(ev)
+            if self.kind == "artboard" and getattr(self, "_carry", None):
+                d = self.pos() - self._from
+                for q, at in self._carry:
+                    q.setPos(at + d)
+            return
         ix, iy = self._pull
         at = ev.pos()                                    # the end or corner across from it stays put
         still = QtCore.QPointF((self.p0 if ix else self.p1).x(), (self.p0 if iy else self.p1).y())
@@ -403,10 +427,33 @@ class AnnShape(QtWidgets.QGraphicsObject):
 
     def mouseReleaseEvent(self, ev):
         if self._pull is None:
-            return super().mouseReleaseEvent(ev)
-        self._pull = None
+            super().mouseReleaseEvent(ev)
+        self._pull, self._carry = None, []
+        if self.kind == "artboard":                      # whole mm, and its size in the boxes
+            r = self.rect_mm()
+            self.set_rect_mm(round(r.x()), round(r.y()), max(1, round(r.width())), max(1, round(r.height())))
+            self.canvas.show_artboard()
 
     def paint(self, p, opt, widget=None):
+        if self.kind == "artboard":                      # a dashed frame, its size at its top left
+            r = QtCore.QRectF(self.p0, self.p1).normalized()
+            p.setPen(QtGui.QPen(QtGui.QColor(ARTBOARD), 0, QtCore.Qt.PenStyle.DashLine))
+            fill = QtGui.QColor(ARTBOARD)
+            fill.setAlpha(14)
+            p.setBrush(fill)
+            p.drawRect(r)
+            f = QtGui.QFont()
+            f.setPixelSize(11)
+            p.setFont(f)
+            p.setPen(QtGui.QColor(ARTBOARD))
+            p.drawText(r.topLeft() + QtCore.QPointF(3, -4), f"{r.width() / PX:.0f} × {r.height() / PX:.0f} mm")
+            if self.isSelected():
+                p.setPen(QtGui.QPen(QtGui.QColor(BLUE), 0))
+                p.setBrush(QtGui.QColor("white"))
+                h = self.canvas.handle()
+                for at, _ in self.handles():
+                    p.drawRect(QtCore.QRectF(at.x() - h / 2, at.y() - h / 2, h, h))
+            return
         pen = QtGui.QPen(QtGui.QColor(self.color), pt_px(self.width))
         pen.setCapStyle(QtCore.Qt.PenCapStyle.RoundCap)
         p.setPen(pen)
@@ -559,7 +606,7 @@ class PlotCanvasPage(QtWidgets.QWidget):
         self.letters.setChecked(True)
         self.btn_edit = QtWidgets.QPushButton("Open its chart")
         self.btn_edit.setToolTip("The chart this figure was sent from, in Single Plot, to change what it shows "
-                                 "(or double-click the figure). Its fonts, ticks and fits are set here, on the right")
+                                 "(or double-click the figure). Its fonts, ticks and fits are set there too")
         self.figure_panel = None                          # the picked figure's settings (sync_figure), made when first shown
         self.btn_image = QtWidgets.QPushButton("Add image…")
         self.btn_image.setToolTip("Put a picture on the page: PNG, JPEG, TIFF, SVG or PDF")
@@ -572,6 +619,7 @@ class PlotCanvasPage(QtWidgets.QWidget):
         self.btn_in.setToolTip("Zoom in (⌘/Ctrl and scroll, or pinch)")
         self.btn_fit = QtWidgets.QPushButton("Fit page")
         self.btn_export = QtWidgets.QPushButton("Export…")
+        self.btn_export.setToolTip("Save the page as PDF, SVG or PNG; with an artboard picked, just that artboard")
         self.links = dict(LINKS)                          # sections the same on every figure
         self.page_look: dict = {}                         # their settings
         self._restoring = False                           # figures put back as they were saved
@@ -581,8 +629,24 @@ class PlotCanvasPage(QtWidgets.QWidget):
         bar.addWidget(QtWidgets.QLabel("×"))
         bar.addWidget(self.page_h)
         bar.addWidget(self.letters)
-        bar.addSpacing(12)                        # (no text size here: it's each figure's Labels, the same on
-        #                                           every figure while Text's 🔗 is ticked: one place)
+        # the whole page's settings live here; one figure's, in Single Plot
+        self.btn_same = QtWidgets.QToolButton(text="Same on every figure")
+        self.btn_same.setToolTip("Sections of the look every figure on the page shares: change one figure's "
+                                 "in Single Plot and the others follow")
+        self.btn_same.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup)
+        same = QtWidgets.QMenu(self.btn_same)
+        for key, title in (("text", "Text"), ("lines", "Lines and markers"), ("axes", "Axes"),
+                           ("colors", "Colors"), ("legend", "Legend")):
+            a = same.addAction(title)
+            a.setCheckable(True)
+            a.setData(key)
+            a.toggled.connect(lambda on, k=key: self.set_link(k, on))
+        same.aboutToShow.connect(lambda: [(a.blockSignals(True), a.setChecked(bool(self.links.get(a.data()))),
+                                           a.blockSignals(False)) for a in same.actions()])
+        self.btn_same.setMenu(same)
+        bar.addWidget(self.btn_same)
+        bar.addSpacing(12)                        # (no text size here: it's each figure's, in Single Plot, the
+        #                                           same on every figure while Same on every figure ▸ Text is on)
         bar.addWidget(self.btn_edit)              # (no Freeze or Remove here: a chart's own "Keep its Canvas
         #                                           figures up to date", and the Delete key)
         bar.addStretch(1)
@@ -623,6 +687,24 @@ class PlotCanvasPage(QtWidgets.QWidget):
             draw.addWidget(QtWidgets.QLabel(lab))
             draw.addWidget(w)
         draw.addWidget(self.ann_bold)
+        # the picked artboard, in mm: typed to put it exactly
+        self.board_box = QtWidgets.QWidget()
+        bl = QtWidgets.QHBoxLayout(self.board_box)
+        bl.setContentsMargins(12, 0, 0, 0)
+        bl.addWidget(QtWidgets.QLabel("Artboard"))
+        self.board_mm = {}
+        for key, lab in (("x", "x"), ("y", "y"), ("w", "w"), ("h", "h")):
+            box = QtWidgets.QDoubleSpinBox(decimals=0, minimum=0 if key in "xy" else 1, maximum=SIDE_MM[1],
+                                           suffix=" mm")
+            box.setKeyboardTracking(False)
+            box.setToolTip({"x": "From the page's left edge", "y": "From the page's top edge",
+                            "w": "Its width", "h": "Its height"}[key])
+            box.valueChanged.connect(lambda *_: self._board_typed())
+            bl.addWidget(QtWidgets.QLabel(lab))
+            bl.addWidget(box)
+            self.board_mm[key] = box
+        self.board_box.hide()
+        draw.addWidget(self.board_box)
         draw.addStretch(1)
         self.btn_align = QtWidgets.QToolButton(text="Align")
         self.btn_align.setToolTip("Align the figures picked, or distribute them with even gaps (pick two or more)")
@@ -684,6 +766,7 @@ class PlotCanvasPage(QtWidgets.QWidget):
             g.setAcceptedMouseButtons(QtCore.Qt.MouseButton.NoButton)
             g.hide()
         self.panels: list[Panel] = []
+        self.boards_exported = 0                          # artboards exported on their own (the quest asks for one)
         self.paper.currentTextChanged.connect(self._paper)
         self.page_w.valueChanged.connect(lambda *_: self.set_page(size=(self.page_w.value(), self.page_h.value())))
         self.page_h.valueChanged.connect(lambda *_: self.set_page(size=(self.page_w.value(), self.page_h.value())))
@@ -772,9 +855,8 @@ class PlotCanvasPage(QtWidgets.QWidget):
             self.sync_figure(again=True)
 
     def showEvent(self, ev):
-        super().showEvent(ev)
-        self._editor()
-        self.follow_charts()
+        super().showEvent(ev)                             # (no settings beside the page: a figure's look is set
+        self.follow_charts()                              # in Single Plot, its one place; Open its chart goes there)
         QtCore.QTimer.singleShot(0, self.fit)
         self._draw_timer.start()                          # what changed while it was out of sight
 
@@ -1077,6 +1159,7 @@ class PlotCanvasPage(QtWidgets.QWidget):
         n = len(self.picked())
         one = self._one()
         self.btn_edit.setEnabled(one is not None and self.page.single_plot.chart_of(one) is not None)
+        self.show_artboard()
         self.sync_figure()
         self.btn_align.setEnabled(n > 1)
         for how in ("across", "down"):                    # even gaps: between three or more
@@ -1122,8 +1205,7 @@ class PlotCanvasPage(QtWidgets.QWidget):
 
     def edit(self, p: Panel | None) -> None:
         """A figure double-clicked: the chart it was sent from opens in Single Plot, live, if it's
-        still there (to change what it shows; Send to Canvas puts it back in its place). Its look
-        is changed here, in the settings beside the page."""
+        still there (to change what it shows and how it looks; Send to Canvas puts it back in its place)."""
         if p is not None:
             self.page.single_plot.reopen_chart(p)
 
@@ -1212,10 +1294,58 @@ class PlotCanvasPage(QtWidgets.QWidget):
         if (d.p1 - d.p0).manhattanLength() < 3:          # just a click: nothing drawn
             self.scene.removeItem(d)
             return
+        if d.kind == "artboard":
+            r = d.rect_mm()
+            d.set_rect_mm(round(r.x()), round(r.y()), max(1, round(r.width())), max(1, round(r.height())))
+            self.set_tool("select")                       # its size is typed next, or a figure put in it
         self.annotations.append(d)
         self.scene.clearSelection()
         d.setSelected(True)
         self.changed()
+
+    # -- artboards: areas of the page, in mm, that a figure put in fills --------------------------
+    def artboards(self) -> list:
+        return [a for a in self.annotations if isinstance(a, AnnShape) and a.kind == "artboard"]
+
+    def _picked_board(self):
+        picked = [a for a in self.annotations if a.isSelected()]
+        return picked[0] if len(picked) == 1 and picked[0] in self.artboards() else None
+
+    def show_artboard(self) -> None:
+        """The picked artboard's place and size in the Draw row's boxes (hidden with none picked)."""
+        a = self._picked_board()
+        self.board_box.setVisible(a is not None)
+        if a is None:
+            return
+        r = a.rect_mm()
+        for key, v in (("x", r.x()), ("y", r.y()), ("w", r.width()), ("h", r.height())):
+            box = self.board_mm[key]
+            box.blockSignals(True)
+            box.setValue(v)
+            box.blockSignals(False)
+
+    def _board_typed(self) -> None:
+        a = self._picked_board()
+        if a is None:
+            return
+        v = {k: b.value() for k, b in self.board_mm.items()}
+        old, inside = a.rect_mm(), self.contents(a)
+        a.set_rect_mm(v["x"], v["y"], v["w"], v["h"])
+        for p in inside:                                  # its figures move with it
+            p.setPos(p.pos() + QtCore.QPointF((v["x"] - old.x()) * PX, (v["y"] - old.y()) * PX))
+        self.relabel()
+        self.changed()
+
+    def contents(self, a) -> list:
+        """The figures in artboard a: those whose middle is in it, left to right."""
+        r = a.rect_mm()
+        inside = [p for p in self.panels if r.contains(p.sceneBoundingRect().center().x() / PX,
+                                                       p.sceneBoundingRect().center().y() / PX)]
+        return sorted(inside, key=lambda p: (p.pos().x(), p.pos().y()))
+
+    def board_at(self, p: "Panel"):
+        """The artboard a figure is in, else None."""
+        return next((a for a in reversed(self.artboards()) if p in self.contents(a)), None)
 
     def remove_annotation(self, a) -> None:
         if a in self.annotations:
@@ -1281,21 +1411,39 @@ class PlotCanvasPage(QtWidgets.QWidget):
 
     # -- export -----------------------------------------------------------------------------
     def export(self) -> None:
+        """The whole page, or with one artboard picked, just that artboard: a file its size."""
         if not self.panels and not self.annotations:
             return
-        path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Export the page", "figure.pdf",
-                                                        "PDF (*.pdf);;SVG (*.svg);;PNG (*.png)")
+        board = self._picked_board()
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Export the artboard" if board else "Export the page",
+                                                        "figure.pdf", "PDF (*.pdf);;SVG (*.svg);;PNG (*.png)")
         if not path:
             return
         try:
-            self.save(path)
+            self.save(path, board=board)
         except Exception as e:
             QtWidgets.QMessageBox.warning(self, "Export", f"Couldn't save it: {e}")
+            return
+        if board is not None:
+            self.boards_exported += 1
 
-    def save(self, path: str, dpi: int = 300) -> None:
-        panels = [(p.spec, p.data, p.pos().x() / PX, p.pos().y() / PX, p.letter) for p in self.panels]
-        figpage.save_page(path, self.paper_mm(), panels, [a.state() for a in self.annotations],
-                          self.letters.isChecked(), dpi)
+    def save(self, path: str, dpi: int = 300, board=None) -> None:
+        """The page into `path`; with `board`, only that artboard, its top left the file's."""
+        r = board.rect_mm() if board is not None else QtCore.QRectF(0, 0, *self.paper_mm())
+        ox, oy = r.x(), r.y()
+        inside = lambda x, y, w, h: board is None or QtCore.QRectF(x, y, w, h).intersects(r)
+        panels = [(p.spec, p.data, p.pos().x() / PX - ox, p.pos().y() / PX - oy, p.letter) for p in self.panels
+                  if inside(p.pos().x() / PX, p.pos().y() / PX, p.spec.get("w_mm", 0), p.spec.get("h_mm", 0))]
+        anns = []
+        for a in self.annotations:
+            if a in self.artboards():                     # (guides only)
+                continue
+            d = dict(a.state())
+            for k, o in (("x0", ox), ("x1", ox), ("x_mm", ox), ("y0", oy), ("y1", oy), ("y_mm", oy)):
+                if k in d:
+                    d[k] -= o
+            anns.append(d)
+        figpage.save_page(path, (r.width(), r.height()), panels, anns, self.letters.isChecked(), dpi)
 
     # -- saving with the session ---------------------------------------------------------------
     def _text_pt(self) -> float:

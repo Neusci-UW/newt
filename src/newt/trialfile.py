@@ -247,6 +247,7 @@ def file_info(path: str | Path) -> dict:
             "backend": str(a["backend"]),
             "terminal_config": str(a["terminal_config"]) if "terminal_config" in a else None,
             "label": str(a["label"]) if "label" in a else "",     # e.g. "Cell 1", from the Record page
+            "board": json.loads(a["board"]) if "board" in a else [],   # the breadboard's parts (recorder.board_parts)
         }
 
 
@@ -279,6 +280,7 @@ def read_file(path: str | Path) -> dict:
             "terminal_config": str(a["terminal_config"]) if "terminal_config" in a else None,
             "duration_s": float(t[-1]) if t.size else 0.0,
             "stimuli": json.loads(a.get("stimuli", "[]")),      # what was sent (Recorder.add_stimulus)
+            "board": json.loads(a.get("board", "[]")),          # the breadboard's parts (recorder.board_parts)
             # channels that reach their input limit, [(name, (lowest, highest) V)]: see limit_note
             "at_limit": [(str(a["channel_names"][k]), (float(lim[k, 0]), float(lim[k, 1]))) for k in hits],
         }

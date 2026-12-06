@@ -245,6 +245,7 @@ class PadChart(Chart):
         if not spec.get("w0_mm"):
             spec["w0_mm"] = None
         data = {"rects": S.get("rects") or [], "polys": S.get("polys") or [], "curves": S.get("curves") or [],
+                "notes": S.get("notes") or [],
                 "marks": S.get("marks") or [], "lines": [], "fills": [], "bands": [],
                 "xlabel": texts.get("0:bottom", S.get("xlabel", "")), "ylabel": texts.get("0:left", S.get("ylabel", "")),
                 "chart": self.name, "kx": 1.0, "ky": 1.0, "plot": 0, "pt_px": k, "lw0": 1.2,
@@ -365,7 +366,7 @@ class PadChart(Chart):
         elif op == "fit":                                # the fit's numbers, dragged to another corner
             sp = getattr(self.page, "single_plot", None)
             if sp is not None and getattr(sp, "focus_chart", None) is self and d.get("where"):
-                sp.fit_moved(str(d["where"]))
+                sp.fit_moved(str(d["where"]), d.get("pos"))
             return
         elif op == "move":
             L["legend"] = d.get("where") or "best"
@@ -605,9 +606,11 @@ class ScatterChart(PadChart):
         if self.group:
             spec = json.loads(self.group)
             names = list(dict.fromkeys(ys + [xk, spec.get("by", "")]))
-            self._set_scene(PS.scatter_groups_scene(pad.combined_rows(spec), spec=spec, x=xk, ys=ys,
+            rows = pad.combined_rows(spec)
+            series = pad.series_of([g for g, _n, _s in rows]) if spec.get("by") == "group" else None
+            self._set_scene(PS.scatter_groups_scene(rows, spec=spec, x=xk, ys=ys,
                                                     err=OWN_SPREAD, shown=self._shown(names),
-                                                    units=pad.tab.units, look=self.look, size=size))
+                                                    units=pad.tab.units, look=self.look, size=size, series=series))
             return
         snap = pad.snapshot([c for c in ys + [xk] if c != ROW_ORDER])
         self._set_scene(PS.scatter_scene(snap, x=xk, ys=ys, shown=self._shown(ys + [xk]), look=self.look, size=size,
@@ -651,6 +654,19 @@ class GroupsChart(PadChart):
         self.field("each", "", self.each)
         self.point_size = dot_size(self.main.settings, "bars_point_size", 7, 20, "The size of the dots")
         self.field("dots", "Dot size", self.point_size)
+        # a significance test of the groups: a bracket with p over them, and the result in words below
+        self.test = QtWidgets.QComboBox()
+        for key, text in (("", "None"), ("welch", "Welch's t-test"), ("student", "Student's t-test"),
+                          ("mwu", "Mann–Whitney U test")):
+            self.test.addItem(text, key)
+        self.test.setToolTip("Are the groups' values different? Two groups: the test chosen. Three or more: "
+                             "one-way ANOVA for a t-test, Kruskal–Wallis for Mann–Whitney, all at once")
+        self.field("test", guide_label("Test", self._guide, "stats-groups.html#which", "Which test?"), self.test)
+        self.test_said = QtWidgets.QLabel()
+        self.test_said.setWordWrap(True)
+        self.test_said.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.form.addRow(self.test_said)
+        self.test_said.hide()
         self.add_edit_controls()
         self._show_changed(draw=False)
         self._hook_pad()
@@ -729,7 +745,10 @@ class GroupsChart(PadChart):
         self._set_scene(PS.groups_scene(snap, cols=cols, show=how, error=self.error.currentData() or "",
                                         each=self.each.isChecked(), shown=self._shown(cols), look=self.look,
                                         size=float(self.point_size.value()), typed=self.typed,
-                                        removed=self._still_out()))
+                                        removed=self._still_out(), test=self.test.currentData() or ""))
+        said = self.scene.get("test") or []
+        self.test_said.setText("\n".join(said))
+        self.test_said.setVisible(bool(said))
 
 
 class HistogramChart(PadChart):

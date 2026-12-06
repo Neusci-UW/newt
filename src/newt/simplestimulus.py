@@ -25,7 +25,7 @@ DELAY_MS = 2.0                 # the default pre-stim: 0 V before the first puls
 # enough for pulses that long: closer together than one pulse, there is no stimulus to send.
 DEFAULTS = dict(mode="single", level=1.0, width=1000.0, interval=2000.0, rate=0.5, count=5,
                 every=10.0, freq=10.0, dur=500.0, offset=0.0,
-                windows=False, before=100.0, after=500.0, repeats=0, pre=1000.0, post=1000.0)
+                windows=False, before=100.0, after=500.0, repeats=0, pre=1000.0, post=1000.0, name="")
 
 
 def triangle_parts(amp_v: float, freq_hz: float, dur_ms: float, pre_ms: float = DELAY_MS) -> list[dict]:
@@ -64,7 +64,7 @@ def stimulus(v: dict, scale: float = 1.0) -> Stimulus:
     parts = [p for p in s.parts if not (p.get("kind") == "base" and not p.get("dur"))]     # a 0 ms pre-stim
     if post > 0:
         parts.append(new_part("base", dur=post))
-    s = replace(s, parts=parts)
+    s = replace(s, parts=parts, name=str(v.get("name", "")).strip())
     off = v["offset"] / scale
     return replace(s, parts=[{**p, "offset": off} for p in s.parts]) if off else s
 

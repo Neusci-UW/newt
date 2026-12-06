@@ -18,84 +18,36 @@ from .stimmeasures import MEASURES
 
 LIVE = "live"
 ROLE = QtCore.Qt.ItemDataRole.UserRole
-SORTS = [("pc1", "Along the map"), *((k, name) for k, (name, _) in MEASURES.items()), ("trials", "Number of trials")]
+SORTS = [("first", "Acquisition order"), ("shape", "Stimulus shape")]
 
 
-def sort_way(key: str) -> int:
-    """How a sort starts when ticked: 1 smallest first; the number of trials, biggest first."""
-    return -1 if key == "trials" else 1
-
-
-class SortPicker(QtWidgets.QToolButton):
-    """Sort by: tick measures in turn; the first ticked sorts first and the next breaks ties.
-    Each ticked one has its arrow: ↑ smallest first, ↓ biggest first. None: your order."""
-    picked = QtCore.Signal(list)                 # [[key, 1 or -1]...]
+class SortPicker(QtWidgets.QComboBox):
+    """Sort by: Your order (as dragged), Acquisition order (by each group's first trial) or
+    Stimulus shape (the name you gave it, in the order first sent; then along the map; then frequency, pulse width, pulses,
+    window length and amplitude)."""
+    picked = QtCore.Signal(list)                 # [[key, 1]] or [] for your order
 
     def __init__(self):
         super().__init__()
-        self.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup)
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Fixed)
         self.setMinimumWidth(60)
-        menu = QtWidgets.QMenu(self)
-        box = QtWidgets.QWidget()
-        grid = QtWidgets.QGridLayout(box)
-        grid.setContentsMargins(8, 6, 8, 6)
-        grid.setHorizontalSpacing(6)
-        grid.setVerticalSpacing(2)
-        self.rows = {}
-        for r, (key, label) in enumerate(SORTS):
-            tick = QtWidgets.QCheckBox(label)
-            tick.toggled.connect(lambda on, k=key: self._tick(k, on))
-            place = QtWidgets.QLabel()
-            way = QtWidgets.QToolButton()
-            way.setAutoRaise(True)
-            way.clicked.connect(lambda _=False, k=key: self._flip(k))
-            grid.addWidget(tick, r, 0)
-            grid.addWidget(place, r, 1)
-            grid.addWidget(way, r, 2)
-            self.rows[key] = (tick, place, way)
-        note = QtWidgets.QLabel("Ticked first sorts first; the next breaks ties.\nDragging a group goes back "
-                                "to your order")
-        note.setStyleSheet("color: gray")
-        grid.addWidget(note, len(SORTS), 0, 1, 3)
-        act = QtWidgets.QWidgetAction(menu)
-        act.setDefaultWidget(box)
-        menu.addAction(act)
-        self.setMenu(menu)
+        self.addItem("Your order", "")
+        for key, label in SORTS:
+            self.addItem(label, key)
+        self.setToolTip("The order of the groups. Dragging a group by its ⠿ goes back to your order")
         self.sorts: list = []
-        self.set_sorts([])
+        self.currentIndexChanged.connect(self._pick)
 
-    def set_sorts(self, sorts: list, unavailable=()) -> None:
-        """Show these sorts; those `unavailable` (Along the map, with no map) greyed out."""
-        self.sorts = [list(x) for x in sorts]
-        on = {k: way for k, way in self.sorts if k not in unavailable}
-        order = [k for k, _ in self.sorts if k in on]
-        names = dict(SORTS)
-        for key, (tick, place, way) in self.rows.items():
-            tick.blockSignals(True)
-            tick.setChecked(key in on)
-            tick.setEnabled(key not in unavailable)
-            tick.setToolTip("Tick a measure under Group alike stimuli first" if key in unavailable else "")
-            tick.blockSignals(False)
-            place.setText(str(order.index(key) + 1) if key in on else "")
-            way.setVisible(key in on)
-            way.setText("↑" if on.get(key, 1) > 0 else "↓")
-            way.setToolTip("Smallest first: click for biggest first" if on.get(key, 1) > 0
-                           else "Biggest first: click for smallest first")
-        text = " › ".join(f"{names[k]} {'↑' if on[k] > 0 else '↓'}" for k in order) or "Your order"
-        self.setText(text)
-        self.setToolTip(f"The order of the groups: {text}. Tick measures in turn; dragging a group by its ⠿ "
-                        "goes back to your order")
+    def set_sorts(self, sorts: list) -> None:
+        self.sorts = [list(x) for x in sorts if x[0] in dict(SORTS)][:1]
+        self.blockSignals(True)
+        self.setCurrentIndex(max(0, self.findData(self.sorts[0][0] if self.sorts else "")))
+        self.blockSignals(False)
 
-    def _tick(self, key: str, on: bool) -> None:
-        sorts = [x for x in self.sorts if x[0] != key] + ([[key, sort_way(key)]] if on else [])
-        self.set_sorts(sorts)
-        self.picked.emit(sorts)
-
-    def _flip(self, key: str) -> None:
-        sorts = [[k, -way if k == key else way] for k, way in self.sorts]
-        self.set_sorts(sorts)
-        self.picked.emit(sorts)
+    def _pick(self, _=0) -> None:
+        key = self.currentData()
+        self.sorts = [[key, 1]] if key else []
+        self.picked.emit(self.sorts)
 
 
 class TrialPreview(QtWidgets.QWidget):

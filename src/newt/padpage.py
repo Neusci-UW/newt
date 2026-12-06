@@ -25,6 +25,8 @@ import json
 import re
 from pathlib import Path
 
+import math
+
 import numpy as np
 import pyqtgraph as pg
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
@@ -40,6 +42,16 @@ from .unitbox import symbol_field
 
 
 # ------------------------------------------------------------------------------- the trials
+def _part_text(v: float, kind: str) -> str:
+    """A breadboard part's value in words: 1 MΩ, 470 nF ("no resistor" when the trial has none)."""
+    if not np.isfinite(v):
+        return f"no {kind}"
+    from .units import best_prefix
+    x, u = best_prefix(v, "Ω" if kind == "resistor" else "F",
+                       ("", "k", "M") if kind == "resistor" else ("p", "n", "µ", "m", ""))
+    return f"{x:.3g} {u}"
+
+
 class PageSource(P.Source):
     """The Analysis page's trials, as the DataPad reads them."""
 
@@ -115,15 +127,77 @@ class PageSource(P.Source):
     def spike_channel(self):
         return self.page.raw.channel.currentText()
 
+    def groups(self) -> list[tuple[str, list[int]]]:
+        """The groups, [(name, trials)], from where the DataPad's Group comes from (Pad.group_from):
+        the Trials list's own, or the breadboard's resistor or capacitor, or those together, each
+        group named for what makes it (1 MΩ · Step 5 µA) and ordered by them."""
+        shown = self.page.shown
+        pv = getattr(self.page, "pad_view", None)
+        src = list(pv.pad.group_from) if pv is not None else ["list"]
+        if src == ["list"]:
+            return shown
+        key = (tuple((n, tuple(b)) for n, b in shown), tuple(src))
+        if getattr(self, "_groups_key", None) == key:
+            return self._groups
+        made: dict[tuple, list[int]] = {}
+        rank: dict[str, int] = {}                         # stimulus shapes in the order they first come
+        for name, blocks in shown:
+            for i in blocks:
+                rank.setdefault(self.stim_name(i), len(rank))
+        for g, (name, blocks) in enumerate(shown):
+            for i in blocks:
+                parts = []
+                for s in P.GROUP_FROM:                        # (in this order: the circuit, then the stimulus)
+                    if s not in src:
+                        continue
+                    if s == "list":
+                        parts.append((g, name))
+                    elif s == "shape":                # (the Trials list's name already starts with it)
+                        n = self.stim_name(i)
+                        parts.append((rank[n], "" if "list" in src else n or "unnamed"))
+                    else:
+                        v = self.board_value(i, s)
+                        parts.append((v if np.isfinite(v) else math.inf, _part_text(v, s)))
+                made.setdefault(tuple(parts), []).append(i)
+        self._groups = [(" · ".join(t for _, t in k if t), b) for k, b in sorted(made.items(), key=lambda kv: kv[0])]
+        self._groups_key = key
+        return self._groups
+
+    def series(self, i) -> str:
+        """Trial i's series (Pad.series_from): its resistor's or capacitor's value, or its Trials list group; "" for none."""
+        pv = getattr(self.page, "pad_view", None)
+        s = pv.pad.series_from if pv is not None else ""
+        if not s:
+            return ""
+        if s == "list":
+            return next((name for name, blocks in self.page.shown if i in blocks), "")
+        if s == "shape":
+            return self.stim_name(i)
+        return _part_text(self.board_value(i, s), s)
+
+    def stim_name(self, i) -> str:
+        """The name you gave trial i's stimulus when you entered it ("" for none)."""
+        b = self.page.blocks[i] if 0 <= i < len(self.page.blocks) else None
+        for sent in (b or {}).get("stimuli") or ():
+            n = str((sent.get("settings") or {}).get("name", "")).strip()
+            if n:
+                return n
+        return ""
+
     def group(self, i):
-        for name, blocks in self.page.shown:
+        for name, blocks in self.groups():
             if i in blocks:
                 return name, blocks.index(i) + 1
         return "", 1
 
     def group_number(self, i) -> int:
-        """Trial i's group, numbered as the Trials list orders the groups (1 the first); 0 for none."""
-        return next((g + 1 for g, (_, blocks) in enumerate(self.page.shown) if i in blocks), 0)
+        """Trial i's group, numbered in the groups' order (1 the first); 0 for none."""
+        return next((g + 1 for g, (_, blocks) in enumerate(self.groups()) if i in blocks), 0)
+
+    def board_value(self, i, kind) -> float:
+        """The value of trial i's breadboard part of this kind (its first), NaN if it has none."""
+        b = self.page.blocks[i] if 0 <= i < len(self.page.blocks) else None
+        return next((float(p["value"]) for p in (b or {}).get("board", ()) if p.get("kind") == kind), np.nan)
 
     def stim_units(self):
         cfg = self.page.main.cfg
@@ -990,7 +1064,7 @@ class ColumnEditor(QtWidgets.QDialog):
     def build(self) -> None:
         _clear(self.lay)
         c = self.c
-        # the column written out (fx): change it and press Enter; the settings below follow
+        # the column written out (fx), at the bottom: change it and press Enter; the settings above follow
         fx_row = QtWidgets.QHBoxLayout()
         fx = QtWidgets.QLabel("<i><b>fx</b></i>")
         fx.setStyleSheet(f"color: {style.tokens(self.view.page._mode)['focus']}")
@@ -1004,13 +1078,11 @@ class ColumnEditor(QtWidgets.QDialog):
         fx_row.addWidget(fx)
         fx_row.addWidget(self.fx, 1)
         fx_row.addWidget(guide_button(self, self._guide, "recipes.html#syntax", "Writing a recipe"))
-        self.lay.addLayout(fx_row)
         self.fx_error = QtWidgets.QLabel()                # what went wrong, and where the guide says what to check
         self.fx_error.setWordWrap(True)
         self.fx_error.setTextFormat(QtCore.Qt.TextFormat.RichText)
         self.fx_error.linkActivated.connect(self._guide)
         self.fx_error.setStyleSheet("color: #c62828")
-        self.lay.addWidget(self.fx_error)
         self.show_fx()
         f = QtWidgets.QFormLayout()
         f.setHorizontalSpacing(8)
@@ -1148,6 +1220,9 @@ class ColumnEditor(QtWidgets.QDialog):
             body.addRow("Format", fmt_row)
         self.lay.addLayout(body)
         self.lay.addWidget(self.error)
+        self.lay.addSpacing(6)
+        self.lay.addLayout(fx_row)
+        self.lay.addWidget(self.fx_error)
         err = self.view.tab.errors.get(c.name)
         if err:
             self.error.setText(err)
@@ -2302,12 +2377,68 @@ class PadView(QtWidgets.QWidget):
     def _header_clicked(self, idx: int) -> None:
         """Pick a column (its settings window shows it) and fill Plot's X, then Y: the first number
         column clicked is X, the next Y. One clicked again is unpicked; with both filled,
-        another clicked becomes Y and X stays. Nothing is plotted until Plot… is asked for."""
+        another clicked becomes Y and X stays. Nothing is plotted until Plot… is asked for.
+        Group's name: where its groups come from."""
+        if idx == 1:
+            self._group_from_menu()
+            return
         if not self.first_col <= idx < self.first_col + len(self.pad.columns):
             return
         k = idx - self.first_col
         self._fill_xy(self.pad.columns[k].name)
         self.pick(k)
+
+    def _group_from_menu(self) -> None:
+        """Group's name clicked: where its groups come from, one or more ticked (at least one)."""
+        m = QtWidgets.QMenu(self)
+        m.setToolTipsVisible(True)
+        m.addSection("Groups come from")
+        now = self.pad.group_from
+        for key, text in P.GROUP_FROM.items():
+            a = m.addAction(text)
+            a.setCheckable(True)
+            a.setChecked(key in now)
+            a.setEnabled(not (key in now and len(now) == 1))      # (one is always ticked)
+            a.setToolTip({"list": "The groups of the Trials list: a group for each stimulus sent",
+                          "shape": "The name you gave the stimulus when you entered it: the sizes it was sent "
+                                   "at are in it",
+                          "resistor": "The resistor on the breadboard each trial was recorded from",
+                          "capacitor": "The capacitor on the breadboard each trial was recorded from"}[key])
+            a.toggled.connect(lambda on, k=key: self._set_group_from(k, on))
+        m.addSection("Series: groups within each")
+        grp = QtGui.QActionGroup(m)
+        for key, text in [("", "None")] + list(P.GROUP_FROM.items()):
+            a = m.addAction(text)
+            a.setCheckable(True)
+            a.setChecked(self.pad.series_from == key)
+            a.setToolTip("" if not key else f"A series for each {text.lower()}: charts give each its own color, "
+                         "line or set of bars, with its groups inside it")
+            grp.addAction(a)
+            a.triggered.connect(lambda _=False, k=key: self._set_series(k))
+        x = sum(self.header.sectionSize(j) for j in range(1))
+        m.exec(self.header.mapToGlobal(QtCore.QPoint(x, self.header.height())))
+
+    def _set_series(self, key: str) -> None:
+        """The series level: one of where groups come from (picked here, it's added to them)."""
+        self.pad.series_from = key
+        if key and key not in self.pad.group_from:
+            self.pad.group_from = [k for k in P.GROUP_FROM if k == key or k in self.pad.group_from]
+        self.refresh()
+        self.columns_changed.emit()
+
+    def series_of(self, groups: list) -> list[str]:
+        """Each of these Combine by Group keys (group numbers) as its series: the series of its trials."""
+        gs = self.src.groups()
+        return [self.src.series(gs[g - 1][1][0]) if isinstance(g, int) and 0 < g <= len(gs) and gs[g - 1][1] else ""
+                for g in groups]
+
+    def _set_group_from(self, key: str, on: bool) -> None:
+        now = [k for k in P.GROUP_FROM if (k == key and on) or (k != key and k in self.pad.group_from)]
+        self.pad.group_from = now or ["list"]
+        if self.pad.series_from not in self.pad.group_from:
+            self.pad.series_from = ""                 # (a series is one of where the groups come from)
+        self.refresh()
+        self.columns_changed.emit()               # (saved with the DataPad; charts of its groups follow)
 
     def _fill_xy(self, name: str) -> None:
         """A column's name clicked (in the table or Combine by's view): X, then Y, for Plot."""
@@ -2676,7 +2807,7 @@ class PadView(QtWidgets.QWidget):
 
     # -- the table --------------------------------------------------------------------------
     def header_html(self, idx: int) -> str:
-        fixed = {0: "<b>Trial</b>", 1: "<b>Group</b>"}
+        fixed = {0: "<b>Trial</b>", 1: "<b>Group</b> ▾"}     # (Group's ▾: where its groups come from)
         if idx in fixed:
             return fixed[idx]
         k = idx - self.first_col
@@ -2814,7 +2945,7 @@ class PadView(QtWidgets.QWidget):
         self._comb_plain = [self._by_name(by), "Trials"] + [
             f"{c.shown()} {w}" + (f" ({inc.units[c.name]})" if inc.units.get(c.name) else "")
             for c in cols for w in (centre, spread)]
-        names = {g + 1: name for g, (name, _) in enumerate(self.page.shown)}
+        names = {g + 1: name for g, (name, _) in enumerate(self.src.groups())}
         t = self.combined
         sm = t.selectionModel()
         was = {self._comb_keys[i.row()] for i in sm.selectedRows() if i.row() < len(self._comb_keys)}
@@ -3173,8 +3304,14 @@ class PadView(QtWidgets.QWidget):
                 colors[k] = PS.SERIES[len(colors) % len(PS.SERIES)]
         else:
             groups = [self.src.group(r.trial)[0] for r in tab.rows]
-            names = [n for n, _ in self.page.shown]
-            colors = {n: self.page.group_color(g) for g, n in enumerate(names)}
+            names = [n for n, _ in self.src.groups()]
+            at = {n: g for g, (n, _) in enumerate(self.page.shown)}     # the Trials list's own groups, its colors
+            colors = ({n: self.page.group_color(at[n]) for n in names} if all(n in at for n in names)
+                      else {n: PS.SERIES[g % len(PS.SERIES)] for g, n in enumerate(names)})
+            ser = self.series_of(list(range(1, len(names) + 1))) if self.pad.series_from else []
+            order = list(dict.fromkeys(ser))
+            if any(order):                            # a color for each series, its groups all in it (none named: as before)
+                colors = {n: PS.SERIES[order.index(s) % len(PS.SERIES)] for n, s in zip(names, ser)}
         return {"rows": [r.trial + 1 for r in tab.rows], "groups": groups, "colors": colors,
                 "alpha": self.page.trial_opacity() or 1.0,       # the Groups' Opacity (Auto: solid)
                 "cols": {c: [float(v) for v in tab.column(c)] for c in cols if c in tab.values},

@@ -51,12 +51,14 @@ def level_families(units: str, k: float) -> list:
 
 
 def set_level_units(box: UnitSpinBox, units: str, k: float, top: float = 1e5) -> None:
-    """A level box in the stimulator's units: ±top volts' worth, as finely as a mV."""
+    """A level box in the stimulator's units: ±top volts' worth, as finely as a mV. A bare number
+    typed is in those units (in volts, in the unit shown: 200 in a box showing mV is 200 mV)."""
     box.blockSignals(True)
     box.setDecimals(3 + max(0, math.ceil(-math.log10(k) - 1e-9)) if k < 1 else 3)
     box.setRange(-top * k, top * k)
     box.setSingleStep(0.1 * k)
     box.set_unit(units, level_families(units, k))
+    box.bare = units if units != "V" else ""    # 10 typed is 10 µA, even while 1 A shows; volts: the unit shown
     box.blockSignals(False)
 
 
@@ -308,6 +310,12 @@ class SimpleStimPage(QtWidgets.QWidget):
             self.mode_buttons[key] = b
             mode_row.addWidget(b)
         mode_row.addStretch(1)
+        mode_row.addWidget(QtWidgets.QLabel("Name"))
+        self.name = QtWidgets.QLineEdit()
+        self.name.setPlaceholderText("Optional")
+        self.name.setMinimumWidth(160)
+        self.name.setToolTip("Your name for this stimulus: the trials it's sent in are grouped under it")
+        mode_row.addWidget(self.name)
         lv.addLayout(mode_row)
 
         self.diagram = PulseDiagram()
@@ -450,6 +458,7 @@ class SimpleStimPage(QtWidgets.QWidget):
         self.count.valueChanged.connect(self._changed)
         self.repeats.valueChanged.connect(self._changed)
         self.windows.toggled.connect(self._changed)
+        self.name.editingFinished.connect(self._changed)
         self.btn_fire.clicked.connect(self.fire)
         self.btn_repeat.clicked.connect(self.start_repeat)
         self.btn_stop.clicked.connect(main.stop_stimulus)       # stops this page's repeating too (halt)
@@ -478,7 +487,7 @@ class SimpleStimPage(QtWidgets.QWidget):
                     every=self.every.value(), freq=self.freq.value(), dur=self.dur.value(),
                     offset=self.offset.value(), windows=self.windows.isChecked(), before=self.before.value(),
                     after=self.after.value(), repeats=self.repeats.value(), pre=self.pre.value(),
-                    post=self.post.value())
+                    post=self.post.value(), name=self.name.text().strip())
 
     def _set_values(self, d: dict) -> None:
         d = {**DEFAULTS, **d}
@@ -503,6 +512,7 @@ class SimpleStimPage(QtWidgets.QWidget):
         self.repeats.setValue(int(d["repeats"]))
         self.pre.setValue(float(d["pre"]))
         self.post.setValue(float(d["post"]))
+        self.name.setText(str(d.get("name", "")))
         for w in widgets:
             w.blockSignals(False)
 

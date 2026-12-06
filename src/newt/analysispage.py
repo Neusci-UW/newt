@@ -1115,7 +1115,7 @@ class AnalysisPage(QtWidgets.QWidget):
         self.blocks_panel.populate(None, shown, [self.group_color(g) for g in range(max(1, len(shown)))], labels,
                                    lambda i: groupsfile.auto_page(auto, i, d), bool(changed), False,
                                    self._looks["hidden_groups"], self.hidden_blocks())
-        self.blocks_panel.sort_box.set_sorts(d["sorts"], () if self._map is not None else ("pc1",))
+        self.blocks_panel.sort_box.set_sorts(d["sorts"])
         self._show_alike(shown, how)
         self.blocks_panel.select(*self._highlighted)
         self.update_preview()
@@ -1167,9 +1167,21 @@ class AnalysisPage(QtWidgets.QWidget):
         here = self._map is not None and list(paths) == list(self._paths)
         at = {label: k for k, label in enumerate(self._map["labels"])} if here else {}
 
+        same = list(paths) == list(self._paths)
+
+        def stim_name(i: int) -> str:
+            b = self.blocks[i] if same and 0 <= i < len(self.blocks) else None
+            return next((n for s in (b or {}).get("stimuli") or ()
+                         if (n := str((s.get("settings") or {}).get("name", "")).strip())), "")
+        named = list(dict.fromkeys(n for i in range(len(paths)) if (n := stim_name(i))))   # in the order first sent
+
         def measure(blocks: list[int]) -> dict:
             m = dict(self._mean_measures(blocks, paths, how) or {})
+            ns = [stim_name(i) for i in blocks if stim_name(i)]
+            if ns:
+                m["named"] = float(named.index(ns[0]))
             m["trials"] = float(len(blocks))
+            m["first"] = float(min(blocks)) if blocks else float("nan")
             xs = [self._map["X"][at[self._stim_label[i]], 0] for i in blocks if self._stim_label.get(i) in at]
             if xs:
                 m["pc1"] = float(np.mean(xs))

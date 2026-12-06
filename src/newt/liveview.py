@@ -1005,22 +1005,15 @@ class LiveMixin:
         items = []
         if kind == "unsaved":                    # acquired, but outside every saved trial
             end, secs = gap
-            text = "not saved"
             brush, tip = pg.mkBrush(232, 163, 61, 28), ("Acquired but not saved: only each trial's "
                                                         "window is saved (this is warm-up or tail)")
-            for k, p in enumerate(self.plots):
+            for p in self.plots:
                 band = pg.LinearRegionItem((t - self._axis_zero, end - self._axis_zero), movable=False,
                                            brush=brush, pen=pg.mkPen(None))
                 band.setToolTip(tip)
                 band.setZValue(-10)
                 p.addItem(band)
-                items.append(band)
-                if k == 0:                       # its label, on the top plot
-                    lab = pg.InfiniteLine(t - self._axis_zero, angle=90, pen=pg.mkPen(None),
-                                          label=text, labelOpts={"position": 0.97, "color": "#8a8f98",
-                                                                 "anchors": [(0, 0), (0, 0)]})
-                    p.addItem(lab)
-                    items.append(lab)
+                items.append(band)               # no label: its tooltip says what it is
             self._joins.append((t, kind, items, end))
             return
         # thick: easy to see at a glance; a trial's start and end thickest

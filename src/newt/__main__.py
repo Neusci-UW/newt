@@ -1,7 +1,27 @@
 import argparse
+import os
 import sys
 
 from . import config
+
+
+def _installed_home(file):
+    """An installed Newt (the .dmg, or the Windows installer) has no repo folder to start in:
+    it keeps its config.toml and data/ in Documents/Newt, starting from the bundled config.
+    That config records from the NI device on Windows; elsewhere, where NI-DAQmx doesn't
+    run, it starts simulated. Returns the file to open, made absolute before the move."""
+    from pathlib import Path
+    home = Path.home() / "Documents" / "Newt"
+    home.mkdir(parents=True, exist_ok=True)
+    cfg = home / "config.toml"
+    if not cfg.exists():
+        text = Path(__file__).with_name("config.toml").read_text(encoding="utf-8")
+        if sys.platform != "win32":
+            text = text.replace('backend = "nidaqmx"', 'backend = "simulated"', 1)
+        cfg.write_text(text, encoding="utf-8")
+    file = str(Path(file).resolve()) if file else None
+    os.chdir(home)
+    return file
 
 
 def main(argv=None):
@@ -26,6 +46,8 @@ def main(argv=None):
             print(f"audio input: {d['name']} ({d['channels']} in, {d['rate']:,.0f} Hz)")
         return 0
 
+    if getattr(sys, "frozen", False) and args.config == "config.toml":
+        args.file = _installed_home(args.file)
     cfg = config.load(args.config)
     if args.audio_device is not None:
         cfg.audio_device = args.audio_device

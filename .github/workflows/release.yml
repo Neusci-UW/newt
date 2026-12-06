@@ -1,0 +1,84 @@
+# Builds the installers when you publish a release on GitHub, and attaches them to it:
+#
+#   NEWT-<version>.dmg          macOS (Apple silicon)
+#   NEWT-Setup-<version>.exe    Windows
+#
+# To publish: the repo's Releases page → Draft a new release → a tag like v1.0.0 → Publish.
+# The files appear on the release when both builds finish (about 15 minutes).
+#
+# To try a build without a release: "Run workflow" on the Actions tab. The files are kept
+# on that run's page, under Artifacts.
+#
+# The apps aren't signed, so macOS and Windows warn before the first start; see the
+# release notes template in packaging/README.md.
+name: release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write           # to attach the files to the release
+
+jobs:
+  build:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false      # one system failing shouldn't stop the other's installer
+      matrix:
+        include:
+          - os: macos-latest
+            extras: audio                     # NI-DAQmx doesn't run on macOS
+          - os: windows-latest
+            extras: nidaqmx,audio,pdf
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true  # the lesson pages (Neusci-UW/lessons)
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Version (the release's tag, less its v; else pyproject's)
+        shell: bash
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          v="${TAG#v}"
+          [ -n "$v" ] || v="$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")"
+          echo "NEWT_VERSION=$v" >> "$GITHUB_ENV"
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install ".[${{ matrix.extras }}]" pyinstaller
+      - name: Build
+        run: pyinstaller --noconfirm packaging/newt.spec
+      - name: Make the .dmg
+        if: runner.os == 'macOS'
+        run: |
+          mkdir dmg
+          ditto dist/NEWT.app dmg/NEWT.app
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname NEWT -srcfolder dmg -ov -format UDZO "dist/NEWT-$NEWT_VERSION.dmg"
+      - name: Make the installer
+        if: runner.os == 'Windows'
+        run: |
+          choco install innosetup --no-progress -y
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:NEWT_VERSION" packaging\newt.iss
+      - name: Keep the files on the run's page
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEWT-${{ runner.os }}
+          path: |
+            dist/*.dmg
+            dist/*.exe
+      - name: Attach them to the release
+        if: github.event_name == 'release'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          shopt -s nullglob
+          gh release upload "$TAG" dist/*.dmg dist/*.exe --clobber

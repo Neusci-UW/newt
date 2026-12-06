@@ -31,6 +31,25 @@ def icns(to: Path) -> None:
         subprocess.run(["iconutil", "-c", "icns", str(folder), "-o", str(to)], check=True)
 
 
+def info_plist(version: str = "1.0") -> dict:
+    """The app's Info.plist: its name, icon, and .newt files opening in it. The installed
+    app (packaging/newt.spec) uses it too."""
+    return {"CFBundleName": "NEWT", "CFBundleDisplayName": "NEWT", "CFBundleExecutable": "NEWT",
+            "CFBundleIdentifier": "edu.uw.neuroscience.newt", "CFBundleIconFile": "newt",
+            "CFBundlePackageType": "APPL", "CFBundleShortVersionString": version,
+            "NSHighResolutionCapable": True,
+            "CFBundleDocumentTypes": [{"CFBundleTypeName": "NEWT file", "CFBundleTypeRole": "Editor",
+                                       "LSHandlerRank": "Owner", "CFBundleTypeIconFile": "newt",
+                                       "LSItemContentTypes": ["edu.uw.neuroscience.newt.file"]}],
+            "UTExportedTypeDeclarations": [{"UTTypeIdentifier": "edu.uw.neuroscience.newt.file",
+                                            "UTTypeDescription": "NEWT file",
+                                            "UTTypeConformsTo": ["public.data", "public.zip-archive"],
+                                            "UTTypeIconFile": "newt",
+                                            "UTTypeTagSpecification": {"public.filename-extension": ["newt", "argus"]}}],
+            "NSCameraUsageDescription": "NEWT records video with each trial.",
+            "NSMicrophoneUsageDescription": "NEWT can record from an audio input."}
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--backend", help="the backend to start with (default: the one in config.toml)")
@@ -43,20 +62,7 @@ def main() -> None:
     (app / "Contents" / "Resources").mkdir()
     icns(app / "Contents" / "Resources" / "newt.icns")
     with (app / "Contents" / "Info.plist").open("wb") as f:
-        plistlib.dump({"CFBundleName": "NEWT", "CFBundleDisplayName": "NEWT", "CFBundleExecutable": "NEWT",
-                       "CFBundleIdentifier": "edu.uw.neuroscience.newt", "CFBundleIconFile": "newt",
-                       "CFBundlePackageType": "APPL", "CFBundleShortVersionString": "1.0",
-                       "NSHighResolutionCapable": True,
-                       "CFBundleDocumentTypes": [{"CFBundleTypeName": "NEWT file", "CFBundleTypeRole": "Editor",
-                                                  "LSHandlerRank": "Owner", "CFBundleTypeIconFile": "newt",
-                                                  "LSItemContentTypes": ["edu.uw.neuroscience.newt.file"]}],
-                       "UTExportedTypeDeclarations": [{"UTTypeIdentifier": "edu.uw.neuroscience.newt.file",
-                                                       "UTTypeDescription": "NEWT file",
-                                                       "UTTypeConformsTo": ["public.data", "public.zip-archive"],
-                                                       "UTTypeIconFile": "newt",
-                                                       "UTTypeTagSpecification": {"public.filename-extension": ["newt", "argus"]}}],
-                       "NSCameraUsageDescription": "NEWT records video with each trial.",
-                       "NSMicrophoneUsageDescription": "NEWT can record from an audio input."}, f)
+        plistlib.dump(info_plist(), f)
     backend = f" --backend {shlex.quote(args.backend)}" if args.backend else ""
     run = app / "Contents" / "MacOS" / "NEWT"
     run.write_text(f"#!/bin/sh\ncd {shlex.quote(str(ROOT))}\n"

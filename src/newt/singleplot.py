@@ -471,6 +471,11 @@ class SinglePlotPage(QtWidgets.QWidget):
         lg = section("Legend", "legend", open_=False)
         lg.addRow("Where", self.legend)
         lg.addRow(self.legend_frame)
+        self.btn_legend_back = QtWidgets.QPushButton("Put it back")
+        self.btn_legend_back.setToolTip("The legend as the chart draws it: its place, order, entries, names, "
+                                        "markers and one column (drag it, its entries and its corner on the chart)")
+        self.btn_legend_back.clicked.connect(self._legend_back)
+        lg.addRow(self.btn_legend_back)
         cm = section("Color map", open_=False)
         cm.addRow("Where", self.cbar)
         cm.addRow("Labels", self.cbar_labels)
@@ -800,6 +805,28 @@ class SinglePlotPage(QtWidgets.QWidget):
             QtCore.QTimer.singleShot(150, lambda: self.focus_chart is chart and self.show_spec(self._live_spec(chart),
                                                                                                  live=True))
 
+    def legend_moved(self) -> None:
+        """The legend was dragged on the chart open here: Where says where it is now."""
+        chart = self.focus_chart
+        if chart is None:
+            return
+        where = chart.look.get("legend", "best")
+        self.legend.blockSignals(True)
+        self.legend.setCurrentText(where)
+        self.legend.blockSignals(False)
+        if self.spec is not None:
+            self.spec["legend"] = where
+        shown = getattr(self, "_shown", None)
+        if isinstance(shown, dict):
+            shown["legend"] = where
+
+    def _legend_back(self) -> None:
+        chart = self.focus_chart
+        back = getattr(chart, "legend_put_back", None) or getattr(getattr(chart, "legend", None), "put_back", None)
+        if back is not None:
+            back()
+            self.legend_moved()
+
     def _live_spec(self, chart) -> dict:
         """What the Figure tab shows for a live chart: its look, ranges left auto shown blank."""
         spec, self.data = F.from_chart(chart)
@@ -821,6 +848,18 @@ class SinglePlotPage(QtWidgets.QWidget):
     def _apply_live(self) -> None:
         """After the chart put its look on: the lines as drawn now (for fitting), and the fitted curve."""
         chart, s = self.focus_chart, self.spec
+        if chart is not None and s is not None and getattr(chart, "web", False):
+            self._grab(chart, True)               # a chart drawn in a web page: its fit drawn by the page
+            self._fill_canvas_buttons()
+            if self._live_stale or not self.data:
+                try:
+                    self.data = F.from_chart(chart)[1]
+                    self._live_stale = False
+                except Exception:
+                    pass
+            self._web_fit()
+            self._show_fit()
+            return
         if chart is None or s is None or not chart.plots():
             return
         self._grab(chart, True)                   # (its plots may be new ones)
@@ -880,6 +919,39 @@ class SinglePlotPage(QtWidgets.QWidget):
                 _put_fit_text(chart, main.vb, "<br>".join(text), color, s.get("fit_where", "tl"), self.page._mode)
         self._show_fit()                          # what it can fit through may have changed (its groups, say)
 
+    def _web_fit(self) -> None:
+        """The fitted curve on a chart drawn in a web page (padcharts): across the plot as it's
+        shown now, or over the fitted points, and what the fit says beside it."""
+        chart, s = self.focus_chart, self.spec
+        if chart is None or s is None or not getattr(chart, "web", False):
+            return
+        got = F.do_fit(s, self.data) if s.get("fit") else None
+        if got is None:
+            chart.show_fit(None)
+            return
+        _, f, xu = got
+        view = chart.view_range()
+        lo, hi = (view[0], view[1]) if s.get("fit_span", "plot") == "plot" and view else \
+            (float(np.nanmin(xu)), float(np.nanmax(xu)))
+        xs = np.geomspace(lo, hi, 300) if s.get("xlog") and lo > 0 and hi > 0 else np.linspace(lo, hi, 300)
+        with np.errstate(all="ignore"):
+            ys = np.asarray(f.predict(xs), float)
+        text = F.fit_text(s, f)
+        chart.show_fit({"x": [float(v) for v in xs], "y": [float(v) if np.isfinite(v) else None for v in ys],
+                        "color": s.get("fit_color") or F.FIT_LOOK["fit_color"],
+                        "width_px": float(s.get("fit_width", 1.5)) * CS.PT_PX,
+                        "dash": s.get("fit_style", "dash") != "solid",
+                        "html": "<br>".join(text) if text else "", "where": s.get("fit_where", "tl")})
+
+    def _web_moved(self, by_hand: bool) -> None:
+        """A web chart's view moved: a step to undo, a range typed in the Figure tab follows a move
+        by hand, and a fit across the whole plot is drawn across it again."""
+        self._view_changed()
+        if by_hand:
+            self._moved()
+        if self.spec is not None and self.spec.get("fit") and self.spec.get("fit_span", "plot") == "plot":
+            self._web_fit()
+
     def _text_typed(self, key: str, value: str) -> bool:
         """A piece of the chart's text typed over, on the chart. Its title and its axis labels are
         the Figure tab's: set there, as if typed there. (Any other text: the chart keeps it.)"""
@@ -887,7 +959,7 @@ class SinglePlotPage(QtWidgets.QWidget):
         if chart is None or self.spec is None:
             return False
         i, _, what = key.partition(":")
-        n = len(chart.plots())
+        n = max(1, len(chart.plots()))
         k = {"title": "title", "left": "ylabel"}.get(what) if i == str(chart.main_plot()) else None
         if what == "bottom" and i == str(n - 1):
             k = "xlabel"
@@ -906,6 +978,15 @@ class SinglePlotPage(QtWidgets.QWidget):
             ed.direct, ed.on_edit = on, (self._text_typed if on else None)
             if not on:
                 ed.close_box()
+        if getattr(chart, "web", False):          # drawn in a web page: it pans and takes typing itself
+            chart.set_grab(on)
+            if getattr(chart, "_sp_hooked", False) != on:
+                chart._sp_hooked = on
+                try:
+                    (chart.view_moved.connect if on else chart.view_moved.disconnect)(self._web_moved)
+                except (TypeError, RuntimeError):
+                    pass
+            return
         for p in chart.plots():
             vb = (p.getPlotItem() if hasattr(p, "getPlotItem") else p).vb
             if hasattr(type(vb), "drag_pans") and vb.drag_pans != on:
@@ -916,20 +997,13 @@ class SinglePlotPage(QtWidgets.QWidget):
                     except (TypeError, RuntimeError):
                         pass
 
-    def _main_vb(self):
-        chart = self.focus_chart
-        if chart is None or not chart.plots():
-            return None
-        p = chart.plots()[min(chart.main_plot(), len(chart.plots()) - 1)]
-        return (p.getPlotItem() if hasattr(p, "getPlotItem") else p).vb
-
     def _view(self) -> tuple | None:
         """What Undo keeps: the chart's ranges, and how big it is."""
-        vb = self._main_vb()
-        if vb is None:
+        chart = self.focus_chart
+        v = chart.view_range() if chart is not None else None
+        if v is None:
             return None
-        (x0, x1), (y0, y1) = vb.viewRange()
-        return x0, x1, y0, y1, self.chart_box.scale
+        return (*v, self.chart_box.scale)
 
     def _view_changed(self, *_) -> None:
         """The view changed (zoomed, panned, made bigger or smaller): the one before it is a step
@@ -948,12 +1022,12 @@ class SinglePlotPage(QtWidgets.QWidget):
         self._view_now, self._view_t = now, t
 
     def _put_view(self, v: tuple) -> None:
-        vb = self._main_vb()
-        if vb is None:
+        chart = self.focus_chart
+        if chart is None:
             return
         self._undoing = True
         try:
-            vb.setRange(xRange=(v[0], v[1]), yRange=(v[2], v[3]), padding=0)
+            chart.set_view_range(v[0], v[1], v[2], v[3])
             self.chart_box.set_scale(v[4])
         finally:
             self._undoing = False
@@ -974,13 +1048,13 @@ class SinglePlotPage(QtWidgets.QWidget):
         """The chart's view moved by hand: a range typed in the Figure tab follows it (else the next
         change of its look would put the old range back)."""
         chart = self.focus_chart
-        if chart is None or not chart.plots():
+        v = chart.view_range() if chart is not None else None
+        if v is None:
             return
         L = chart.look
         if not any(v is not None for v in list(L.get("x") or []) + list(L.get("y") or [])):
             return
-        p = chart.plots()[min(chart.main_plot(), len(chart.plots()) - 1)]
-        (x0, x1), (y0, y1) = (p.getPlotItem() if hasattr(p, "getPlotItem") else p).vb.viewRange()
+        x0, x1, y0, y1 = v
         if any(v is not None for v in L.get("x") or []):
             L["x"] = [x0, x1]
         if any(v is not None for v in L.get("y") or []):
@@ -1460,7 +1534,13 @@ class _AspectBox(QtWidgets.QWidget):
     def take(self):
         w, self.child = self.child, None
         self.close_btn.hide()
+        if getattr(w, "web", False):
+            w.set_plot_aspect(None)               # back on the board: its own shape
         return w
+
+    def _web(self) -> bool:
+        """A chart drawn in a web page (padcharts): it fills the room and shapes its plot itself."""
+        return getattr(self.child, "web", False)
 
     def set_aspect(self, aspect) -> None:
         if aspect == self.aspect:                 # as it is: left where it's settled
@@ -1480,9 +1560,11 @@ class _AspectBox(QtWidgets.QWidget):
         if self.child is None:
             return
         r = self._room()
-        if not self.aspect:
+        if not self.aspect or self._web():
             self.child.setGeometry(r)
             self._put_close()
+            if self._web():
+                self.child.set_plot_aspect(self.aspect)
             return
         w, h = self._size or (r.width(), int(r.width() * self.aspect))
         if w > r.width() or h > r.height():       # too big for the room: smaller, the same shape
@@ -1500,7 +1582,7 @@ class _AspectBox(QtWidgets.QWidget):
             QtCore.QTimer.singleShot(80, self._settle)
 
     def _settle(self) -> None:
-        if self.child is None or not self.aspect:
+        if self.child is None or not self.aspect or self._web():
             return
         try:
             plot = self.child.plots()[self.child.main_plot()]

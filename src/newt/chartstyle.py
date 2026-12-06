@@ -20,6 +20,9 @@ LOOK = {"thick": 1.0, "grid": True, "x": [None, None], "y": [None, None],
         "title": "", "xlabel": "", "ylabel": "", "xlog": False, "ylog": False,
         "font": None, "font_ticks": None, "font_title": None, "ticks": "out", "tick_len": 3.5,
         "ms": None, "despine": True, "zero": False, "legend": "best",
+        # the legend arranged on the chart (padplot.js): [x, y] of a dragged one as shares of the
+        # plot, its entries' order, those taken off, their markers ({entry: symbol}) and its columns
+        "legend_pos": [], "legend_order": [], "legend_hidden": [], "legend_marks": {}, "legend_cols": 1,
         "w_mm": None, "h_mm": None,
         "aspect": None,                    # height / width of the plot; None: it fills its room        # None: the chart's shape on screen
         "fit": "", "fit_degree": 1, "fit_line": 0, "fit_x": [None, None],
@@ -86,6 +89,21 @@ def marker_px(look: dict) -> float | None:
     return float(ms) * MARK_PX if ms else None
 
 
+def screen_px(look: dict, wpx: float, dpi: float) -> dict:
+    """Its sizes on screen for a chart drawn in a web page (padplot.js), in CSS px: text (None
+    where the page keeps its own), tick marks, markers and the line thickness. A pt here is what
+    Qt makes of one on this screen (dpi: the widget's logical dpi), so text matches the charts
+    beside it."""
+    k = (dpi or 96.0) / 72.0
+    lab, tick, title = fonts(look, screen_scale(look, wpx, dpi))
+    leg = (look.get("fig") or {}).get("font_legend")
+    return {"lab": lab * k if lab else None, "tick": tick * k if tick else None,
+            "title": title * k if title else None,
+            "legend": float(leg) * screen_scale(look, wpx, dpi) * k if leg else None,
+            "tick_len": float(look.get("tick_len", 3.5)) * PT_PX, "ms": marker_px(look),
+            "lw": float(look.get("thick", 1.0))}
+
+
 def figure_keys(look: dict, kx: float = 1.0, ky: float = 1.0) -> dict:
     """The look as figure-spec keys (figspec). kx, ky: the axes' unit scale (1000 for mV), so
     ranges come out in the units the figure shows. Ranges left auto are left out (the figure
@@ -94,7 +112,8 @@ def figure_keys(look: dict, kx: float = 1.0, ky: float = 1.0) -> dict:
     out = {"lw": line_pt(look), "grid": bool(look.get("grid")), "xlog": bool(look.get("xlog")),
            "ylog": bool(look.get("ylog")), "ticks": look.get("ticks", "out"),
            "tick_len": float(look.get("tick_len", 3.5)), "despine": bool(look.get("despine", True)),
-           "zero": bool(look.get("zero")), "legend": look.get("legend", "best")}
+           "zero": bool(look.get("zero")), "legend": look.get("legend", "best"),
+           "legend_pos": list(look.get("legend_pos") or []), "legend_cols": int(look.get("legend_cols") or 1)}
     for key, v in (("font", lab), ("font_ticks", tick), ("font_title", title)):
         if v:                              # set here; else the figure keeps the chart's own
             out[key] = float(v)

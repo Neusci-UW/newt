@@ -31,7 +31,7 @@ from . import fitting
 PALETTE = ["#1f5fbf", "#d1495b", "#2a9d8f", "#e9a03b", "#6a4c93", "#8a8a8a", "#3d348b", "#00798c"]
 STYLES = {"markers": "Points", "line": "Line", "both": "Line and points"}
 AVERAGES = {"": "Every trial", "sem": "Mean ± SEM at each x", "sd": "Mean ± SD at each x", "mean": "Mean at each x"}
-LEGENDS = ["best", "upper left", "upper right", "lower left", "lower right", "outside", "off"]
+LEGENDS = ["best", "upper left", "upper right", "lower left", "lower right", "outside", "custom", "off"]   # custom: dragged
 # the color map: a bar of the groups' colors, first group to last, with labels along it
 COLORBARS = {"off": "Off", "right": "Right of the plot", "upper left": "Inside, upper left",
              "upper right": "Inside, upper right", "lower left": "Inside, lower left",
@@ -388,8 +388,11 @@ def _draw(ax, spec: dict, data: dict, frame=None, pad_pt: float = 10.8) -> None:
     if spec.get("kind") == "bar":
         _bars(ax, spec, data, lw, ms)
     elif spec.get("kind") == "curves":
+        _shapes(ax, spec, data)
         _curves(ax, spec, data, lw)
         _marks_and_lines(ax, spec, data, lw)
+        if data.get("ymin0") and not spec.get("ylog") and not any(v is not None for v in spec.get("ylim") or []):
+            ax.set_ylim(bottom=0)                     # a histogram's counts start at 0
     else:                                             # Y against X: each series
         alpha = float(data.get("alpha") or 1.0)       # the Groups' Opacity, on every line and point
         for s in series:
@@ -456,7 +459,8 @@ def _draw(ax, spec: dict, data: dict, frame=None, pad_pt: float = 10.8) -> None:
     first = series[0] if series else {}
     if spec.get("kind") == "curves":
         first = {}
-    xl = spec.get("xlabel") or data.get("xlabel") or (default_label(first.get("x"), data) if first.get("x") else
+    xl = spec.get("xlabel") or data.get("xlabel") or ("" if data.get("own_labels") else    # (a DataPad chart's: none is none)
+                                default_label(first.get("x"), data) if first.get("x") else
                                 ("" if spec.get("kind") == "bar" else "Trial"))
     yl = spec.get("ylabel") or data.get("ylabel") or (default_label(first.get("y"), data) if first.get("y") else "")
     ax.set_xlabel(mathify(xl))
@@ -490,22 +494,57 @@ def _draw(ax, spec: dict, data: dict, frame=None, pad_pt: float = 10.8) -> None:
     if data.get("scalebar") is not None:
         _scale_bar(ax, spec, data)
     _color_bar(ax, spec, data)
-    _legend(ax, spec, frame, pad_pt)
+    _legend(ax, spec, frame, pad_pt, data.get("legend"))
 
 
-def _legend(ax, spec: dict, frame=None, pad_pt: float = 10.8) -> None:
+def _legend_handles(entries: list[dict], spec: dict) -> list:
+    """A chart's own legend entries (padscene.legend_entries) as matplotlib handles: a marker, a line or a patch."""
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
+    ms = float(spec.get("ms") or 4.0) * 1.2
+    lw = float(spec.get("lw") or 1.2)
+    out = []
+    for e in entries:
+        if e.get("patch"):
+            out.append(Patch(color=e["patch"]))
+        elif e.get("line"):
+            out.append(Line2D([], [], color=e["line"], linewidth=lw, linestyle="--" if e.get("dash") else "-",
+                              marker=_SYMBOLS.get(e["marker"], "o") if e.get("marker") else None, markersize=ms))
+        else:
+            filled = e.get("filled", True)
+            out.append(Line2D([], [], linestyle="none", marker=_SYMBOLS.get(e.get("marker") or "o", "o"),
+                              markersize=ms, markerfacecolor=_ink(e.get("color")) if filled else "none",
+                              markeredgecolor=_ink(e.get("edge") or e.get("color") or "#333333"),
+                              markeredgewidth=0.8 if (e.get("edge") or not filled) else 0))
+    return out
+
+
+def _legend(ax, spec: dict, frame=None, pad_pt: float = 10.8, entries: list | None = None) -> None:
     """The legend. One that fits in the figure's height is drawn as it always was. A longer one
     stays in the figure (`frame`, see draw; or all of the Figure), `pad_pt` from its edge, where
     the layout doesn't move for it: in columns when they all fit across the plot (three quarters
     of it; outside, 0.4 of the figure), and when they don't, one column of the first entries
     with a last line saying how many more there are."""
     leg = spec.get("legend", "best")
-    handles, labels = ax.get_legend_handles_labels()
-    if leg == "off" or len(labels) < 2:
-        return
+    if entries is not None:                               # the chart's own legend, as it was arranged there
+        handles, labels = _legend_handles(entries, spec), [mathify(e.get("name", "")) for e in entries]
+        if leg == "off" or not labels:
+            return
+    else:
+        handles, labels = ax.get_legend_handles_labels()
+        if leg == "off" or len(labels) < 2:
+            return
     kw = {"frameon": bool(spec.get("legend_frame")), "loc": leg}
     if leg == "outside":
         kw.update(loc="upper left", bbox_to_anchor=(1.02, 1))
+    elif leg == "custom":                                 # dragged on the chart: its top-left corner there
+        pos = [v for v in (spec.get("legend_pos") or []) if v is not None]
+        fx, fy = (float(pos[0]), float(pos[1])) if len(pos) == 2 else (0.03, 0.03)
+        kw.update(loc="upper left", bbox_to_anchor=(fx, 1.0 - fy), borderaxespad=0.0)
+    cols = max(1, min(3, int(spec.get("legend_cols") or 1)))
+    if cols > 1:                                          # spread into columns on the chart
+        ax.legend(handles, labels, ncols=cols, **kw)
+        return
     import matplotlib as mpl
     fig = ax.figure
     em = float(mpl.rcParams["legend.fontsize"]) * fig.dpi / 72.0      # px; a row is about 1.5 of it tall
@@ -527,7 +566,7 @@ def _legend(ax, spec: dict, frame=None, pad_pt: float = 10.8) -> None:
             else min(hang, stand, about))                 # "best" may put it at the top, the bottom or between
     rows = rows_in(tall - 0.5 * em)                       # it sits half a letter in from the plot's edge
     if n <= rows:
-        ax.legend(**kw)
+        ax.legend(handles, labels, **kw)
         return
     from matplotlib.cbook import is_math_text
     from matplotlib.font_manager import FontProperties
@@ -702,6 +741,35 @@ def _bars(ax, spec, data, lw, ms):
     ax.set_xticklabels([mathify(n) for n in names])
 
 
+INK, SURFACE = "#262626", "#ffffff"           # a DataPad chart's "ink" and "surface" (padscene) on paper
+
+
+def _ink(c, default: str = "#888888") -> str:
+    return {"ink": INK, "surface": SURFACE}.get(c, c) or default
+
+
+def _shapes(ax, spec, data):
+    """A DataPad chart's bars (a group's mean, a histogram's bins), boxes and violins (padscene)."""
+    from matplotlib.colors import to_rgba
+    from matplotlib.patches import Polygon, Rectangle
+    pt_px = float(data.get("pt_px", 0.75))
+    for r in data.get("rects", []):
+        face = to_rgba(_ink(r.get("color")), float(r.get("alpha", 1.0)))
+        gap = float(r.get("gap") or 0)
+        for x0, x1, y0, y1 in zip(r["x0"], r["x1"], r["y0"], r["y1"]):
+            if None in (x0, x1, y0, y1):
+                continue
+            ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, facecolor=face, zorder=2,
+                                   edgecolor=SURFACE if gap else "none", linewidth=gap * pt_px * 0.5))
+    for g in data.get("polys", []):
+        xy = np.column_stack([np.asarray(g["x"], float), np.asarray(g["y"], float)])
+        edge = _ink(g.get("edge"), "") if g.get("edge") else "none"
+        ax.add_patch(Polygon(xy, closed=True, facecolor=to_rgba(_ink(g.get("color")), float(g.get("alpha", 1.0))),
+                             edgecolor=edge, linewidth=float(g.get("width") or 0) * pt_px, zorder=3))
+    if data.get("rects") or data.get("polys"):
+        ax.autoscale_view()
+
+
 def _curves(ax, spec, data, lw):
     """A whiteboard chart's lines, as they were when it was made a figure (and the shaded bands
     around its averages)."""
@@ -720,7 +788,7 @@ def _curves(ax, spec, data, lw):
             width = lw * c.get("width", 1.0)
         if not c.get("points"):
             y = smoothed(y, int(spec.get("smooth") or 0))       # Smooth lines (Off: as drawn)
-        ax.plot(x, y, color=c.get("color") or PALETTE[k % len(PALETTE)], linewidth=width,
+        ax.plot(x, y, color=_ink(c.get("color"), "") or PALETTE[k % len(PALETTE)], linewidth=width,
                 alpha=float(c.get("alpha", 1.0)), marker=st, markersize=float(spec.get("ms", 4)),
                 linestyle="none" if c.get("points") else "-", markeredgewidth=0,
                 label=mathify(c.get("name", "")) or None)
@@ -772,9 +840,22 @@ def _marks_and_lines(ax, spec, data, lw):
         for s_ in (set(sym.tolist()) if len(sym) else {"o"}):
             k = np.flatnonzero(sym == s_) if len(sym) else np.arange(len(x))
             from matplotlib.colors import to_rgba
-            rgba = [to_rgba(cols[i] if i < len(cols) else "#d9822b", alphas[i] if i < len(alphas) else 1.0)
+            rgba = [to_rgba(_ink(cols[i], "#d9822b") if i < len(cols) else "#d9822b", alphas[i] if i < len(alphas) else 1.0)
                     for i in k]
-            ax.scatter(x[k], y[k], s=size ** 2, c=rgba, marker=_SYMBOLS.get(s_, "o"), linewidths=0, zorder=5)
+            filled = m.get("filled") or []
+            edges = m.get("edges") or []
+            if not filled and not edges:
+                ax.scatter(x[k], y[k], s=size ** 2, c=rgba, marker=_SYMBOLS.get(s_, "o"), linewidths=0, zorder=5)
+                continue
+            # a DataPad chart's points (padscene): filled, with a thin ring of the paper round each so
+            # crowded ones stay apart, or hollow (a row left out), or edged in ink (a point typed in)
+            face = [rgba[j] if (filled[i] if i < len(filled) else True) else "none" for j, i in enumerate(k)]
+            edge = [_ink(edges[i]) if i < len(edges) and edges[i] else (SURFACE if m.get("ring", True) else "none")
+                    for i in k]
+            width = [0.9 * float(data.get("pt_px", 0.75)) * (1.5 if i < len(filled) and not filled[i] else 1.0)
+                     for i in k]
+            ax.scatter(x[k], y[k], s=size ** 2, c=face, edgecolors=edge, marker=_SYMBOLS.get(s_, "o"),
+                       linewidths=width, zorder=5)
     for e in data.get("errorbars", []):              # a group's average, ± its spread both ways (the HTML
         size = float(e.get("size", 12.0)) * float(data.get("pt_px", 0.75))   # front end's measure charts)
         ex = [float(v) for v in e["ex"]] if any(e.get("ex") or []) else None
@@ -882,6 +963,9 @@ def from_chart(chart, max_points: int = 4000, view: bool = True, plot: int | Non
     (each trial of a group too) in its color, opacity and width; the axes in the units shown
     (mV, ms…), over the same range; its grid. `plot`: that one of its stacked plots instead (a
     channel, its dV/dt…), under its own title, each to be a figure of its own."""
+    own = getattr(chart, "scene_figure", None)
+    if callable(own):                                 # a chart drawn in a web page (padcharts): from its scene
+        return own(view=view)
     import pyqtgraph as pg
     plots = chart.plots()
     if not plots:

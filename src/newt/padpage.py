@@ -1464,8 +1464,9 @@ class PadView(QtWidgets.QWidget):
         menu.addAction("Python", lambda: self.add_column("python"))
         self.btn_col.setMenu(menu)
         self.btn_plot = QtWidgets.QPushButton("Plot…")
-        self.btn_plot.setToolTip("Plot columns in a live chart: Y against X (Scatter), by group (Bars), or how "
-                                 "one column's values are spread (Histogram)")
+        self.btn_plot.setToolTip("Plot columns in a live chart: Y against X (Scatter), group by group as bars, "
+                                 "boxes, violins or dots (Groups), or how one column's values are spread in bins "
+                                 "(Histogram)")
         self.btn_scatter = QtWidgets.QPushButton("Scatter")
         self.btn_scatter.hide()                 # shown once two columns are picked (click, then ⌘-click)
         self.btn_recipe = QtWidgets.QToolButton(text="Recipe ▾")
@@ -2354,7 +2355,7 @@ class PadView(QtWidgets.QWidget):
         self._open_chart("Scatter", x, [y])
 
     def _open_chart(self, kind: str, *chosen) -> None:
-        """A new Scatter, Bars or Histogram chart (padcharts.py) of the columns chosen here, big in chart focus."""
+        """A new Scatter, Groups or Histogram chart (padcharts.py) of the columns chosen here, big in chart focus."""
         chart = self.page.canvas.add(kind)
         if chart is None:
             return
@@ -2625,7 +2626,7 @@ class PadView(QtWidgets.QWidget):
 
     # -- recipes ----------------------------------------------------------------------------
     RECIPES = "analysis/pad_recipes"            # My recipes, {name: recipe}: kept with the app's settings
-    PAD_CHARTS = ("Scatter", "Bars", "Histogram")
+    PAD_CHARTS = ("Scatter", "Groups", "Bars", "Histogram")    # ("Bars": a recipe saved with the old chart)
 
     def _fill_recipe_menu(self) -> None:
         m = self.recipe_menu
@@ -2694,6 +2695,8 @@ class PadView(QtWidgets.QWidget):
         for ch in charts:
             if not isinstance(ch, dict) or ch.get("kind") not in self.PAD_CHARTS:
                 continue
+            if ch["kind"] == "Bars":                 # the old Bars chart: Groups, shown as bars
+                ch = {**ch, "kind": "Groups", "fields": {"show": "bars", **(ch.get("fields") or {})}}
             fields = ch.get("fields") if isinstance(ch.get("fields"), dict) else {}
             if (ch["kind"], fields) in have:
                 first = first or next(c for c in self._pad_charts() if (c.kind, c.state()["fields"]) == (ch["kind"], fields))
@@ -2798,7 +2801,7 @@ class PadView(QtWidgets.QWidget):
         f = QtWidgets.QFormLayout(dlg)
         kind = QtWidgets.QComboBox()
         kind.addItem("Y against X", "xy")
-        kind.addItem("Bars by group (mean ± SEM)", "bar")
+        kind.addItem("Groups (bars, boxes, violins or dots)", "bar")
         kind.addItem("Histogram (rows in each bin of X)", "hist")
         x = QtWidgets.QComboBox()
         x.addItem("Row order", "")
@@ -2857,7 +2860,7 @@ class PadView(QtWidgets.QWidget):
         if not picked:
             return
         if kind.currentData() == "bar":
-            self._open_chart("Bars", picked)
+            self._open_chart("Groups", picked)     # how to show them is chosen in its settings
         else:
             self._open_chart("Scatter", x.currentData(), picked)
 

@@ -1471,7 +1471,7 @@ def test_the_quick_charts_menu_offers_only_the_basics(app, win):
     def leaves(m):
         return [x for a in m.actions() for x in (leaves(a.menu()) if a.menu() is not None else [a])]
     items = {a.text(): a for a in leaves(menu)}
-    assert set(items) == {"Response", "Stimulus", "Scatter", "Bars", "Histogram", "Waveforms", "PCA map"}
+    assert set(items) == {"Response", "Stimulus", "Scatter", "Groups", "Histogram", "Waveforms", "PCA map"}
     assert set(items) < set(KINDS) and {"Raster", "Rate", "Intervals", "Spikes per phase"} <= set(KINDS)
     check = next(a.menu() for a in menu.actions() if a.text() == "Check the spike sorting")
     assert [a.text() for a in check.actions()] == ["Waveforms", "PCA map"]

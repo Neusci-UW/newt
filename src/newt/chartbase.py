@@ -427,6 +427,32 @@ class Chart(View):
     def draw(self) -> None:
         raise NotImplementedError
 
+    # -- its view, for Single Plot and the Look panel (a chart drawn in a web page has its own) ---
+    def _main_vb(self):
+        plots = self.plots()
+        if not plots:
+            return None
+        p = plots[min(self.main_plot(), len(plots) - 1)]
+        return (p.getPlotItem() if hasattr(p, "getPlotItem") else p).vb
+
+    def view_range(self) -> tuple | None:
+        """(x0, x1, y0, y1) of its main plot as shown now, or None."""
+        vb = self._main_vb()
+        if vb is None:
+            return None
+        (x0, x1), (y0, y1) = vb.viewRange()
+        return x0, x1, y0, y1
+
+    def set_view_range(self, x0: float, x1: float, y0: float, y1: float) -> None:
+        vb = self._main_vb()
+        if vb is not None:
+            vb.setRange(xRange=(x0, x1), yRange=(y0, y1), padding=0)
+
+    def auto_range(self, axis: str | None = None) -> None:
+        """Follow the data again (that axis only, if given)."""
+        for pw in self.plots()[:1]:
+            pw.getPlotItem().enableAutoRange(axis=axis)
+
     def empty(self) -> bool:
         """Nothing to show, so its dock gives up its room."""
         return False

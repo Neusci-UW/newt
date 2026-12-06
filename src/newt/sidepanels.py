@@ -248,6 +248,7 @@ class ChartLook(QtWidgets.QGroupBox):
         super().__init__("Look")
         self.charts: list = []
         self._vb = None
+        self._web = None                      # the first picked chart, if drawn in a web page
         form = QtWidgets.QFormLayout(self)
         self.thick = QtWidgets.QDoubleSpinBox(minimum=0.25, maximum=20.0, singleStep=0.25, decimals=2, suffix=" ×")
         self.thick.setToolTip("How thick the lines are: × 1 as drawn, × 2 twice as thick")
@@ -288,12 +289,19 @@ class ChartLook(QtWidgets.QGroupBox):
             except (TypeError, RuntimeError):
                 pass
             self._vb = None
+        if self._web is not None:
+            try:
+                self._web.view_moved.disconnect(self._zoomed)
+            except (TypeError, RuntimeError):
+                pass
+            self._web = None
         if not self.charts:
             return
         first = self.charts[0]
         plots = first.plots()
+        web = getattr(first, "web", False)        # drawn in a web page (padcharts): its view is its own
         for w in self.axis_rows:
-            w.setVisible(bool(plots))
+            w.setVisible(bool(plots) or web)
         for w in (self.thick, self.grid, *[b for pair in self.edges.values() for b in pair]):
             w.blockSignals(True)
         self.thick.setValue(first.look["thick"])
@@ -309,18 +317,33 @@ class ChartLook(QtWidgets.QGroupBox):
             self._vb = pi.vb
             self._vb.sigRangeChanged.connect(self._zoomed)
             self._zoomed()
+        elif web:
+            for axis in ("x", "y"):
+                for end in (0, 1):
+                    box, auto = self.edges[(axis, end)]
+                    box.set_unit(first.axis_unit(axis))
+                    auto.setChecked(first.look[axis][end] is None)
+            self._web = first
+            first.view_moved.connect(self._zoomed)
+            self._zoomed()
         for w in (self.thick, self.grid, *[b for pair in self.edges.values() for b in pair]):
             w.blockSignals(False)
 
     def _zoomed(self, *_) -> None:
         """The boxes show where the first picked chart's axes are now."""
-        if self._vb is None:
+        if self._web is not None:
+            v = self._web.view_range()
+            if v is None:
+                return
+            ranges = [(v[0], v[1]), (v[2], v[3])]
+        elif self._vb is None:
             return
-        try:
-            ranges = self._vb.viewRange()
-        except RuntimeError:                  # the chart was closed
-            self._vb = None
-            return
+        else:
+            try:
+                ranges = self._vb.viewRange()
+            except RuntimeError:              # the chart was closed
+                self._vb = None
+                return
         for k, axis in enumerate(("x", "y")):
             for end in (0, 1):
                 box = self.edges[(axis, end)][0]
@@ -348,8 +371,7 @@ class ChartLook(QtWidgets.QGroupBox):
             lohi[end] = v
             if lohi[0] is None and lohi[1] is None:
                 c.set_look(axis, lohi)
-                for pw in c.plots()[:1]:
-                    pw.getPlotItem().enableAutoRange(axis=axis)
+                c.auto_range(axis)
             else:
                 c.set_look(axis, lohi)
 

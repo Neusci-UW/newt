@@ -39,12 +39,41 @@ def draw(painter: QtGui.QPainter, board, area: QtCore.QRectF, light: bool) -> No
             painter.translate(at.x() + 1, at.y() + 1)             # inside the frame's 1 px edge
             k = (f.place.width() - 2) / c.width()
             painter.scale(k, k)                                   # the chart on screen is the zoomed size
-            c.render(painter, QtCore.QPoint(0, 0), QtGui.QRegion(),
-                     QtWidgets.QWidget.RenderFlag.DrawChildren)
+            if callable(getattr(c, "scene_figure", None)):        # drawn in a web page: Qt can't paint that
+                _scene(painter, c)
+            else:
+                c.render(painter, QtCore.QPoint(0, 0), QtGui.QRegion(),
+                         QtWidgets.QWidget.RenderFlag.DrawChildren)
             painter.restore()
     finally:
         for c, mode in themed:
             c.apply_theme(mode)
+
+
+def _scene(painter: QtGui.QPainter, chart) -> None:
+    """A DataPad chart (padcharts: drawn in a web page) as its figure, at its size, a pixel a
+    point: matplotlib draws it from the same scene, as vector lines, onto the painter."""
+    import io
+
+    from matplotlib.figure import Figure
+    from PyQt6 import QtSvg
+
+    from . import figspec as F
+    try:
+        spec, data = chart.scene_figure()
+    except ValueError:                                    # nothing drawn on it yet
+        return
+    w, h = chart.width(), chart.height()
+    spec = dict(spec, w_mm=w / POINTS * 25.4, h_mm=h / POINTS * 25.4)
+    fig = Figure(figsize=(w / POINTS, h / POINTS))
+    F.draw(fig, spec, data)
+    try:
+        fig.tight_layout(pad=0.6)
+    except Exception:
+        pass
+    buf = io.BytesIO()
+    fig.savefig(buf, format="svg")
+    QtSvg.QSvgRenderer(QtCore.QByteArray(buf.getvalue())).render(painter, QtCore.QRectF(0, 0, w, h))
 
 
 def save(board, area: QtCore.QRectF, fmt: str, path: str | Path | None = None, dpi: int = 300,

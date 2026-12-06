@@ -6,11 +6,8 @@ equivalent circuit charging, then the same thing with ions when Na⁺ channels o
 The pages live in the Neusci-UW/lessons repo, a git submodule at lessons/ (clone Newt with
 --recurse-submodules, or run `git submodule update --init`). The page itself is
 lessons/membrane_potential.html (plain HTML and JavaScript). It is shown
-in a QWebEngineView, which needs the optional PyQt6-WebEngine package:
-
-    pip install -e ".[web]"
-
-Without it the tab explains that and offers to open the page in the web browser instead.
+in a QWebEngineView (PyQt6-WebEngine, which Newt installs: the DataPad charts use it too).
+Where it can't load, the tab explains that and offers to open the page in the web browser instead.
 The equations use MathJax: lessons/vendor/mathjax/tex-svg.js if present (see
 lessons/tools/fetch_mathjax.py, for computers without internet), otherwise the online copy.
 """

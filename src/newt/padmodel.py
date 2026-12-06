@@ -1544,6 +1544,10 @@ def summarize(tab: Table, src: Source, by: str) -> list[tuple[str, dict[str, tup
     return out
 
 
+CENTERS = {"mean": "mean", "median": "median"}
+SPREADS = {"sd": "SD", "mad": "MAD"}
+
+
 def fmt(v: float, digits: int = 4, places: bool = False) -> str:
     """A number for the table: `digits` significant figures (written out in full, so 0.0500
     keeps its zeros), or with places, `digits` decimal places. Very big or small numbers

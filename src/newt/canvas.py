@@ -21,20 +21,21 @@ from . import style
 from .plotzoom import AxisGroup
 from .responsecharts import (FitChart, LoopChart, PhaseChart, PsthChart, ResponseChart, ResponseCycleChart,
                              SpikeCycleChart, StaChart, StimulusCycleChart)
-from .padcharts import BarsChart, HistogramChart, ScatterChart
+from .padcharts import GroupsChart, HistogramChart, ScatterChart
 from .spikecharts import IntervalsChart, PcaChart, RasterChart, RateChart, SizesChart, StimulusChart, WaveformsChart
 from .waveformview import PhasePlotChart, SlopeChart, VoltsChart
 
 CHARTS = (StimulusChart, RasterChart, RateChart, PcaChart, WaveformsChart, SizesChart, IntervalsChart,
-          ScatterChart, BarsChart, HistogramChart, ResponseChart, PsthChart, StaChart, StimulusCycleChart, ResponseCycleChart, SpikeCycleChart, PhaseChart,
+          ScatterChart, GroupsChart, HistogramChart, ResponseChart, PsthChart, StaChart, StimulusCycleChart, ResponseCycleChart, SpikeCycleChart, PhaseChart,
           LoopChart, FitChart, PhasePlotChart, VoltsChart, SlopeChart)
 KINDS = {c.kind: c for c in CHARTS}
+KINDS["Bars"] = GroupsChart        # a layout saved with the old Bars chart: Groups, shown as bars
 # The Add chart menu offers only the basics: the recording itself and the DataPad's own charts
 # (TOP, in the menu itself), then the two views a spike sort is checked with (GROUPS: a submenu
 # each; a dict in one is a submenu of its own). The analyses (Raster, Rate, Intervals, the
 # cycle and phase charts…) are no longer handed out: a student builds them in the DataPad, as a
 # recipe. Their charts stay in KINDS, so a layout or session saved with one opens as it was.
-TOP = ("Response", "Stimulus", "Scatter", "Bars", "Histogram")
+TOP = ("Response", "Stimulus", "Scatter", "Groups", "Histogram")
 GROUPS = {"Check the spike sorting": ("Waveforms", "PCA map")}
 BOARD = "Board"                    # the board you work on; Save… keeps it as a layout of your own
 SIZE = {"Response": (560, 320)}     # (w, h) a new chart starts at; else 400 × 280

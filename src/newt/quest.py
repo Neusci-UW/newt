@@ -42,7 +42,7 @@ from . import stimunits as SU
 from . import style
 from .breadlayout import hole_xy
 from .mainparts import LIVE
-from .padcharts import ScatterChart
+from .padcharts import GroupsChart, HistogramChart, ScatterChart
 from .stim import Stimulus
 from .ranks import QUEST_XP, RANKS, done_levels, save_done, guides_read, rank_of, xp_of
 
@@ -123,6 +123,10 @@ FIRST_HELP = {
     29: (_OHM, _SCATTER, _PLOT, ("How to", "plots.html#kinds", "Which chart for which question")),
     30: (_OHM, _SCATTER, _PLOT),
     31: (_TAU, _SCATTER, _PLOT),
+    32: (("Idea", "plots.html#spread", "Seeing a spread: histograms, boxes and violins"), _PLOT),
+    33: (("Idea", "plots.html#sure", "SD, SEM and the 95% confidence interval"), _PLOT),
+    34: (("Idea", "plots.html#spread", "Seeing a spread: histograms, boxes and violins"),
+         ("Idea", "plots.html#sure", "SD, SEM and the 95% confidence interval")),
 }
 
 
@@ -772,6 +776,25 @@ class Quest(QtCore.QObject):
                 isinstance(ch, ScatterChart) and ch.xs.currentData() == "I" and name in ch.columns.ticked()
                 for ch in ap.canvas.every())
 
+        def name_of(y):                         # a column (a Formula column, or its name) as the DataPad names it
+            col = y()
+            return col if isinstance(col, str) else getattr(col, "name", None)
+
+        def spread_shown(y) -> bool:            # its spread: a Histogram of it in bins, or Groups as boxes, violins or dots
+            name = name_of(y)
+            return name is not None and any(
+                (isinstance(ch, HistogramChart) and ch.xs.currentData() == name and (ch.bin.value() or 0) > 0)
+                or (isinstance(ch, GroupsChart) and name in ch.columns.ticked()
+                    and ch.show_as.currentData() in ("box", "violin", "dots"))
+                for ch in ap.canvas.every())
+
+        def sure_shown(y) -> bool:              # its mean, ± how sure of it: the SEM or the 95% CI (the SD is its spread)
+            name = name_of(y)
+            return name is not None and any(
+                isinstance(ch, GroupsChart) and name in ch.columns.ticked()
+                and ch.show_as.currentData() in ("bars", "dots") and ch.error.currentData() in ("sem", "ci95")
+                for ch in ap.canvas.every())
+
         first += [
             S(21, lambda: tabs.is_visible("stim"), "stim"),
             S(22, lambda: kinds()[:1] == ["base"], "stim", lambda: w(spg.btn_add), "Add a Baseline", build_text),
@@ -810,6 +833,19 @@ class Quest(QtCore.QObject):
               "Does the resistance depend on the current?"),
             S(31, lambda: plotted(c_col), "analysis", lambda: w(pv.btn_plot), "Plot C against I",
               "And the capacitance? If some points are off, look at which ones: what is different about them?"),
+            # -- summing up: 30 trials are 30 estimates of one resistor and one capacitor ----------------
+            S(32, lambda: spread_shown(r_col), "analysis", lambda: w(pv.btn_plot), "Show how your R values spread",
+              "30 trials, 30 estimates of one resistor: where do most of them fall, and how far do the rest "
+              "stray? Plot… then choose a chart that shows the spread of one column."),
+            S(33, lambda: sure_shown(r_col), "analysis", lambda: w(pv.btn_plot),
+              "Show your best R, and how sure of it you are",
+              "Your best guess at R is the mean of your estimates. Which error bar says how far the true mean "
+              "could be from yours?"),
+            S(34, lambda: spread_shown(c_col), "analysis", lambda: w(pv.btn_plot), "Show how your C values spread",
+              "Now the capacitor: do the estimates of C spread more than those of R, or less? Why might they?"),
+            S(34, lambda: sure_shown(c_col), "analysis", lambda: w(pv.btn_plot),
+              "Show your best C, and how sure of it you are",
+              "Your best C, with the error bar that says how sure of it you can be."),
         ]
 
         def one_pulse() -> None:
@@ -834,7 +870,8 @@ class Quest(QtCore.QObject):
             Level("Your first circuit",
                   "Build a resistor and a capacitor side by side on the breadboard, fed a near-constant current,<br>"
                   "probe them, record what a pulse does, and work out R and C.",
-                  "You built a circuit, probed it, recorded it, and worked out R and C from V<sub>max</sub>, the current you measured and τ.",
+                  "You built a circuit, probed it, recorded it, worked out R and C from V<sub>max</sub>, the current you "
+                  "measured and τ, and showed how your estimates spread and how sure of them you can be.",
                   ("Switch to Simulated cells", "Open the Breadboard simulator", "Clear the board",
                    "Place an input voltage", "Give it a series resistance", "Add a resistor",
                    "Add a capacitor beside it", "Probe them", "Show the stimulus as a current", "Set the pulse", "Pick the Simple stimulus", "Record the stimulus too",
@@ -842,7 +879,8 @@ class Quest(QtCore.QObject):
                    "Measure V<sub>max</sub>", "Measure I", "Find τ",
                    "Solve for R", "Solve for C", "Open Complex Stimulus", "Build baseline, pulse, baseline",
                    "Time it as Simple Stimulus’s", "Make a family of 10", "Repeat each 3 times",
-                   "Pick the Complex stimulus", "Record the family", "Tick the family", "Plot V<sub>max</sub> against I", "Plot R against I", "Plot C against I"), first,
+                   "Pick the Complex stimulus", "Record the family", "Tick the family", "Plot V<sub>max</sub> against I", "Plot R against I", "Plot C against I",
+                   "Show how R spreads", "Show your best R, and how sure", "The same for C"), first,
                   start=one_pulse, xp=QUEST_XP["circuit"], help=FIRST_HELP, key="circuit"),
         ]
 

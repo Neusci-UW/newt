@@ -69,14 +69,48 @@
   <tr><th>Kind</th><th>Shows</th><th>Asks</th></tr>
   <tr><td>Y against X</td><td>One point per row (or per x, averaged)</td><td>How does one thing depend on another?
     I–V curves, f–I curves, recruitment, latency against distance.</td></tr>
-  <tr><td>Bars by group</td><td>Each group's mean ± SEM, each row a dot</td><td>Do conditions differ? Control and drug,
-    before and after.</td></tr>
+  <tr><td>Groups</td><td>Each group's values side by side, shown as bars (the mean ± an error bar), boxes,
+    violins or the dots alone</td><td>Do conditions differ? Control and drug, before and after. With no groups, how
+    one column's values spread, and how sure its mean is.</td></tr>
   <tr><td>Histogram</td><td>How many rows fall in each bin of one column</td><td>How are values spread? Spike sizes,
     intervals. Its bin width is in the chart's settings.</td></tr>
 </table>
 <p>Single Plot's <span class="ui">Quick charts</span> also opens the Response and Stimulus traces, and, under
   <span class="ui">Check the spike sorting</span>, the Waveforms and PCA map. <span class="ui">Active charts</span>
   goes back to any chart already made.</p>
+
+<h2 id="spread">Seeing a spread: histograms, boxes and violins</h2>
+<p>Measure one thing many times and you get many slightly different numbers. Before you sum them up with one
+  number, look at them: are most of them close together? Do a few stray far off? Is the pile lopsided?</p>
+<ul>
+  <li><b>Histogram.</b> Splits the values into bins of equal width and counts the rows in each. Tall bars are where
+    most of the values fall. The bin width changes the picture: too wide hides the shape, too narrow makes every
+    bar one or two rows.</li>
+  <li><b>Box</b> (a Groups chart shown as Box). The line in the box is the median: half the values are above it,
+    half below. The box holds the middle half of the values. The whiskers reach the furthest values that aren't
+    far off; a value past them is drawn on its own as a hollow circle.</li>
+  <li><b>Violin</b> (shown as Violin). The same pile of values as a smooth outline, wide where many values are and
+    thin where few are. The small box inside it is the middle half, and the dot is the median.</li>
+  <li><b>Dots</b> (shown as Dots). Every value, spread sideways so they don't hide each other. With only a few
+    dozen values this hides nothing at all.</li>
+</ul>
+<p>Bars hide the spread: a bar shows one number, the mean, and starts at zero, so values far from zero all squeeze
+  together at its top. Tick <span class="ui">Show each row</span> to see the values over a bar, box or violin.</p>
+
+<h2 id="sure">SD, SEM and the 95% confidence interval</h2>
+<p>An error bar answers one of two different questions, and a reader needs to know which.</p>
+<ul>
+  <li><b>How spread out are the values?</b> The <b>standard deviation (SD)</b>: about how far a typical value lies
+    from the mean. Measuring more often doesn't make it smaller; it is how much the measurement itself varies.</li>
+  <li><b>How close is my mean to the true value?</b> The <b>standard error of the mean (SEM)</b> = SD / √n, for n
+    values. Each value strays, but their strays partly cancel in the mean, so the more values you average, the closer
+    the mean comes to the true value and the smaller the SEM.</li>
+  <li>The <b>95% confidence interval (95% CI)</b> stretches about 2 SEM each side of the mean (a little more for
+    a small n). Repeat the whole experiment many times, and about 95 in 100 such intervals would hold the true
+    value.</li>
+</ul>
+<p>So say which one a figure shows: in a Groups chart, <span class="ui">Error bars</span> chooses ± SEM, ± SD or
+  ± 95% CI, and its legend or caption should name it.</p>
 
 <h2 id="points">Leaving points out, and adding them</h2>
 <p>Tick <span class="ui">Edit points</span> in a chart's settings, then click a point to leave its row out. It stays

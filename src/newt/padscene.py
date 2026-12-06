@@ -1,0 +1,523 @@
+"""What a DataPad chart draws, worked out once as a plain dict (a scene), from the DataPad's
+numbers and the chart's choices. Two things draw a scene: the chart on screen (padplot.js,
+uPlot in a web view) and its figure (figspec, matplotlib). No Qt here.
+
+A scene, every list optional:
+
+  kind      "scatter" | "groups" | "histogram"
+  empty     why nothing is drawn (a prompt to choose, or why no point made it): then only this
+  title, xlabel, ylabel     plain text; a word with an underscore gets a true subscript (V_max)
+  aspect    the plot box's shape (height / width) unless chart focus picks one; None: it fills
+  grid      "both" or "y"
+  xcat      the x axis names categories: its ticks are xticks / xticks_text (no zoom across)
+  rects     [{x0, x1, y0, y1 (lists), color, alpha, radius, gap}]   bars: a group's mean, a bin
+  polys     [{x, y, color, alpha, edge, width}]                     a violin, a box
+  curves    [{x, y, color, alpha, width_px, dash}]   lines; NaN breaks one (error bars, whiskers)
+  marks     [{x, y, colors, alpha, symbols, size, edges, filled, ring, ids, tips}]   points
+  legend    [{key, name, marker, color, filled, edge} | {key, name, patch} | {key, name, line, dash}]
+  points    [{name, x, y}]  what a fit can go through
+  hits      [[trial, column]]  a row's dot (ids ["row", k]) is its trial
+
+Colors are hex, or "ink" (the text color: error bars, whiskers) and "surface" (the plot's own
+background: a dot's ring, a violin's median); the screen and the figure each say what those are.
+ids name what a click on a point is: ["row", k, trial], ["hollow", k, trial] (a row left out,
+k in the chart's removed list), ["typed", k] (k in its typed list), or None.
+"""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+ROW_ORDER = "#row"                 # Scatter's X: the rows in order, 1, 2, 3…
+NO_GROUP = "Not in a group"
+MAX_BINS = 2000                    # a histogram of more bins than this is a bin width typed too small
+GREY = "#969696"
+# Each Y column's color on a Scatter: a palette checked for color-blind readers, in this order
+# (its first three tell apart for everyone, on white and on black). padplot.js has each one's
+# step for a dark plot.
+SERIES = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647")
+SHOWS = {"bars": "Bars", "box": "Box", "violin": "Violin", "dots": "Dots"}
+ERRORS = {"sem": "± SEM", "sd": "± SD", "ci95": "± 95% CI", "": "None"}
+_SUBS = str.maketrans("0123456789+-=()aehijklmnoprstuvx", "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ")
+
+
+# -- text ------------------------------------------------------------------------------------
+def plain_name(name: str) -> str:
+    """A name for plain text (an axis's tick labels): I_x → Iₓ where Unicode has the
+    subscript, else the two run together (I_B → IB), never with the _."""
+    base, _, sub = name.partition("_")
+    if not sub:
+        return base
+    small = sub.translate(_SUBS)
+    return base + (small if all(c != o for c, o in zip(small, sub)) else sub)
+
+
+def with_unit(text: str, unit: str) -> str:
+    return f"{text} ({unit})" if unit else text
+
+
+def why_empty(snap: dict, cols: list[str], shown: dict, log: bool = False) -> str:
+    """Why a chart of these columns has no points: said where the plot would be, never a bare
+    empty plot."""
+    if not snap["rows"]:
+        return "No points: no rows are ticked in the DataPad"
+    for c in cols:
+        if not np.isfinite(np.asarray(snap["cols"].get(c, []), float)).any():
+            return f"No points: {shown.get(c, c)} is blank in every row. Pick it in the DataPad to see why"
+    if log:
+        return "No points: a log scale leaves out rows at zero or below"
+    return "No points: no row has a number in every column chosen"
+
+
+def prompt(text: str, kind: str) -> dict:
+    return {"kind": kind, "empty": text}
+
+
+# -- numbers ---------------------------------------------------------------------------------
+def spread_of(v: np.ndarray, kind: str) -> float:
+    """The error bar's half-height round a mean: SEM, SD, the 95% confidence interval (t), or 0."""
+    n = len(v)
+    if n < 2 or not kind:
+        return 0.0
+    sd = float(np.std(v, ddof=1))
+    if kind == "sd":
+        return sd
+    sem = sd / math.sqrt(n)
+    if kind == "ci95":
+        from scipy import stats
+        return float(stats.t.ppf(0.975, n - 1)) * sem
+    return sem
+
+
+def bandwidth(v: np.ndarray) -> float:
+    """Silverman's rule: how wide each point's bump is in a smoothed distribution."""
+    n = len(v)
+    sd = float(np.std(v, ddof=1)) if n > 1 else 0.0
+    q1, q3 = np.percentile(v, [25, 75])
+    s = min(sd, (q3 - q1) / 1.34) or sd
+    if s <= 0:
+        s = abs(float(np.mean(v))) * 0.05 or 1.0
+    return 0.9 * s * n ** -0.2
+
+
+def density(v: np.ndarray, at: np.ndarray, bw: float | None = None) -> np.ndarray:
+    """A Gaussian kernel density of the values v, at these places (not normalized)."""
+    bw = bw or bandwidth(v)
+    z = (at[:, None] - v[None, :]) / bw
+    return np.exp(-0.5 * z * z).sum(axis=1)
+
+
+def _corput(n: int) -> np.ndarray:
+    """0, ½, ¼, ¾, … : spread evenly, the same every time (base-2 van der Corput)."""
+    out = np.zeros(n)
+    for i in range(n):
+        k, f, x = i + 1, 0.5, 0.0
+        while k:
+            x += f * (k & 1)
+            k >>= 1
+            f *= 0.5
+        out[i] = x
+    return out
+
+
+def sina(v: np.ndarray, center: float, half: float) -> np.ndarray:
+    """Where each value's dot goes across: spread round `center` by how many values lie near
+    it (a crowd spreads wide, a stray stays on the line), never at random, so a redraw and the
+    figure put each dot in the same place."""
+    n = len(v)
+    if n == 0:
+        return np.empty(0)
+    if n < 3 or np.ptp(v) == 0:
+        u = (_corput(n) * 2 - 1) if n > 1 else np.zeros(1)
+        return center + 0.5 * half * u
+    d = density(v, v)
+    d = d / d.max()
+    u = np.empty(n)
+    u[np.argsort(v, kind="stable")] = _corput(n) * 2 - 1     # neighbors in value go to different sides
+    return center + half * d * u
+
+
+def box_stats(v: np.ndarray) -> dict:
+    """Quartiles, whiskers (the furthest values within 1.5 × IQR) and what lies beyond them."""
+    q1, med, q3 = (float(x) for x in np.percentile(v, [25, 50, 75]))
+    iqr = q3 - q1
+    inside = v[(v >= q1 - 1.5 * iqr) & (v <= q3 + 1.5 * iqr)]
+    lo, hi = (float(inside.min()), float(inside.max())) if len(inside) else (q1, q3)
+    out = v[(v < lo) | (v > hi)]
+    return {"q1": q1, "med": med, "q3": q3, "lo": lo, "hi": hi, "out": out}
+
+
+# -- pieces ----------------------------------------------------------------------------------
+def _marks(size: float, **kw) -> dict:
+    m = {"x": [], "y": [], "colors": [], "alpha": [], "symbols": [], "edges": [], "filled": [], "ids": [],
+         "tips": [], "size": float(size), "ring": True}
+    m.update(kw)
+    return m
+
+
+def _add(m: dict, x, y, color: str, *, alpha: float = 1.0, symbol: str = "o", edge: str = "",
+         filled: bool = True, id_=None, tip: str = "") -> None:
+    m["x"].append(float(x))
+    m["y"].append(float(y))
+    m["colors"].append(color)
+    m["alpha"].append(float(alpha))
+    m["symbols"].append(symbol)
+    m["edges"].append(edge)
+    m["filled"].append(bool(filled))
+    m["ids"].append(id_)
+    m["tips"].append(tip)
+
+
+def _bars_err(xs, ys, es, cap: float) -> tuple[list, list]:
+    """Error bars as one NaN-broken line: each a stem with a cap at both ends."""
+    bx, by = [], []
+    for x, y, e in zip(xs, ys, es):
+        if not (np.isfinite(e) and e > 0):
+            continue
+        lo, hi = y - e, y + e
+        bx += [x, x, np.nan, x - cap, x + cap, np.nan, x - cap, x + cap, np.nan]
+        by += [lo, hi, np.nan, lo, lo, np.nan, hi, hi, np.nan]
+    return bx, by
+
+
+def _curve(x, y, color: str, width: float, alpha: float = 1.0, dash: bool = False) -> dict:
+    return {"x": [None if not np.isfinite(v) else float(v) for v in np.asarray(x, float)],
+            "y": [None if not np.isfinite(v) else float(v) for v in np.asarray(y, float)],
+            "color": color, "alpha": float(alpha), "width_px": float(width), "dash": bool(dash)}
+
+
+def _num(v: float, unit: str = "") -> str:
+    return f"{v:.4g}{(' ' + unit) if unit else ''}"
+
+
+def _mark_of(look: dict, key: str, default: str = "o") -> str:
+    """The marker a legend entry's swatch was clicked to (kept by its name), else `default`."""
+    marks = look.get("legend_marks") or {}
+    from .padmodel import html_name
+    return marks.get(key) or marks.get(html_name(key)) or default
+
+
+# -- Scatter ---------------------------------------------------------------------------------
+def scatter_scene(snap: dict, *, x: str, ys: list[str], shown: dict, look: dict, size: float,
+                  typed: list[dict] = (), removed: list[dict] = ()) -> dict:
+    """Y columns against X (or the row order), a point per row. Rows left out from here stay as
+    hollow circles; points typed in by hand are ◆s."""
+    rows = snap["rows"]
+    xv = np.arange(1, len(rows) + 1, dtype=float) if x == ROW_ORDER \
+        else np.asarray(snap["cols"].get(x, [np.nan] * len(rows)), float)
+    xname = "row" if x == ROW_ORDER else shown.get(x, x)
+    yname = ", ".join(shown.get(c, c) for c in ys)
+    units = {snap["units"].get(c, "") for c in ys}
+    xl = with_unit(xname, "" if x == ROW_ORDER else snap["units"].get(x, ""))
+    yl = with_unit(yname, units.pop() if len(units) == 1 else "")
+    xlog, ylog = bool(look.get("xlog")), bool(look.get("ylog"))
+    S = {"kind": "scatter", "title": f"{yname} against {xname}", "xlabel": xl, "ylabel": yl, "aspect": 1.0,
+         "grid": "both", "rects": [], "polys": [], "curves": [], "legend": [], "points": [], "hits": []}
+    dots = _marks(size)
+    hollow = _marks(size, ring=False)
+    hand = _marks(size + 3)
+    color_of = {c: SERIES[k % len(SERIES)] for k, c in enumerate(ys)}
+    xu = "" if x == ROW_ORDER else snap["units"].get(x, "")
+    for c in ys:
+        name = shown.get(c, c)
+        mark = _mark_of(look, name)
+        y = np.asarray(snap["cols"].get(c, [np.nan] * len(rows)), float)
+        keep = np.isfinite(xv) & np.isfinite(y)
+        if xlog:
+            keep &= xv > 0
+        if ylog:
+            keep &= y > 0
+        idx = np.flatnonzero(keep)
+        mine = [t for t in typed if t.get("xcol") == x and t["col"] == c]
+        S["points"].append({"name": plain_name(name), "x": [float(v) for v in xv[idx]] + [t["x"] for t in mine],
+                            "y": [float(v) for v in y[idx]] + [t["y"] for t in mine]})
+        yu = snap["units"].get(c, "")
+        for i in idx:
+            S["hits"].append([rows[i], c])
+            _add(dots, xv[i], y[i], color_of[c], symbol=mark, id_=["row", len(S["hits"]) - 1, rows[i]],
+                 tip=f"Trial {rows[i]}\n{name} {_num(y[i], yu)}\n{xname} {_num(xv[i], xu)}")
+        S["legend"].append({"key": name, "name": name, "marker": mark, "color": color_of[c], "filled": True})
+    for k, e in enumerate(removed):
+        if e.get("xcol") == x and e["col"] in ys:
+            _add(hollow, e["x"], e["y"], "", edge=color_of[e["col"]], filled=False,
+                 id_=["hollow", k, e["trial"] + 1], tip=f"Trial {e['trial'] + 1}, left out")
+    ink_mark = _mark_of(look, "typed in", "d")
+    for k, t in enumerate(typed):
+        if t.get("xcol") == x and t["col"] in ys:
+            _add(hand, t["x"], t["y"], color_of[t["col"]], symbol=ink_mark, edge="ink", id_=["typed", k],
+                 tip="Typed in by hand")
+    if hand["x"]:
+        S["legend"].append({"key": "typed in", "name": "typed in", "marker": ink_mark, "color": "", "filled": False,
+                            "edge": "ink"})
+    S["marks"] = [m for m in (hollow, dots, hand) if m["x"]]
+    if not dots["x"] and not hand["x"]:
+        S["empty"] = why_empty(snap, [c for c in [x] + ys if c != ROW_ORDER], shown, xlog or ylog)
+    return S
+
+
+def scatter_groups_scene(got: list[tuple], *, spec: dict, x: str, ys: list[str], err: str, shown: dict,
+                         units: dict, look: dict, size: float) -> dict:
+    """One point per group of Combine by (as it was when chosen): each Y column's mean (or
+    median) there, against X's (or the group's own value, X being what it combines by), with
+    the error bars' column's SD (or MAD) above and below. got: pad_view.combined_rows(spec)."""
+    from . import padmodel as P
+    by = spec.get("by")
+    center = P.CENTERS.get(spec.get("center"), "mean")
+    spread = P.SPREADS.get(spec.get("spread"), "SD")
+
+    def of(c: str, k: int = 0) -> np.ndarray:         # a column's center (k 0) or spread (k 1) in each group
+        return np.array([st.get(c, (np.nan, np.nan, 0))[k] for _g, _n, st in got], float)
+
+    def value(g) -> float:
+        try:
+            return float(g)
+        except (TypeError, ValueError):
+            return np.nan
+    xv = np.arange(1, len(got) + 1, dtype=float) if x == ROW_ORDER else \
+        np.array([value(g) for g, _n, _s in got]) if x == by else of(x)
+    e = of(err, 1) if err else None
+    xname = "group" if x == ROW_ORDER else shown.get(x, x) if x == by else f"{shown.get(x, x)} {center}"
+    yname = ", ".join(f"{shown.get(c, c)} {center}" for c in ys)
+    yu = {units.get(c, "") for c in ys}
+    what = "Group" if by == "group" else shown.get(by, by)
+    S = {"kind": "scatter", "aspect": 1.0, "grid": "both",
+         "title": f"{yname} against {xname}, each {what}" + (f" ± {shown.get(err, err)} {spread}" if err else ""),
+         "xlabel": with_unit(xname, "" if x == ROW_ORDER else units.get(x, "")),
+         "ylabel": with_unit(yname, yu.pop() if len(yu) == 1 else ""),
+         "rects": [], "polys": [], "curves": [], "legend": [], "points": [], "hits": []}
+    xlog, ylog = bool(look.get("xlog")), bool(look.get("ylog"))
+    dots = _marks(size + 1)
+    span = float(np.nanmax(xv) - np.nanmin(xv)) if np.isfinite(xv).any() else 0.0
+    cap = 0.015 * span if span > 0 else 0.1
+    for k, c in enumerate(ys):
+        color = SERIES[k % len(SERIES)]
+        name = f"{shown.get(c, c)} {center}"
+        mark = _mark_of(look, name)
+        y = of(c)
+        keep = np.isfinite(xv) & np.isfinite(y)
+        if xlog:
+            keep &= xv > 0
+        if ylog:
+            keep &= y > 0
+        idx = np.flatnonzero(keep)
+        S["points"].append({"name": plain_name(shown.get(c, c)), "x": [float(v) for v in xv[idx]],
+                            "y": [float(v) for v in y[idx]]})
+        for i in idx:
+            g = got[i][0]
+            tip = f"{what} {g}\n{name} {_num(y[i], units.get(c, ''))}"
+            if e is not None and np.isfinite(e[i]):
+                tip += f" ± {_num(e[i])}"
+            _add(dots, xv[i], y[i], color, symbol=mark, tip=tip)
+        S["legend"].append({"key": name, "name": name, "marker": mark, "color": color, "filled": True})
+        if e is not None:
+            bx, by_ = _bars_err(xv[idx], y[idx], e[idx], cap)
+            if bx:
+                S["curves"].append(_curve(bx, by_, color, 1.5))
+    S["marks"] = [dots] if dots["x"] else []
+    if not got:
+        S["empty"] = "No points: Combine by's column is gone, or no rows are ticked"
+    elif not dots["x"]:
+        S["empty"] = "No points: no group has a number in every column chosen"
+    return S
+
+
+# -- Groups ----------------------------------------------------------------------------------
+def group_order(snap: dict) -> list[str]:
+    """The groups in the Trials list's order, then the rows in no group."""
+    groups = snap["groups"]
+    return [g for g in snap["colors"] if g in groups] + ([""] if "" in groups else [])
+
+
+def group_color(snap: dict, g: str, order: list[str]) -> str:
+    """A group's color; the rows in no group are grey beside groups, and the palette's first
+    color when they are all there is."""
+    return snap["colors"].get(g) or (SERIES[0] if order == [""] else GREY)
+
+
+def groups_scene(snap: dict, *, cols: list[str], show: str, error: str, each: bool, shown: dict, look: dict,
+                 size: float, typed: list[dict] = (), removed: list[dict] = ()) -> dict:
+    """Each group's values of each column, side by side: as a bar (the mean, ± the error bar),
+    a box (the quartiles), a violin (the smoothed distribution) or the dots alone (with the
+    mean ± the error bar). Each row's dot over it, unless that's turned off."""
+    rows, groups = snap["rows"], snap["groups"]
+    order = group_order(snap)
+    G = max(1, len(order))
+    units = {snap["units"].get(c, "") for c in cols}
+    yname = ", ".join(shown.get(c, c) for c in cols)
+    S = {"kind": "groups", "title": yname if order == [""] else f"{yname} by group", "xlabel": "", "aspect": None, "grid": "y", "xcat": True,
+         "ylabel": with_unit(yname, units.pop() if len(units) == 1 else ""), "rects": [], "polys": [],
+         "curves": [], "legend": [], "hits": [], "xticks": [], "xticks_text": []}
+    dots = _marks(size)
+    hollow = _marks(size, ring=False)
+    hand = _marks(size + 3)
+    centers = _marks(size + 1)                          # a violin's median: a light dot ringed in ink
+    ink_mark = _mark_of(look, "typed in", "d")
+    rows_shown = each or show == "dots"
+    drew = False
+    for j, c in enumerate(cols):
+        y = np.asarray(snap["cols"].get(c, [np.nan] * len(rows)), float)
+        cu = snap["units"].get(c, "")
+        name = shown.get(c, c)
+        for k, g in enumerate(order):
+            at = float(j * (G + 1) + k)
+            color = group_color(snap, g, order)
+            idx = [i for i in range(len(rows)) if groups[i] == g and np.isfinite(y[i])]
+            mine = [(n, t) for n, t in enumerate(typed) if t["col"] == c and t.get("group") == g]
+            if len(cols) == 1:
+                S["xticks"].append(at)
+                S["xticks_text"].append(g or NO_GROUP)
+            for n, e in enumerate(removed):
+                if e["col"] == c and e.get("group") == g:
+                    _add(hollow, at, e["y"], "", edge=color, filled=False, id_=["hollow", n, e["trial"] + 1],
+                         tip=f"Trial {e['trial'] + 1}, left out")
+            if not idx and not mine:
+                continue
+            drew = True
+            vals = np.concatenate([y[idx], [t["y"] for _, t in mine]])      # typed values count too
+            gname = g or NO_GROUP
+            if show == "box" and len(vals) >= 1:
+                _box(S, at, vals, color)
+                st = box_stats(vals)
+                outl = set(np.flatnonzero((vals < st["lo"]) | (vals > st["hi"])).tolist())
+            else:
+                outl = set()
+            half = {"bars": 0.26, "box": 0.18, "violin": 0.0, "dots": 0.3}.get(show, 0.26)
+            if show == "violin":
+                half = _violin(S, centers, at, vals, color)
+            if show in ("bars", "dots"):
+                mean = float(np.mean(vals))
+                e = spread_of(vals, error)
+                if show == "bars":
+                    lo_, hi_ = (0.0, mean) if mean >= 0 else (mean, 0.0)
+                    S["rects"].append({"x0": [at - 0.35], "x1": [at + 0.35], "y0": [lo_], "y1": [hi_], "color": color,
+                                       "alpha": 0.22, "radius": 4, "gap": 0, "cap_px": 64})
+                    S["curves"].append(_curve([at - 0.35, at + 0.35], [mean, mean], color, 2.0))
+                    if e > 0:
+                        bx, by_ = _bars_err([at], [mean], [e], 0.12)
+                        S["curves"].append(_curve(bx, by_, "ink", 1.5))
+                else:                                   # the dots view: mean and error bar just right of them
+                    S["curves"].append(_curve([at + 0.24, at + 0.4], [mean, mean], "ink", 2.0))
+                    if e > 0:
+                        bx, by_ = _bars_err([at + 0.32], [mean], [e], 0.06)
+                        S["curves"].append(_curve(bx, by_, "ink", 1.5))
+            mid = at - 0.08 if show == "dots" else at
+            if show == "dots":
+                half = 0.22
+            spread_x = sina(vals, mid, half) if half > 0 else np.full(len(vals), at)
+            for m, (n, t) in enumerate(mine):
+                _add(hand, spread_x[len(idx) + m], t["y"], color, symbol=ink_mark, edge="ink", id_=["typed", n],
+                     tip=f"{gname}: typed in by hand\n{name} {_num(t['y'], cu)}")
+            for m, i in enumerate(idx):
+                if not rows_shown and m not in outl:
+                    continue
+                S["hits"].append([rows[i], c])
+                tip = f"Trial {rows[i]} · {gname}\n{name} {_num(y[i], cu)}"
+                if m in outl and not rows_shown:        # past the whiskers: an open circle
+                    _add(dots, at, y[i], "", edge=color, filled=False, id_=["row", len(S["hits"]) - 1, rows[i]],
+                         tip=tip)
+                else:
+                    _add(dots, spread_x[m], y[i], color, alpha=0.9, id_=["row", len(S["hits"]) - 1, rows[i]],
+                         tip=tip)
+        if len(cols) > 1:
+            S["xticks"].append(j * (G + 1) + (G - 1) / 2)
+            S["xticks_text"].append(plain_name(name))
+    if len(cols) > 1:
+        S["legend"] = [{"key": g or NO_GROUP, "name": g or NO_GROUP, "patch": group_color(snap, g, order)}
+                       for g in order]
+    if hand["x"]:
+        S["legend"].append({"key": "typed in", "name": "typed in", "marker": ink_mark, "color": "", "filled": False,
+                            "edge": "ink"})
+    S["marks"] = [m for m in (hollow, dots, centers, hand) if m["x"]]
+    if not drew:
+        S["empty"] = why_empty(snap, cols, shown)
+    return S
+
+
+def _box(S: dict, at: float, v: np.ndarray, color: str) -> None:
+    st = box_stats(v)
+    w = 0.25
+    S["polys"].append({"x": [at - w, at + w, at + w, at - w], "y": [st["q1"], st["q1"], st["q3"], st["q3"]],
+                       "color": color, "alpha": 0.2, "edge": color, "width": 1.5})
+    S["curves"].append(_curve([at - w, at + w], [st["med"], st["med"]], color, 2.5))
+    cap = 0.1
+    S["curves"].append(_curve([at, at, np.nan, at, at, np.nan, at - cap, at + cap, np.nan, at - cap, at + cap],
+                              [st["q3"], st["hi"], np.nan, st["q1"], st["lo"], np.nan, st["hi"], st["hi"], np.nan,
+                               st["lo"], st["lo"]], "ink", 1.5))
+
+
+def _violin(S: dict, centers: dict, at: float, v: np.ndarray, color: str) -> float:
+    """A violin round `at` (its widest 0.4 across each way), a slim box of its quartiles and a
+    dot at its median inside. Returns how far each row's dot may spread (within the violin)."""
+    if len(v) < 3 or np.ptp(v) == 0:
+        return 0.2                                       # too few to smooth: the dots alone
+    grid = np.linspace(float(v.min()), float(v.max()), 96)
+    d = density(v, grid)
+    w = 0.4 * d / d.max()
+    S["polys"].append({"x": list(at + w) + list((at - w)[::-1]), "y": list(grid) + list(grid[::-1]),
+                       "color": color, "alpha": 0.2, "edge": color, "width": 1.5})
+    st = box_stats(v)
+    S["polys"].append({"x": [at - 0.03, at + 0.03, at + 0.03, at - 0.03], "y": [st["q1"], st["q1"], st["q3"], st["q3"]],
+                       "color": "ink", "alpha": 0.85, "edge": "", "width": 0})
+    S["curves"].append(_curve([at, at], [st["lo"], st["hi"]], "ink", 1.2))
+    _add(centers, at, st["med"], "surface", edge="ink", tip=f"Median {_num(st['med'])}")
+    return 0.4 * 0.8
+
+
+# -- Histogram -------------------------------------------------------------------------------
+def histogram_scene(snap: dict, *, col: str, width: float, frac: bool, shown: dict, look: dict) -> dict:
+    """How many rows (or what share of each group's rows) fall in each bin of one column,
+    group by group. Bins start at whole multiples of the width."""
+    x = np.asarray(snap["cols"].get(col, []), float)
+    ok = np.isfinite(x)
+    name, unit = shown.get(col, col), snap["units"].get(col, "")
+    if not ok.any():
+        return prompt(why_empty(snap, [col], shown), "histogram")
+    lo = float(np.floor(x[ok].min() / width) * width)
+    n = int(np.floor((x[ok].max() - lo) / width)) + 1
+    if n > MAX_BINS:
+        return prompt(f"That width makes {n:,} bins: type a wider one (up to {MAX_BINS:,} bins are drawn)", "histogram")
+    edges = lo + width * np.arange(n + 1)
+    groups = snap["groups"]
+    order = group_order(snap)
+    S = {"kind": "histogram", "title": f"{name} in bins of {width:g}{' ' + unit if unit else ''}",
+         "xlabel": with_unit(name, unit), "ylabel": "fraction of rows" if frac else "rows", "aspect": None,
+         "grid": "y", "rects": [], "polys": [], "curves": [], "legend": [], "marks": [], "ymin0": True}
+    several = len([g for g in order if any(gg == g for gg in groups)]) > 1
+    for g in order:
+        v = x[ok & np.array([gg == g for gg in groups], bool)]
+        if not len(v):
+            continue
+        counts = np.histogram(v, edges)[0].astype(float)
+        h = counts / counts.sum() if frac else counts
+        color = group_color(snap, g, order)
+        S["rects"].append({"x0": [float(a) for a in edges[:-1]], "x1": [float(b) for b in edges[1:]],
+                           "y0": [0.0] * len(h), "y1": [float(c) for c in h], "color": color,
+                           "alpha": 0.35 if several else 0.85, "radius": 2, "gap": 2,
+                           "tips": [f"{g or NO_GROUP}\n{_num(a)} to {_num(b, unit)}\n"
+                                    + (f"{c:.3g} of its rows" if frac else f"{int(c)} row{'s' if c != 1 else ''}")
+                                    for a, b, c in zip(edges[:-1], edges[1:], h)]})
+        if several:
+            sx = np.repeat(edges, 2)[1:-1]
+            sy = np.repeat(h, 2)
+            S["curves"].append(_curve(np.concatenate([[edges[0]], sx, [edges[-1]]]),
+                                      np.concatenate([[0.0], sy, [0.0]]), color, 2.0))
+            S["legend"].append({"key": g or NO_GROUP, "name": g or NO_GROUP, "patch": color})
+    return S
+
+
+# -- the legend ------------------------------------------------------------------------------
+def legend_entries(scene: dict, look: dict) -> list[dict]:
+    """The legend as arranged on the chart: the look's order, without the entries taken off,
+    each under the name it was given (a double-click renamed it). The chart draws this list and
+    its figure shows it."""
+    texts = look.get("texts") or {}
+    hidden = set(look.get("legend_hidden") or [])
+    rank = {k: i for i, k in enumerate(look.get("legend_order") or [])}
+    out = []
+    for e in sorted(scene.get("legend") or [], key=lambda e: rank.get(e["key"], len(rank))):
+        typed = texts.get(f"0:legend:{e['key']}")
+        if e["key"] in hidden or typed == "":
+            continue
+        out.append({**e, "name": typed if typed else e["name"]})
+    return out

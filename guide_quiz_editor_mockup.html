@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mock-up: suggesting and editing a guide's quiz</title>
+<style>
+:root{--bg:#f3f4f1;--surface:#fff;--ink:#1c2220;--muted:#5b6662;--line:#d6dcd8;--accent:#0d6b7c;--bad:#c0392b;--dim:#d9822b;
+  --sug:#7a4fd0;--body:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;--mono:ui-monospace,Menlo,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:#e9ebe8;color:var(--ink);font:14px/1.5 var(--body);padding:20px}
+h1{font-size:19px;margin:0 0 4px}
+.lede{color:var(--muted);margin:0 0 12px;max-width:100ch}
+.who{display:flex;align-items:center;gap:10px;margin:0 0 14px;font-size:13px;color:var(--muted)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden;background:var(--surface)}
+.seg button{border:0;border-radius:0;padding:5px 12px;font-size:13px}
+.seg button.on{background:var(--accent);color:#fff}
+.seg button.on.s{background:var(--sug)}
+button{font:inherit;font-size:13.5px;cursor:pointer;border-radius:7px;border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:5px 11px}
+button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:500}
+button.sugb{background:var(--sug);border-color:var(--sug);color:#fff;font-weight:500}
+button.link{border:0;background:none;color:var(--accent);padding:2px 4px}
+button.x{border:0;background:none;color:var(--muted);padding:2px 6px;font-size:15px}
+.note{font-size:12.5px;color:var(--muted)}
+/* the window: Newt's work area on the left, the guide drawer on the right */
+.win{display:flex;border:1px solid #c9cfcb;border-radius:10px;overflow:hidden;height:800px;background:var(--bg);box-shadow:0 6px 24px rgba(0,0,0,.08)}
+.work{flex:1;display:flex;align-items:center;justify-content:center;color:#9aa5a0;font-size:13px;border-right:1px solid var(--line);min-width:160px}
+.drawer{display:flex;flex-direction:column;background:var(--surface);width:560px}
+.dhead{display:flex;align-items:center;gap:8px;padding:6px 8px 6px 12px;border-bottom:1px solid var(--line);background:#f7f8f6;font-size:13px}
+.dhead b{font-size:13.5px}
+.dhead .sp{flex:1}
+.badge{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:var(--sug);color:#fff;font-size:11px;font-weight:600;text-align:center;margin-left:4px}
+.bar{display:flex;align-items:center;gap:8px;padding:7px 12px;border-bottom:1px solid var(--line);font-size:13px}
+.bar .sp{flex:1}
+.bar.edit{background:color-mix(in srgb,var(--accent) 10%,var(--surface));border-bottom-color:color-mix(in srgb,var(--accent) 35%,var(--line))}
+.bar.suggest{background:color-mix(in srgb,var(--sug) 9%,var(--surface));border-bottom-color:color-mix(in srgb,var(--sug) 35%,var(--line))}
+.bar .warn{color:var(--bad)}
+.bar .ok{color:var(--accent)}
+.src{font-size:12px;color:var(--muted)}
+.src i{font-style:normal;display:inline-block;width:7px;height:7px;border-radius:50%;background:#3aa66a;margin-right:4px}
+.page{flex:1;overflow:auto;padding:16px 20px 40px}
+.page h2{font-size:18px;margin:20px 0 8px;padding-top:6px;border-top:1px solid var(--line)}
+.page p{margin:0 0 10px}
+.faded{color:#9aa5a0}
+/* the quiz cards */
+.qz{display:flex;flex-direction:column;gap:10px}
+.qcard{border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:0 8px 8px 0;background:color-mix(in srgb,var(--accent) 4%,var(--surface));padding:10px 12px}
+.qh{font-size:11.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);margin:0 0 3px;display:flex;align-items:center;gap:6px}
+.qh .tools{margin-left:auto;display:flex;gap:2px;text-transform:none;letter-spacing:0;font-weight:400}
+.qq{margin:0 0 8px;font-size:14px}
+.opts{display:flex;flex-direction:column;gap:5px}
+.opts span{border:1px solid var(--line);border-radius:7px;background:var(--surface);padding:5px 10px;font-size:13px}
+.opts span.right{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--surface))}
+.clickable{cursor:pointer}
+.clickable:hover{outline:2px solid color-mix(in srgb,var(--accent) 45%,transparent);outline-offset:2px}
+.suggest .clickable:hover{outline-color:color-mix(in srgb,var(--sug) 50%,transparent)}
+.qcard.bad{border-left-color:var(--bad)}
+.prob{font-size:12.5px;color:var(--bad);margin:6px 0 0}
+.addq{border:1.5px dashed var(--line);border-radius:8px;padding:9px;text-align:center;color:var(--accent);font-size:13.5px;cursor:pointer;background:transparent;width:100%}
+.suggest .addq{color:var(--sug)}
+/* a suggestion on a card: tracked changes, then who and why */
+del{color:var(--bad);text-decoration:line-through;text-decoration-thickness:1.5px}
+ins{color:var(--sug);text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:2px}
+.sugg{margin:8px 0 0;padding:8px 10px;border:1px solid color-mix(in srgb,var(--sug) 35%,var(--line));border-left:3px solid var(--sug);border-radius:0 7px 7px 0;background:color-mix(in srgb,var(--sug) 5%,var(--surface));font-size:13px}
+.sugg .by{font-size:11.5px;font-weight:600;color:var(--sug);margin:0 0 3px;display:flex;gap:6px;align-items:center}
+.sugg .by span{font-weight:400;color:var(--muted)}
+.sugg .why{color:var(--muted);margin:4px 0 0;font-style:italic}
+.sugg .act{display:flex;gap:6px;margin-top:7px}
+.mine{font-size:11.5px;color:var(--sug);font-weight:600;margin-left:auto;text-transform:none;letter-spacing:0}
+/* the form */
+.qcard.editing{background:var(--surface);box-shadow:0 2px 12px rgba(0,0,0,.07)}
+.qcard.editing.s{border-left-color:var(--sug)}
+.form{display:flex;flex-direction:column;gap:9px}
+.form label.f{font-size:11.5px;font-weight:600;color:var(--muted);display:block;margin:0 0 3px}
+.form textarea,.form input[type=text],.form select{width:100%;font:inherit;font-size:13.5px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink)}
+.form textarea{resize:vertical;min-height:50px}
+.orow{display:flex;align-items:center;gap:6px;margin:0 0 5px}
+.orow input[type=radio]{accent-color:var(--accent);margin:0}
+.orow input[type=text]{flex:1}
+.orow.isright input[type=text]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 6%,var(--surface))}
+.hint{font-size:12px;color:var(--muted);margin:3px 0 0}
+.nrow{display:flex;gap:8px}.nrow>div{flex:1}
+.foot{display:flex;gap:6px;align-items:center;padding-top:4px}
+.foot .sp{flex:1}
+.sform textarea.why{border-color:color-mix(in srgb,var(--sug) 40%,var(--line))}
+/* below the window */
+.legend{margin:14px 0 0;max-width:115ch;font-size:13px;color:var(--muted)}
+.legend b{color:var(--ink)}
+.flow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 4px;font-size:13px}
+.flow span{background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:4px 11px;color:var(--ink)}
+.flow span.q{border-style:dashed;border-color:var(--bad);color:var(--bad)}
+.flow em{font-style:normal;color:var(--muted)}
+sub{font-size:.75em}
+</style>
+</head>
+<body>
+<h1>Suggesting and editing a guide's quiz</h1>
+<p class="lede">The guide drawer gets a mode switch. <b>Everyone</b> can switch to <b>Suggest</b>. Only the <b>Instructor</b> account also gets <b>Edit</b>.
+  Pick who is signed in, then try each mode. The guide here is <i>Circuits on the breadboard</i>.</p>
+<div class="who">Signed in as <span class="seg" id="role"><button data-r="student" class="on">A student</button><button data-r="instructor">Instructor</button></span></div>
+
+<div class="win">
+  <div class="work">Newt's tabs</div>
+  <div class="drawer" id="drawer">
+    <div class="dhead"><b>Guides</b><span class="seg" id="mode"></span><span class="sp"></span><button>All guides</button><button class="x">×</button></div>
+    <div class="bar" id="bar"></div>
+    <div class="page" id="page">
+      <h2 class="faded" style="border:0;margin-top:0">The time constant τ</h2>
+      <p class="faded">How fast the capacitor fills is set by the time constant, τ = R C …</p>
+      <h2>Check yourself</h2>
+      <p class="note">Get every question right to finish this guide.</p>
+      <div class="qz" id="qz"></div>
+    </div>
+  </div>
+</div>
+
+<div class="legend">
+  <p><b>Suggest</b> (anyone): click a question and change it in the same form the instructor uses, or press <b>+ Suggest a question</b>. Nothing changes for anyone else.
+    Add why, and <b>Send suggestion</b>. Your card then shows your change as tracked text, <ins>added</ins> and <del>removed</del>, marked “waiting”.</p>
+  <p><b>Edit</b> (Instructor): the questions themselves, with suggestions waiting on their cards. <b>Accept</b> puts the change into the form; it still has to pass Save's checks. <b>Dismiss</b> clears it.
+    <b>Save</b> checks every question and keeps the quiz in this computer's copy of the lessons; <b>Publish</b> sends it to the live site, the same way a lesson reaches students now.</p>
+  <div class="flow"><span>Instructor: Edit, Save</span><em>→</em><span>Publish</span><em>→</em><span>lessons site (live)</span><em>→</em><span>every Newt, next time the guide opens</span></div>
+  <div class="flow"><span>Anyone: Suggest</span><em>→</em><span class="q">how does it travel? (to decide)</span><em>→</em><span>Instructor's Suggestions</span></div>
+  <p>The live site is read-only for Newt: it can carry the instructor's quiz out to everyone, but nothing comes back through it. Suggestions need a way back of their own.</p>
+</div>
+
+<script>
+const Q = [
+  {kind:'num', q:'A current of 2 µA flows through a 47 kΩ resistor. What voltage is across it?', num:'94', tol:'0.5', unit:'mV', see:'Ohm’s law: voltage, current and resistance', why:'V = I R = 0.000002 A × 47,000 Ω = 0.094 V = 94 mV.'},
+  {kind:'mc', q:'An Input voltage of 5 V with R_s = 100 kΩ drives a 10 kΩ resistor to ground. How close is the current to V / R_s?', a:['Exactly V / R_s: R_s sets it','About 1% less','About 9% less: too far off to call constant','About half'], ok:2, see:'A near-constant current from a voltage', why:'I = (V / R_s) × 1 / (1 + R / R_s), about 9% less.',
+   sug:{by:'Maya R.', when:'yesterday', field:'option 3', old:'About 9% less: too far off to call constant', neu:'About 9% less', why:'“too far off to call constant” is the guide’s own wording, so it gives the answer away.'}},
+  {kind:'mc', q:'The resistor and capacitor side by side get a step of near-constant current. You double C. What happens to V_max and τ?', a:['Both double','V_max stays the same; τ doubles','V_max halves; τ doubles','V_max doubles; τ stays the same'], ok:1, see:'Charging: why the voltage levels off', why:'On the flat top the capacitor takes no current, so V_max = I R.',
+   sug:{by:'Jordan K.', when:'2 days ago', field:'question', old:'What happens to V_max and τ?', neu:'What happens to V_max (the flat top) and τ?', why:'I wasn’t sure V_max meant the flat top.'}},
+  {kind:'num', q:'R = 100 kΩ and C = 0.1 µF. How long must the pulse be for the voltage to get 99% of the way to V_max?', num:'50', tol:'1', unit:'ms', see:'The time constant τ', why:'τ = R C = 10 ms; 99% takes 5 τ = 50 ms.'},
+];
+const SECTIONS = ['Ohm’s law: voltage, current and resistance','A near-constant current from a voltage','A resistor and a capacitor side by side','Charging: why the voltage levels off','The time constant τ'];
+let role = 'student', mode = 'read', sel = -1, sent = {}, saved = '';
+const sub = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/_([A-Za-z0-9]+)/g,'<sub>$1</sub>');
+const esc = s => String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+const waiting = () => Q.filter(q => q.sug).length;
+
+function body(q){
+  return q.kind === 'mc'
+    ? `<div class="opts">${q.a.map((t,k)=>`<span class="${mode==='edit'&&k===q.ok?'right':''}">${sub(t)}</span>`).join('')}</div>`
+    : `<div class="opts"><span style="font-family:var(--mono);width:max-content">${mode==='edit'?`${esc(q.num)} ± ${esc(q.tol)} ${esc(q.unit)}`:`<span style="color:#9aa5a0">your answer</span> ${esc(q.unit)}`}</span></div>`;
+}
+function suggestion(q, i, mine){
+  const s = mine || q.sug;
+  return `<div class="sugg"><p class="by">${mine?'Your suggestion':s.by}<span>· ${mine?'waiting for the instructor':s.when} · ${s.field}</span></p>
+    <div><del>${sub(s.old)}</del> <ins>${sub(s.neu)}</ins></div>${s.why?`<p class="why">“${esc(s.why)}”</p>`:''}
+    ${mode==='edit'&&!mine?`<div class="act"><button class="primary" data-acc="${i}">Accept</button><button data-dis="${i}">Dismiss</button></div>`:''}</div>`;
+}
+function card(q, i){
+  const click = mode !== 'read' ? 'clickable' : '';
+  const tools = mode === 'edit' ? `<span class="tools"><button class="x" title="Move up">↑</button><button class="x" title="Move down">↓</button><button class="x" title="Delete question">🗑</button></span>`
+              : sent[i] ? '<span class="mine">✎ suggested</span>' : '';
+  return `<div class="qcard ${click}" data-i="${i}"><p class="qh">Question ${i+1}${tools}</p><p class="qq">${sub(q.q)}</p>${body(q)}
+    ${mode==='edit'&&q.sug?suggestion(q,i):''}${mode==='suggest'&&sent[i]?suggestion(q,i,sent[i]):''}</div>`;
+}
+function form(q, i){
+  const s = mode === 'suggest';
+  const opts = q.kind === 'mc'
+    ? `<div><label class="f">Options${s?'':' · the button marks the right one'}</label>
+        ${q.a.map((t,k)=>`<div class="orow ${!s&&k===q.ok?'isright':''}">${s?'':`<input type="radio" name="ok${i}" ${k===q.ok?'checked':''} title="The right answer">`}<input type="text" value="${esc(t)}"><button class="x" title="Remove option">×</button></div>`).join('')}
+        <button class="link">+ Add option</button>${s?'<p class="hint">The right answer stays hidden while you suggest.</p>':''}</div>`
+    : `<div class="nrow">${s?'':`<div><label class="f">Answer</label><input type="text" value="${esc(q.num)}"></div><div><label class="f">Counts if within ±</label><input type="text" value="${esc(q.tol)}"></div>`}
+        <div><label class="f">Unit, shown by the box</label><input type="text" value="${esc(q.unit)}"></div></div>`;
+  return `<div class="form ${s?'sform':''}">
+    <div><label class="f">Question</label><textarea>${esc(q.q)}</textarea><p class="hint">R_s shows as R<sub>s</sub>.</p></div>
+    ${opts}
+    ${s?'':`<div><label class="f">If wrong, send back to</label><select>${SECTIONS.map(x=>`<option ${x===q.see?'selected':''}>${esc(x)}</option>`).join('')}</select></div>
+    <div><label class="f">Once right, explain</label><textarea>${esc(q.why)}</textarea></div>`}
+    ${s?`<div><label class="f">Why? (seen by the instructor)</label><textarea class="why" placeholder="What was unclear, or why this is better"></textarea></div>
+      <div class="foot"><span class="note">Only the instructor sees this.</span><span class="sp"></span><button data-done>Cancel</button><button class="sugb" data-send="${i}">Send suggestion</button></div>`
+     :`<div class="foot"><span class="sp"></span><button class="primary" data-done>Done</button></div>`}
+  </div>`;
+}
+function render(){
+  const modes = role === 'instructor' ? [['read','Read'],['suggest','Suggest'],['edit','Edit']] : [['read','Read'],['suggest','Suggest']];
+  document.getElementById('mode').innerHTML = modes.map(([m,t])=>`<button data-m="${m}" class="${m===mode?'on':''} ${m==='suggest'?'s':''}">${t}${m==='edit'&&waiting()?`<span class="badge">${waiting()}</span>`:''}</button>`).join('');
+  const bar = document.getElementById('bar');
+  bar.className = 'bar ' + mode;
+  bar.innerHTML = mode === 'read'
+      ? `<span class="src"><i></i>Quiz from the live site</span>`
+    : mode === 'suggest'
+      ? `<span>Suggesting: click a question to suggest a change. Others see it only if the instructor accepts it.</span>`
+      : `<span>Editing · ${waiting()} suggestion${waiting()===1?'':'s'} waiting</span><span class="${saved==='bad'?'warn':'ok'}">${saved==='bad'?'· Not saved: question 3 needs a right answer':saved==='saved'?'· Saved on this computer; not on the live site yet':saved==='pub'?'· Published: students get it next time they open the guide':''}</span><span class="sp"></span>
+         <button data-save>Save</button><button class="primary" data-pub ${saved==='saved'?'':'disabled style="opacity:.45"'}>Publish</button>`;
+  document.getElementById('page').classList.toggle('suggest', mode === 'suggest');
+  document.getElementById('qz').innerHTML = Q.map((q,i)=> i===sel && mode!=='read'
+      ? `<div class="qcard editing ${mode==='suggest'?'s':''}" data-i="${i}"><p class="qh" style="${mode==='suggest'?'color:var(--sug)':''}">${mode==='suggest'?'Suggest a change to question':'Question'} ${i+1}</p>${form(q,i)}</div>`
+      : card(q,i)).join('')
+    + (mode==='read' ? '' : `<button class="addq">+ ${mode==='suggest'?'Suggest a question':'Add question'}</button>`);
+}
+document.getElementById('role').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  role = b.dataset.r; document.querySelectorAll('#role button').forEach(x => x.classList.toggle('on', x === b));
+  if (role === 'student' && mode === 'edit') mode = 'read';
+  sel = -1; render();
+});
+document.getElementById('drawer').addEventListener('click', e => {
+  const t = e.target;
+  if (t.closest('[data-m]')) { mode = t.closest('[data-m]').dataset.m; sel = -1; saved = ''; render(); return; }
+  if (t.matches('[data-done]')) { sel = -1; render(); return; }
+  if (t.matches('[data-send]')) { const i = +t.dataset.send, why = t.closest('.form').querySelector('.why').value;
+    sent[i] = {field:'question', old:'What voltage is across it?', neu:'What voltage is across it, in mV?', why}; sel = -1; render(); return; }
+  if (t.matches('[data-acc]')) { const i = +t.dataset.acc; const s = Q[i].sug;
+    if (Q[i].kind==='mc') Q[i].a = Q[i].a.map(x => x === s.old ? s.neu : x); Q[i].q = Q[i].q.replace(s.old, s.neu);
+    delete Q[i].sug; sel = i; render(); return; }
+  if (t.matches('[data-dis]')) { delete Q[+t.dataset.dis].sug; render(); return; }
+  if (t.matches('[data-save]')) { saved = 'saved'; render(); return; }
+  if (t.matches('[data-pub]')) { if (saved === 'saved') { saved = 'pub'; render(); } return; }
+  if (t.closest('.tools') || t.closest('.form') || t.closest('.sugg')) return;
+  const c = t.closest('.qcard.clickable');
+  if (c) { sel = +c.dataset.i; render(); }
+});
+render();
+</script>
+</body>
+</html>

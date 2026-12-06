@@ -264,7 +264,8 @@ def scatter_groups_scene(got: list[tuple], *, spec: dict, x: str, ys: list[str],
     """One point per group of Combine by (as it was when chosen): each Y column's mean (or
     median) there, against X's (X being what it combines by: its own value in the group), with
     err, that Y column's own SD (or MAD) in the group above and below it (never another
-    column's: an error bar says how its own point varies). got: pad_view.combined_rows(spec).
+    column's: it says how its own point varies): a shaded band along a series' line, error bars
+    on points with no line. got: pad_view.combined_rows(spec).
     series: each group's series (the DataPad's Group ▾ Series), when set: a color, its own points
     and a key entry for each, its groups joined by a line in X's order."""
     from . import padmodel as P
@@ -287,7 +288,7 @@ def scatter_groups_scene(got: list[tuple], *, spec: dict, x: str, ys: list[str],
     xname = "group" if x == ROW_ORDER else shown.get(x, x) if x == by else f"{shown.get(x, x)} {center}"
     yname = ", ".join(f"{shown.get(c, c)} {center}" for c in ys)
     yu = {units.get(c, "") for c in ys}
-    what = "Group" if by == "group" else shown.get(by, by)
+    what = {"group": "group", "series": "series"}.get(by) or ("row" if by == P.ALL_ROWS else shown.get(by, by))
     S = {"kind": "scatter", "aspect": 1.0, "grid": "both",
          "title": f"{yname} against {xname}, each {what}" + (f" ± {spread}" if err else ""),
          "xlabel": with_unit(xname, "" if x == ROW_ORDER else units.get(x, "")),
@@ -327,13 +328,20 @@ def scatter_groups_scene(got: list[tuple], *, spec: dict, x: str, ys: list[str],
             if s is not None and idx.size > 1:            # a series' groups joined, in X's order
                 o = idx[np.argsort(xv[idx])]
                 S["curves"].append(_curve(list(xv[o]), list(y[o]), color, 1.2))
-            if e is not None:
+            if e is not None and s is not None and idx.size > 1:     # a series' line: its spread a band along it
+                o = idx[np.argsort(xv[idx])]
+                ee = np.where(np.isfinite(e[o]), e[o], 0.0)
+                lo = np.maximum(y[o] - ee, y[o] * 1e-3) if ylog else y[o] - ee
+                S["polys"].append({"x": [float(v) for v in np.r_[xv[o], xv[o][::-1]]],
+                                   "y": [float(v) for v in np.r_[y[o] + ee, lo[::-1]]],
+                                   "color": color, "alpha": 0.2, "edge": "", "width": 0})
+            elif e is not None:
                 bx, by_ = _bars_err(xv[idx], y[idx], e[idx], cap)
                 if bx:
                     S["curves"].append(_curve(bx, by_, color, 1.5))
     S["marks"] = [dots] if dots["x"] else []
     if not got:
-        S["empty"] = "No points: Combine by's column is gone, or no rows are ticked"
+        S["empty"] = "No points: no rows are ticked, or the filter leaves none"
     elif not dots["x"]:
         S["empty"] = "No points: no group has a number in every column chosen"
     return S
@@ -530,23 +538,71 @@ def _violin(S: dict, centers: dict, at: float, v: np.ndarray, color: str) -> flo
 
 
 # -- Histogram -------------------------------------------------------------------------------
-def histogram_scene(snap: dict, *, col: str, width: float, frac: bool, shown: dict, look: dict) -> dict:
-    """How many rows (or what share of each group's rows) fall in each bin of one column,
-    group by group. Bins start at whole multiples of the width."""
+# a histogram's Y: how many rows fall in each bin, or what share of its group's rows (as a % or 0 to 1)
+HIST_STATS = {"count": "count", "percent": "percent (%)", "fraction": "probability"}
+
+
+def auto_width(x: np.ndarray) -> float:
+    """numpy's "auto" bin width (the smaller of Freedman–Diaconis and Sturges; Sturges when it
+    would make more bins than values, as a few far-off values do), rounded up to 1, 2, 2.5 or 5
+    times a power of ten, so the edges read as round numbers."""
+    n, span = len(x), float(x.max() - x.min())
+    if span <= 0:
+        return 1.0 if x[0] == 0 else 10.0 ** np.floor(np.log10(abs(float(x[0])))) / 10
+    sturges = span / (np.log2(n) + 1)
+    iqr = float(np.subtract(*np.percentile(x, [75, 25])))
+    fd = 2 * iqr * n ** (-1 / 3)
+    w = min(fd, sturges) if fd > 0 else sturges
+    if span / w > n:
+        w = sturges
+    k = 10.0 ** np.floor(np.log10(w))
+    return k * next(m for m in (1, 2, 2.5, 5, 10) if m * k >= w * (1 - 1e-9))
+
+
+def hist_edges(x: np.ndarray, bins: tuple):
+    """The bin edges for these values (finite), and how the title says them; or what's wrong
+    (a str). bins: ("auto", None), ("count", how many), ("width", w): edges at whole multiples
+    of w, or ("edges", [the edges typed])."""
+    mode, v = bins
+    if mode == "edges":
+        e = np.unique(np.asarray([u for u in v or [] if np.isfinite(u)], float))
+        if len(e) < 2:
+            return "Type two edges or more, in the column's unit (e.g. 0, 5, 10)"
+        return e, f"{len(e) - 1} bin{'s' if len(e) > 2 else ''}"
+    if mode == "count":
+        n = int(round(v))
+        if not 1 <= n <= MAX_BINS:
+            return f"Type a number of bins from 1 to {MAX_BINS:,}"
+        return np.histogram_bin_edges(x, n), f"{n} equal bin{'s' if n > 1 else ''}"
+    width = auto_width(x) if mode == "auto" else float(v)
+    lo = float(np.floor(x.min() / width) * width)
+    n = int(np.floor((x.max() - lo) / width)) + 1
+    if n > MAX_BINS:
+        return f"That width makes {n:,} bins: type a wider one (up to {MAX_BINS:,} bins are drawn)"
+    return lo + width * np.arange(n + 1), None
+
+
+def histogram_scene(snap: dict, *, col: str, bins: tuple, stat: str, shown: dict, look: dict) -> dict:
+    """How many rows (stat "count"), or what share of each group's rows ("percent", "fraction":
+    probability), fall in each bin of one column, group by group. bins: as hist_edges takes."""
     x = np.asarray(snap["cols"].get(col, []), float)
     ok = np.isfinite(x)
     name, unit = shown.get(col, col), snap["units"].get(col, "")
     if not ok.any():
         return prompt(why_empty(snap, [col], shown), "histogram")
-    lo = float(np.floor(x[ok].min() / width) * width)
-    n = int(np.floor((x[ok].max() - lo) / width)) + 1
-    if n > MAX_BINS:
-        return prompt(f"That width makes {n:,} bins: type a wider one (up to {MAX_BINS:,} bins are drawn)", "histogram")
-    edges = lo + width * np.arange(n + 1)
+    got = hist_edges(x[ok], bins)
+    if isinstance(got, str):
+        return prompt(got, "histogram")
+    edges, said = got
+    u = f" {unit}" if unit else ""
+    title = f"{name} in {said}" if said else f"{name} in bins of {float(edges[1] - edges[0]):g}{u}"
+    out = int(((x[ok] < edges[0]) | (x[ok] > edges[-1])).sum())
+    if out:
+        title += f" ({out} row{'s' if out > 1 else ''} outside the edges)"
     groups = snap["groups"]
     order = group_order(snap)
-    S = {"kind": "histogram", "title": f"{name} in bins of {width:g}{' ' + unit if unit else ''}",
-         "xlabel": with_unit(name, unit), "ylabel": "relative frequency" if frac else "count", "aspect": None,
+    S = {"kind": "histogram", "title": title,
+         "xlabel": with_unit(name, unit), "ylabel": HIST_STATS.get(stat, "count"), "aspect": None,
          "grid": "y", "rects": [], "polys": [], "curves": [], "legend": [], "marks": [], "ymin0": True}
     several = len([g for g in order if any(gg == g for gg in groups)]) > 1
     for g in order:
@@ -554,13 +610,16 @@ def histogram_scene(snap: dict, *, col: str, width: float, frac: bool, shown: di
         if not len(v):
             continue
         counts = np.histogram(v, edges)[0].astype(float)
-        h = counts / counts.sum() if frac else counts
+        total = counts.sum()                          # (0: every value of the group outside the edges)
+        h = counts * ({"percent": 100.0, "fraction": 1.0}[stat] / total) if stat in ("percent", "fraction") and total \
+            else counts
         color = group_color(snap, g, order)
         S["rects"].append({"x0": [float(a) for a in edges[:-1]], "x1": [float(b) for b in edges[1:]],
                            "y0": [0.0] * len(h), "y1": [float(c) for c in h], "color": color,
                            "alpha": 0.35 if several else 0.85, "radius": 2, "gap": 2,
                            "tips": [f"{g or NO_GROUP}\n{_num(a)} to {_num(b, unit)}\n"
-                                    + (f"{c:.3g} of its rows" if frac else f"{int(c)} row{'s' if c != 1 else ''}")
+                                    + ({"percent": f"{c:.3g}% of its rows", "fraction": f"{c:.3g} of its rows"}
+                                       .get(stat) or f"{int(round(c))} row{'s' if round(c) != 1 else ''}")
                                     for a, b, c in zip(edges[:-1], edges[1:], h)]})
         if several:
             sx = np.repeat(edges, 2)[1:-1]

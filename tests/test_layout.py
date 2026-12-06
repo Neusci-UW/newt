@@ -421,7 +421,7 @@ def test_long_comment_labels_are_shortened_on_the_plot(app, win):
     long = "Stim: 10 ms delay, Pulse 2 V, 5 ms ×4 every 60 ms"
     win.comment_edit.setText(long)
     win._add_comment()
-    label = win.markers[0][1][0].label.format
+    label = win.markers[0][1]
     assert len(label) <= 32 and label.endswith("…")
     assert win._shown_comments[-1]["text"] == long             # full text is kept
     win.btn_rec.setChecked(False)

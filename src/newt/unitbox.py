@@ -10,7 +10,7 @@ from .units import _PREFIX, _converter, _tidy_unit, parse_quantity, symbols, uni
 
 
 def symbol_field(edit: QtWidgets.QLineEdit, unit: bool = False) -> QtWidgets.QLineEdit:
-    """Ohm(s) becomes Ω and tau τ in `edit` (units.symbols), and with unit (a field for a unit)
+    """Ohm(s) becomes Ω and a Greek letter's name the letter (tau τ, Delta Δ) in `edit` (units.symbols), and with unit (a field for a unit)
     a u prefix µ: each word once something is typed after it, the rest when you leave the
     field. Wrap a field when it's made, so this runs before its own editingFinished handlers."""
     def typed(text: str) -> None:

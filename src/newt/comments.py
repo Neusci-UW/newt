@@ -68,18 +68,30 @@ class CommentsPanel(QtWidgets.QWidget):
         self.title.setText(title)
         self.editable = editable
         self.tree.clear()
-        self._texts = [text for _, text in comments]
+        self._texts = []
         for t, text in comments:
-            it = QtWidgets.QTreeWidgetItem([f"{t:.1f} s", text])
-            it.setForeground(0, QtGui.QBrush(QtGui.QColor(self.link_color)))
-            it.setToolTip(0, "Click to jump here")
-            if editable:
-                it.setFlags(it.flags() | QtCore.Qt.ItemFlag.ItemIsEditable)
-                it.setToolTip(1, "Click to edit · Right-click to delete")
-            self.tree.addTopLevelItem(it)
+            self._add_row(t, text)
         self.tree.setVisible(bool(comments))
         self.empty.setVisible(not comments)
         self._filling = False
+
+    def append_comment(self, t: float, text: str) -> None:
+        """One comment more at the end (one just typed or logged while recording)."""
+        self._filling = True
+        self._add_row(t, text)
+        self.tree.setVisible(True)
+        self.empty.setVisible(False)
+        self._filling = False
+
+    def _add_row(self, t: float, text: str) -> None:
+        self._texts.append(text)
+        it = QtWidgets.QTreeWidgetItem([f"{t:.1f} s", text])
+        it.setForeground(0, QtGui.QBrush(QtGui.QColor(self.link_color)))
+        it.setToolTip(0, "Click to jump here")
+        if self.editable:
+            it.setFlags(it.flags() | QtCore.Qt.ItemFlag.ItemIsEditable)
+            it.setToolTip(1, "Click to edit · Right-click to delete")
+        self.tree.addTopLevelItem(it)
 
     # -- user actions --------------------------------------------------
     def _row(self, item) -> int:
@@ -112,8 +124,8 @@ class CommentsPanel(QtWidgets.QWidget):
         if item is None or not self.editable:
             return
         menu = QtWidgets.QMenu(self)
-        menu.addAction("Edit", lambda: self.tree.editItem(item, 1))
-        menu.addAction("Delete", lambda: self.deleted.emit(self._row(item)))
+        menu.addAction("Edit comment", lambda: self.tree.editItem(item, 1))
+        menu.addAction("Delete comment", lambda: self.deleted.emit(self._row(item)))
         menu.exec(self.tree.viewport().mapToGlobal(pos))
 
 

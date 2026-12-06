@@ -22,7 +22,7 @@ from .mainparts import LIVE
 from . import simplestimulus as SS
 from .simplestimulus import DEFAULTS, FIELDS, MARKED, MODES, NAMES, WAVES, time_text
 from .stim import Stimulus
-from .unitbox import UnitSpinBox
+from .unitbox import UnitSpinBox, symbol_field
 
 DIM = {style.LIGHT: "#d9822b", style.DARK: "#f0a35a"}
 
@@ -311,7 +311,7 @@ class SimpleStimPage(QtWidgets.QWidget):
             mode_row.addWidget(b)
         mode_row.addStretch(1)
         mode_row.addWidget(QtWidgets.QLabel("Name"))
-        self.name = QtWidgets.QLineEdit()
+        self.name = symbol_field(QtWidgets.QLineEdit())       # 10kOhm 1uF shows as 10kΩ 1µF
         self.name.setPlaceholderText("Optional")
         self.name.setMinimumWidth(160)
         self.name.setToolTip("Your name for this stimulus: the trials it's sent in are grouped under it")
@@ -334,8 +334,10 @@ class SimpleStimPage(QtWidgets.QWidget):
         self.freq = unit_spin(0.01, 2500, 2, "Hz", "Cycles per second")
         self.dur = _time_spin(1, 600000, 1, "ms", "How long the wave lasts")
         self.offset = level_spin(units, k, "A steady level the whole stimulus sits on (0 = none)")
-        self.pre = _time_spin(0, 600000, 2, "ms", "Time at the offset level before the stimulus starts")
-        self.post = _time_spin(0, 600000, 2, "ms", "Time at the offset level after the stimulus ends")
+        self.pre = _time_spin(0, 600000, 2, "ms", "Before the stimulus starts and, the same again, after it "
+                              "ends, at the offset level. Each stimulus is saved as a trial from the start of "
+                              "Pre/Post stim to its end")
+        self.post = _time_spin(0, 600000, 2, "ms", "The same as Pre/Post stim (not shown)")
         self.count = QtWidgets.QSpinBox(minimum=2, maximum=1000)
         self.count.setKeyboardTracking(False)
         self.count.setMinimumWidth(110)
@@ -345,7 +347,7 @@ class SimpleStimPage(QtWidgets.QWidget):
         grid.setHorizontalSpacing(18)
         grid.setVerticalSpacing(4)
         self.field_labels = {}
-        for col, (key, name, w) in enumerate((("pre", "Pre-stim", self.pre), ("level", "Amplitude", self.level), ("width", "Width", self.width),
+        for col, (key, name, w) in enumerate((("pre", "Pre/Post stim", self.pre), ("level", "Amplitude", self.level), ("width", "Width", self.width),
                                                ("interval", "Interval", self.interval), ("rate", "Rate", self.rate),
                                                ("count", "Pulses", self.count), ("freq", "Frequency", self.freq),
                                                ("dur", "Duration", self.dur), ("offset", "Offset", self.offset),
@@ -374,9 +376,10 @@ class SimpleStimPage(QtWidgets.QWidget):
         send.addWidget(self.repeats)
         send.addStretch(1)
         lv.addWidget(self.send_row)
-        # Save around each stimulus (or everything), and how much before and after: chosen on
-        # the Record page's run bar, beside Record (gui.MainWindow._build_save_box). These hold
-        # the values, saved with the rest of this page's, and are never shown here.
+        # The buffer saved before and after each stimulus, outside it: always 0 now. Pre/Post stim
+        # is the one setting (part of what's sent, so an offset holds through it). These stay for
+        # what reads them and for saved settings. `windows` is no longer read here (Simple
+        # on the run bar always saves each stimulus as a trial); it stays for the web front end.
         self.windows = QtWidgets.QCheckBox("Save around each stimulus", self)
         # the buffer: acquired before each stimulus starts and, the same again, after it ends.
         # `after` only mirrors `before` (kept for what reads it, and in saved settings).
@@ -489,6 +492,11 @@ class SimpleStimPage(QtWidgets.QWidget):
                     after=self.after.value(), repeats=self.repeats.value(), pre=self.pre.value(),
                     post=self.post.value(), name=self.name.text().strip())
 
+    def undo_put(self, d: dict) -> None:
+        """The settings as `d` (a values()) has them, for Undo."""
+        self._set_values(d)
+        self._changed()
+
     def _set_values(self, d: dict) -> None:
         d = {**DEFAULTS, **d}
         widgets = (self.level, self.width, self.interval, self.rate, self.count, self.every,
@@ -541,8 +549,13 @@ class SimpleStimPage(QtWidgets.QWidget):
         return self.repeats.value() if self.repeats_on() else 1
 
     def buffer_ms(self) -> float:
-        """Acquired before each stimulus starts, and the same after it ends."""
-        return self.before.value()
+        """Acquired before each stimulus starts, and the same after it ends, outside what's sent:
+        none (Pre/Post stim is part of the stimulus)."""
+        return 0.0
+
+    def pre_post_ms(self) -> float:
+        """Pre/Post stim: before the stimulus and, the same again, after it."""
+        return self.pre.value()
 
     def stim_seconds(self) -> float:
         try:
@@ -577,10 +590,11 @@ class SimpleStimPage(QtWidgets.QWidget):
         for key, w in widgets.items():
             w.setVisible(key in FIELDS[mode])
             self.field_labels[key].setVisible(key in FIELDS[mode])
-        if self.after.value() != self.before.value():       # one buffer, the same each side
-            self.after.blockSignals(True)
-            self.after.setValue(self.before.value())
-            self.after.blockSignals(False)
+        for w, v in ((self.post, self.pre.value()), (self.before, 0.0), (self.after, 0.0)):
+            if w.value() != v:                  # post-stim follows Pre/Post stim; no buffer outside it
+                w.blockSignals(True)
+                w.setValue(v)
+                w.blockSignals(False)
         self.send_row.setVisible(self.repeats_on())
         self.btn_repeat.setVisible(self.repeats_on())
         self.main.settings.setValue("simple_stim", json.dumps(self.values()))

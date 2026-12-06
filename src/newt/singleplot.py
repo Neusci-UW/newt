@@ -16,8 +16,8 @@ more SinglePlotPage, never shown as a page, working on that figure: `panel`).
 """
 from __future__ import annotations
 
+import json
 import re
-import time
 
 import numpy as np
 import pyqtgraph as pg
@@ -27,6 +27,7 @@ from . import chartstyle as CS
 from . import figspec as F
 from .helpview import guide_label
 from .viewkit import scroll_column, with_slider
+from .unitbox import symbol_field
 
 
 def _opt_float(text: str):
@@ -99,10 +100,11 @@ class _SeriesRow(QtWidgets.QFrame):
 
     def _pick_color(self) -> None:
         m = QtWidgets.QMenu(self)
-        m.addAction("Groups' colors", lambda: self._set_color(""))
+        m.setToolTipsVisible(True)
+        m.addAction("Default color", lambda: self._set_color("")).setToolTip("Each group in its own color")
         for c in F.PALETTE:
             m.addAction(QtGui.QIcon(_swatch(c)), c, lambda c=c: self._set_color(c))
-        m.addAction("Other…", self._other_color)
+        m.addAction("Other color…", self._other_color)
         m.exec(QtGui.QCursor.pos())
 
     def _set_color(self, c: str) -> None:
@@ -244,16 +246,11 @@ class SinglePlotPage(QtWidgets.QWidget):
         self._live_stale = True
         self._live_soon = QtCore.QTimer(self, singleShot=True, interval=0)
         self._live_soon.timeout.connect(self._apply_live)
-        # Undo (⌘Z) and Redo (⇧⌘Z) for the chart's view: each zoom, pan and resize is a step
-        self._undo, self._redo = [], []              # views (_view) to go back to, and forward again
-        self._view_now, self._view_t, self._undoing = None, 0.0, False
+        # each zoom, pan and resize of the chart's view is a step of Analysis's undo (on_view_step)
+        self._view_now, self._undoing = None, False
+        self.on_view_step = None                     # f(before, after): (chart id, view) each
         self.chart_box.on_scale = self._view_changed
         self.chart_box.on_close = self._close_chart
-        for key, f in ((QtGui.QKeySequence.StandardKey.Undo, self.undo_view),
-                       (QtGui.QKeySequence.StandardKey.Redo, self.redo_view)):
-            sc = QtGui.QShortcut(QtGui.QKeySequence(key), self)
-            sc.setContext(QtCore.Qt.ShortcutContext.WidgetWithChildrenShortcut)
-            sc.activated.connect(f)
         self._ranges_soon = QtCore.QTimer(self, singleShot=True, interval=200)    # the Figure tab's ranges, after a drag
         self._ranges_soon.timeout.connect(lambda: self.focus_chart is not None and (
             self.focus_chart.saved(), self.show_spec(self._live_spec(self.focus_chart), live=True)))
@@ -264,7 +261,8 @@ class SinglePlotPage(QtWidgets.QWidget):
 
         self.side = QtWidgets.QWidget()
         sl = QtWidgets.QVBoxLayout(self.side)
-        sl.setContentsMargins(8, 0, 0, 0)
+        sl.setContentsMargins(14, 10, 14, 14)            # room around the settings
+        sl.setSpacing(8)
         # what's plotted
         self.data_head = _head("Data")
         sl.addWidget(self.data_head)
@@ -282,9 +280,9 @@ class SinglePlotPage(QtWidgets.QWidget):
         # axes
         sl.addWidget(_head("Axes"))
         f = QtWidgets.QFormLayout()
-        self.t_title = QtWidgets.QLineEdit()
-        self.t_x = QtWidgets.QLineEdit()
-        self.t_y = QtWidgets.QLineEdit()
+        self.t_title = symbol_field(QtWidgets.QLineEdit())     # Ohm as Ω, u prefix as µ, tau as τ
+        self.t_x = symbol_field(QtWidgets.QLineEdit())
+        self.t_y = symbol_field(QtWidgets.QLineEdit())
         for w, tip in ((self.t_x, "x axis label; blank: the column's name and unit"),
                        (self.t_y, "y axis label; blank: the column's name and unit"),
                        (self.t_title, "Above the plot; blank: none")):
@@ -309,17 +307,29 @@ class SinglePlotPage(QtWidgets.QWidget):
         # look: whole looks at once, then a section for each part (each folds away; one ticked
         # 🔗 is the same on every figure of the Figure Canvas)
         sl.addWidget(_head("Style"))
-        pre = QtWidgets.QGridLayout()                     # two by two: four in a row are wider than the panel
+        # your own styles: saved from a figure, put on another in one pick (kept with Newt's settings)
+        pre = QtWidgets.QHBoxLayout()
         pre.setSpacing(4)
-        self.preset_box = QtWidgets.QWidget()             # (the quest points at them)
+        self.preset_box = QtWidgets.QWidget()             # (the quest points at it)
         self.preset_box.setLayout(pre)
         pre.setContentsMargins(0, 0, 0, 0)
-        for i, name in enumerate(F.PRESETS):
-            b = QtWidgets.QPushButton(name)
-            b.setToolTip(f"{name}: its text, lines, markers, ticks and size, all at once")
-            b.clicked.connect(lambda _=False, n=name: self._apply_look(F.PRESETS[n]))
-            pre.addWidget(b, i // 2, i % 2)
+        self.my_styles = QtWidgets.QComboBox()
+        self.my_styles.setToolTip("Your saved styles: pick one to give this figure its text, lines, markers, "
+                                  "ticks and size, all at once")
+        self.my_styles.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Fixed)
+        self.btn_save_style = QtWidgets.QPushButton("Save style…")
+        self.btn_save_style.setToolTip("Keep this figure's style and size under a name of yours, to use on "
+                                       "other figures")
+        self.btn_del_style = QtWidgets.QToolButton(text="✕", autoRaise=True)
+        self.btn_del_style.setToolTip("Delete the style picked")
+        pre.addWidget(self.my_styles, 1)
+        pre.addWidget(self.btn_save_style)
+        pre.addWidget(self.btn_del_style)
         sl.addWidget(self.preset_box)
+        self._fill_styles()
+        self.my_styles.activated.connect(self._use_style)
+        self.btn_save_style.clicked.connect(self._save_style)
+        self.btn_del_style.clicked.connect(self._delete_style)
         cp = QtWidgets.QGridLayout()
         cp.setSpacing(4)
         self.btn_copy_look = QtWidgets.QPushButton("Copy style")
@@ -398,11 +408,11 @@ class SinglePlotPage(QtWidgets.QWidget):
         self.cbar_labels = combo([(lab, k) for k, lab in F.COLORBAR_LABELS.items()],
                                  "Automatic: the groups' names, without the words they share (6 V, 5 V, …), as "
                                  "many as fit; First and last: only the ends; Custom: what you type below")
-        self.cbar_text = QtWidgets.QLineEdit()
+        self.cbar_text = symbol_field(QtWidgets.QLineEdit())
         self.cbar_text.setPlaceholderText("0.1 V, 1 V, 6 V")
         self.cbar_text.setToolTip("Your own labels, commas between: as many as there are groups for one each, "
                                   "else spread evenly from the first group to the last (two: the ends)")
-        self.cbar_title = QtWidgets.QLineEdit()
+        self.cbar_title = symbol_field(QtWidgets.QLineEdit())
         self.cbar_title.setPlaceholderText("none")
         self.cbar_title.setToolTip("Above the color bar, e.g. Pulse amplitude; blank: none")
         self.fit = QtWidgets.QComboBox()
@@ -703,7 +713,7 @@ class SinglePlotPage(QtWidgets.QWidget):
         setting and its colors, Color groups by, Trials, Opacity), then `below` (each group's own)."""
         w = QtWidgets.QWidget()
         v = QtWidgets.QVBoxLayout(w)
-        v.setContentsMargins(8, 6, 0, 0)
+        v.setContentsMargins(14, 10, 14, 14)
         form = QtWidgets.QFormLayout()
         for label, box in rows:
             form.addRow(label, box)
@@ -756,6 +766,69 @@ class SinglePlotPage(QtWidgets.QWidget):
         finally:
             self._loading = False
         self._edited()
+
+    # -- your own styles ------------------------------------------------------------------------
+    styles_saved = 0                             # how many saved this session (the quest waits for one)
+
+    def _styles(self) -> dict:
+        try:
+            d = json.loads(self.page.main.settings.value("figure_styles", "") or "{}")
+        except (ValueError, TypeError):
+            d = {}
+        return d if isinstance(d, dict) else {}
+
+    def _editors(self) -> list:
+        """Every style list to keep the same: this one, the Figure tab's and the Canvas's."""
+        out = [self, getattr(self.page, "single_plot", None),
+               getattr(getattr(self.page, "plot_canvas", None), "figure_panel", None)]
+        return [e for e in dict.fromkeys(out) if e is not None and hasattr(e, "my_styles")]
+
+    def _fill_styles(self) -> None:
+        names = sorted(self._styles(), key=str.lower)
+        self.my_styles.blockSignals(True)
+        self.my_styles.clear()
+        self.my_styles.addItem("My styles…" if names else "No saved styles yet", "")
+        for n in names:
+            self.my_styles.addItem(n, n)
+        self.my_styles.blockSignals(False)
+        self.my_styles.setEnabled(bool(names))
+        self.btn_del_style.setEnabled(bool(names))
+
+    def _use_style(self, _=0) -> None:
+        name = self.my_styles.currentData()
+        look = self._styles().get(name) if name else None
+        if look:
+            self._apply_look(look)
+
+    def _save_style(self) -> None:
+        if self.spec is None:
+            return
+        name, ok = QtWidgets.QInputDialog.getText(self, "Save style", "Name this style (Notebook, Poster…):")
+        from .units import symbols
+        name = symbols(name.strip())                     # Ohm as Ω, a u prefix as µ, as everywhere
+        if not ok or not name:
+            return
+        styles = self._styles()
+        if name in styles and QtWidgets.QMessageBox.question(
+                self, "Save style", f"Replace your style {name}?") != QtWidgets.QMessageBox.StandardButton.Yes:
+            return
+        styles[name] = {**F.look_of(self._look_values()), "w_mm": self.w_mm.value(), "h_mm": self.h_mm.value()}
+        self.page.main.settings.setValue("figure_styles", json.dumps(styles))
+        SinglePlotPage.styles_saved += 1
+        for ed in self._editors():
+            ed._fill_styles()
+            ed.my_styles.setCurrentIndex(max(0, ed.my_styles.findData(name)))
+
+    def _delete_style(self) -> None:
+        name = self.my_styles.currentData()
+        if not name or QtWidgets.QMessageBox.question(
+                self, "Delete style", f"Delete your style {name}?") != QtWidgets.QMessageBox.StandardButton.Yes:
+            return
+        styles = self._styles()
+        styles.pop(name, None)
+        self.page.main.settings.setValue("figure_styles", json.dumps(styles))
+        for ed in self._editors():
+            ed._fill_styles()
 
     def _copy_look(self) -> None:
         if self.spec is not None:
@@ -1112,17 +1185,20 @@ class SinglePlotPage(QtWidgets.QWidget):
         now = self._view()
         if now is None or now == self._view_now:
             return
-        t = time.monotonic()
-        if self._view_now is not None and t - self._view_t > 0.35:
-            self._undo.append(self._view_now)
-            del self._undo[:-60]
-            self._redo.clear()
-        self._view_now, self._view_t = now, t
+        L = self.focus_chart.look
+        fixed = any(v is not None for v in list(L.get("x") or []) + list(L.get("y") or []))
+        if self._view_now is not None and self.on_view_step is not None and not fixed:   # (fixed: the look keeps it)
+            self.on_view_step((self.focus_chart.id, self._view_now), (self.focus_chart.id, now))
+        self._view_now = now
 
-    def _put_view(self, v: tuple) -> None:
-        chart = self.focus_chart
+    def put_view(self, step: tuple) -> None:
+        """A chart's view as it was (Undo): (chart id, view). The chart is brought here first."""
+        cid, v = step
+        chart = next((c for c in self.page.canvas.every() if c.id == cid), None)
         if chart is None:
             return
+        if chart is not self.focus_chart:
+            self.focus(chart)
         self._undoing = True
         try:
             chart.set_view_range(v[0], v[1], v[2], v[3])
@@ -1131,16 +1207,6 @@ class SinglePlotPage(QtWidgets.QWidget):
             self._undoing = False
         self._view_now = self._view()
         self._moved()
-
-    def undo_view(self) -> None:
-        if self._undo and self._view() is not None:
-            self._redo.append(self._view())
-            self._put_view(self._undo.pop())
-
-    def redo_view(self) -> None:
-        if self._redo and self._view() is not None:
-            self._undo.append(self._view())
-            self._put_view(self._redo.pop())
 
     def _moved(self, *_) -> None:
         """The chart's view moved by hand: a range typed in the Figure tab follows it (else the next
@@ -1165,7 +1231,7 @@ class SinglePlotPage(QtWidgets.QWidget):
         parameter ± standard error, and R²; drawn on the figure as a red dashed line."""
         w = QtWidgets.QWidget()
         v = QtWidgets.QVBoxLayout(w)
-        v.setContentsMargins(8, 8, 8, 8)
+        v.setContentsMargins(14, 10, 14, 14)
         f = QtWidgets.QFormLayout()
         self.fit_line = QtWidgets.QComboBox()
         self.fit_line.setToolTip("Which line (or series) to fit")
@@ -1328,7 +1394,7 @@ class SinglePlotPage(QtWidgets.QWidget):
         if frame is None:
             return
         self.focus_chart, self._home = chart, frame
-        self._undo, self._redo, self._view_now = [], [], None
+        self._view_now = None
         self._replacing = []
         frame.layout().removeWidget(chart)
         self.chart_box.put(chart, chart.look.get("aspect"))
@@ -1362,8 +1428,7 @@ class SinglePlotPage(QtWidgets.QWidget):
         Histogram, the spike sorting checks), opened here to look at and change."""
         b = QtWidgets.QPushButton("Quick charts")
         b.setToolTip("Open a basic chart here: the response, the stimulus, or a chart of DataPad columns. "
-                     "Rasters, rates and phase plots are yours to build in the DataPad. It's also on the "
-                     "DataPad's whiteboard")
+                     "Rasters, rates and phase plots are yours to build in the DataPad")
         menu = QtWidgets.QMenu(b)
         menu.setToolTipsVisible(True)
         menu.aboutToShow.connect(lambda: self._fill_quick(menu))

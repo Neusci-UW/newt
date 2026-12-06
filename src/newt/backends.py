@@ -138,7 +138,6 @@ class SimulatedBackend(Backend):
     _board_cfg = None
     _bristle = None    # bristle.BristleState, made when an input first records the neuron
     _bristle_cfg = None
-    watch_bristle = False    # the Bristle page's dynamic mode: step the bristle for its picture, recorded or not
     stim_starts = ()         # (before acquiring starts; _setup makes the list) having it says: this backend knows
 
     def _setup(self):
@@ -294,10 +293,10 @@ class SimulatedBackend(Backend):
             if probes:
                 tr = self._breadboard(fs).run(stim, [p.a for p in probes.values()])
                 board_v = dict(zip(probes, tr))
-            # the bristle's neuron: stepped only while an input records it or its page shows it moving,
+            # the bristle's neuron: stepped only while an input records it,
             # its actuator driven by the same stimulus
             bris = self.cfg.sim_bristle
-            bristle_v = self._bristle_state(fs).run(stim) if bris.input or self.watch_bristle else None
+            bristle_v = self._bristle_state(fs).run(stim) if bris.input else None
             data = np.empty((len(self.cfg.channels), cs))
             for i, ch in enumerate(self.cfg.channels):
                 if ch.physical == self.cfg.stim_monitor:

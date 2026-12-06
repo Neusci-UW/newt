@@ -10,22 +10,24 @@ from .stim import Stimulus, new_part, to_segments
 MODES = (("single", "Single pulse"), ("pair", "Pulse pair"), ("train", "Train"),
          ("sine", "Sine wave"), ("triangle", "Triangle wave"))
 WAVES = ("sine", "triangle")
-FIELDS = {"single": ("pre", "level", "width", "offset", "post"),
-          "pair": ("pre", "level", "width", "interval", "offset", "post"),
-          "train": ("pre", "level", "width", "rate", "count", "offset", "post"),
-          "sine": ("pre", "level", "freq", "dur", "offset", "post"),
-          "triangle": ("pre", "level", "freq", "dur", "offset", "post")}
+# "pre" is Pre/Post stim: the time before the stimulus and, the same again, after it ("post"
+# follows it, and isn't shown). Each stimulus is saved as a trial of exactly that long.
+FIELDS = {"single": ("pre", "level", "width", "offset"),
+          "pair": ("pre", "level", "width", "interval", "offset"),
+          "train": ("pre", "level", "width", "rate", "count", "offset"),
+          "sine": ("pre", "level", "freq", "dur", "offset"),
+          "triangle": ("pre", "level", "freq", "dur", "offset")}
 MARKED = {"single": ("level", "width"), "pair": ("level", "interval"), "train": ("level", "rate", "count"),
           "sine": ("level", "freq", "dur"), "triangle": ("level", "freq", "dur")}
 NAMES = {"level": "Amplitude", "width": "Width", "interval": "Interval", "rate": "Rate", "count": "Pulses",
-         "freq": "Frequency", "dur": "Duration", "offset": "Offset", "pre": "Pre-stim", "post": "Post-stim"}
+         "freq": "Frequency", "dur": "Duration", "offset": "Offset", "pre": "Pre/Post stim", "post": "Post-stim"}
 MAX_CYCLES = 500               # a triangle wave is made of ramps: 3 per cycle
 DELAY_MS = 2.0                 # the default pre-stim: 0 V before the first pulse, so the stimulus has a clear start
 # A pulse is 1 s wide to begin with, so a pair's Interval, a train's Rate and Every start slow
 # enough for pulses that long: closer together than one pulse, there is no stimulus to send.
 DEFAULTS = dict(mode="single", level=1.0, width=1000.0, interval=2000.0, rate=0.5, count=5,
                 every=10.0, freq=10.0, dur=500.0, offset=0.0,
-                windows=False, before=100.0, after=500.0, repeats=0, pre=1000.0, post=1000.0, name="")
+                windows=True, before=0.0, after=0.0, repeats=0, pre=1000.0, post=1000.0, name="")
 
 
 def triangle_parts(amp_v: float, freq_hz: float, dur_ms: float, pre_ms: float = DELAY_MS) -> list[dict]:
@@ -78,7 +80,9 @@ def describe(v: dict, units: str = "V") -> str:
     mode = v["mode"]
     off = f" · offset {v['offset']:g} {units}" if v["offset"] else ""
     pre, post = float(v.get("pre", DELAY_MS)), float(v.get("post", 0.0))
-    if pre != DELAY_MS or post:
+    if pre == post:
+        off += f" · pre/post {time_text(pre)}"
+    elif pre != DELAY_MS or post:                # (saved before Pre/Post stim was one setting)
         off += f" · pre {time_text(pre)} · post {time_text(post)}"
     if mode in WAVES:
         return (f"{'Sine' if mode == 'sine' else 'Triangle'} {v['level']:g} {units} · "

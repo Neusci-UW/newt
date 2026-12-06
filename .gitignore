@@ -7,3 +7,4 @@ NEWT.app/
 Argus.app/
 /build/
 /dist/
+/src/newt/suggest_token

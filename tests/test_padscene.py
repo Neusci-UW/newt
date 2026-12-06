@@ -137,7 +137,7 @@ def test_groups_with_nothing_to_show_says_why():
 
 # -- Histogram -----------------------------------------------------------------------------------
 def test_histogram_counts_every_row_once():
-    S = PS.histogram_scene(snap(), col="R", width=0.005, frac=False, shown=SHOWN, look=LOOK)
+    S = PS.histogram_scene(snap(), col="R", bins=("width", 0.005), stat="count", shown=SHOWN, look=LOOK)
     assert S["kind"] == "histogram" and S["ymin0"]
     r = S["rects"][0]
     assert sum(r["y1"]) == 30
@@ -147,10 +147,10 @@ def test_histogram_counts_every_row_once():
 
 def test_histogram_fractions_of_each_group_and_too_many_bins():
     g = ["C₁"] * 15 + ["C₂"] * 18
-    S = PS.histogram_scene(snap(g), col="R", width=0.005, frac=True, shown=SHOWN, look=LOOK)
+    S = PS.histogram_scene(snap(g), col="R", bins=("width", 0.005), stat="fraction", shown=SHOWN, look=LOOK)
     assert len(S["rects"]) == 2 and all(sum(r["y1"]) == pytest.approx(1.0) for r in S["rects"])
     assert [e["key"] for e in S["legend"]] == ["C₁", "C₂"]
-    S = PS.histogram_scene(snap(), col="R", width=1e-9, frac=False, shown=SHOWN, look=LOOK)
+    S = PS.histogram_scene(snap(), col="R", bins=("width", 1e-9), stat="count", shown=SHOWN, look=LOOK)
     assert "bins" in S["empty"] and "wider" in S["empty"]
 
 

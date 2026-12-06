@@ -380,20 +380,10 @@ class ProtocolsPage(QtWidgets.QWidget):
         self.gap = UnitSpinBox(0, 3600, "s", decimals=3, step=0.5)
         self.gap.setMinimumWidth(78)
         self.gap.setToolTip("From the end of one stimulus to the start of the next. 0: the next starts as "
-                            "soon as the After window is recorded")
+                            "soon as this one ends")
         form2.addRow("Between", self.gap)
-        win_row = QtWidgets.QHBoxLayout()
-        win_row.setSpacing(ROW_GAP)
-        self.before = _spin(0, 10000, decimals=1, suffix=" ms", step=1, width=70)
-        self.before.setToolTip("How much of the recording to keep before each stimulus")
-        self.after = _spin(0.1, 10000, decimals=1, suffix=" ms", step=5, width=70)
-        self.after.setToolTip("How much of the recording to keep after each stimulus")
-        win_row.addWidget(self.before)
-        win_row.addWidget(QtWidgets.QLabel("before,"))
-        win_row.addWidget(self.after)
-        win_row.addWidget(QtWidgets.QLabel("after"))
-        win_row.addStretch(1)
-        form2.addRow("Show", win_row)
+        # No window around each stimulus to set: a trial is the stimulus as designed, from its first
+        # segment to its last (a Baseline segment at either end is its time before or after).
         align_row = QtWidgets.QHBoxLayout()
         align_row.setSpacing(ROW_GAP)
         self.align = QtWidgets.QLabel()
@@ -438,8 +428,7 @@ class ProtocolsPage(QtWidgets.QWidget):
         self.btn_add_b.clicked.connect(lambda: self._set_b(True))
         self.repeats.valueChanged.connect(self._settings_changed)
         self.order.picked.connect(self._settings_changed)
-        for w in (self.gap, self.before, self.after):
-            w.valueChanged.connect(self._settings_changed)
+        self.gap.valueChanged.connect(self._settings_changed)
         self.btn_monitor.clicked.connect(self.main.open_stim_window)
         self.btn_run.clicked.connect(self.run_protocol)
         self.btn_pause.toggled.connect(self.set_paused)
@@ -642,8 +631,6 @@ class ProtocolsPage(QtWidgets.QWidget):
         self.repeats.setValue(p.repeats)
         self.order.set(p.order if p.rest_s is not None else "blocked")   # saved before Between was a rest: the new defaults
         self.gap.setValue(p.rest_s or 0.0)            # saved before Between was a rest: 0
-        self.before.setValue(p.before_ms)
-        self.after.setValue(p.after_ms)
         self.m_kind.setCurrentIndex(max(0, self.m_kind.findData(p.measure)))
         self.m_from.setValue(p.measure_from_ms)
         self.m_to.setValue(p.measure_to_ms)
@@ -663,7 +650,6 @@ class ProtocolsPage(QtWidgets.QWidget):
         return T.Protocol(name=self.name.text().strip() or "Protocol", a=self.row_a.var(),
                           b=self.row_b.var() if self._has_b else None, repeats=self.repeats.value(),
                           order=self.order.value(), rest_s=self.gap.value(),
-                          before_ms=self.before.value(), after_ms=self.after.value(),
                           measure=self.m_kind.currentData(), measure_from_ms=self.m_from.value(),
                           measure_to_ms=self.m_to.value(), measure_channel=self.m_channel.currentText())
 
@@ -785,7 +771,7 @@ class ProtocolsPage(QtWidgets.QWidget):
         self.btn_pause.setEnabled(self.running)
         self.btn_stop.setEnabled(self.running)
         for w in (self.name, self.shape, self.btn_edit_stim, self.btn_add_b, self.repeats, self.order,
-                  self.gap, self.before, self.after, self.btn_monitor, self.btn_load):
+                  self.gap, self.btn_monitor, self.btn_load):
             w.setEnabled(idle)
         self.row_a.set_locked(not idle)
         self.row_b.set_locked(not idle)
@@ -907,8 +893,6 @@ class ProtocolsPage(QtWidgets.QWidget):
 
     def run_protocol(self) -> bool:
         main, cfg = self.main, self.main.cfg
-        if hasattr(main, "use_save_window"):
-            main.use_save_window()                       # Before and After are the Record page's
         self._settings_changed()
         c = self.chk
         problem = None
@@ -928,6 +912,7 @@ class ProtocolsPage(QtWidgets.QWidget):
         # With Record on, each stimulus's window (Before to After) is saved as a block of
         # its own, and nothing in between: no block of the whole run.
         self._windows = main.btn_rec.isChecked()
+        self._bars = set()                              # trials whose bar went on as they were sent
         if not main.backend.running:                     # start acquiring for it
             main.ensure_acquiring(record=not self._windows)
             if not main.backend.running:
@@ -964,7 +949,8 @@ class ProtocolsPage(QtWidgets.QWidget):
                      "stimulus2": main.stimulus2, "outs": (cfg.stim_output, main.second_output),
                      "a_vals": c.a_vals, "b_vals": c.b_vals, "channels": [ch.name for ch in cfg.channels],
                      "units": [ch.units for ch in cfg.channels], "out_rate": cfg.stim_rate,
-                     "block": main.recorder.path.name if main.recorder.recording and main.recorder.path else ""}
+                     "block": main.recorder.path.name if main.recorder.recording and main.recorder.path else "",
+                     "span_ms": self._span_ms(main.stimulus, c.longest_s)}
         self.results = {}
         self.hidden = set()
         self.picked = None
@@ -995,8 +981,17 @@ class ProtocolsPage(QtWidgets.QWidget):
         mon_row = next(i for i, ch in enumerate(chans) if ch.physical == cfg.stim_monitor)
         to_units = lambda raw: np.vstack([ch.to_units(raw[i]) for i, ch in enumerate(chans)])
         keep = max(10.0, 3 * (min(p.gap_s, REST_MIN_S) + c.longest_s + (p.before_ms + p.after_ms) / 1000.0) + 2)
+        lags = list(getattr(getattr(self, "capture", None), "lags", None) or []) if self._run else []
         self.capture = T.Capture(rate, mon_row, to_units, keep, read_s=cfg.chunk_size / max(rate, 1e-9))
-        self.capture.after_from_end = True               # as the Record page's Save boxes say
+        self.capture.lags = lags                         # after a rest: the same output, the same delay
+        self.capture.after_from_end = True               # after counts from the end of what was sent
+
+    def _span_ms(self, s, longest_s: float) -> tuple[float, float]:
+        """A trial's times, ms from its stimulus's time 0: from its first segment (a leading
+        baseline before 0) to the end of the longest one sent."""
+        rate = self.main.cfg.stim_rate
+        onset_ms = s.onset_samples(rate) / rate * 1000.0 if rate > 0 else 0.0
+        return -onset_ms, max(longest_s * 1000.0 - onset_ms, 1.0)
 
     def _start_output(self, first: int) -> bool:
         """Send trials first.. to the end as one waveform, each `Every` after the one before,
@@ -1031,6 +1026,7 @@ class ProtocolsPage(QtWidgets.QWidget):
         # been busy, look for it from when it really started, not from now
         late = time.monotonic() - self._sched.get(i, time.monotonic())
         self.capture.sent(tr, t.first, self._run["out_rate"], t.delay_ms, late_s=late)
+        self._bar_now(tr.n)
         if main.recorder.recording:
             main._log_comment(label)
         for fn in getattr(main, "sent_hooks", ()):
@@ -1220,6 +1216,7 @@ class ProtocolsPage(QtWidgets.QWidget):
                 return
             # lined up on the first output's waveform: that's the one recorded (Line up on)
             self.capture.sent(tr, t.first, self._run["out_rate"], t.delay_ms)
+            self._bar_now(tr.n)
             self._set_row_status(tr.n, "sent")
             self._block_trials.append(tr.n)
             self._sent[tr.n] = (label, t.stimulus, t.stimulus2, t.delay_ms)
@@ -1252,9 +1249,29 @@ class ProtocolsPage(QtWidgets.QWidget):
         """Record turned on or off during a protocol: save the stimuli from now on, or not."""
         self._windows = on
 
+    def _bar_now(self, n: int) -> None:
+        """A stimulus just went out, its trial to be saved: its bar on the live history now, where the
+        trial should start, so it comes in at the right edge with the trace (as Simple Stimulus's do,
+        windowsaver), not later in the middle once the trial is saved."""
+        if not self._windows or not hasattr(self.main, "mark_trial_sent") or not self.capture.pending:
+            return
+        from .liveview import STIM_LATENCY_S
+        c = self.capture
+        pd = c.pending[-1]
+        self._bars = getattr(self, "_bars", set()) | {n}
+        before = self._run["protocol"].before_ms / 1000.0
+        # where its saved trial will start (Capture._saved): Before ahead of the stimulus's first
+        # sample, leading baseline segments and all; not Before ahead of its time 0
+        ahead = pd.delay_s + before if c.after_from_end else max(before, pd.delay_s)
+        lag = c.typical_lag() if c.lags else STIM_LATENCY_S
+        self.main.mark_trial_sent(pd.t_fire + pd.delay_s + lag - ahead)
+
     def _save_window(self, r: T.Result) -> None:
         """One stimulus's window as a block of its own: Before to After, every channel,
         with the stimulus that was sent, so Analysis groups it with the identical ones."""
+        if r.trial.n in getattr(self, "_bars", set()):
+            self._bars.discard(r.trial.n)
+            self.main.drop_sent_bar()                   # the real one goes on below, once saved
         if r.raw is None or self.capture is None or r.trial.n not in self._sent:
             return
         import json
@@ -1294,6 +1311,9 @@ class ProtocolsPage(QtWidgets.QWidget):
         self.results[r.trial.n] = r
         if self._windows:
             self._save_window(r)
+        elif r.trial.n in getattr(self, "_bars", set()):     # Record went off since: not saved, no bar
+            self._bars.discard(r.trial.n)
+            self.main.drop_sent_bar()
         self._set_row_status(r.trial.n, "done")
         self._draw_result(r)
         self._update_average(r.trial.ia, r.trial.ib)
@@ -1443,8 +1463,11 @@ class ProtocolsPage(QtWidgets.QWidget):
             reg.setToolTip("Measured between these lines; drag them to change it")
             reg.sigRegionChangeFinished.connect(self._region_moved)
             pi.addItem(reg)
-            p = self._run["protocol"]
-            pi.setXRange(-p.before_ms, p.after_ms, padding=0.02)
+            lo, hi = self._run.get("span_ms") or (0.0, 1.0)
+            pad = (hi - lo) * 0.02
+            if hasattr(pi.vb, "bounds"):              # zoom stops at the stimulus's edges, not the band's
+                pi.vb.bounds[0] = (lo - pad, hi + pad)
+            pi.setXRange(lo - pad, hi + pad, padding=0)   # the whole stimulus, leading baseline to its end
             pi.enableAutoRange(axis="x", enable=False)
             if self._plots:
                 pi.setXLink(self._plots[0])

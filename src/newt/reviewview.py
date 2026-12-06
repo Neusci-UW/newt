@@ -224,7 +224,7 @@ class ReviewMixin:
             self.statusBar().showMessage(f"Couldn't read {todo[0].name}: {e}", 8000)
             return
         sp = getattr(self, "simple_page", None)
-        dlg = SplitAtRestDialog(self, rec, ch, len(todo), sp.before.value() if sp is not None else 100.0,
+        dlg = SplitAtRestDialog(self, rec, ch, len(todo), sp.pre_post_ms() if sp is not None else 100.0,
                                 todo[0].stem)
         if dlg.exec() != QtWidgets.QDialog.DialogCode.Accepted:
             return
@@ -244,7 +244,7 @@ class ReviewMixin:
             self._split_relay = _SplitRelay(self)
             self._split_relay.done.connect(self._split_done)
         sp = getattr(self, "simple_page", None)
-        before = sp.before.value() if sp is not None else 100.0
+        before = sp.pre_post_ms() if sp is not None else 100.0
         jobs = [(Path(p), self._split_channel(Path(p))) for p in paths]
         relay = self._split_relay
 

@@ -12,6 +12,7 @@ from . import config as cfgmod
 from . import rigsetup
 from . import trialfile
 from .channels import ChannelRow, ChannelStrip
+from .dsp import Calculation
 from . import colors
 from .mainparts import LIVE, REVIEW
 from .units import whole
@@ -54,6 +55,36 @@ class ChannelSetupMixin:
             self._channel_message("All inputs are already in use.")
             return False
         return self.apply_channels(self._copy_rows() + [ChannelRow(ch)])
+
+    # -- undo (Acquisition's: undo.py) ---------------------------------------
+    def channels_undo_state(self) -> dict:
+        """The channels as set on the Record page: each input's settings, the calculated ones,
+        and which input records the stimulus."""
+        return {"channels": [dataclasses.asdict(r.ch) for r in self.rows], "stim": self.cfg.stim_monitor,
+                "calcs": [dataclasses.asdict(c) for c in self.cfg.calculations]}
+
+    def channels_undo_put(self, s: dict) -> bool:
+        """The channels as `s` has them, as if set by hand: a color at once (even while recording),
+        anything else by the same rules as editing a channel. False if refused."""
+        now = self.channels_undo_state()
+        if s["channels"] != now["channels"]:
+            colors_only = len(s["channels"]) == len(now["channels"]) and all(
+                {**a, "color": ""} == {**b, "color": ""} for a, b in zip(s["channels"], now["channels"]))
+            if colors_only:
+                for i, (a, b) in enumerate(zip(s["channels"], now["channels"])):
+                    if a["color"] != b["color"]:
+                        self.set_channel_color(i, a["color"], recolor_recorded=False)
+            elif not self.apply_channels([ChannelRow(cfgmod.Channel(**{**d, "range": tuple(d["range"])}))
+                                          for d in s["channels"]]):
+                return False
+        if s["stim"] != self.cfg.stim_monitor:
+            if s["stim"]:
+                self.set_stim_monitor(s["stim"])
+            else:
+                self._stim_monitor_moved("")
+        if s["calcs"] != now["calcs"]:
+            self.set_calculations([Calculation(**d) for d in s["calcs"]])
+        return True
 
     # -- colors (display only: allowed while recording, never restarts) ----
     def _channel_recolored(self, strip: ChannelStrip, color: str):

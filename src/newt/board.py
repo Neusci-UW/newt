@@ -144,7 +144,7 @@ class ChartFrame(QtWidgets.QFrame):
         self.grip.move(self.width() - self.grip.width() - 1, self.height() - self.grip.height() - 1)
         self.grip.raise_()
 
-    # the rim round the chart moves it; right-click it for Copy and Close
+    # the rim round the chart moves it
     def mousePressEvent(self, ev):
         self.board.title_pressed(self, ev)
 
@@ -153,14 +153,6 @@ class ChartFrame(QtWidgets.QFrame):
 
     def mouseReleaseEvent(self, ev):
         self.board.drag_done()
-
-    def contextMenuEvent(self, ev):
-        if self.board.locked:
-            return
-        menu = QtWidgets.QMenu(self)
-        menu.addAction("Copy this chart", self.bar.btn_copy.click)
-        menu.addAction("Close this chart", self.bar.btn_close.click)
-        menu.exec(ev.globalPos())
 
     def restyle(self) -> None:
         t = self.board.tokens
@@ -291,7 +283,6 @@ class Minimap(QtWidgets.QWidget):
 class Board(QtWidgets.QWidget):
     picked_changed = QtCore.pyqtSignal()
     moved = QtCore.pyqtSignal()                       # charts moved or resized, or the view changed
-    context_requested = QtCore.pyqtSignal(QtCore.QPointF, QtCore.QPoint)   # board place, screen place
     delete_requested = QtCore.pyqtSignal()
     step_requested = QtCore.pyqtSignal(int)           # Up and Down: the previous, the next trial
     zoom_changed = QtCore.pyqtSignal(float)
@@ -321,7 +312,7 @@ class Board(QtWidgets.QWidget):
         self.overlay = _Overlay(self)
         self.minimap = Minimap(self)
         self.toolbar: QtWidgets.QWidget | None = None
-        self.hint = QtWidgets.QLabel("The board is empty. Right-click anywhere on it, or use + Add chart, to put "
+        self.hint = QtWidgets.QLabel("The board is empty. Use + Add chart to put "
                                      "a chart here: you choose every chart and where it goes.", self)
         self.hint.setWordWrap(True)
         self.hint.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
@@ -551,8 +542,6 @@ class Board(QtWidgets.QWidget):
         self.setFocus()
         b = ev.button()
         if b == QtCore.Qt.MouseButton.RightButton:
-            if not self.locked:
-                self.context_requested.emit(self.to_board(ev.position()), ev.globalPosition().toPoint())
             return
         if b == QtCore.Qt.MouseButton.MiddleButton or (b == QtCore.Qt.MouseButton.LeftButton and self.tool == HAND):
             self._drag = {"mode": "pan", "at": ev.position(), "offset": QtCore.QPointF(self.offset)}

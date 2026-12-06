@@ -2025,11 +2025,14 @@ def test_groups_can_be_dragged_and_sorted(app, win):
     assert ap.blocks_panel.tree.topLevelItem(0).data(0, QtCore.Qt.ItemDataRole.UserRole) == ("page", names[1])
     ap.move_group(names[1], 2)                                       # to the end: back again
     assert [n for n, _ in ap.shown] == names
-    ap.sort_groups([["amp", 1]])
+    ap.move_group(names[1], 0)
+    ap.sort_groups([["first", 1]])                                   # Sort by Acquisition order: your order set aside
+    assert [n for n, _ in ap.shown] == names and ap.blocks_panel.sort_box.sorts == [["first", 1]]
+    ap.sort_groups([["shape", 1]])                                   # Stimulus shape: the smaller pulse first
     sizes = [abs(ap._signature_of(ap._paths, "Stim")(b[0], ap.recorded(b[0], "Stim"), ap.blocks[b[0]]["sample_rate"])[2])
              for _, b in ap.shown]
     assert sizes == sorted(sizes)
-    assert ap.blocks_panel.sort_box.sorts == [["amp", 1]]
+    assert ap.blocks_panel.sort_box.sorts == [["shape", 1]]
 
 
 def test_groups_combine_split_and_join_by_likeness(app, win):
@@ -2065,11 +2068,11 @@ def test_groups_combine_split_and_join_by_likeness(app, win):
     ap.split_page(ap.shown[0][0])
     pump(app, 0.1)
     assert [n for n, _ in ap.shown] == [one, two]
-    # sorted by several measures, and colored along one
-    ap.sort_groups([["amp", -1]])
+    # sorted by stimulus shape (your order set aside), and colored along a measure
+    ap.move_group(one, 2)
     assert [n for n, _ in ap.shown] == [two, one]
-    ap.sort_groups([["pc1", 1], ["trials", -1]])                      # along the map: amplitude, growing
-    assert [n for n, _ in ap.shown] == [one, two] and ap.blocks_panel.sort_box.sorts == [["pc1", 1], ["trials", -1]]
+    ap.sort_groups([["shape", 1]])                                    # the smaller pulse first
+    assert [n for n, _ in ap.shown] == [one, two] and ap.blocks_panel.sort_box.sorts == [["shape", 1]]
     ap._set_look("color_by", "amp")
     assert ap.group_color(0) == cm.sample("Viridis", 0.0).name() and ap.group_color(1) == cm.sample("Viridis", 1.0).name()
 

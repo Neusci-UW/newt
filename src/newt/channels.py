@@ -66,7 +66,7 @@ class ColorButton(QtWidgets.QToolButton):
             a.setChecked(normalize_color(c) == self.color)
             a.triggered.connect(lambda _=False, c=c: self._pick(c))
         menu.addSeparator()
-        menu.addAction("Custom…", self._custom)
+        menu.addAction("Other color…", self._custom)
         if self._on_opacity is not None:
             menu.addSeparator()
             action = QtWidgets.QWidgetAction(menu)

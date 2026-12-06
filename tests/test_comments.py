@@ -225,7 +225,7 @@ def test_nearby_comment_labels_are_staggered(app, win):
     start_recording(app, win)
     for t in ("a", "b", "c", "d"):
         comment(win, app, t)
-    ys = [lines[0].label.orthoPos for _, lines in win.markers]
+    ys = [height for _, _, height in win.markers]
     assert len(set(ys[:3])) == 3 and ys[3] == ys[0]
     win.btn_rec.setChecked(False)
     win.btn_run.setChecked(False)

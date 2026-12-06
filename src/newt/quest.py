@@ -4,30 +4,35 @@ one, to be split into three:
 
 1. Your first circuit: a resistor and a capacitor side by side on the Breadboard, fed by an input
    with a 1 MΩ series resistance (a near-constant current, I = V / R_s), probed and recorded;
-   the stimulus shown as a current; V_max measured on the flat top of the pulse, I measured on
-   Stimulus sent (what was delivered, not worked out from the Level) and τ found; then
-   R = V_max / I and C = τ / R worked out in the DataPad, each checked against the part on the board.
-   Then a family of 33 trials from Complex Stimulus: plotted a point per trial, the no-current rows
-   filtered out, R and C pooled (a Histogram, or Combine by All rows) for their spread and best value,
-   one Groups chart switched between Bars, Box, Violin and Dots, and V_max against I a point per group
-   (Combine by Group). Per trial or per group is made in the DataPad, never a chart's setting.
+   the stimulus shown as a current; V_max measured on the flat top of the pulse,
+   I_max measured on the channel that recorded the stimulus (not worked out from the Level), and
+   τ found; then R = V_max / I_max and C = τ / R worked out in the DataPad, each checked against the
+   part on the board. Each column named in one step: its Name, then its Variable name.
+   Then a family of 33 trials from Complex Stimulus: plotted a point per trial, a straight line
+   fitted (its slope a second R), the no-current rows filtered out, R's spread shown (a Histogram,
+   its bins set by hand), R and C pooled (the table's groups: All rows together) for their best
+   value ± SEM or CI, one Groups chart switched between Bars, Box, Violin and Dots, and V_max
+   against I<sub>max</sub> a point per group (the table's Rows: each group's mean). Per trial or per
+   group is made in the DataPad, never a chart's setting.
    Figures laid out on an artboard, raw → per trial → summary, and one exported. Then a second
-   resistor, on the student's own (objectives only, back to earlier steps for how): renamed for the
-   new parts, the family recorded again (the columns measure it as they are), Group ▾ with the
-   stimulus name (Stimulus shape) as the series (V_max against I, a line for each circuit),
-   R and C combined by the board's resistor on Groups charts with a test of each difference, and the
-   comparison laid out on an artboard.
+   resistor, half the first (smaller, so τ shrinks and V_max's part of the pulse stays on the flat top),
+   on the student's own (objectives only, back to earlier steps for how): renamed for the new parts,
+   the family recorded again (the columns measure it as they are), the table's Series (each
+   circuit's name) sorted by and the unnamed pulses filtered out (V_max against I<sub>max</sub>, a line
+   for each circuit), R and C grouped by Series on Groups charts with a test of each difference, and
+   the comparison laid out on an artboard.
 
 Trials recorded before a quest's own recording (another circuit) are asked to be unticked, so a
 quest never needs a new file.
 
 The quests ring buttons and say what a step is for; which measure, stretch, axis, curve or
 test to choose is left to the student, except quest 1's V_max: a stretch dragged on the flat
-top of the pulse, after the charging, not all of B.
+top of the pulse, after the charging.
 
 A step is done when the app's state says so, not when its button is clicked, so doing it
 another way (dragging a part onto the board, say) counts too. A step whose button is on
-another page rings the tab that leads there first.
+another page rings the tab that leads there first. A step with nothing to ring (on your own, or
+a thought asked for with the list's button) shows its callout by the list, unfolded.
 
 Nothing is made or run until the quest is offered. While it is on, a 5 Hz timer reads a few
 flags; while Acquisition runs, the window is not dimmed and the ring stays still.
@@ -50,7 +55,6 @@ from . import breadboard as bb
 from . import padmodel as P
 from . import simplestimulus as SS
 from . import stimunits as SU
-from . import figspec as F
 from . import style
 from .breadlayout import hole_xy
 from .mainparts import LIVE
@@ -61,7 +65,7 @@ from .ranks import QUEST_XP, RANKS, done_levels, save_done, guides_read, rank_of
 
 AMBER, NIGHT = "#f5a623", "#1d2330"
 # Experience points: a quest gives its own (Level.xp, from ranks.QUESTS) the first time it is finished,
-# and a guide read to its end gives GUIDE_XP; ranks.py works out the points and the rank.
+# and a guide whose end quiz is all right gives GUIDE_XP; ranks.py works out the points and the rank.
 
 _Flag = QtCore.Qt.WidgetAttribute
 
@@ -70,13 +74,16 @@ _Flag = QtCore.Qt.WidgetAttribute
 class Step:
     obj: int                                    # index into its level's objectives
     done: Callable[[], bool]
-    page: str = ""                              # the page its button is on
+    page: str | Callable[[], str] = ""          # the page its button is on (callable: it moves, as a chart opens)
     target: Callable[[], tuple] | None = None   # (widget, QRect in it or None for all of it, round)
     title: str | Callable[[], str] = ""       # rich text: <sub> works
     text: str | Callable[[], str] = ""
     ask: str = ""                               # nothing to press, a thought: the list's button of this name ends it
     zero: Callable[[], list] | None = None      # its number boxes: emptied when it is ringed, so what goes in is typed
     menu: tuple = ()                            # (menu, action) names on the window: marked ● while it is shown
+
+    def where(self) -> str:
+        return self.page() if callable(self.page) else self.page
 
 
 @dataclass
@@ -109,54 +116,90 @@ _COMPLEX = ("How to", "recording.html#stimulating", "Complex Stimulus: segments 
 _WHICH = ("How to", "recording.html#stimulating", "None, Simple, Complex: which stimulator Start sends")
 _SCATTER = ("Idea", "stats-relationships.html#scatter", "Scatter plots: one thing against another")
 _PLOT = ("How to", "plots.html#tutorial", "Opening a chart from the DataPad")
-_ROWS = ("How to", "recipes.html#rows", "Sorting, filtering and combining rows")
+_ROWS = ("How to", "recipes.html#rows", "Rows, series and groups")
 FIRST_HELP = {
-    1: (("How to", "breadboard.html#idea", "What the Breadboard simulator is"),),
+    0: (("How to", "breadboard.html#idea", "What the Breadboard simulator is"),),
+    1: (_PARTS, _HOLES),
+    2: (_CURRENT, ("How to", "breadboard.html#settings", "A part’s settings")),
     3: (_PARTS, _HOLES),
-    4: (_CURRENT, ("How to", "breadboard.html#settings", "A part’s settings")),
-    5: (_PARTS, _HOLES),
-    6: (_SIDE, _HOLES),
-    7: (("How to", "breadboard.html#probes", "Probes, and recording them"),),
-    8: (_CURRENT,),
-    9: (_TAU, ("How to", "recording.html#stimulating", "Simple Stimulus"),
+    4: (_SIDE, _HOLES),
+    5: (("How to", "breadboard.html#probes", "Probes, and recording them"),),
+    6: (_CURRENT,),
+    7: (_TAU, ("How to", "recording.html#stimulating", "Simple Stimulus"),
         ("How to", "breadboard.html#settings", "The page’s time constant")),
-    10: (_WHICH,),
-    11: (("How to", "breadboard.html#probes", "Record the stimulus too"),),
-    12: (_IDLE,), 13: (_IDLE,), 14: (_IDLE,),
-    15: (_TICK,),
-    16: (("Idea", "circuits.html#charging", "Why the voltage levels off, and what V<sub>max</sub> is"),
+    8: (_WHICH, ("How to", "breadboard.html#probes", "Record the stimulus too")),
+    9: (_OHM, _IDLE),
+    10: (_TICK,),
+    11: (("Idea", "circuits.html#charging", "Why the voltage levels off, and what V<sub>max</sub> is"),
          _MEASURES, _FORMULA),
-    17: (_CURRENT, _MEASURES, _FORMULA),
-    18: (_TAU, _MEASURES),
-    19: (("Idea", "circuits.html#charging", "On the flat top, all the current goes through R"),
+    12: (_CURRENT, _MEASURES, _FORMULA),
+    13: (_TAU, _MEASURES),
+    14: (("Idea", "circuits.html#charging", "On the flat top, all the current goes through R"),
          _OHM, _FORMULA),
-    20: (_TAU, _FORMULA, ("How to", "recipes.html#problems", "When a column is blank or wrong")),
-    21: (_COMPLEX,), 22: (_COMPLEX,), 23: (_COMPLEX,), 24: (_COMPLEX,), 25: (_COMPLEX,),
-    26: (_WHICH,),
-    27: (_IDLE, ("How to", "recording.html#stimulating", "Each stimulus saved as its own trial")),
-    28: (_TICK,),
-    29: (_OHM, _SCATTER, _PLOT, ("How to", "plots.html#kinds", "Which chart for which question")),
-    30: (("Idea", "plots.html#good", "What makes a good figure"),),
-    31: (_OHM, _SCATTER, _PLOT),
-    32: (_TAU, _SCATTER, _PLOT),
-    33: (_OHM, _ROWS),
-    34: (("Idea", "plots.html#spread", "Seeing a spread: histograms, boxes and violins"), _PLOT),
-    35: (_ROWS, ("Idea", "plots.html#sure", "SD, SEM and the 95% confidence interval"), _PLOT),
-    36: (("Idea", "plots.html#spread", "Seeing a spread: histograms, boxes and violins"),
+    15: (_TAU, _FORMULA, ("How to", "recipes.html#problems", "When a column is blank or wrong")),
+    16: (_COMPLEX,), 17: (_COMPLEX,), 18: (_COMPLEX,), 19: (_COMPLEX,),
+    20: (_WHICH,),
+    21: (_IDLE, ("How to", "recording.html#stimulating", "Each stimulus saved as its own trial")),
+    22: (_TICK,),
+    23: (_OHM, _SCATTER, _PLOT, ("How to", "plots.html#kinds", "Which chart for which question")),
+    24: (_OHM, ("How to", "plots.html#fits", "Fitting curves")),
+    25: (("Idea", "plots.html#good", "What makes a good figure"),),
+    26: (_OHM, _SCATTER, _PLOT),
+    27: (_TAU, _SCATTER, _PLOT),
+    28: (_OHM, _ROWS, _TAU),
+    29: (("Idea", "plots.html#spread", "Seeing a spread: histograms, boxes and violins"), _PLOT),
+    30: (_ROWS, ("Idea", "plots.html#sure", "SD, SEM and the 95% confidence interval"), _PLOT),
+    31: (("Idea", "plots.html#spread", "Seeing a spread: histograms, boxes and violins"),
          ("Idea", "plots.html#sure", "SD, SEM and the 95% confidence interval")),
-    37: (("Idea", "plots.html#spread", "Seeing a spread: histograms, boxes and violins"),
+    32: (("Idea", "plots.html#spread", "Seeing a spread: histograms, boxes and violins"),
          ("Idea", "plots.html#kinds", "Which chart for which question")),
-    38: (_ROWS, _SCATTER, _PLOT),
-    44: (("How to", "recipes.html#groups", "Groups and series"),),
-    45: (("How to", "recipes.html#groups", "Groups and series"), _SCATTER),
-    46: (("Idea", "stats-groups.html#question", "The question a test asks"),
+    33: (_ROWS, _SCATTER, _PLOT),
+    36: (_TAU,),
+    39: (_ROWS,),
+    40: (_ROWS, _SCATTER),
+    41: (("Idea", "stats-groups.html#question", "The question a test asks"),
          ("How to", "stats-groups.html#which", "Which test?")),
-    47: (("Idea", "stats-tests.html#misread", "Common mistakes: what a big p doesn’t say"),),
+    42: (("Idea", "stats-tests.html#misread", "Common mistakes: what a big p doesn’t say"),),
 }
+
+UNTIMED_TOL = 0.15                      # a step size whose mean C is this far from the largest steps': τ untimed there
+
+
+def untimed_steps(i, c, series, tol: float = UNTIMED_TOL) -> list[tuple]:
+    """The step sizes whose C can't be trusted. τ is timed where the trace first crosses 63% of V_max: on a
+    step only a few times the noise, the noise crosses it early, and C comes out low (with the breadboard's
+    noise, a 5 kΩ circuit's ±1 and ±2 µA steps, so a test of C across two resistors finds a capacitor that
+    never changed "different"). In each series (a circuit), the rows by their current's size (|I|, in tenths
+    of the series' largest; next to no current is left out here), each size's mean C against the largest
+    steps': [(series, mean |I|, its mean C, the largest steps' mean C)] for each size more than tol away,
+    smallest first."""
+    by: dict = {}
+    for iv, cv, s in zip(i, c, series):
+        if math.isfinite(iv) and math.isfinite(cv):
+            by.setdefault(s, []).append((abs(float(iv)), float(cv)))
+    out = []
+    for s, got in by.items():
+        top = max(a for a, _ in got)
+        sizes: dict = {}
+        for a, cv in got:
+            k = round(a / top, 1) if top > 0 else 0.0
+            if k > 0:
+                sizes.setdefault(k, []).append((a, cv))
+        big = [cv for k, rows in sizes.items() if k >= 0.9 for _, cv in rows]
+        ref = sum(big) / len(big) if len(big) >= 2 else 0.0
+        if ref == 0:
+            continue
+        for k, rows in sizes.items():
+            if k >= 0.9 or len(rows) < 2:
+                continue
+            m = sum(cv for _, cv in rows) / len(rows)
+            if abs(m / ref - 1) > tol:
+                out.append((s, sum(a for a, _ in rows) / len(rows), m, ref))
+    return sorted(out, key=lambda x: x[1])
 
 
 class Quest(QtCore.QObject):
-    moved = QtCore.Signal()                     # the state, the quest or the step changed (the Start page's cards)
+    moved = QtCore.Signal()                     # the state, the quest or the step changed (the Guide tab's cards)
 
     def __init__(self, main):
         super().__init__(main)
@@ -221,6 +264,17 @@ class Quest(QtCore.QObject):
         row, col = (lambda h: bb.parse_hole(h)[0]), (lambda h: bb.parse_hole(h)[1])
         pend = lambda d: col(view.pending) if view.pending else d
         w = lambda widget: (widget, None, False)
+
+        def span(*ws) -> tuple:
+            """One ring round the widgets a step has you use (those shown), so its callout covers none of them."""
+            ws = [x for x in ws if x.isVisible()] or list(ws[:1])
+            p = ws[0].parentWidget()
+            while p is not None and not all(p.isAncestorOf(x) for x in ws):
+                p = p.parentWidget()
+            r = QtCore.QRect()
+            for x in ws:
+                r = r.united(QtCore.QRect(x.mapTo(p, QtCore.QPoint(0, 0)), x.size()))
+            return p, r, False
         hole = self._hole
 
         # the holes suggested follow where the parts went
@@ -278,6 +332,13 @@ class Quest(QtCore.QObject):
             r = row(view.pending) if view.pending else "b"
             return f"{r if r in bb.ROWS else 'b'}{min(bb.COLS, pend(vcol()) + 7)}"
 
+        def probe_ok() -> bool:                 # in the input's column, rows a–e: joined to its + end
+            p = has("probe")
+            try:
+                return p is not None and row(p.a) in bb.ROWS[:5] and col(p.a) == vcol()
+            except ValueError:
+                return False
+
         def probe_target() -> tuple:
             if bp.probe_input.isVisible():
                 return w(bp.probe_input)
@@ -307,6 +368,8 @@ class Quest(QtCore.QObject):
 
         def mv_title() -> str:
             s = probe_strip()
+            if in_mv():                         # done: says so, not what to open
+                return f"{s.row.ch.name} reads in mV"
             if s is None:
                 return "Add a channel"
             if not s.units.isVisible():
@@ -362,6 +425,8 @@ class Quest(QtCore.QObject):
 
         def stim_title() -> str:
             s = stim_strip()
+            if stim_on():
+                return f"{s.row.ch.name} records the stimulus"
             if s is None:
                 return "Add a channel"
             if not s.row.ch.enabled:
@@ -382,12 +447,6 @@ class Quest(QtCore.QObject):
                 return "Set its Series resistance to 1 MΩ"
             return "Pick Select" if view.tool != "select" else "Click your input to select it"
 
-        def at(kind: str, end: str, suggest):   # a part's end where it went, once placed; till then the hole suggested
-            def target() -> tuple:
-                h = getattr(has(kind), end, None)
-                return hole(h) if h else suggest()
-            return target
-
         def width_text() -> str:                # how many τ the Width is, and how charged that leaves the capacitor
             t, ms = tau(), m.simple_page.width.value()
             say = ("Long enough for the capacitor to finish charging, then sit there a while: you will measure "
@@ -396,12 +455,15 @@ class Quest(QtCore.QObject):
             if t <= 0:
                 return say + " The Breadboard page gives your circuit’s time constant."
             say += f" Your circuit’s τ is {si(t, 's')} (the Breadboard page gives it too)."
-            if ms > 0:
+            if ms > 0 and m.simple_page.width not in self._blank:   # not while it's emptied, waiting for a number
                 n = ms / 1000 / t
                 pct = "over 99%" if n >= 5 else f"{100 * (1 - math.exp(-n)):.0f}%"
                 say += f" Your Width is {n:.2g} τ: the capacitor is {pct} charged when the pulse ends."
-                if n < 6:
+                if n < 4:
                     say += " How many τ should it be, to charge and then stay flat a while?"
+                elif n < 6:                     # the check wants 6 τ: 4 to charge (98%), 2 flat to measure on
+                    say += (" Charged, but it barely sits flat before the pulse ends: leave a couple of τ more "
+                            "to measure V<sub>max</sub> on.")
             return say
 
         # the stimulus shown as a current (Setup ▸ Stimulus units), before the pulse is set: its Level is then
@@ -420,65 +482,74 @@ class Quest(QtCore.QObject):
         first = [
             S(0, lambda: m.cfg.backend == "simulated", "acq", lambda: w(m.btn_input_mode),
               "Press Switch to Simulated cells", "The breadboard needs no hardware."),
-            S(1, lambda: tabs.is_visible("board"), "board"),
-            S(2, lambda: not parts(), "board", lambda: w(bp.btn_clear),
+            S(0, lambda: tabs.is_visible("board"), "board"),
+            S(0, lambda: not parts(), "board", lambda: w(bp.btn_clear),
               "Clear the board", "The example goes, so you can build your own."),
-            S(3, lambda: picked("vin"), "board", lambda: w(bp.tool_buttons["vin"]),
+            S(1, lambda: picked("vin"), "board", lambda: w(bp.tool_buttons["vin"]),
               "Pick Input voltage", "It plays whatever the stimulator sends."),
-            *place(3, "vin", "Click a hole in row a for its + end",
+            *place(1, "vin", "Click a hole in row a for its + end",
                    "Any column with room for four more after it. In a column, a–e are joined, and so are f–j.",
                    "Click the − rail above it for its − end", "The − rails are ground."),
-            S(4, rs_ok, "board", rs_target, rs_title,
+            S(2, rs_ok, "board", rs_target, rs_title,
               "Far more than the parts you will add, so they barely change the current it sends: "
               "I = V / R<sub>s</sub>, its voltage over its series resistance."),
-            S(5, lambda: picked("resistor"), "board", lambda: w(bp.tool_buttons["resistor"]), "Pick Resistor"),
-            *place(5, "resistor", "First end: row b, the input’s column", "Same column as the + end, so the two are joined.",
-                   "Second end: row b, four columns over", "Along the row, in a column of its own."),
-            S(6, lambda: picked("capacitor"), "board", lambda: w(bp.tool_buttons["capacitor"]), "Pick Capacitor"),
-            *place(6, "capacitor", "First end: row c, the input’s column too", "Joined to the + end and the resistor.",
+            S(3, lambda: picked("resistor"), "board", lambda: w(bp.tool_buttons["resistor"]), "Pick Resistor"),
+            *place(3, "resistor", "First end: row b, the input’s column", "Same column as the + end, so the two are joined.",
+                   "Second end: row b, four columns to the right", "Along the row, in a column of its own."),
+            S(4, lambda: picked("capacitor"), "board", lambda: w(bp.tool_buttons["capacitor"]), "Pick Capacitor"),
+            *place(4, "capacitor", "First end: row c, the input’s column too", "Joined to the + end and the resistor.",
                    "Second end: row c, the resistor’s far column",
                    "Beside the resistor, joined to it at both ends: the two are in parallel."),
-            S(6, lambda: picked("wire"), "board", lambda: w(bp.tool_buttons["wire"]), "Pick Wire"),
-            *place(6, "wire", "First end: row a, the parts’ far column", "Where the resistor and the capacitor both end.",
+            S(4, lambda: picked("wire"), "board", lambda: w(bp.tool_buttons["wire"]), "Pick Wire"),
+            *place(4, "wire", "First end: row a, the parts’ far column", "Where the resistor and the capacitor both end.",
                    "Second end: the − rail above it", "The current now has a path to ground, through either part."),
-            S(7, lambda: picked("probe"), "board", lambda: w(bp.tool_buttons["probe"]),
+            S(5, lambda: picked("probe"), "board", lambda: w(bp.tool_buttons["probe"]),
               "Pick Probe", "A probe is a recording site."),
-            S(7, lambda: placed("probe"), "board", at("probe", "a", lambda: hole(f"d{vcol()}")),
-              "Click the hole to record from", "The input’s column: the voltage across the resistor and the capacitor."),
-            S(7, lambda: any(p.kind == "probe" and p.input for p in parts()), "board", probe_target,
+            # anywhere else it records ground (the far column) or nothing joined (rows f–j)
+            S(5, probe_ok, "board", lambda: hole(f"d{vcol()}"),
+              lambda: "Move the probe to the ringed hole" if placed("probe") else "Click the hole to record from",
+              lambda: ("Where it is, it isn’t joined to the input’s + end, so it won’t see the voltage across your "
+                       "parts. Pick Select and drag it onto the ringed hole (or select it and press Delete to place "
+                       "it again)." if placed("probe") else
+                       "The input’s column: the voltage across the resistor and the capacitor.")),
+            S(5, lambda: any(p.kind == "probe" and p.input for p in parts()), "board", probe_target,
               probe_title, "Record shows this point of the circuit on that input."),
-            S(7, in_mv, "acq", mv_target, mv_title, mv_text),
-            S(8, current_from_rs, "simple", setup_target, "Show the stimulus as a current",
-              "Before you set the pulse. Setup ▸ Stimulus units…: tick Convert the stimulus, use <code>V / R</code> "
-              "in µA, and Import from breadboard for Resistance (R), your input’s series resistance. The pulse’s "
-              "Level is then typed in µA, the current the input sends (I = V / R<sub>s</sub>), and Stimulus sent "
-              "reads in amperes.", menu=("setup_menu", "act_stim_units")),
-            S(9, lambda: abs(volts(m.simple_page.level.value()) - 10) < 1e-6, "simple",
+            S(5, in_mv, "acq", mv_target, mv_title, mv_text),
+            S(6, current_from_rs, "simple", setup_target, "Show the stimulus as a current",
+              "Before you set the pulse, open Setup ▸ Stimulus units… and there: 1. tick Convert the stimulus; "
+              "2. pick <code>V / R</code>, in µA; 3. for Resistance (R), press Import from breadboard: your input’s "
+              "series resistance. The pulse’s Level is then typed in µA, the current the input sends "
+              "(I = V / R<sub>s</sub>), and the stimulus you record reads in µA too.",
+              menu=("setup_menu", "act_stim_units")),
+            S(7, lambda: abs(volts(m.simple_page.level.value()) - 10) < 1e-6, "simple",
               lambda: w(m.simple_page.level), lambda: f"Set the pulse’s Level to {in_units(10)}",
               "Through 1 MΩ, a current you can see across your parts.", zero=lambda: [m.simple_page.level]),
             # Simple Stimulus's pulse starts out far shorter than a capacitor takes to charge
-            S(9, lambda: m.simple_page.width.value() >= max(1.0, 6000 * tau()), "simple",
+            S(7, lambda: m.simple_page.width.value() >= max(1.0, 6000 * tau()), "simple",
               lambda: w(m.simple_page.width), "Set the pulse’s Width",
               width_text, zero=lambda: [m.simple_page.width]),
             # Start sends the stimulator picked on the run bar; the quest begins with None picked
-            S(10, lambda: m.stim_out is None or m.settings.value("record_stim", "none") == "simple", "acq",
+            S(8, lambda: m.stim_out is None or m.settings.value("record_stim", "none") == "simple", "acq",
               lambda: w(m.stim_mode_buttons["simple"]), "Pick the Simple stimulus",
-              "Start then sends the pulse you just set to your board, again and again until you press Stop."),
-            S(11, stim_on, "acq", stim_target, stim_title,
+              "Start then sends the pulse you just set to your board, once each time you press it."),
+            S(8, stim_on, "acq", stim_target, stim_title,
               "On a channel other than the probe’s. It then records what the stimulator sends, so each "
               "trial carries its own stimulus: when it came, and how big it was."),
             # old() >= 0: the trials there before this recording are counted now, not after it
-            R(12, lambda: old() >= 0 and m.btn_rec.isChecked(), "acq", lambda: w(m.btn_rec),
-              "Turn Record on", "What you record is then kept as trials."),
-            R(13, lambda: self._seen("ran", m.btn_run.isChecked()), "acq", lambda: w(m.btn_run),
-              "Press Start", "It acquires, and sends the stimulus."),
-            # three stimuli watched (three trials kept) before Stop counts
-            R(14, lambda: "ran" in self._flags and n_trials() - old() >= 3 and not m.btn_run.isChecked(), "acq",
+            R(9, lambda: old() >= 0 and (m.btn_rec.isChecked() or n_trials() - old() >= 3), "acq",
+              lambda: w(m.btn_rec), "Turn Record on", "What you record is then kept as trials."),
+            R(9, lambda: self._seen("ran", m.btn_run.isChecked() or n_trials() - old() >= 3), "acq", lambda: w(m.btn_run),
+              "Press Start", "It acquires, sends the pulse once, and stops: one trial kept."),
+            # Simple Stimulus's single pulse: each Start sends it once, then stops by itself; three kept
+            R(9, lambda: "ran" in self._flags and n_trials() - old() >= 3 and not m.btn_run.isChecked(), "acq",
               lambda: w(m.btn_run),
-              lambda: "Press Stop" if n_trials() - old() >= 3 else f"Watch 3 stimuli: {max(0, n_trials() - old())} so far",
+              lambda: ("Wait for it to stop" if m.btn_run.isChecked() and n_trials() - old() >= 3
+                       else "Three pulses recorded" if n_trials() - old() >= 3
+                       else f"Record 3 pulses: {max(0, n_trials() - old())} so far"),
               lambda: ("Three trials kept." if n_trials() - old() >= 3 else
-                       "Watch the capacitor charge each time. Stop once three have gone out"
-                       + ("." if m.btn_run.isChecked() else ": press Start again, Record on, for the rest."))),
+                       "Watch the capacitor charge as the pulse goes out" + (
+                           "." if m.btn_run.isChecked() else
+                           ". Press Start again for the next one, Record on, till three are in."))),
         ]
         sp, ap = m.simple_page, m.analysis_page
         pv = ap.pad_view
@@ -490,9 +561,8 @@ class Quest(QtCore.QObject):
                                                (1e-9, "n")) if abs(v) >= f), (1e-12, "p"))
             return f"{v / f:.3g} {pre}{unit}"
 
-        def typed(v: float, unit: str) -> str:  # as a student types it: 10000, "Ω": "10 kOhm"; 1e-6, "F": "1uF"
-            t = si(v, unit).replace("Ω", "Ohm")
-            return t.replace(" µ", "u") if unit == "F" else t
+        def typed(v: float, unit: str) -> str:  # as a student types it: 10000, "Ω": "10kOhm"; 1e-6, "F": "1uF"
+            return si(v, unit).replace("Ω", "Ohm").replace(" µ", "u").replace(" ", "")
 
         def board_name() -> str:                # the name for the circuit on the board now: "10 kOhm 1uF"
             r, c = res(), cap()
@@ -582,10 +652,11 @@ class Quest(QtCore.QObject):
             k, hd = pv.pad.columns.index(c) + pv.first_col, pv.header
             return hd.viewport(), QtCore.QRect(hd.sectionViewportPosition(k), 0, hd.sectionSize(k), hd.height()), False
 
+        # each trial's pulses, kept: a trial's segments don't change (asked 5 times a second, for every column)
         def flat_why(sel, over: str = "window") -> str:
-            """Why a stretch of the preview's trial isn't the flat top of the pulse, where the capacitor
-            has charged (4 τ on, 98%): "none" (no stretch chosen yet), "all" (the charging too), "early",
-            "late" (past the pulse's end), "off" (not on the pulse); "" when it is, or when it can't be told."""
+            """Why a column's window isn't the flat top of the pulse, where the capacitor has charged
+            (4 τ on, 98%): "none" (no window chosen yet), "all" (the charging too), "early", "late" (past the
+            pulse's end), "off" (not on the pulse); "" when it is, or when it can't be told."""
             try:
                 if over != "row" and sel is not None and sel.is_unset():
                     return "none"                # a new column, before its window is chosen: it measures nothing
@@ -608,53 +679,81 @@ class Quest(QtCore.QObject):
             except Exception:
                 return ""
 
-        v_cols = lambda: [c for c in probe_cols() if not is_when(c)]
+        # measures that don't give the level the voltage sits at: how it varies, adds up, or when
+        not_level = {"p2p", "sd", "area", "absarea", "tmax", "tmin", "when", "spikes", "rate", "freq"}
+        v_cols = lambda: [c for c in probe_cols() if c.key not in not_level]
+
+        def vmax_text() -> str:
+            say = ("+ (the table’s last column name), then Measure, on the probe’s channel: which measure gives "
+                   "the voltage the capacitor settles at, once it has charged?")
+            c = next((c for c in reversed(probe_cols()) if c.key in not_level and not is_when(c)), None)
+            if c is not None and not v_cols():
+                say += (f" Your <code>{c.name}</code> column gives how the voltage varies or adds up, not the "
+                        "level it sits at: double-click its header and pick another measure.")
+            return say
         flat_cols = lambda: [c for c in v_cols() if not flat_why(c.sel, c.over)]
-        dragged_flat = lambda: (pv.quick_sel is not None and pv.quick_sel.is_time()
-                                and not pv.quick_sel.is_point() and not flat_why(pv.quick_sel))
+        v_fix = lambda: next(reversed(v_cols()), None)      # the voltage column to put on the flat top
 
         def flat_text() -> str:
-            bad = next((flat_why(c.sel, c.over) for c in reversed(v_cols()) if flat_why(c.sel, c.over)), "")
-            why = {"none": "Your column has nowhere to measure yet. ",
-                   "all": "Your column measures from where the pulse starts, the charging too, so it comes out "
-                          "below V<sub>max</sub>. ",
-                   "early": "Your column’s stretch starts while the capacitor is still charging. ",
-                   "late": "Your column’s stretch runs past the pulse’s end, where the capacitor discharges. ",
-                   "off": "Your column’s stretch is not on the pulse. "}.get(bad, "")
-            return (why + "On the trace above, drag across the flat top: after the capacitor has finished "
-                    "charging, before the pulse ends." + (" To give your column that stretch, open its ▾ and press Set window on the preview first."
-                                                          if bad else ""))
+            c = v_fix()
+            bad = flat_why(c.sel, c.over) if c is not None else ""
+            why = {"none": "It has nowhere to measure yet. ",
+                   "all": "It takes in where the pulse starts, the charging too, so it comes out below V<sub>max</sub>. ",
+                   "early": "It starts while the capacitor is still charging. ",
+                   "late": "It runs past the pulse’s end, where the capacitor discharges. ",
+                   "off": "It isn’t on the pulse. "}.get(bad, "")
+            return (("" if editing() else "Double-click its header to open its settings. ") + why
+                    + "With its settings open, drag across the flat top on the preview: after the capacitor has "
+                    "finished charging, before the pulse ends. Press Done when it’s set.")
 
-        def flat_target() -> tuple:
-            return w(pv.preview.glw) if pv.preview.glw.isVisible() else w(pv.preview.btn_fold)
-
-        flat_title = lambda: "Drag across the flat top" if pv.preview.glw.isVisible() else "Open the preview"
+        # first a stretch dragged on the preview, then + measures V_max there (a column already off the flat top: fix it)
+        dragged_flat = lambda: (pv.quick_sel is not None and pv.quick_sel.is_time()
+                                and not pv.quick_sel.is_point() and not flat_why(pv.quick_sel))
+        bad_v = lambda: v_fix() if v_fix() is not None and flat_why(v_fix().sel, v_fix().over) else None
+        drag_target = lambda: w(pv.preview.glw) if pv.preview.glw.isVisible() else w(pv.preview.btn_fold)
+        drag_title = lambda: "Drag across the flat top" if pv.preview.glw.isVisible() else "Open the preview"
+        drag_text = ("On the trace above, drag across the flat top: after the capacitor has finished charging, "
+                     "before the pulse ends.")
+        there_target = lambda: head(bad_v()) if bad_v() is not None and not editing() else plus()
+        there_title = lambda: "Only the flat top" if bad_v() is not None else "Measure V<sub>max</sub> there"
+        there_text = lambda: flat_text() if bad_v() is not None else vmax_text()
 
         vmax_col = lambda: next((c for c in reversed(flat_cols()) if c.kind == "measure"),
                                 next((c for c in reversed(pv.pad.columns) if c.kind == "measure" and not is_when(c)), None))
         uses_vmax = lambda c: re.search(r"\bV_max\b", c.expr or "") is not None
-        # τ: a Time to reach value column with V_max in its Value, timed over segment B (the pulse) from its start
+        # τ: a Time to reach value column with V_max in its Formula, timed over segment B (the pulse) from its start
         tau_cols = lambda: [c for c in pv.pad.columns if is_when(c) and uses_vmax(c) and nums(c)]
         on_b = lambda c: (c.over != "row" and c.sel.first == "B" and c.sel.last == "B"
                           and c.sel.mode in ("all", "first"))
         off_b = lambda: next((c for c in reversed(tau_cols()) if not on_b(c)), None) \
             if not any(on_b(c) for c in tau_cols()) else None
-        tau_target = lambda: head(off_b()) if off_b() is not None and not editing() else plus()
         tau_col = lambda: next((c for c in reversed(tau_cols()) if on_b(c)), None)
+        # a new column takes the channel of the one picked last: after I_max, the stimulus's
+        tau_on_stim = lambda: None if tau_col() is not None else next(
+            (c for c in reversed(pv.pad.columns) if is_when(c) and uses_vmax(c) and c.channel in stim_chs()), None)
+        tau_fix = lambda: off_b() or tau_on_stim()
+        tau_target = lambda: head(tau_fix()) if tau_fix() is not None and not editing() else plus()
 
         def tau_text() -> str:
+            if off_b() is None and tau_on_stim() is not None:
+                c, s_ = tau_on_stim(), probe_strip()
+                return ((("" if editing() else "Double-click its header to open its settings. ")
+                         + f"Your <code>{c.name}</code> column times {c.channel}, the stimulus: a new column takes "
+                         "the channel of the one picked before it. τ is the capacitor’s: pick the probe’s channel, "
+                         f"{s_.row.ch.name if s_ is not None else 'the one your probe records on'}, in its ▾. "
+                         "Press Done when it’s set."))
             c = off_b()
             if c is None:
-                return ("+ (the table’s last column name) ▸ Measure ▸ Timing ▸ Time to reach value. τ is when the capacitor has charged 63% of "
-                        "the way to V<sub>max</sub>: give that as its Value, a formula with <code>V_max</code> in it. "
-                        "With Window at A stretch of each trial, click segment B under Segments: the pulse, where the charging starts. "
+                return ("+ (the table’s last column name) ▸ Measure ▸ Timing ▸ Time to reach value, on the probe’s channel. τ is when the capacitor has charged 63% of "
+                        "the way to V<sub>max</sub>: give that as its Formula with <code>V_max</code> in it. "
+                        "With its settings open, click segment B under the preview: the pulse, where the charging starts. "
                         "Press Done when it’s set.")
-            why = ("it times from the row’s stretch" if c.over == "row" else
-                   "its Part starts after B does" if c.sel.first == "B" == c.sel.last else
+            why = ("it times over the whole trial" if c.over == "row" else
+                   "it starts partway into B" if c.sel.first == "B" == c.sel.last else
                    "it isn’t timed over segment B")
             return (("" if editing() else "Double-click its header to open its settings. ")
                     + f"Not yet: {why}. τ is timed from where the charging starts, at the start of the pulse: "
-                    "set Window to A stretch of each trial, click B under Segments, and keep Part at Whole (or First). "
+                    "with its settings open, click segment B under the preview: all of it. "
                     "Press Done when it’s set.")
         # Formula columns, and the one (if any) whose numbers come out at a part's value
         formulas = lambda: [c for c in cols("formula", "python") if nums(c)]
@@ -696,8 +795,11 @@ class Quest(QtCore.QObject):
                 return base
 
         r_unit = lambda: ((solved(res(), 0.1).unit or "").strip() if solved(res(), 0.1) is not None else "") or "Ω"
-        i_col = lambda: next((c for c in pv.pad.columns if c.name == "I" and nums(c)), None)
-        uses_i = lambda c: re.search(r"\bI\b", c.expr or "") is not None
+        # the current's Variable name: I_max (a DataPad made before the quest asked for I_max says I: still fine)
+        i_name = lambda: "I" if (any(c.name == "I" for c in pv.pad.columns)
+                                 and not any(c.name == "I_max" for c in pv.pad.columns)) else "I_max"
+        i_col = lambda: next((c for c in pv.pad.columns if c.name == i_name() and nums(c)), None)
+        uses_i = lambda c: re.search(r"\b" + i_name() + r"\b", c.expr or "") is not None
 
         def pulse_i() -> float:                 # the preview trial's pulse, in the stimulus's units
             try:
@@ -727,28 +829,37 @@ class Quest(QtCore.QObject):
         def i_text() -> str:
             c, why = i_col(), i_why()
             rec = rec_stim() or "the channel that recorded the stimulus"
+            t = next((x for x in pv.pad.columns if titled(x, "max current")), None)
+            if c is None and t is not None:
+                return (f"Your Max Current column’s Variable name is <code>{t.name}</code>; formulas will call it "
+                        "<code>I_max</code>. Double-click its header and set it. Press Done when it’s set.")
+            if why == "" and titled(c, "max current"):
+                return "It measures the current as it was recorded, trial by trial."
+            if why == "" and not titled(c, "max current"):
+                return ("It measures the current sent. Now its Name, Max Current: what the table and your figures "
+                        "show (formulas still call it <code>I_max</code>). Double-click its header if its settings "
+                        "are closed. Press Done when it’s set.")
             if why == "pick":
                 return ("Under Trials, set Stimulus channel to the channel that recorded the stimulus: it then "
                         "reads in amperes.")
             if why == "sent":
-                return (f"Your <code>I</code> column measures {P.SENT}: the current you asked for. Pick {rec} in "
-                        "its ▾: the current the input really sent, as recorded. Press Done when it’s set.")
+                return (f"Your <code>I_max</code> column measures {P.SENT}: the current you asked for. Pick {rec} in "
+                        "its ▾: the stimulus as it was recorded, with each trial. Press Done when it’s set.")
             if why == "channel":
-                return (f"Your <code>I</code> column measures {c.channel}. Pick {rec} in its ▾: the channel that "
+                return (f"Your <code>I_max</code> column measures {c.channel}. Pick {rec} in its ▾: the channel that "
                         "recorded the stimulus. Press Done when it’s set.")
             if why == "volts":
                 return (f"{rec} reads in volts: the stimulus isn’t converted. Setup ▸ Stimulus units…: tick Convert "
                         "the stimulus, and it reads in amperes.")
             if why == "off":
                 unit = pv._included_table().units.get(c.name, "")
-                return (f"Your <code>I</code> column comes out at {value_of(c):.3g} {unit}; the pulse sent "
+                return (f"Your <code>I_max</code> column comes out at {value_of(c):.3g} {unit}; the pulse sent "
                         f"{pulse_i():.3g} {m.cfg.stim_units}. Measure it while the pulse is on, where the current "
                         "flows. Press Done when it’s set.")
-            return (f"+ (the table’s last column name) ▸ Measure, on {rec}, the channel that recorded the stimulus: the current the input "
-                    "sent while the pulse was on, measured, not worked out. Set its Variable name to <code>I</code>. "
-                    "Press Done when it’s set.")
+            return (f"+ (the table’s last column name) ▸ Measure, on {rec}, the channel that recorded the stimulus: "
+                    "the current sent while the pulse was on, as recorded, not worked out from the Level. Name it "
+                    "Max Current, with the Variable name <code>I_max</code>. Press Done when it’s set.")
 
-        named = lambda c, name: c is not None and c.name == name           # its Variable name
         titled = lambda c, title: c is not None and c.title.strip().lower() == title   # its Name (any case)
         r_one = lambda: next((c for c in formulas() if uses_i(c) and res() is not None and res().value > 0
                               and abs(si_of(c) / res().value - 1) <= 0.1), None)
@@ -756,11 +867,11 @@ class Quest(QtCore.QObject):
         def r_text() -> str:
             c = solved(res(), 0.1)
             hint = (f" Your <code>{c.name}</code> column comes out right, but with a number for the current: use "
-                    "<code>I</code>, the current you measured." if c is not None and not uses_i(c)
+                    "<code>I_max</code>, the current you measured." if c is not None and not uses_i(c)
                     else off(res(), "Ω", 0.1))
-            return ("+ (the table’s last column name) ▸ Formula. Once the capacitor has charged, all of I flows through the resistor, so "
-                    "V<sub>max</sub> = I R. Solve for R with <code>V_max</code> and <code>I</code>, and give the column "
-                    f"its Unit: {unit_of('V_max', 'V')} over {unit_of('I', 'A')} makes what?" + hint + " Press Done when it’s set.")
+            return ("+ (the table’s last column name) ▸ Formula. Once the capacitor has charged, all of I<sub>max</sub> flows through the resistor, so "
+                    "V<sub>max</sub> = I<sub>max</sub> R. Solve for R with <code>V_max</code> and <code>I_max</code>, and give the column "
+                    f"its Unit: {unit_of('V_max', 'V')} over {unit_of(i_name(), 'A')} makes what?" + hint + " Press Done when it’s set.")
 
         # trials to tick: from `since()` on, those still unticked (new trials start unticked)
         def unticked(since) -> list[int]:
@@ -807,53 +918,48 @@ class Quest(QtCore.QObject):
             return S(o, lambda: not unticked(since), "analysis", lambda: tick_target(o, since),
                      lambda: tick_title(o, since), text)
 
+        # a column's Name (what the table and figures show) and Variable name (what formulas call it): one
+        # step, both in its settings, always in that order
+        def name_step(o: int, col, title: str, var: str, why: str, also: tuple = ()):
+            named_ok = lambda: col() is not None and col().name in (var, *also)
+            titled_ok = lambda: titled(col(), title.lower())
+
+            def text() -> str:
+                left = [x for x, ok in (("its Name", titled_ok()), ("its Variable name", named_ok())) if not ok]
+                return ("In its settings (double-click its header to open them again): Name " + title + ", what "
+                        "the table and your figures show; Variable name <code>" + var + "</code>, what formulas "
+                        "call it. " + why + (f" Still to set: {' and '.join(left)}." if left and col() else "")
+                        + " Press Done when it’s set.")
+            return S(o, lambda: named_ok() and titled_ok() and not editing(), "analysis", lambda: head(col()),
+                     f"Name it {title}, <code>{var}</code>", text)
+
+        vmax_named = lambda: next((c for c in flat_cols() if c.name == "V_max"), None) or vmax_col()
+
         first += [
-            S(15, lambda: tabs.is_visible("analysis"), "analysis"),
-            stale_step(15),
-            tick_step(15, old, "The DataPad measures the ticked ones."),
-            S(16, lambda: bool(flat_cols()) or dragged_flat(), "analysis", flat_target, flat_title, flat_text),
-            S(16, lambda: bool(flat_cols()), "analysis", lambda: plus(),
-              "Measure V<sub>max</sub> there",
-              "+ (the table’s last column name), then Measure, on the probe’s channel: which measure of that stretch gives the voltage "
-              "the capacitor settles at?"),
-            S(16, lambda: any(c.name == "V_max" for c in flat_cols()),
-              "analysis", lambda: head(vmax_col()), "Set its Variable name to <code>V_max</code>",
-              "In its settings (double-click its header to open them again). A formula calls a column by its "
-              "Variable name: the next steps use this one."),
-            S(16, lambda: any(c.name == "V_max" and c.title.strip().lower() == "max voltage" for c in flat_cols()),
-              "analysis", lambda: head(vmax_col()), "Set its Name to Max Voltage",
-              "The Name is what the table and your figures show; the Variable name is what formulas call it."),
-            S(17, lambda: i_why() == "" and not editing(), "analysis", lambda: head(i_col()),
-              "Add a column for I", i_text),
-            S(17, lambda: i_col() is not None and i_col().title.strip().lower() == "max current" and not editing(),
-              "analysis", lambda: head(i_col()), "Set its Name to Max Current",
-              "What the table and your figures show; its Variable name stays <code>I</code> for the formulas."),
-            S(18, lambda: any(on_b(c) for c in tau_cols()) and not editing(), "analysis", tau_target,
-              lambda: "Click segment B" if off_b() is not None else "Find τ", tau_text),
-            S(18, lambda: any(c.name in ("τ", "tau") for c in tau_cols() if on_b(c)) and not editing(),
-              "analysis", lambda: head(tau_col()), "Set its Variable name to <code>τ</code>",
-              "In its settings (double-click its header to open them again): type tau and it becomes τ. "
-              "The formula for C calls τ by this name."),
-            S(18, lambda: titled(tau_col(), "time constant") and not editing(), "analysis", lambda: head(tau_col()),
-              "Set its Name to Time Constant", "What the table and your figures show; formulas still call it τ."),
-            S(19, lambda: r_one() is not None and not editing(), "analysis", lambda: head(solved(res(), 0.1)),
+            S(10, lambda: tabs.is_visible("analysis"), "analysis"),
+            stale_step(10),
+            tick_step(10, old, "The DataPad measures the ticked ones."),
+            S(11, lambda: bool(flat_cols()) or dragged_flat(), "analysis", drag_target, drag_title, drag_text),
+            S(11, lambda: bool(flat_cols()) and not editing(), "analysis", there_target, there_title, there_text),
+            name_step(11, vmax_named, "Max Voltage", "V_max", "The next steps use it."),
+            S(12, lambda: i_why() == "" and titled(i_col(), "max current") and not editing(), "analysis",
+              lambda: head(i_col() or next((c for c in pv.pad.columns if titled(c, "max current")), None)),
+              "Add a column for I<sub>max</sub>", i_text),
+            S(13, lambda: any(on_b(c) for c in tau_cols()) and not editing(), "analysis", tau_target,
+              lambda: "Click segment B" if off_b() is not None else "Pick the probe’s channel" if tau_on_stim() is not None
+              else "Find τ", tau_text),
+            name_step(13, tau_col, "Time Constant", "τ",
+                      "Type tau and it becomes τ. The formula for C calls it by this name.", also=("tau",)),
+            S(14, lambda: r_one() is not None and not editing(), "analysis", lambda: head(solved(res(), 0.1)),
               "Add a Formula column for R", r_text),
-            S(19, lambda: named(r_one(), "R") and not editing(), "analysis", lambda: head(r_one()),
-              "Set its Variable name to <code>R</code>", "The formula for C calls your resistance by this name."),
-            S(19, lambda: named(r_one(), "R") and titled(r_one(), "resistance") and not editing(), "analysis",
-              lambda: head(r_one()), "Set its Name to Resistance", "What the table and your figures show."),
-            S(20, lambda: solved(cap(), 0.2) is not None and not editing(), "analysis", lambda: plus(),
+            name_step(14, r_one, "Resistance", "R", "The formula for C calls your resistance by this name."),
+            S(15, lambda: solved(cap(), 0.2) is not None and not editing(), "analysis", lambda: plus(),
               "Add a Formula column for C",
               lambda: "+ (the table’s last column name) ▸ Formula. τ is R times C. Solve for C with <code>τ</code> and your R "
                       "column’s Variable name, and give the column its Unit: "
                       f"{unit_of(getattr(tau_col(), 'name', 'τ'), 's')} over {r_unit()} makes what?"
                       + off(cap(), "F", 0.2, solved(res(), 0.1)) + " Press Done when it’s set."),
-            S(20, lambda: named(solved(cap(), 0.2), "C") and not editing(), "analysis",
-              lambda: head(solved(cap(), 0.2)), "Set its Variable name to <code>C</code>",
-              "What formulas call it, as R and τ are called."),
-            S(20, lambda: named(solved(cap(), 0.2), "C") and titled(solved(cap(), 0.2), "capacitance") and not editing(),
-              "analysis", lambda: head(solved(cap(), 0.2)), "Set its Name to Capacitance",
-              "What the table and your figures show."),
+            name_step(15, lambda: solved(cap(), 0.2), "Capacitance", "C", "Your later steps call it by this name."),
         ]
 
         # -- a family of steps from Complex Stimulus: −5 V to +5 V, 11 trials (1 V apart), 3 of each ---------------
@@ -878,7 +984,7 @@ class Quest(QtCore.QObject):
                 return "the segments"
             bad = [L for L, part, want in (("A", q[0], sp.pre.value()), ("B", q[1], sp.width.value()),
                                            ("C", q[2], sp.post.value())) if not near(part.get("dur", 0), want)]
-            return " and ".join(bad)
+            return " and ".join(bad) if len(bad) < 3 else "A, B and C"
 
         def levels() -> list[float]:            # B's level in each trial, in volts
             try:
@@ -896,15 +1002,24 @@ class Quest(QtCore.QObject):
                                        and all(abs(v * k_of(c) / x.value - 1) <= tol for v in nums(c)))
         r_all = lambda: next((c for c in formulas() if uses_i(c) and every_row(c, res(), 0.1)), None)
         c_all = lambda: next((c for c in formulas() if every_row(c, cap(), 0.2)), None)
-        r_col = lambda: r_all() or solved(res(), 0.1)
-        c_col = lambda: c_all() or solved(cap(), 0.2)
+        # R and C: the right size, or else the column named for it a few objectives back (its numbers can
+        # stray past the tolerance once more trials are in: the family's smallest steps time τ early, so their C runs
+        # low until objective 28 leaves them out, untimed_steps)
+        mine = lambda name: next((c for c in reversed(formulas()) if c.name == name), None)
+        r_col = lambda: r_all() or solved(res(), 0.1) or mine("R")
+        c_col = lambda: c_all() or solved(cap(), 0.2) or mine("C")
 
-        def scatter_of(y, by: str = ""):        # the Scatter of column y and I (either on X), on the whiteboard, or None:
-            col = y()                           # a point per trial, or (by "group") per group of Combine by
+        def menu_btn(text: str) -> tuple:       # Single Plot's Quick charts ▾ or Active charts ▾ (the pair in view):
+            b = next((b for b in one.findChildren(QtWidgets.QPushButton)   # charts open there, the whiteboard unseen
+                      if b.text() == text and b.isVisible()), None)
+            return w(b) if b is not None else w(one)
+
+        def scatter_of(y, by: str = ""):        # the Scatter of column y and I_max (either on X), on the whiteboard, or None:
+            col = y()                           # a point per trial, or (by "group") per group of the table
             name = col if isinstance(col, str) else getattr(col, "name", None)
             return next((ch for ch in ap.canvas.every() if name is not None and isinstance(ch, ScatterChart)
-                         and ((ch.xs.currentData() == "I" and name in ch.columns.ticked())       # either way round:
-                              or (ch.xs.currentData() == name and "I" in ch.columns.ticked()))   # which goes on X is theirs
+                         and ((ch.xs.currentData() == i_name() and name in ch.columns.ticked())     # either way round:
+                              or (ch.xs.currentData() == name and i_name() in ch.columns.ticked()))  # which goes on X is theirs
                          and (json.loads(ch.group).get("by") if ch.group else "") == by), None)
 
         plotted = lambda y: scatter_of(y) is not None
@@ -916,12 +1031,12 @@ class Quest(QtCore.QObject):
         # every trial one estimate: a Groups chart plotted while the DataPad combined All rows pools them
         pooled = lambda ch: isinstance(ch, GroupsChart) and bool(ch.group) and json.loads(ch.group).get("by") == P.ALL_ROWS
 
-        def spread_shown(y) -> bool:            # its spread: a Histogram of it in bins, or pooled as a box, violin or dots
-            name = name_of(y)
-            return name is not None and any(
-                (isinstance(ch, HistogramChart) and ch.xs.currentData() == name and (ch.bin.value() or 0) > 0)
+        def spread_shown(y) -> bool:            # its spread: a Histogram of it (Auto bins too), or pooled as a box, violin or dots
+            name = name_of(y)                   # (once seen: the same chart may then become the bars of the next step)
+            return name is not None and self._seen(f"spread:{name}", any(
+                (isinstance(ch, HistogramChart) and ch.xs.currentData() == name and isinstance(ch.bin_spec(), tuple))
                 or (pooled(ch) and name in ch.columns.ticked() and ch.show_as.currentData() in ("box", "violin", "dots"))
-                for ch in ap.canvas.every())
+                for ch in ap.canvas.every()))
 
         def sure_shown(y) -> bool:              # its mean, ± how sure of it: the SEM or the 95% CI (the SD is its spread)
             name = name_of(y)
@@ -930,22 +1045,84 @@ class Quest(QtCore.QObject):
                 and ch.show_as.currentData() in ("bars", "dots") and ch.error.currentData() in ("sem", "ci95")
                 for ch in ap.canvas.every())
 
-        # rows where no current flowed: V_max and I are both noise there, so R = V_max / I is noise over noise
+        # rows where no current flowed: V_max and I_max are both noise there, so R = V_max / I_max is noise over noise
         def near_zero() -> int:
             try:
-                i = [abs(float(v)) for v in pv._included_table().values.get("I", ()) if math.isfinite(v)]
+                i = [abs(float(v)) for v in pv._included_table().values.get(i_name(), ()) if math.isfinite(v)]
             except Exception:
                 return 0
             top = max(i, default=0.0)
             return sum(1 for v in i if v < 0.05 * top) if top > 0 else 0
 
+        def negatives_gone() -> bool:           # the family sent negative currents, and none are left in the table
+            try:
+                i = [float(v) for v in pv._included_table().values.get(i_name(), ()) if math.isfinite(v)]
+            except Exception:
+                return False
+            return bool(i) and any(v < 0 for v in levels()) and not any(v < 0 for v in i)
+
         def zero_text() -> str:
             k = near_zero()
-            return ((f"{k} of your rows have next to no current. " if k else "Those rows are out of the table now. ")
-                    + "What is R = V<sub>max</sub> / I worth where I is 0? Filter: show only the rows you can trust. "
-                    "Nothing is deleted, and every chart follows the rows the table shows.")
+            say = ((f"{k} of your rows have next to no current. " if k else "Those rows are out of the table now. ")
+                   + "What is R = V<sub>max</sub> / I<sub>max</sub> worth where I<sub>max</sub> is 0? Filter: show "
+                   "only the rows you can trust. Nothing is deleted, and every chart follows the rows the table shows.")
+            if negatives_gone():                # passes, but says so: half the family gone for nothing
+                say += (" Your filter leaves out the negative currents too, though those rows are as good as the "
+                        "positive ones: Ohm’s law holds both ways. To keep them, filter on the current’s size: a "
+                        "Formula column of <code>abs(I_max)</code> gives it without its sign.")
+            return say
 
-        all_rows = lambda: pv.pad.combine.get("by") == P.ALL_ROWS
+        def untimed() -> list:                  # the step sizes left whose τ, so C, can't be trusted (untimed_steps)
+            c = name_of(c_col)
+            if c is None:
+                return []
+            try:
+                tab = pv._included_table()
+                return untimed_steps(tab.values.get(i_name(), ()), tab.values.get(c, ()),
+                                     [pv.src.series(r.trial) for r in tab.rows])
+            except Exception:
+                return []
+
+        def untimed_text(again: bool) -> str:
+            off = untimed()
+            if not off:
+                return "Every step size left gives the same C, within its spread: τ is timed on all of them."
+            s, a, m, ref = off[-1]              # the largest size still off: the filter has to reach past it
+            iu, cu = unit_of(i_name(), "A"), unit_of(name_of(c_col) or "C", "F")
+            i_ = "I<sub>max</sub>" if i_name() == "I_max" else "I"
+            where = f"In {s}, rows" if again and s != P.NO_SERIES else "Rows"
+            say = f"{where} with |{i_}| near {a:.2g} {iu} give C ≈ {m:.3g} {cu}, where the largest steps give {ref:.3g} {cu}. "
+            if again:
+                return say + ("A smaller R makes a smaller V<sub>max</sub> for the same current: more of your steps now "
+                              "sit close to the noise, and time τ early. A test with them in compares the noise, not "
+                              "the capacitors. Raise your filter’s limit past them.")
+            return say + ("Look at C against " + i_ + " again. τ is timed where the trace first crosses 63% of "
+                          "V<sub>max</sub>: on a step only a few times the noise, the noise crosses it early, and C "
+                          "comes out low. Their R is fine (V<sub>max</sub> averages the whole flat top), but a filter "
+                          "keeps or leaves out whole rows: leave these out too. A Formula column of "
+                          f"<code>abs({i_name()})</code> filters on the current’s size, either sign.")
+
+        def test_p(col: str) -> float | None:   # the p its test gave, as written over its bracket
+            ch = tested(col)
+            for n in ((ch.scene or {}).get("notes") or []) if ch is not None else []:
+                got = re.search(r"p\s*[=<]\s*([0-9.]+(?:e-?\d+)?)", str(n.get("text", "")))
+                if got:
+                    return float(got.group(1))
+            return None
+
+        def c_test_text() -> str:
+            p = test_p("C")
+            if p is not None and p < 0.05:
+                return test_text("C") + (
+                    "p came out small, though you didn’t change the capacitor. Two ways that happens: chance (with no "
+                    "difference at all, 1 test in 20 gives p < 0.05), or something in your rows that differs between "
+                    "the circuits. Look at each circuit’s C against I<sub>max</sub>: which is it?")
+            return test_text("C") + ("You didn’t change the capacitor. What should p be, and what does a big p not "
+                                     "prove?")
+
+        cb = lambda: pv.pad.combine
+        grouped = lambda by: cb()["show"] != "trials" and cb()["by"] == by     # the table shows groups made so
+        all_rows = lambda: grouped(P.ALL_ROWS)
 
         # -- a Groups chart of R or C shown as bars, a box, a violin and dots: the ways seen, kept
         def groups_of_rc() -> list:
@@ -971,7 +1148,7 @@ class Quest(QtCore.QObject):
         def show_target() -> tuple:
             ch = show_chart()
             if ch is None:
-                return w(one)
+                return menu_btn("Active charts")
             if not ch.show_as.isVisible():
                 k = next((i for i in range(one.right.count()) if one.right.tabText(i) == "Chart"), 0)
                 return one.right.tabBar(), one.right.tabBar().tabRect(k), False
@@ -989,19 +1166,22 @@ class Quest(QtCore.QObject):
                    + (f"Seen so far: {', '.join(seen)}. " if seen else "")
                    + "Which shows where most of them fall? Which shows every trial? Which hides how many there are?")
             if show_chart() is None:
-                say = "Pick your Groups chart of R or C to show it here. " + say
+                say = "Active charts ▾: pick your Groups chart of R or C to open it here. " + say
             return say
 
         hist_of = lambda y: name_of(y) is not None and any(
-            isinstance(ch, HistogramChart) and ch.xs.currentData() == name_of(y) and (ch.bin.value() or 0) > 0
+            isinstance(ch, HistogramChart) and ch.xs.currentData() == name_of(y)
+            and isinstance(ch.bin_spec(), tuple) and ch.bin_spec()[0] != "auto"     # its bins set by the student
             for ch in ap.canvas.every())
 
         # -- the V_max figure made readable: its Figure tab, labels, a look, no key, lines at zero ------
         one = ap.single_plot
         pc = ap.plot_canvas
-        fam2 = lambda: self._first("fam2", n_trials())    # trials there before the second family
-        rb_col = lambda: next((c for c in pv.pad.columns if c.kind == "info" and c.key == "resistor"), None)
-        by_rb = lambda: rb_col() is not None and pv.pad.combine.get("by") == rb_col().name
+        # trials there before the second family: counted once the new circuit is named (step 42 begins), so
+        # any recorded before that, under the old name, aren't its
+        fam2 = lambda: self._first("fam2", n_trials())
+        by_series = lambda: grouped("series")
+        unnamed = lambda: any(pv.src.series(r.trial) == P.NO_SERIES for r in pv.tab.rows)
 
         def r_target() -> tuple:                # the resistor's Resistance box, once it's selected
             if bp.ohms.isVisible():
@@ -1011,26 +1191,30 @@ class Quest(QtCore.QObject):
         r_title = lambda: ("Give it another value" if bp.ohms.isVisible() else
                            "Pick Select" if view.tool != "select" else "Click the resistor to select it")
 
-        def group_head() -> tuple:              # the DataPad table's Group ▾ heading
+        def series_head() -> tuple:             # the DataPad table's Series heading
             hd = pv.header
             return hd, QtCore.QRect(hd.sectionViewportPosition(1), 0, hd.sectionSize(1), hd.height()), False
 
-        def rb_chart(col: str):                 # a Groups chart of this column, one group per board resistor
-            if rb_col() is None:
-                return None
+        def rb_chart(col: str):                 # a Groups chart of this column, one group per series (circuit)
             return next((ch for ch in ap.canvas.every() if isinstance(ch, GroupsChart) and ch.group
-                         and json.loads(ch.group).get("by") == rb_col().name and col in ch.columns.ticked()), None)
+                         and json.loads(ch.group).get("by") == "series" and col in ch.columns.ticked()), None)
 
         def tested(col: str):                   # that chart, with a test run on it
             ch = rb_chart(col)
             return ch if ch is not None and ch.test.currentData() and ch.show_as.currentData() \
                 and (ch.scene or {}).get("notes") else None
 
-        def test_target(col: str) -> tuple:
+        def test_target(col: str) -> tuple:     # its Show as (none is picked for you), then its Test
             ch = rb_chart(col)
-            if ch is None:
-                return w(pv.btn_plot)
-            return w(ch.test) if ch.test.isVisible() else w(ch)
+            return setting(ch, ch.test if ch.show_as.currentData() else ch.show_as) if ch is not None \
+                else w(pv.btn_plot)
+
+        def test_text(col: str) -> str:
+            ch = rb_chart(col)
+            if ch is not None and not ch.show_as.currentData():
+                return "In its settings, Show as: a bar, box or violin for each circuit. Then a Test. "
+            return ("In its settings, pick a Test. Welch’s t-test compares the means without assuming the spreads are "
+                    "equal; Mann–Whitney U compares ranks. ")
 
         def comparing(q) -> bool:               # a Canvas figure of the two resistors compared
             name = (q.data or {}).get("chart")
@@ -1064,187 +1248,301 @@ class Quest(QtCore.QObject):
             return ("Drag figures into the artboard, in reading order: the raw traces first, then a point per trial, "
                     "then the summary. A reader follows the data from what you recorded to what you concluded." + now)
 
-        def send_target() -> tuple:             # Single Plot's (first) Send to Canvas button (no page of its own:
-                                                # once sent, the Canvas shows, and the step waits for Next there)
-            b = one._canvas_btns.itemAt(0)
-            return w(b.widget()) if b is not None and b.widget() is not None else w(one)
         vfig = lambda: scatter_of(lambda: "V_max")
         vlook = lambda: getattr(vfig(), "look", {}) or {}
-        on_fig = lambda: (vfig() is not None and one.focus_chart is vfig()
-                          and one.right.tabText(one.right.currentIndex()) == "Figure")
-        unit_said = lambda text: bool(re.search(r"\(\s*\S+\s*\)", text or ""))
-        # the Figure tab, once opened, stays done: leaving it (Send to Canvas goes to the Canvas) undoes nothing
-        fig_seen = lambda: self._seen("fig_tab", on_fig())
-        labelled = lambda: fig_seen() and unit_said(vlook().get("xlabel")) and unit_said(vlook().get("ylabel"))
-        sized = lambda: any(vlook().get("font") == p["font"] and vlook().get("font_ticks") == p["font_ticks"]
-                            for p in F.PRESETS.values())
+
+        # -- a line fitted through V_max against I_max (Single Plot's Fit tab): its slope is R --------
+        def fit_set() -> bool:
+            look = vlook()
+            return look.get("fit") == "line" or (look.get("fit") == "poly" and int(look.get("fit_degree") or 1) == 1)
+
+        not_vfig = lambda: vfig() is None or one.focus_chart is not vfig()
+        on_fit = lambda: one.right.tabText(one.right.currentIndex()) == "Fit"
+
+        def fit_target() -> tuple:
+            if not_vfig():
+                return menu_btn("Active charts")
+            if not on_fit():
+                k = next((i for i in range(one.right.count()) if one.right.tabText(i) == "Fit"), 0)
+                return one.right.tabBar(), one.right.tabBar().tabRect(k), False
+            return w(one.fit)
+
+        on_figure = lambda: one.right.tabText(one.right.currentIndex()) == "Figure"
+
+        def style_target() -> tuple:
+            if not_vfig():
+                return menu_btn("Active charts")
+            if not on_figure():
+                k = next((i for i in range(one.right.count()) if one.right.tabText(i) == "Figure"), 0)
+                return one.right.tabBar(), one.right.tabBar().tabRect(k), False
+            return w(one.btn_save_style)
+
+        style_title = lambda: ("Open your V<sub>max</sub> chart here" if not_vfig() else
+                               "Make it readable, then save its style")
+        style_text = lambda: ("Single Plot shows another chart. Active charts ▾: pick your V<sub>max</sub> against "
+                              "I<sub>max</sub> chart to open it here." if not_vfig() else
+                              "In its Figure tab: what would a reader need to follow it without the DataPad? Then "
+                              "Save style… keeps its look under a name, for your other figures.")
+
+        fit_title = lambda: ("Open your V<sub>max</sub> chart here" if not_vfig() else
+                             "Open its Fit tab" if not on_fit() and not fit_set() else "Fit a straight line")
+
+        def fit_text() -> str:
+            if not_vfig():
+                return ("Single Plot shows another chart. Active charts ▾: pick your V<sub>max</sub> against "
+                        "I<sub>max</sub> chart to open it here.")
+            say = ("Pick the Model for a straight line. Ohm’s law says V = I R: with I<sub>max</sub> on X, what does "
+                   "the slope stand for? The Fit tab gives it ± its standard error, in "
+                   f"{unit_of('V_max', 'V')} per {unit_of(i_name(), 'A')}: what unit is that? Compare it with your "
+                   "R column. Which estimate leans less on the trials with next to no current?")
+            if fit_set() and vfig().xs.currentData() != i_name():
+                say += " Your X is V<sub>max</sub>, so this slope is I over V: what is R, then?"
+            return say
+
+        # -- the spread of R: what to say of a Groups chart that splits it, and the histogram's bins ------
+        def spread_text() -> str:
+            say = ("Every trial left is one estimate of one resistor: where do most of them fall, and how far do "
+                   "the rest stray? Plot… a chart that shows how one column’s values spread, over all of them at once.")
+            if any(isinstance(ch, GroupsChart) and not pooled(ch) and name_of(r_col) in ch.columns.ticked()
+                   for ch in ap.canvas.every()):
+                say += (" Your Groups chart splits R by the Trials list’s groups. For all of them at once here, a "
+                        "chart that counts the values in bins.")
+            return say
+
+        hist_chart = lambda y: next((ch for ch in ap.canvas.every() if isinstance(ch, HistogramChart)
+                                     and name_of(y) is not None and ch.xs.currentData() == name_of(y)), None)
+
+        def chart_tab() -> tuple:               # Single Plot's Chart tab: the chart's own settings
+            k = next((i for i in range(one.right.count()) if one.right.tabText(i) == "Chart"), 0)
+            return one.right.tabBar(), one.right.tabBar().tabRect(k), False
+
+        def setting(ch, box) -> tuple:          # a box in a chart's settings: the chart opened here, its Chart tab, the box
+            if ch is None:
+                return w(pv.btn_plot)
+            if one.focus_chart is not ch:
+                return menu_btn("Active charts")
+            return w(box) if box.isVisible() else chart_tab()
+
+        # a chart's settings are in Single Plot: a step finished there moves there once its chart is made
+        follows = lambda chart: (lambda: "singleplot" if chart() is not None else "analysis")
+        pooled_of = lambda y: next((ch for ch in reversed(list(ap.canvas.every()))
+                                    if pooled(ch) and name_of(y) in ch.columns.ticked()), None)
+
+        def sure_target(y) -> tuple:            # the pooled chart's Show as (a mean each), then its Error bar
+            ch = pooled_of(y)
+            return setting(ch, ch.show_as if ch.show_as.currentData() not in ("bars", "dots") else ch.error) \
+                if ch is not None else w(pv.btn_plot)
+
+        def sure_text(y, say: str) -> str:
+            ch = pooled_of(y)
+            if ch is None:
+                return say + " Plot… a Groups chart of it from the grouped table."
+            if ch.show_as.currentData() not in ("bars", "dots"):
+                return say + " In its settings, Show as: which shows a mean, with an error bar?"
+            return say + " Which Error bar says how far the true mean could be from yours?"
+
+        def hist_target() -> tuple:             # Bins, and the box it asks for (how many, the width or the edges)
+            ch = hist_chart(r_col)
+            if ch is None:
+                return w(pv.btn_plot)
+            t = setting(ch, ch.bins)
+            return span(ch.bins, ch.nbins, ch.bin, ch.edges) if t[0] is ch.bins else t
+
+        # -- the second resistor, against the first
+        r_first = lambda: self._first("r_first", res().value if res() is not None else 0.0)
+        r_ratio = lambda: res().value / r_first() if res() is not None and r_first() > 0 else 1.0
 
         first += [
-            S(21, lambda: tabs.is_visible("stim"), "stim"),
-            S(22, lambda: kinds()[:1] == ["base"], "stim", lambda: w(spg.btn_add), "Add a Baseline", build_text),
-            S(22, lambda: kinds()[:2] == ["base", "step"], "stim", lambda: w(spg.btn_add), "Add a Step after it",
+            S(16, lambda: tabs.is_visible("stim"), "stim"),
+            S(16, lambda: kinds()[:1] == ["base"], "stim", lambda: w(spg.btn_add), "Add a Baseline", build_text),
+            S(16, lambda: kinds()[:2] == ["base", "step"], "stim", lambda: w(spg.btn_add), "Add a Step after it",
               build_text),
-            S(22, lambda: kinds() == ["base", "step", "base"], "stim", lambda: w(spg.btn_add),
+            S(16, lambda: kinds() == ["base", "step", "base"], "stim", lambda: w(spg.btn_add),
               "Add a Baseline after the step", build_text),
-            S(23, lambda: off_simple() == "", "stim", lambda: w(spg.picture), "Time it as Simple Stimulus’s pulse",
+            S(17, lambda: off_simple() == "", "stim", lambda: span(spg.picture, spg.panel), "Time it as Simple Stimulus’s pulse",
               lambda: "A, B and C are timed as Simple Stimulus’s pulse: every trial lines up with the ones you "
-                      "measured." if off_simple() == "" else f"Not yet: {off_simple()}. Give each segment the timing of the pulse you sent from Simple "
-                      "Stimulus (B, the step, as long as the pulse), so every trial lines up with the ones you "
-                      "measured: your V<sub>max</sub> and I stretches then fit them too. Click a segment on the "
-                      "picture to set it."),
-            S(24, lambda: spg.n_trials.value() == 11, "stim", lambda: w(spg.n_trials), "Make 11 trials",
+                      "measured." if off_simple() == "" else f"Not yet: {off_simple()}. Simple Stimulus sent "
+                      f"{sp.pre.value():g} ms before the pulse (its Pre/Post stim), the pulse for "
+                      f"{sp.width.value():g} ms, and "
+                      f"{sp.post.value():g} ms after it: give A, B and C those lengths, so every trial lines up with "
+                      "the ones you measured. "
+                      "Click a segment on the picture to set it."),
+            S(18, lambda: spg.n_trials.value() == 11, "stim", lambda: w(spg.n_trials), "Make 11 trials",
               "How many different stimuli: here, eleven step sizes."),
-            S(24, family_ok, "stim", lambda: w(spg.picture),
+            S(18, family_ok, "stim", lambda: span(spg.picture, spg.panel),
               lambda: f"Run B from {in_units(-5)} to {in_units(5)}",
               lambda: f"Trial 1 at the bottom, trial 11 at the top, evenly spaced. Click B on the picture and set "
               f"its Level to {in_units(-5)}. Under it, pick From–to and put {in_units(5)} in its to box."),
-            S(25, lambda: tr.repeats.value() == 3, "stim", lambda: w(tr.repeats), "Repeat each 3 times",
+            S(19, lambda: tr.repeats.value() == 3, "stim", lambda: w(tr.repeats), "Repeat each 3 times",
               "Three of each size: 33 trials, so each size has a spread to see."),
-            S(25, lambda: names_board(m.stimulus.name), "stim", lambda: w(spg.name),
+            S(19, lambda: names_board(m.stimulus.name), "stim", lambda: w(spg.name),
               lambda: f"Name it {board_name()}",
               lambda: f"Type <code>{board_name()}</code> in Name, for the circuit these trials go through (Ohm "
                       "becomes Ω, u becomes µ). Every trial of the family takes the name, and the DataPad makes each "
                       "name a series: a second circuit, named for its parts, is then a series of its own."),
-            R(26, lambda: fam() >= 0 and (m.stim_out is None or m.settings.value("record_stim", "none") == "complex"),
+            R(20, lambda: fam() >= 0 and (m.stim_out is None or m.settings.value("record_stim", "none") == "complex"),
               "acq", lambda: w(m.stim_mode_buttons["complex"]), "Pick the Complex stimulus",
               "Start then runs Complex Stimulus’s trials."),
-            R(27, lambda: fam() >= 0 and m.btn_rec.isChecked(), "acq", lambda: w(m.btn_rec), "Turn Record on",
+            R(21, lambda: fam() >= 0 and (m.btn_rec.isChecked() or n_trials() - fam() >= 33), "acq",
+              lambda: w(m.btn_rec), "Turn Record on",
               "Each stimulus is kept as a trial of its own."),
-            R(27, lambda: self._seen("family", tr.running), "acq", lambda: w(m.btn_run), "Press Start",
+            R(21, lambda: self._seen("family", tr.running or n_trials() - fam() >= 33), "acq", lambda: w(m.btn_run), "Press Start",
               "It runs all 33 trials."),
-            R(27, lambda: "family" in self._flags and not tr.running and not m.btn_run.isChecked(), "acq",
+            # all 33 in: stopped part way, the family is short of step sizes (Start runs it again)
+            R(21, lambda: "family" in self._flags and n_trials() - fam() >= 33 and not tr.running
+              and not m.btn_run.isChecked(), "acq",
               lambda: w(m.run_plan) if tr.running else w(m.btn_run),
-              lambda: "Let all 33 go out" if tr.running else "Press Stop",
-              lambda: "The run bar counts them." if tr.running else "The family is recorded."),
-            S(28, lambda: tabs.is_visible("analysis"), "analysis"),
-            tick_step(28, fam, "Tick the family’s: the DataPad’s columns then cover every trial."),
-            S(29, lambda: plotted(lambda: "V_max"), "analysis", lambda: w(pv.btn_plot),
-              "Plot V<sub>max</sub> against I", "Plot…, a point for each trial. What should it look like, if the "
+              lambda: ("Let all 33 go out" if tr.running else "Press Stop" if m.btn_run.isChecked()
+                       else "All 33 recorded" if n_trials() - fam() >= 33
+                       else f"Stopped at {max(0, n_trials() - fam())} of 33"),
+              lambda: ("The run bar counts them." if tr.running else "The family is in: Stop ends the run."
+                       if m.btn_run.isChecked() else "Newt stopped once the last trial was in."
+                       if n_trials() - fam() >= 33 else
+                       "Some step sizes never went out. Press Start, Record on, to run the family again.")),
+            S(22, lambda: tabs.is_visible("analysis"), "analysis"),
+            tick_step(22, fam, "Tick the family’s: the DataPad’s columns then cover every trial."),
+            S(23, lambda: plotted(lambda: "V_max"), "analysis", lambda: w(pv.btn_plot),
+              "Plot V<sub>max</sub> against I<sub>max</sub>", "Plot…, a point for each trial. What should it look like, if the "
               "resistor obeys Ohm’s law?"),
-            S(30, fig_seen, "singleplot", lambda: w(one.right), "Open its Figure tab",
-              "Beside the chart: how it looks in a report."),
-            S(30, labelled, "singleplot", lambda: w(one.t_y), "Say what each axis shows",
-              "Type a Y label and an X label, each with its units in brackets. A reader shouldn’t need the "
-              "DataPad to read it; V_max gets a true subscript."),
-            S(30, lambda: labelled() and sized(), "singleplot", lambda: w(one.preset_box), "Size it for where it goes",
-              "Paper, Poster, Slide or Notebook sets its text, lines and points together."),
-            S(30, lambda: labelled() and sized() and vlook().get("legend") == "off", "singleplot",
-              lambda: w(one.legend), "Take away the legend", "One series needs no legend: set its Position to None."),
-            S(30, lambda: labelled() and sized() and vlook().get("legend") == "off" and bool(vlook().get("zero")),
-              "singleplot", lambda: w(one.zero), "Add zero lines",
-              "Does the line pass through 0 V at 0 A, as Ohm’s law says it should?"),
-            # the finished figure onto the Figure Canvas, where figures are laid out together
-            S(30, lambda: any(getattr(vfig(), "name", None) and (q.data or {}).get("chart") == vfig().name
-                              for q in ap.plot_canvas.panels), "", send_target, "Send it to the Canvas",
-              "The Figure Canvas lays your figures out together, as a page of a paper or a poster. What you send is "
-              "kept as it looks now."),
-            S(31, lambda: plotted(r_col), "analysis", lambda: w(pv.btn_plot), "Plot R against I",
+            # a straight line through it: its slope is a second estimate of R, from every trial at once
+            S(24, fit_set, "singleplot", fit_target, fit_title, fit_text),
+            # readable is theirs to judge: saving its look as a style ends it, a look for their other figures too
+            S(25, lambda: type(one).styles_saved > self._first("styles_saved", type(one).styles_saved), "singleplot",
+              style_target, style_title, style_text),
+            S(26, lambda: plotted(r_col), "analysis", lambda: w(pv.btn_plot), "Plot R against I<sub>max</sub>",
               "Does the resistance depend on the current?"),
-            S(32, lambda: plotted(c_col), "analysis", lambda: w(pv.btn_plot), "Plot C against I",
+            S(27, lambda: plotted(c_col), "analysis", lambda: w(pv.btn_plot), "Plot C against I<sub>max</sub>",
               "And the capacitance? If some points are off, look at which ones: what is different about them?"),
             # -- summing up: every trial an estimate of one resistor and one capacitor ----------------
-            S(33, lambda: near_zero() == 0 and len(nums(i_col())) >= 10 if i_col() else False, "analysis",
+            S(28, lambda: near_zero() == 0 and len(nums(i_col())) >= 10 if i_col() else False, "analysis",
               lambda: w(pv.btn_filter), "Leave out the rows with no current", zero_text),
-            S(34, lambda: spread_shown(r_col), "analysis", lambda: w(pv.btn_plot), "Show how your R values spread",
-              "Every trial left is one estimate of one resistor: where do most of them fall, and how far do the rest "
-              "stray? Plot… a chart that shows how one column’s values spread, over all of them at once."),
-            S(35, all_rows, "analysis", lambda: w(pv.btn_combine), "Combine all the rows",
-              "Combine by ▸ All rows: the table becomes one row, each column’s mean and its spread over every trial "
-              "left. A chart plotted now pools them too."),
-            S(35, lambda: sure_shown(r_col), "analysis", lambda: w(pv.btn_plot),
+            # the small steps too: τ timed against the noise there, C comes out low (and later "differs")
+            S(28, lambda: not untimed(), "analysis", lambda: w(pv.btn_filter), "Leave out the steps too small to time",
+              lambda: untimed_text(False)),
+            S(29, lambda: spread_shown(r_col), "analysis", lambda: w(pv.btn_plot), "Show how your R values spread",
+              spread_text),
+            S(29, lambda: hist_of(r_col), follows(lambda: hist_chart(r_col)), hist_target,
+              lambda: "Set its bins yourself" if hist_chart(r_col) is not None else "Plot a Histogram of R",
+              "Its bins start on Auto: in its settings, Bins: a number of them, a width, or your own edges. Does the "
+              "shape change with them? With too few bins, what do you lose? With too many?"),
+            S(30, lambda: cb()["show"] != "trials", "analysis", lambda: w(pv.rows_show), "Show the groups",
+              "Over the table, Rows: each group’s mean. The table then shows each column’s mean and its spread, "
+              "a row for each group in place of a row per trial."),
+            S(30, all_rows, "analysis", lambda: w(pv.rows_by), "Make every row one group",
+              "Then groups: All rows together. The table becomes one row, each column’s mean and its spread over "
+              "every trial left. A chart plotted now pools them too."),
+            S(30, lambda: sure_shown(r_col), follows(lambda: pooled_of(r_col)), lambda: sure_target(r_col),
               "Show your best R, and how sure of it you are",
-              "Your best guess at R is the mean of your estimates. Plot… it from the combined table: which error bar "
-              "says how far the true mean could be from yours?"),
-            S(36, lambda: spread_shown(c_col), "analysis", lambda: w(pv.btn_plot), "Show how your C values spread",
+              lambda: sure_text(r_col, "Your best guess at R is the mean of your estimates.")),
+            S(31, lambda: spread_shown(c_col), lambda: "singleplot" if pooled_of(c_col) is not None
+              and hist_chart(c_col) is None else "analysis",
+              lambda: setting(pooled_of(c_col), pooled_of(c_col).show_as) if pooled_of(c_col) is not None
+              and hist_chart(c_col) is None else w(pv.btn_plot), "Show how your C values spread",
               "Now the capacitor: do the estimates of C spread more than those of R, or less? Why might they?"),
-            S(36, lambda: sure_shown(c_col), "analysis", lambda: w(pv.btn_plot),
+            S(31, lambda: sure_shown(c_col), follows(lambda: pooled_of(c_col)), lambda: sure_target(c_col),
               "Show your best C, and how sure of it you are",
-              "Your best C, with the error bar that says how sure of it you can be."),
+              lambda: sure_text(c_col, "Your best C, with the error bar that says how sure of it you can be.")),
             # -- the same numbers, other charts: a chart's type changed, a histogram, a point per group --------
-            S(37, lambda: len(shows_seen()) >= 3, "singleplot", show_target, show_title, show_text),
-            S(37, lambda: hist_of(r_col) or hist_of(c_col), "analysis", lambda: w(pv.btn_plot),
-              "Count them in bins", "Plot… ▸ Histogram of R (or C), then type a bin width in its settings. "
-              "How does it show the spread that a box doesn’t?"),
-            S(38, lambda: pv.pad.combine.get("by") == "group", "analysis", lambda: w(pv.btn_combine),
-              "Combine the rows by group",
-              "Combine by ▸ Group: the table then shows each group’s mean and spread, one row per step size, where "
-              "it showed one row per trial."),
-            S(38, lambda: scatter_of(lambda: "V_max", "group") is not None, "analysis", lambda: w(pv.btn_plot),
-              "Plot V<sub>max</sub> against I, a point per group",
-              "Plot… from the combined table: one point per step size, ± its spread. Put it beside your plot of a "
+            S(32, lambda: len(shows_seen()) >= 3, "singleplot", show_target, show_title, show_text),
+            S(33, lambda: grouped("group"), "analysis",
+              lambda: w(pv.rows_by) if cb()["show"] != "trials" else w(pv.rows_show),
+              "Group the rows by stimulus",
+              "Over the table, Rows: each group’s mean, and groups: Series, then Stimulus. The table then shows each "
+              "step size’s mean and spread, one row each, where it showed one row per trial. Try each trial and its "
+              "group’s mean too: the trials, with their mean under them."),
+            S(33, lambda: scatter_of(lambda: "V_max", "group") is not None, "analysis", lambda: w(pv.btn_plot),
+              "Plot V<sub>max</sub> against I<sub>max</sub>, a point per group",
+              "Plot… from the grouped table: one point per step size, ± its spread. Put it beside your plot of a "
               "point per trial: what does each show that the other hides?"),
             # -- related figures on one artboard of the Figure Canvas, raw → per trial → summary; then exported ----
-            S(39, lambda: sent(0), "analysis", lambda: w(ap.canvas.floating.btn_add), "Send a figure of the raw traces",
-              "+ Add chart ▸ Response shows the trials you recorded. Double-click it to open it in Single Plot, give it "
-              "labels, then Send to Canvas."),
-            S(39, lambda: sent(0) and sent(1) and sent(2), "analysis", lambda: w(ap.canvas),
-              "Send a summary figure too",
-              "Your Groups chart, a Histogram or the point per group: open it in Single Plot and Send to Canvas. "
-              "Your V<sub>max</sub> against I, a point per trial, is there already."),
-            S(39, lambda: bool(pc.artboards()), "plotcanvas", lambda: w(pc._tool_btn["artboard"]), "Draw an artboard",
+            S(34, lambda: sent(0), "singleplot", lambda: menu_btn("Quick charts"), "Send a figure of the raw traces",
+              "Quick charts ▸ Response shows the trials you recorded, here in Single Plot. Send to Canvas: the Figure "
+              "Canvas lays your figures out together, as a page of a paper or a poster. What you send is kept as it "
+              "looks now."),
+            S(34, lambda: sent(0) and sent(1) and sent(2), "singleplot", lambda: menu_btn("Active charts"),
+              lambda: "Send a summary figure too" if sent(1) else "Send a point per trial, and a summary",
+              lambda: ("Active charts ▾: your Groups chart, a Histogram or the point per group. Open it here and Send "
+                       "to Canvas." if sent(1) else
+                       "Active charts ▾: open your V<sub>max</sub> against I<sub>max</sub>, a point per trial, here and "
+                       "Send to Canvas. Then a summary: your Groups chart, a Histogram or the point per group.")),
+            S(34, lambda: bool(pc.artboards()), "plotcanvas", lambda: w(pc._tool_btn["artboard"]), "Draw an artboard",
               "Artboard, then drag a wide box on the page: one panel of related figures, in real millimetres. Pick it "
               "and type x, y, w and h to set it exactly. Figures in it move with it."),
-            S(39, laid_out, "plotcanvas", lambda: w(pc.view), "Raw to summary, left to right", layout_text),
-            S(40, lambda: pc.boards_exported > self._first("boards_exported", pc.boards_exported), "plotcanvas",
+            S(34, laid_out, "plotcanvas", lambda: w(pc.view), "Raw to summary, left to right", layout_text),
+            S(35, lambda: pc.boards_exported > self._first("boards_exported", pc.boards_exported), "plotcanvas",
               lambda: w(pc.btn_export), "Export one artboard",
               "Click an artboard’s dashed edge to pick it, then Export…: the file is that artboard alone, at its size."),
             # -- a second resistor: the family again, then the two compared, with a test of each difference ----
             # Done once already, so no pointing the way: what to do, and the earlier steps to look back at.
-            S(41, lambda: (fam2(), res() is not None
-                           and abs(res().value / self._first("r_first", res().value) - 1) > 0.2)[1],
-              "", None, "On your own: change the resistor",
-              lambda: f"Give the resistor another value, half or twice "
-                      f"{si(self._first('r_first', res().value if res() else 0), 'Ω')}, say, and leave everything "
-                      "else as it is. You've done each part of this before: click back to an earlier step in the "
-                      "list to see how it was done."),
-            S(41, lambda: names_board(m.stimulus.name),
+            # smaller, not larger: τ = R C shrinks, so the pulse still charges it and V_max's part of it stays flat
+            S(36, lambda: 0.25 <= r_ratio() <= 0.8, "", None,
+              lambda: ("Smaller, not larger" if r_ratio() > 1.2 else "Not that small" if r_ratio() < 0.25
+                       else "On your own: halve the resistor"),
+              lambda: (f"A larger R makes τ = R C longer: the capacitor would still be charging in the last "
+                       f"part of the pulse your V<sub>max</sub> measures, and V<sub>max</sub> would come out low. Make it smaller: about "
+                       f"half {si(r_first(), 'Ω')}." if r_ratio() > 1.2 else
+                       "V<sub>max</sub> = I R would shrink toward the noise. About half, so the two lines are easy to "
+                       "tell apart." if r_ratio() < 0.25 else
+                       f"Give the resistor about half its {si(r_first(), 'Ω')}, and leave everything else as it is. "
+                       "You've done each part of this before: click back to an earlier step in the list to see how "
+                       "it was done.")),
+            S(36, lambda: names_board(m.stimulus.name),
               "", None, "On your own: name the stimulus for the new circuit",
-              "As you named the first family, for the parts on the board now. Click back to “Repeat each 3 times, "
-              "and name it” to see how."),
-            R(42, lambda: n_trials() - fam2() >= 33 and not tr.running and not m.btn_run.isChecked(), "", None,
+              "As you named the first family, for the parts on the board now, before you record: each trial keeps "
+              "the name it was recorded under. Click back to “Repeat each 3 times, and name it” to see how."),
+            R(37, lambda: n_trials() - fam2() >= 33 and not tr.running and not m.btn_run.isChecked(), "", None,
               "On your own: record the same family",
               lambda: f"The same 33 trials, through the new circuit, each kept: {max(0, n_trials() - fam2())} of 33 so "
                       "far. Click back to “Record the family” to see how it was done."),
-            S(43, lambda: not unticked(fam2), "", None, "On your own: tick the new family",
+            S(38, lambda: not unticked(fam2), "", None, "On your own: tick the new family",
               "Your columns then measure the new trials as they did the first: nothing to build again. Click back to "
               "“Tick the family” to see how."),
             # -- new from here (series, comparing them, tests): guided in full again, as the first time ----------
-            S(44, lambda: {"shape", "list"} <= set(pv.pad.group_from) and pv.pad.series_from == "shape",
-              "analysis", group_head, "A series for each circuit, a group for each step",
-              "Click the table’s Group ▾. Groups come from the Trials list (one step size of one stimulus) and "
-              "Stimulus shape, the name you gave it; Series is Stimulus shape: each circuit you named is a series, "
-              "its steps the groups in it. Tick and pick them if they aren't already."),
-            S(45, lambda: pv.pad.combine.get("by") == "group" and one.focus_chart is scatter_of(lambda: "V_max", "group")
-              and one.focus_chart is not None, "analysis",
-              lambda: w(pv.btn_combine) if pv.pad.combine.get("by") != "group" else w(ap.canvas),
-              "See both resistors in one figure",
-              "With Combine by Group, double-click your V<sub>max</sub> against I, a point per group, to open it: a line "
-              "for each resistor now. Which line is steeper, and by how much should it be?"),
-            S(46, lambda: rb_col() is not None, "analysis", lambda: plus(), "Add a column for the board’s resistor",
-              "+ (the table’s last column name) ▸ Trial ▸ Board resistor: each trial’s own, from the breadboard it was "
-              "recorded from. Nothing to type."),
-            S(46, lambda: by_rb(), "analysis", lambda: w(pv.btn_combine), "Combine by Board resistor",
-              "Combine by ▸ Board resistor: one row for each resistor, every trial of it pooled."),
-            S(46, lambda: tested("R") is not None, "analysis", lambda: test_target("R"), "Is R different? Test it",
-              lambda: ("Plot… a Groups chart of R from the combined table: a bar, box or violin for each resistor. "
-                       if rb_chart("R") is None else
-                       "In its settings, pick a Test. Welch’s t-test compares the means without assuming the spreads "
-                       "are equal; Mann–Whitney U compares ranks. ")
-                      + "Does p say the two resistors differ? Does the difference match the parts you put on the board?"),
-            S(47, lambda: tested("C") is not None, "analysis", lambda: test_target("C"), "And C? Test it too",
-              "The same for C: a Groups chart of C from the combined table, with a Test. You didn’t change the "
-              "capacitor. What should p be, and what does a big p not prove?"),
-            S(48, lambda: any(sum(1 for q in pc.contents(a) if comparing(q)) >= 2 for a in pc.artboards()),
+            S(39, lambda: cb()["show"] == "trials", "analysis", lambda: w(pv.rows_show), "Back to a row per trial",
+              "Over the table, Rows: each trial."),
+            S(39, lambda: bool(pv.sort_by) and pv.sort_by[0][0] == pv.SORT_SERIES, "analysis", series_head,
+              "A series for each circuit, a group for each step",
+              "The table’s Series is the name you typed for each circuit, Stimulus its step size: each circuit is a "
+              "series, its steps the groups in it. Right-click Series ▸ Sort ascending, so each circuit’s trials sit "
+              "together."),
+            S(39, lambda: not unnamed(), "analysis", lambda: w(pv.btn_filter), "Leave out the trials with no name",
+              f"Your first pulses were sent before you named a stimulus: their Series is {P.NO_SERIES}. Filter ▸ "
+              f"Series ≠ {P.NO_SERIES} (add it to the filter you have), so each series is one circuit."),
+            S(40, lambda: grouped("group"), "analysis", lambda: w(pv.rows_show) if cb()["show"] == "trials"
+              else w(pv.rows_by), "A point per group again",
+              "Over the table, Rows: each group’s mean, and groups: Series, then Stimulus."),
+            S(40, lambda: one.focus_chart is not None and one.focus_chart is scatter_of(lambda: "V_max", "group"),
+              "singleplot", lambda: menu_btn("Active charts"), "See both resistors in one figure",
+              "Active charts ▾: your V<sub>max</sub> against I<sub>max</sub>, a point per group. It follows the table: "
+              "a line for each circuit now. Which line is steeper, and by how much should it be?"),
+            S(41, by_series, "analysis", lambda: w(pv.rows_by), "Group by Series",
+              "Over the table, groups: Series. One row for each circuit, every trial of it pooled."),
+            S(41, lambda: rb_chart("R") is not None, "analysis", lambda: w(pv.btn_plot), "Plot R for each circuit",
+              "Plot… a Groups chart of R from the grouped table: a group for each circuit."),
+            S(41, lambda: tested("R") is not None, follows(lambda: rb_chart("R")), lambda: test_target("R"),
+              "Is R different? Test it",
+              lambda: test_text("R") + "Does p say the two resistors differ? Does the difference match the parts you "
+                                       "put on the board?"),
+            S(42, lambda: rb_chart("C") is not None, "analysis", lambda: w(pv.btn_plot), "And C? Plot it too",
+              "The same for C: a Groups chart of C from the grouped table."),
+            # the new circuit's smaller V_max: steps that timed τ well before may not now
+            S(42, lambda: not untimed(), "analysis", lambda: w(pv.btn_filter), "Again: the steps too small to time",
+              lambda: untimed_text(True)),
+            S(42, lambda: tested("C") is not None, follows(lambda: rb_chart("C")), lambda: test_target("C"),
+              "Test C too", c_test_text),
+            S(43, lambda: any(sum(1 for q in pc.contents(a) if comparing(q)) >= 2 for a in pc.artboards()),
               "plotcanvas", lambda: w(pc._tool_btn["artboard"]), "Lay out the comparison",
-              "Send the two-line V<sub>max</sub> against I and your tested Groups charts to the Canvas, then draw an "
+              "Send the two-line V<sub>max</sub> against I<sub>max</sub> and your tested Groups charts to the Canvas, then draw an "
               "artboard round them (or drag them into a new one): one panel that compares the two resistors."),
         ]
 
         def one_pulse() -> None:
             """Quest 1 sends one stimulus: Simple Stimulus at its defaults (a single pulse), keeping
-            how trials are saved. None is picked on the run bar and no channel is ticked ⚡ Stimulus:
+            the buffer before and after. Simple on the run bar saves each pulse as a trial that starts
+            the buffer ahead of it, as Complex Stimulus's do, so the single pulses sit where the
+            family's steps do. None is picked on the run bar and no channel is ticked ⚡ Stimulus:
             the student picks Simple and ticks one."""
-            keep = {k: sp.values()[k] for k in ("windows", "before", "after")}
+            keep = {k: sp.values()[k] for k in ("before", "after")}
             sp.halt()
             sp._set_values({**SS.DEFAULTS, **keep})
             sp._changed()
@@ -1264,24 +1562,24 @@ class Quest(QtCore.QObject):
                   "probe them, record what a pulse does, and work out R and C.",
                   "You built a circuit, probed it, recorded it, worked out R and C from V<sub>max</sub>, the current you "
                   "measured and τ, showed how your estimates spread and how sure of them you can be, drew them in other kinds "
-                  "of chart, plotted a point per trial and a point per group, laid out your figures, and compared a "
-                  "second resistor with the first, testing each difference.",
-                  ("Switch to Simulated cells", "Open the Breadboard simulator", "Clear the board",
-                   "Place an input voltage", "Give it a series resistance", "Add a resistor",
-                   "Add a capacitor beside it, and ground them", "Probe them", "Show the stimulus as a current", "Set the pulse", "Pick the Simple stimulus", "Record the stimulus too",
-                   "Turn Record on", "Press Start", "Stop the recording", "Tick your trials",
-                   "Measure V<sub>max</sub>", "Measure I", "Find τ",
-                   "Solve for R", "Solve for C", "Open Complex Stimulus", "Build baseline, step, baseline",
-                   "Time it as Simple Stimulus’s", "Make a family of 11", "Repeat each 3 times, and name it",
-                   "Pick the Complex stimulus", "Record the family", "Tick the family", "Plot V<sub>max</sub> against I",
-                   "Make the figure readable", "Plot R against I", "Plot C against I",
-                   "Leave out the rows with no current", "Show how R spreads", "Show your best R, and how sure", "The same for C",
-                   "Show it other ways", "A point per trial, a point per group",
-                   "Lay out raw to summary", "Export an artboard",
-                   "Change the resistor, and rename", "Record the family again", "Tick the new family",
-                   "A series for each circuit", "See both resistors in one figure", "Is R different?",
-                   "Is C different?", "Lay out the comparison"), first,
-                  start=one_pulse, xp=QUEST_XP["circuit"], help=FIRST_HELP, key="circuit"),
+                  "of chart, plotted a point per trial and fitted a line through them, plotted a point per group, laid "
+                  "out your figures, and compared a second resistor with the first, testing each difference.",
+                  ("Open an empty Breadboard", "Place an input voltage", "Give it a series resistance", "Add a resistor",
+                   "Add a capacitor beside it, and ground them", "Probe them", "Show the stimulus as a current",
+                   "Set the pulse", "Send the Simple stimulus, and record it", "Record three pulses", "Tick your trials",
+                   "Measure V<sub>max</sub>", "Measure I<sub>max</sub>", "Find τ", "Solve for R", "Solve for C",
+                   "Build baseline, step, baseline", "Time it as Simple Stimulus’s", "Make a family of 11",
+                   "Repeat each 3 times, and name it", "Pick the Complex stimulus", "Record the family",
+                   "Tick the family", "Plot V<sub>max</sub> against I<sub>max</sub>", "Fit a line: its slope is R",
+                   "Make the figure readable", "Plot R against I<sub>max</sub>", "Plot C against I<sub>max</sub>",
+                   "Leave out the rows you can’t trust", "Show how R spreads", "Show your best R, and how sure",
+                   "The same for C", "Show it other ways", "A point per trial, a point per group",
+                   "Lay out raw to summary", "Export an artboard", "Halve the resistor, and rename",
+                   "Record the family again", "Tick the new family", "A series for each circuit",
+                   "See both resistors in one figure", "Is R different?", "Is C different?",
+                   "Lay out the comparison"), first,
+                  start=one_pulse, xp=QUEST_XP["circuit"], help=FIRST_HELP, key="circuit",
+),
         ]
 
     # -- starting and stopping ---------------------------------------------------------
@@ -1315,7 +1613,7 @@ class Quest(QtCore.QObject):
         self.refresh()
 
     def start(self, level: int) -> None:
-        """Begin a quest straight away (the Start page's card has already said what it is)."""
+        """Begin a quest straight away (the Guide tab's card has already said what it is)."""
         self._build()
         self.level = level if 0 <= level < len(self.levels) else 0
         self.begin()
@@ -1329,12 +1627,12 @@ class Quest(QtCore.QObject):
         return xp_of(self.main.settings, done)
 
     def read_guide(self, file: str) -> tuple[int, str]:
-        """A guide read to its end: (its points the first time, else 0; a rank it reached, or "")."""
+        """A guide whose quiz is all right: (its points the first time, else 0; a rank it reached, or "")."""
         have = guides_read(self.main.settings)
         if file in have:
             return 0, ""
         was = self.xp()
-        self.main.settings.setValue("guides_read", ",".join(sorted(have | {file})))
+        self.main.settings.setValue("guides_passed", ",".join(sorted(have | {file})))
         now_ = self.xp()
         self.moved.emit()
         return now_ - was, RANKS[rank_of(now_)][0] if rank_of(now_) > rank_of(was) else ""
@@ -1353,6 +1651,23 @@ class Quest(QtCore.QObject):
                 self._empty(self.lv.empty())
         except Exception:
             traceback.print_exc(file=sys.stderr)
+        self._runs, self._was_running = 0, self.main.btn_run.isChecked()
+        self.timer.start()
+        self.tick()
+
+    def resume(self, level: int, step: int, flags, base: dict) -> None:
+        """Instructor's testing (questtest): carry on from a step saved earlier, the app already put
+        back as it stood then. Nothing is reset, as begin() would."""
+        self._build()
+        self.level = level if 0 <= level < len(self.levels) else 0
+        step = max(0, min(int(step), len(self.steps) - 1))
+        self.state, self.step, self.hidden, self._key, self._go, self._review = "on", step, False, None, -1, None
+        self._flags.clear()
+        self._flags.update(flags)
+        self._base.clear()
+        self._base.update(base)
+        self._zeroed = set(range(step))         # earlier steps' boxes aren't emptied again
+        self._unblank()
         self._runs, self._was_running = 0, self.main.btn_run.isChecked()
         self.timer.start()
         self.tick()
@@ -1421,7 +1736,7 @@ class Quest(QtCore.QObject):
 
     def review(self, o: int) -> None:
         """An objective clicked in the list. An earlier one is shown again, as done: its callout and
-        help, where its button is. The one under way (or Back to current) returns to it."""
+        help, where its button is. The one under way returns to it."""
         if self.state != "on" or self.step >= len(self.steps) or o > self.steps[self.step].obj:
             return
         if o != self.steps[self.step].obj and not self.reviewable(o):
@@ -1442,11 +1757,19 @@ class Quest(QtCore.QObject):
         k = [i for i, st in enumerate(self.steps) if st.obj == self._review]
         return self.steps[([i for i in k if self.steps[i].target is not None] or k)[-1]]
 
+    def back(self) -> None:
+        """The callout's Back: the objective before the one shown, shown again, one at a time."""
+        if self.state != "on" or self.step >= len(self.steps):
+            return
+        o = (self._review if self._review is not None else self.steps[self.step].obj) - 1
+        if o >= 0:
+            self.review(o)
+
     def next(self) -> None:
         """The callout's Next: on to the next objective, once this one is done (from an earlier
-        objective shown again: back to the one under way)."""
+        objective shown again: the one after it, until the one under way)."""
         if self._review is not None:
-            self.review(self.steps[self.step].obj)
+            self.review(self._review + 1)
             return
         if self.state == "on" and self.step < len(self.steps) and self.steps[self.step].done():
             self._go = self.step
@@ -1483,6 +1806,14 @@ class Quest(QtCore.QObject):
     def _fail(self) -> None:
         """The quest must never take the app down with it: on any error it says so and ends."""
         traceback.print_exc(file=sys.stderr)
+        try:                                    # on screen too: a run from the Dock has no terminal to read
+            e = sys.exc_info()[1]
+            where = traceback.extract_tb(e.__traceback__)[-1] if e is not None and e.__traceback__ else None
+            self.main.statusBar().showMessage(
+                f"The quest stopped on an error: {type(e).__name__}: {e}"
+                + (f" ({where.filename.replace(chr(92), '/').rsplit('/', 1)[-1]}:{where.lineno})" if where else ""), 60000)
+        except Exception:
+            pass
         self.state = "off"
         self.timer.stop()
         self._blank.clear()
@@ -1501,27 +1832,49 @@ class Quest(QtCore.QObject):
             self._flags.add(f"ask:{self.steps[self.step].ask}")
             self.tick()
 
-    def _target(self) -> tuple:
+    def _by_list(self, st: Step) -> bool:
+        """The callout goes beside the list, not by a button: a step with nothing to ring (on your
+        own, or a thought asked for), or one done and waiting for Next whose button can't be seen
+        now (its result opened another page, say): its Next is then still at hand."""
+        if self._review is not None:
+            return False
+        if st.target is None:
+            return bool(st.title)
+        if not (self._ends_objective(self.step) and st.done()):
+            return False
+        if st.where() and not self.main.tabs.is_visible(st.where()):
+            return True
+        try:
+            return self._ring(st.target()) is None
+        except Exception:
+            return True
+
+    def _target(self, by_list: bool = False) -> tuple:
         """What to ring now: (target or None, title, text). The step's own button, or the
-        tab that leads to its page."""
+        tab that leads to its page; by_list (see _by_list), its row in the list."""
         st, tabs = self._shown_step(), self.main.tabs
-        if st.page and not tabs.is_visible(st.page):
+        said = lambda x: x() if callable(x) else x
+        page = st.where()
+        if by_list and st.obj < len(self.log.rows):
+            return (self.log.rows[st.obj], None, False), said(st.title), said(st.text)
+        if page and not tabs.is_visible(page):
             pane = tabs.panes[0]
-            gi = next(i for i, g in enumerate(pane.groups) if g[0] == pane.group_of[st.page])
-            name = pane.names[st.page]
+            gi = next(i for i, g in enumerate(pane.groups) if g[0] == pane.group_of[page])
+            name = pane.names[page]
             if pane.bar.currentIndex() != gi:
                 return (pane.bar, pane.bar.tabRect(gi), False), f"Open {pane.groups[gi][1]}", f"{name} is on this tab."
             kids = pane.groups[gi][2]
-            return (pane.sub_bar, pane.sub_bar.tabRect(kids.index(st.page)), False), f"Open {name}", ""
-        if st.target is None and self._review is not None and st.page:
+            then = said(st.title) or self.lv.objectives[st.obj]     # a step that only opens the page: its objective
+            return ((pane.sub_bar, pane.sub_bar.tabRect(kids.index(page)), False), f"Open {name}",
+                    f"Then: {then}." if then else "")
+        if st.target is None and self._review is not None and page:
             pane = tabs.panes[0]                # an objective that opened a page: ring its tab
-            gi = next(i for i, g in enumerate(pane.groups) if g[0] == pane.group_of[st.page])
-            name = pane.names[st.page]
+            gi = next(i for i, g in enumerate(pane.groups) if g[0] == pane.group_of[page])
+            name = pane.names[page]
             kids = pane.groups[gi][2]
             if len(kids) > 1 and pane.sub_bar.isVisible():
-                return (pane.sub_bar, pane.sub_bar.tabRect(kids.index(st.page)), False), name, f"{name} is on this tab."
+                return (pane.sub_bar, pane.sub_bar.tabRect(kids.index(page)), False), name, f"{name} is on this tab."
             return (pane.bar, pane.bar.tabRect(gi), False), pane.groups[gi][1], f"{name} is on this tab."
-        said = lambda x: x() if callable(x) else x
         if self._review is None:
             return (st.target(), said(st.title), said(st.text)) if st.target is not None else (None, "", "")
         row = (self.log.rows[st.obj], None, False), said(st.title) or self.lv.objectives[st.obj], said(st.text)
@@ -1568,11 +1921,16 @@ class Quest(QtCore.QObject):
                     seen = seen.united(c.visibleRegion().translated(c.mapTo(w, QtCore.QPoint(0, 0))))
         return seen
 
-    def _reveal(self, w: QtWidgets.QWidget) -> None:
+    def _reveal(self, w: QtWidgets.QWidget, r: QtCore.QRect | None = None) -> None:
+        """Scrolls w into view, or only r in it when given (a ring on a part of a larger widget)."""
         p = w.parentWidget()
         while p is not None and p is not self.main:
             if isinstance(p, QtWidgets.QScrollArea):
-                p.ensureWidgetVisible(w, 30, 30)
+                if r is not None and p.widget() is not None and (w is p.widget() or p.widget().isAncestorOf(w)):
+                    c = w.mapTo(p.widget(), r.center())
+                    p.ensureVisible(c.x(), c.y(), r.width() // 2 + 30, r.height() // 2 + 30)
+                else:
+                    p.ensureWidgetVisible(w, 30, 30)
             p = p.parentWidget()
 
     def refresh(self) -> None:
@@ -1593,30 +1951,36 @@ class Quest(QtCore.QObject):
         mode = m._app_mode()
         self.overlay.setGeometry(m.rect())
         if on:
-            target, title, text = self._target()
+            own = self._by_list(self._shown_step())   # its callout by the list, unfolded
+            if own:
+                self.hidden = False
+            target, title, text = self._target(own)
             self._track(target[0] if target else None)
             key = (target[0], target[1]) if target else None
             if key != self._key:
                 self._key = key
                 if target:
-                    self._reveal(target[0])
+                    self._reveal(target[0], target[1])
                     self._soon()                # placed again once the page has scrolled
             st, back = self._shown_step(), self._review is not None
             self._mark(st.menu)
             o, live, running = st.obj, self.steps[self.step].obj, m.btn_run.isChecked()
-            ask = st.ask if not back and (not st.page or m.tabs.is_visible(st.page)) else ""
+            ask = st.ask if not back and (not st.where() or m.tabs.is_visible(st.where())) else ""
             if ask:
                 self.hidden = False             # its button is in the list
             self.log.show_progress(self.lv, live, mode, ask, self._review)
             self.pill.setText(f"◆  Quest: {live} of {n}")
             self.pill.adjustSize()
             held = back or (self._ends_objective(self.step) and st.done())
-            self.foot.set(self.lv.help.get(o, ()), held, back)
+            self.foot.set(self.lv.help.get(o, ()), held, back, can_back=o > 0)
             ring = self._ring(target) if target else None
-            self._place(ring)                   # the list first, clear of the ring: the callout keeps clear of both
+            # the list first, clear of the ring: the callout keeps clear of both. A ring on the list's
+            # own row moves with it, so the list stays put (else it flips sides on every refresh)
+            mine = target is not None and (target[0] is self.log or self.log.isAncestorOf(target[0]))
+            self._place(None if mine else ring)
             self.overlay.show_step(ring, bool(target and target[2]),
-                                   (f"Quest · {o + 1} of {n}", title, text), dim=not running and not ask,
-                                   pulse=not running and not held, avoid=(self.pill if self.hidden else self.log).geometry(),
+                                   (f"Quest · {o + 1} of {n}", title, text), dim=not running and not ask and not own,
+                                   pulse=not running and not held and not own, avoid=(self.pill if self.hidden else self.log).geometry(),
                                    foot=self.foot.key)
         elif card:
             self.overlay.show_veil()
@@ -1812,7 +2176,8 @@ class _Overlay(QtWidgets.QWidget):
 
 class _Foot(QtWidgets.QWidget):
     """The bottom of the callout, over it (the overlay is deaf to the mouse): the objective's help,
-    each link a guide at its section, then Next, grey until the objective is done."""
+    each link a guide at its section, then Back (the objective before, shown again) and Next,
+    grey until the objective is done."""
 
     def __init__(self, main, quest):
         super().__init__(main)
@@ -1832,6 +2197,15 @@ class _Foot(QtWidgets.QWidget):
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(8)
         self.state = QtWidgets.QLabel()
+        self.back = QtWidgets.QPushButton("‹ Back")
+        self.back.setObjectName("questBack")
+        self.back.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+        self.back.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
+        self.back.setToolTip("The step before, shown again")
+        self.back.clicked.connect(quest.back)
+        self.back.setStyleSheet("#questBack { background: transparent; color: #cfd4de; border: 1px solid #4a5366; "
+                                "border-radius: 11px; padding: 3px 9px; } #questBack:hover { color: #ffffff; "
+                                "border-color: #8c96a8; }")
         self.next = QtWidgets.QPushButton("Next ›")
         self.next.setObjectName("questNext")
         self.next.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
@@ -1842,6 +2216,7 @@ class _Foot(QtWidgets.QWidget):
                                 "#questNext:disabled { background: #353c4c; color: #717b8f; }")
         row.addWidget(self.state)
         row.addStretch(1)
+        row.addWidget(self.back)
         row.addWidget(self.next)
         v.addLayout(row)
         for lab in (self.links, self.state):
@@ -1850,8 +2225,9 @@ class _Foot(QtWidgets.QWidget):
                 f.setPointSizeF(f.pointSizeF() * 0.92)
             lab.setFont(f)
 
-    def set(self, links: tuple, done: bool, back: bool = False) -> None:
-        """back: an earlier objective shown again, done before; its button returns to the one under way."""
+    def set(self, links: tuple, done: bool, back: bool = False, can_back: bool = False) -> None:
+        """back: an earlier objective shown again, done before; Next goes on to the one after it.
+        can_back: there is an objective before this one to show again."""
         html = "<br>".join(f"<a href='{href}' style='color:#ffd68a; text-decoration:none'>"
                            f"<span style='color:#8c96a8'>{kind}</span>&nbsp;&nbsp;{what} ›</a>"
                            for kind, href, what in links)
@@ -1860,10 +2236,11 @@ class _Foot(QtWidgets.QWidget):
             self.links.setText(html)
             self.links.setVisible(bool(links))
             self.rule.setVisible(bool(links))
-        self.state.setText("✓ Done earlier" if back else "✓ Done" if done else "Not done yet")
+        self.state.setText("✓ Done" if back or done else "Not done yet")   # short: Back and Next share the row
         self.state.setStyleSheet(f"color: {'#8fd19e' if done else '#8c96a8'};")
-        self.next.setText("Back to current ›" if back else "Next ›")
+        self.next.setText("Next ›")
         self.next.setEnabled(done)
+        self.back.setVisible(can_back)
 
     def height_for(self, w: int) -> int:
         lay = self.layout()
@@ -2193,11 +2570,6 @@ class _Log(QtWidgets.QFrame):
         hl.setContentsMargins(11, 7, 6, 7)
         self.title = QtWidgets.QLabel()
         hl.addWidget(self.title, 1)
-        fold = QtWidgets.QToolButton()
-        fold.setText("–")
-        fold.setToolTip("Hide the list")
-        fold.clicked.connect(quest.fold)
-        hl.addWidget(fold)
         v.addWidget(head)
         self.bar = QtWidgets.QProgressBar()
         self.bar.setTextVisible(False)
@@ -2231,8 +2603,14 @@ class _Log(QtWidgets.QFrame):
         stop.setObjectName("questQuit")
         stop.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
         stop.clicked.connect(quest.quit)
+        fold = QtWidgets.QToolButton()          # bottom right, where the pill it folds to sits
+        fold.setText("–")
+        fold.setToolTip("Hide the list")
+        fold.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+        fold.clicked.connect(quest.fold)
         foot.addWidget(self.count, 1)
         foot.addWidget(stop)
+        foot.addWidget(fold)
         v.addLayout(foot)
 
     def show_progress(self, level: Level, o: int, mode: str, ask: str = "", review: int | None = None) -> None:
@@ -2352,7 +2730,7 @@ class _Card(QtWidgets.QFrame):
         if kind == "offer":
             small, body, left, right = "NEW QUEST", lv.blurb, "Not now", "Begin quest"
             note = (f"{len(lv.objectives)} objectives. The quest rings the next button and follows what you do.<br>"
-                    "The quests are always on the Start tab.")
+                    "The quests are always on the Guide tab.")
         else:
             small, body, (got, rank) = "QUEST COMPLETE", lv.reward, self.quest.gained
             note = (f"<b style='color:{AMBER if mode == style.DARK else '#b97a0c'}'>+{got} XP</b>"

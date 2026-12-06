@@ -41,12 +41,18 @@ class _TraceViewBox(WheelViewBox):
         super().__init__(**kw)
         self.zoom_time, self.pan_time = zoom_time, pan_time
         self._zoom_to = zoom_to
-        if autoscale is not None:                       # right-click › Autoscale: fit y to the data
-            act = QtGui.QAction("Autoscale", self.menu)
-            act.triggered.connect(lambda: autoscale(self))
-            first = self.menu.actions()[0] if self.menu.actions() else None
-            self.menu.insertAction(first, act)
-            self.menu.insertSeparator(first)
+        # Right-click: Newt's own menu, not pyqtgraph's (View All, X/Y axis, Mouse Mode, Plot
+        # Options, Export...: the library's names, and they went round Window and drag-to-pan)
+        self.own_menu = QtWidgets.QMenu()
+        if autoscale is not None:                       # fit y to the data, as View › Auto-scale does
+            self.own_menu.addAction("Auto-scale this channel", lambda: autoscale(self))
+
+    def raiseContextMenu(self, ev):
+        if self.own_menu.actions():
+            self.own_menu.popup(ev.screenPos().toPoint())
+
+    def getContextMenus(self, event):
+        return self.own_menu.actions()
 
     on_zoomed = None          # f(vb): a box zoom happened here (the time bar's Back undoes it)
 

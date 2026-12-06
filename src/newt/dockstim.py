@@ -1,6 +1,6 @@
 """The stimulator docked under Trials on the Record page: what Simple Stimulus is set to
-send (a small labeled picture, the stimulus in a line, how many and how often) and
-Send one, so students can stimulate and watch without changing tabs.
+send (a small labeled picture, the stimulus in a line, how many and how often), so students
+see what Start will send without changing tabs.
 
 It holds no settings of its own and changes none: they are Simple Stimulus's (`page`),
 changed there ("edit…"). Start, on the run bar, sends them all. The ▾ folds it down to its header.
@@ -90,10 +90,6 @@ class DockedStimulator(QtWidgets.QFrame):
         self.plan = QtWidgets.QLabel()               # 10 stimuli, one every 2 s
         self.plan.setWordWrap(True)
         b.addWidget(self.plan)
-        self.btn_fire = QtWidgets.QPushButton("Send one")
-        self.btn_fire.setMinimumHeight(28)
-        self.btn_fire.setToolTip("Send the stimulus once, now. Start sends them all")
-        b.addWidget(self.btn_fire, 0, QtCore.Qt.AlignmentFlag.AlignLeft)
         self.last = QtWidgets.QLabel()
         self.last.setWordWrap(True)
         b.addWidget(self.last)
@@ -111,7 +107,6 @@ class DockedStimulator(QtWidgets.QFrame):
 
         self.btn_edit.clicked.connect(lambda: main.tabs.show_tab("simple"))
         self.btn_fold.toggled.connect(self._fold)
-        self.btn_fire.clicked.connect(page.fire)
         page.changed.connect(self.sync)
         page.state_changed.connect(self.refresh)
         self.timer = QtCore.QTimer(self, interval=300, timeout=self.refresh)
@@ -146,11 +141,9 @@ class DockedStimulator(QtWidgets.QFrame):
         main, page = self.main, self.page
         t = style.tokens(self._mode)
         state, ok = page.state()
-        busy = main.stim_out is not None and main.stim_out.busy
         state = state.replace(" on the Record page", "")
         self.lamp.setText(f"<span style='color:{'#1e8e3e' if ok else t['error']}'>●</span>")
         self.lamp.setToolTip(state)
-        self.btn_fire.setEnabled(ok and not busy and not page.repeating)
         last = page.last_sent()
         msg = page.message.text()
         if msg and page.message.styleSheet().find(t["error"]) >= 0:

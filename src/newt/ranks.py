@@ -1,6 +1,6 @@
 """Experience points and ranks, worked out from a person's own settings: the getting started
-quests give their QUESTS points the first time each is finished, a guide gives GUIDE_XP once it is read
-to its end, and a lesson page gives LESSON_XP once every checkpoint question on it is
+quests give their QUESTS points the first time each is finished, a guide gives GUIDE_XP once every
+question of the quiz at its end is right, and a lesson page gives LESSON_XP once every checkpoint question on it is
 answered (a lesson with no questions yet gives nothing). Kept light (no Qt widgets, no
 quest machinery) because the sign-in window shows each person's rank before the main window
 is made."""
@@ -14,7 +14,7 @@ RANKS = (("Apprentice", 0), ("Builder", 150), ("Experimenter", 350), ("Investiga
 # Level.key names one; a finished quest is saved by its key, so adding or moving one moves nothing else.
 QUESTS = (("circuit", 100, "night"),)
 QUEST_XP = {k: xp for k, xp, _ in QUESTS}
-GUIDE_XP = 10                       # a guide read to its end, the first time
+GUIDE_XP = 10                       # a guide with its quiz all right, the first time
 LESSON_XP = 100                     # a lesson page with every checkpoint question answered
 
 
@@ -43,8 +43,9 @@ def save_done(settings, done: set[str]) -> None:
 
 
 def guides_read(settings) -> set[str]:
-    """The guides (their file names) this person has read to the end."""
-    return {x for x in str(settings.value("guides_read", "") or "").split(",") if x}
+    """The guides (their file names) whose quiz this person has passed. Kept under its own key:
+    guides read to the end before there were quizzes ("guides_read") no longer count."""
+    return {x for x in str(settings.value("guides_passed", "") or "").split(",") if x}
 
 
 def lesson_progress(settings) -> dict:

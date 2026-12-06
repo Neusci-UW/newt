@@ -1,10 +1,10 @@
 """Quests & Rewards (quest_browser_mockup.html, layout A): the quest journal and what points
-and quests unlock. It opens from the card's menu (top right) and from the Start tab's rank line.
+and quests unlock. It opens from the card's menu (top right) and from the Guide tab's rank line.
 
 Quests: chapters that fold open, with what each one counts and earns on the right: the
 getting started quests, the course's lessons (main quests: done when every checkpoint
 question on the page is answered, as lessons/lesson.js reports it; a lesson with no questions
-yet gives no points) and the guides (a guide counts once read to its end). Each lab's
+yet gives no points) and the guides (a guide counts once its end quiz is all right). Each lab's
 experiments are to join as side quests, done when Newt finds the recording and the measure
 with its error in the student's file.
 
@@ -611,8 +611,8 @@ class QuestBook(QtWidgets.QDialog):
             n, read = sum(1 for f, _ in pages if f in g.read), key in g.read
             self._kind("SIDE READING · GUIDE", PURPLE if self.mode == style.LIGHT else "#b69cff")
             self.d_title.setText(name)
-            self.d_body.setText(f"From the {shelf} guides ({n} of {len(pages)} read).<br><br>"
-                                "<b>Counts as read</b> when you reach the end of the page, the first time.")
+            self.d_body.setText(f"From the {shelf} guides ({n} of {len(pages)} done).<br><br>"
+                                "<b>Counts as done</b> once every question of the quiz at its end is right.")
             self._gain(logo_pixmap("owl", 40), not g.every_guide,
                        f"<b style='color:{amber}'>+{GUIDE_XP} XP</b>{' ✓' if read else ''}<br>"
                        f"All {len(pages)} {shelf} guides: the title “{SHELF_TITLES.get(shelf, shelf)}”<br>"
@@ -644,8 +644,8 @@ class QuestBook(QtWidgets.QDialog):
         else:
             self._kind("SIDE READING", PURPLE if self.mode == style.LIGHT else "#b69cff")
             self.d_title.setText("Guides")
-            self.d_body.setText("Tutorials and background, read beside your work. A guide counts once you "
-                                "reach its end.")
+            self.d_body.setText("Tutorials and background, read beside your work. A guide counts once every "
+                                "question of the quiz at its end is right.")
             self._gain(logo_pixmap("owl", 40), not g.every_guide,
                        f"<b style='color:{amber}'>+{GUIDE_XP} XP</b> a guide<br>Every guide: the Barn owl badge")
             self.d_go.hide()

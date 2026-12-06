@@ -23,6 +23,7 @@ group); with Exclude points on, a click deletes it.
 from __future__ import annotations
 
 import json
+import re
 
 import numpy as np
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
@@ -61,6 +62,35 @@ class NumberBox(QtWidgets.QLineEdit):
 
     def setValue(self, v) -> None:
         self.setText(f"{float(v):g}" if isinstance(v, (int, float)) else "")
+
+
+class EdgesBox(QtWidgets.QLineEdit):
+    """A histogram's own bin edges, typed: numbers apart by commas or spaces (a point for decimals)."""
+
+    valueChanged = QtCore.Signal()
+
+    def __init__(self):
+        super().__init__()
+        self.setPlaceholderText("e.g. 0, 5, 10, 20")
+        self.setToolTip("Each bin's edges, in the column's own unit, apart by commas or spaces: 0, 5, 10, 20 makes "
+                        "three bins, 0 to 5, 5 to 10 and 10 to 20. Bins can differ in width; values outside the "
+                        "first and last edge aren't counted (the title says how many)")
+        self.editingFinished.connect(self.valueChanged.emit)
+
+    def numbers(self) -> list[float]:
+        out = []
+        for t in re.split(r"[,;\s]+", self.text().strip()):
+            try:
+                out.append(float(t.replace("−", "-")))
+            except ValueError:
+                pass
+        return out
+
+    def value(self) -> str:
+        return self.text()
+
+    def setValue(self, v) -> None:
+        self.setText(v if isinstance(v, str) else "")
 
 
 class ColumnList(QtWidgets.QListWidget):
@@ -764,17 +794,48 @@ class HistogramChart(PadChart):
         self.xs.setToolTip("The DataPad column whose values are counted")
         self.xs.setPlaceholderText("Choose…")            # nothing picked for you
         self.field("x", "Column", self.xs)
+        self.bins = QtWidgets.QComboBox()
+        for text, mode in (("Auto", "auto"), ("Number of bins", "count"), ("Bin width", "width"), ("Edges", "edges")):
+            self.bins.addItem(text, mode)
+        self.bins.setToolTip("How the values are split into bins. Auto: a round width worked out from the values "
+                             "(numpy's auto rule). Number of bins: that many, equally wide, from the least value to "
+                             "the most. Bin width: bins starting at whole multiples of it. Edges: your own")
+        self.field("bins", "Bins", self.bins, then=self._bins_changed)
+        self.nbins = NumberBox("Type how many", "How many bins, equally wide, from the least value to the most")
+        self.field("nbins", "Number", self.nbins)
         self.bin = NumberBox("Type a width", "How wide each bin is, in the column's own unit. Bins start at "
                                                "whole multiples of it (0, 1 width, 2 widths…)")
         self.field("bin", "Bin width", self.bin)
+        self.edges = EdgesBox()
+        self.field("edges", "Edges", self.edges)
         self.show_as = QtWidgets.QComboBox()
         self.show_as.addItem("Count", "count")
-        self.show_as.addItem("Relative frequency", "fraction")
-        self.show_as.setToolTip("Count: how many rows fall in each bin. Relative frequency: that count divided by "
-                                "how many rows the group has (to compare groups of different sizes)")
+        self.show_as.addItem("Percent", "percent")
+        self.show_as.addItem("Probability", "fraction")
+        self.show_as.setToolTip("Count: how many rows fall in each bin. Percent: what % of the group's rows do. "
+                                "Probability: that share as 0 to 1 (the bars add up to 1). Percent and "
+                                "Probability compare groups of different sizes")
         self.field("show", "Show", self.show_as)
         self._hook_pad()
         self.apply_theme(self._mode)
+        self._show_bin_box()
+
+    def _show_bin_box(self) -> None:
+        """Only the box Bins asks for: how many, the width or the edges (Auto: none)."""
+        mode = self.bins.currentData()
+        for box, m in ((self.nbins, "count"), (self.bin, "width"), (self.edges, "edges")):
+            self.form.setRowVisible(box, mode == m)
+
+    def _bins_changed(self) -> None:
+        self._show_bin_box()
+        self.refresh()
+
+    def restore(self, state: dict) -> None:
+        f = state.get("fields") or {}
+        if "bins" not in f and isinstance(f.get("bin"), (int, float)) and f["bin"] > 0:
+            state = {**state, "fields": {**f, "bins": "width"}}     # from before Bins: its width kept
+        super().restore(state)
+        self._show_bin_box()
 
     def _fill_columns(self) -> None:
         names = self._numeric()
@@ -794,9 +855,12 @@ class HistogramChart(PadChart):
         if self._wanted.get("x", self.xs.currentData()) == old:
             self._wanted["x"] = new                      # picked again once the list holds the new name
 
-    def choose(self, col: str) -> None:
-        """Count this column (the one the student chose in the DataPad)."""
+    def choose(self, col: str, show: str = "") -> None:
+        """Count this column (the one the student chose in the DataPad), shown as they chose:
+        count, percent or fraction (probability)."""
         self._fill_columns()
+        if self.show_as.findData(show) >= 0:
+            self.show_as.setCurrentIndex(self.show_as.findData(show))
         self.xs.blockSignals(True)
         self.xs.setCurrentIndex(self.xs.findData(col))
         self.xs.blockSignals(False)
@@ -809,19 +873,34 @@ class HistogramChart(PadChart):
     def add_point(self) -> None:
         pass
 
+    def bin_spec(self):
+        """Bins as histogram_scene takes them, or what's still to type (a str)."""
+        mode = self.bins.currentData() or "auto"
+        if mode == "count":
+            n = self.nbins.value()
+            return ("count", n) if n and n >= 1 else "No bins yet: type how many in its settings beside it"
+        if mode == "width":
+            w = self.bin.value()
+            return ("width", w) if w and w > 0 else "No bins yet: type a bin width in its settings beside it"
+        if mode == "edges":
+            e = self.edges.numbers()
+            return ("edges", e) if len(e) >= 2 else ("No bins yet: type two edges or more in its settings beside "
+                                                     "it (e.g. 0, 5, 10)")
+        return ("auto", None)
+
     def draw(self) -> None:
-        c, w = self.xs.currentData(), self.bin.value()
+        c, bins = self.xs.currentData(), self.bin_spec()
         if c is not None and not self._pad_ready():
             return
         if c is None or getattr(self.page, "pad_view", None) is None:
-            self._prompt("Click this chart, then choose its column and bin width in its settings beside it"
+            self._prompt("Click this chart, then choose its column in its settings beside it"
                          if self._numeric() else "Add columns to the DataPad, then choose one here")
             return
-        if not w or w <= 0:
-            self._prompt("No bins yet: click this chart, then type a bin width in its settings beside it")
+        if isinstance(bins, str):
+            self._prompt(bins)
             return
         snap = self.page.pad_view.snapshot([c])
-        self._set_scene(PS.histogram_scene(snap, col=c, width=float(w), frac=self.show_as.currentData() == "fraction",
+        self._set_scene(PS.histogram_scene(snap, col=c, bins=bins, stat=self.show_as.currentData() or "count",
                                            shown=self._shown([c]), look=self.look))
 
 

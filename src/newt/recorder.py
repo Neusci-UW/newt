@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from collections import deque
 from datetime import datetime
 from pathlib import Path
 
@@ -24,6 +25,7 @@ from .trialfile import COMMENT_DT, decode_comments, write_comments_dataset
 
 FLUSH_S = 2.0       # what's recorded goes to the file this often: a crash loses at most this much
 LINE_UP_S = 0.25    # a waveform sent begins in the stream within this of when it was sent (and a read)
+_WAKE = object()    # on the writer's queue: run what _later queued
 
 
 def _block_attrs(f: h5py.File, backend: Backend) -> None:
@@ -93,6 +95,9 @@ class Recorder:
         # stimuli noted whose exact start the backend hasn't given yet (add_stimulus's `known`)
         self._known = None
         self._waiting: list[tuple[int, float]] = []   # (which note, latest sample as it was sent)
+        self.last_comment: dict | None = None   # the latest add_comment, as get_comments has it
+        self._sent: list[str] = []          # the block's stimulus notes, each kept as its JSON (_write_sent)
+        self._jobs: deque = deque()         # (file, job): writes asked for by the GUI thread (_later)
         self._began_last = float("-inf")              # the last start a note took
         self._thread = threading.Thread(target=self._consume, daemon=True, name="daq-rec")
         self._thread.start()
@@ -125,6 +130,7 @@ class Recorder:
             self.samples_written = 0
             self._t_offset = None
             self._waiting, self._began_last = [], float("-inf")
+            self._sent = []
             self._flushed = time.monotonic()
             self._file, self.path = f, Path(path)
         return self.path
@@ -137,6 +143,7 @@ class Recorder:
 
     def stop(self) -> None:
         with self._lock:
+            self._run_jobs()                    # what was typed or sent just before: kept
             if self._file is not None:
                 self._line_up()
                 if not self.backend.hardware_timed:
@@ -184,21 +191,46 @@ class Recorder:
         (simulated, as protocols.Capture's): the note's time becomes this one's, exact, once
         the backend gives it (see _line_up). `sent_at`: the latest acquired sample just before
         it was sent (stream time, s), to find it by."""
-        with self._lock:
-            if self._file is not None:
-                sent = json.loads(self._file.attrs.get("stimuli", "[]"))
-                entry = {"t": self.last_t - (self._t_offset or 0.0), "rate": rate, "settings": settings,
-                         "timed": "sent", "within": self.cfg.chunk_size / max(self.cfg.sample_rate, 1e-9)}
-                if output:
-                    entry["output"] = output
-                if second:
-                    entry["second"] = second
-                sent.append(entry)
-                self._file.attrs["stimuli"] = json.dumps(sent)
-                self._file.flush()
-                if known is not None:
-                    self._known = known
-                    self._waiting.append((len(sent) - 1, self.last_t if sent_at is None else float(sent_at)))
+        if self._file is None:
+            return
+        last = self.last_t                      # (as it is now, not when the writer gets to it)
+        entry = {"t": last - (self._t_offset or 0.0), "rate": rate, "settings": settings,
+                 "timed": "sent", "within": self.cfg.chunk_size / max(self.cfg.sample_rate, 1e-9)}
+        if output:
+            entry["output"] = output
+        if second:
+            entry["second"] = second
+        note, at = json.dumps(entry), last if sent_at is None else float(sent_at)
+
+        def write():
+            self._sent.append(note)
+            self._write_sent()
+            self._file.flush()
+            if known is not None:
+                self._known = known
+                self._waiting.append((len(self._sent) - 1, at))
+        self._later(write)
+
+    def _later(self, job) -> None:
+        """Have the writer thread do `job()` (with the lock, this block's file open), so the GUI
+        thread never waits on the file: a flush can take a while on a slow disk, and h5py lets
+        one thread in at a time. Run after the samples already queued, or when the block stops."""
+        if self._file is not None:
+            self._jobs.append((self._file, job))
+            self._q.put(_WAKE)
+
+    def _run_jobs(self) -> None:
+        """(With the lock.) What _later queued, in order (a job for a block that has closed: dropped)."""
+        while self._jobs:
+            f, job = self._jobs.popleft()
+            if f is self._file:
+                job()
+
+    def _write_sent(self) -> None:
+        """(With the lock, the file open.) The block's stimulus notes into its "stimuli" attribute.
+        Each is kept encoded, so a long session doesn't decode and encode them all again on the
+        GUI thread with every stimulus sent."""
+        self._file.attrs["stimuli"] = "[" + ", ".join(self._sent) + "]"
 
     def _line_up(self) -> None:
         """(With the lock, the file open.) Notes waiting for where the backend says their
@@ -209,7 +241,7 @@ class Recorder:
             return
         read_s = self.cfg.chunk_size / max(self.cfg.sample_rate, 1e-9)
         starts = sorted(self._known())
-        sent, keep = None, []
+        changed, keep = False, []
         for n, (k, at) in enumerate(self._waiting):
             hi = at + LINE_UP_S + read_s
             if n + 1 < len(self._waiting):
@@ -219,18 +251,19 @@ class Recorder:
                 keep.append((k, at))
                 continue
             self._began_last, keep = got[0], []          # (one before it still waiting: never given)
-            if sent is None:
-                sent = json.loads(self._file.attrs.get("stimuli", "[]"))
-            if k < len(sent):
-                sent[k]["t"], sent[k]["timed"] = got[0] - self._t_offset, "exact"
-                sent[k].pop("within", None)
+            if k < len(self._sent):
+                note = json.loads(self._sent[k])
+                note["t"], note["timed"] = got[0] - self._t_offset, "exact"
+                note.pop("within", None)
+                self._sent[k], changed = json.dumps(note), True
         self._waiting = keep
-        if sent is not None:
-            self._file.attrs["stimuli"] = json.dumps(sent)
+        if changed:
+            self._write_sent()
 
     def get_comments(self) -> list[dict]:
         """Comments of the block being recorded, as [{t, sample_index, text}]."""
         with self._lock:
+            self._run_jobs()                    # (with any still waiting for the writer)
             if self._file is None:
                 return []
             return decode_comments(self._file["comments"][:])
@@ -238,26 +271,36 @@ class Recorder:
     def set_comments(self, comments: list[dict]) -> None:
         """Replace the comments of the block being recorded (edit or delete)."""
         with self._lock:
+            self._run_jobs()
             if self._file is not None:
                 write_comments_dataset(self._file, comments)
                 self._file.flush()
 
     def add_comment(self, text: str) -> float:
         """Comment at the latest acquired sample. Returns its stream time (s)."""
-        with self._lock:
-            if self._file is not None:
+        last = self.last_t
+        if self._file is not None:
+            row = (last - (self._t_offset or 0.0), self.samples_written, text)
+            # as get_comments gives it, so the Comments panel adds a row without reading them all
+            self.last_comment = {"t": float(row[0]), "sample_index": int(row[1]), "text": text}
+
+            def write():
                 ds = self._file["comments"]
                 ds.resize((ds.shape[0] + 1,))
-                ds[-1] = (self.last_t - (self._t_offset or 0.0),
-                          self.samples_written, text)
+                ds[-1] = row
                 self._file.flush()
-        return self.last_t
+            self._later(write)
+        return last
 
     def _consume(self):
         while True:
             chunk: Chunk | None = self._q.get()
             if chunk is None:   # sent by close()
                 return
+            if chunk is _WAKE:
+                with self._lock:
+                    self._run_jobs()
+                continue
             self.last_t, self.last_index = float(chunk.t[-1]), chunk.start_index
             with self._lock:
                 if self._file is None:

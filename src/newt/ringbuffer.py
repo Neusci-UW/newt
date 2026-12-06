@@ -24,12 +24,25 @@ class RingBuffer:
         self._y = np.empty((self.n, 2 * cap), self.dtype)
         self._w = 0              # where the next sample goes (0..cap-1)
         self._count = 0          # how many samples are held (≤ cap)
+        self._restart()
+
+    def _restart(self) -> None:
+        # Each sample's number in the stream: the oldest held is first(). They count on until
+        # the buffer is cleared or resized; generation changes then, so whatever was kept by
+        # sample number (a trace's groups, plotzoom.TraceCurve.set_stream) is dropped.
+        self.total = 0
+        self.generation = getattr(self, "generation", -1) + 1
 
     def __len__(self) -> int:
         return self._count
 
     def clear(self) -> None:
         self._w = self._count = 0
+        self._restart()
+
+    def first(self) -> int:
+        """The stream number of the oldest sample held."""
+        return self.total - self._count
 
     def append(self, t: np.ndarray, y: np.ndarray) -> None:
         """Add samples t (m,) and y (n_channels, m); only the newest `cap` are kept."""
@@ -38,6 +51,7 @@ class RingBuffer:
         y = np.asarray(y, self.dtype).reshape(self.n, m)     # (works with no channels too)
         if m == 0:
             return
+        self.total += m
         if m > self.cap:
             t, y, m = t[-self.cap:], y[:, -self.cap:], self.cap
         p = (self._w + np.arange(m)) % self.cap

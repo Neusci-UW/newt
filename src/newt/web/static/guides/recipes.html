@@ -39,11 +39,12 @@
   <tr><td>Channel</td><td>A signal (pCLAMP)</td></tr>
   <tr><td>Window</td><td>The region between two cursors (pCLAMP, Signal), a selection (LabChart)</td></tr>
   <tr><td>DataPad</td><td>Data Pad (LabChart), a results or statistics sheet (Clampfit)</td></tr>
-  <tr><td>Combine by</td><td>Group by and summarize, a pivot table</td></tr>
+  <tr><td>Series</td><td>A condition or preparation: one cell, one circuit, before or after a drug</td></tr>
+  <tr><td>Rows: each group's mean</td><td>Group by and summarize, a pivot table</td></tr>
   <tr><td>Recipe</td><td>An analysis template, protocol or macro</td></tr>
 </table>
 <p>The DataPad uses the trials ticked in the <span class="ui">Trials</span> panel on the left. Untick a trial there
-  to leave it out of Combine by and the plots; its row stays, struck through.</p>
+  to leave it out of the groups and the plots; its row stays, struck through.</p>
 
 <h2 id="tutorial">Tutorial: an I–V curve from a current-step protocol</h2>
 <p>The recording: a current-clamp channel named <code>Vm</code> (mV), and a Complex Stimulus of three segments, A at
@@ -53,7 +54,7 @@
   <li><b>Pick the trials</b>
     <p>In the Trials panel, tick the protocol's trials: each is a row.</p></li>
   <li><b>Measure the baseline</b>
-    <p><span class="ui">+ › Measure › Amplitude › Mean</span> (the + is the table's last column name). The column's
+    <p><span class="ui">+ › Measure › Statistics › Mean</span> (the + is the table's last column name). The column's
       settings open beside the table.
       Set <span class="ui">Channel</span> to Vm, and its window to segment <span class="ui">A</span>, <span class="ui">Last</span>
       50 ms (the end of the baseline, after anything from the last trial has settled).</p>
@@ -79,12 +80,13 @@
     <p>A formula works on whole columns at once, row by row. Name it <code>dV</code>. In mV and nA, ΔV ÷ I is in MΩ,
       so a column <code>= dV / I_B</code> would give each step's resistance.</p></li>
   <li><b>Average the repeats</b>
-    <p>If each current was sent more than once, set <span class="ui">Combine by</span> (beside the preview) to
-      I<sub>B</sub>: the table then shows one row for each current, with every column's mean and spread there and how
-      many trials went into it. Those rows are the points of the I–V curve. <a href="#rows">More on Combine by</a>.</p></li>
-  <li><b>Save the recipe</b>
-    <p><span class="ui">Recipe ▾ › Save recipe…</span> and give the file a name ("I–V, steps in B"). Next session:
-      <span class="ui">Recipe ▾ › Open recipe…</span>, pick it, and the whole table is rebuilt from the new trials. Then
+    <p>If each current was sent more than once, set <span class="ui">Rows</span> (over the table) to
+      <span class="ui">each group's mean</span>: the table then shows one row for each current sent (its Stimulus),
+      with every column's mean and spread there and how many trials went into it. Those rows are the points of the
+      I–V curve. <a href="#rows">More on rows and groups</a>.</p></li>
+  <li><b>Save the session</b>
+    <p><span class="ui">File › Save</span>: the .newt file keeps the recipe with your trials. Next session:
+      <span class="ui">Recipe ▾ › Open recipe…</span>, pick that .newt, and the whole table is rebuilt from the new trials. Then
       <a href="plots.html#tutorial">plot ΔV against I<sub>B</sub></a> and fit a line.</p></li>
 </ol>
 <div class="note"><p>Why measure by segment letter and not by time? A window of <code>B</code> finds segment B in every
@@ -137,26 +139,27 @@
   shaded, and the next column you add with <span class="ui">+</span> is measured there, at the same place in every
   trial. A column added before you have chosen anywhere stays blank and says so: where to measure is yours to
   decide.</p>
-<p>To move a column's window afterwards, open its settings (its ▾): tick its segments there, or press
-  <span class="ui">Set window on the preview…</span> and then click or drag. Only then does a click on the preview
-  change a column. A column you have just picked is shown there, never changed.</p>
+<p>To move a column's window afterwards, open its settings (double-click its header): while they are open, a
+  click on a segment or a drag across the trace sets that column's window, and the settings say where it now
+  measures. Only then does a click on the preview change a column. A column you have just picked is shown there,
+  never changed.</p>
 <p>Pick the stretch for what you want to know. The level a voltage settles at is the mean over its flat part only:
   a stretch that takes in the rise as well comes out lower.</p>
 <table class="ref">
   <tr><th>Write</th><th>Name</th><th>What it is</th></tr>
-  <tr><td><code>mean</code></td><td>Mean</td><td>The average value</td></tr>
+  <tr><td><code>mean</code></td><td>Mean</td><td>The average value; over one moment, the value at that moment</td></tr>
   <tr><td><code>max</code>, <code>min</code></td><td>Maximum, minimum</td><td>The largest, smallest value</td></tr>
   <tr><td><code>p2p</code></td><td>Peak-to-peak</td><td>Maximum − minimum</td></tr>
   <tr><td><code>amp</code></td><td>Peak amplitude (from window start)</td><td>The largest departure from the value at the
     window's start (signed). The start is one sample, so its noise is in the answer: for a careful amplitude, subtract a
     baseline <code>mean</code> from a <code>mean</code> over the response</td></tr>
-  <tr><td><code>value</code></td><td>Value</td><td>The value at one moment</td></tr>
   <tr><td><code>start</code>, <code>end</code></td><td>Value at start, end</td><td>The window's first, last sample</td></tr>
   <tr><td><code>sd</code>, <code>rms</code></td><td>SD, RMS</td><td>How much it varies; root mean square</td></tr>
   <tr id="sum"><td><code>area</code>, <code>absarea</code></td><td>Sum, absolute sum</td><td>Each sample times the ms it lasts, added up over the window (mV·ms on a mV channel): the area under the curve (below). Divided by the window's duration in ms, it comes close to the mean</td></tr>
-  <tr><td><code>slope</code></td><td>Slope</td><td>A straight line fitted to the window: the change per ms (mV/ms, which is the same number in V/s)</td></tr>
-  <tr><td><code>rise</code>, <code>fall</code></td><td>Max rate of rise, fall</td><td>The largest and most negative rate of
-    change (dV/dt on a voltage channel), from one sample to the next (units/ms; mV/ms is V/s)</td></tr>
+  <tr id="derivative"><td>Derivative</td><td>1st, 2nd derivative</td><td>Measure ▸ Derivative: the Mean, Max, Min,
+    Peak-to-peak or Time of max or min of the trace's rate of change (dV/dt, per ms; mV/ms is V/s) or of how fast that
+    changes (d²V/dt², per ms²). Each derivative makes noise bigger, so set its Smoothing: the trace is averaged over that
+    many ms first. A little keeps a spike's rise from drowning in noise; too much flattens fast changes</td></tr>
   <tr><td><code>tmax</code>, <code>tmin</code></td><td>Time of max, min</td><td>When the largest/smallest value comes, in ms from the trial's start</td></tr>
   <tr><td><code>when</code></td><td>Time to reach value</td><td>The ms from the window's start until the trace reaches the value
     you give. Noise can't set it off early: it waits until the trace is well past the value</td></tr>
@@ -195,38 +198,47 @@
 <pre class="code"><code>v = trace("Vm", seg("B").first(80))
 return fit_exp(v).tau</code></pre>
 
-<h2 id="rows">Sorting, filtering and combining rows</h2>
-<p>Three buttons beside the preview change which rows show and how. None of them changes a measurement.</p>
+<h2 id="rows">Rows, series and groups</h2>
+<p>Every trial has two labels, in the table's first columns after <span class="ui">Trial</span>:</p>
+<table class="ref">
+  <tr><th>Column</th><th>Is</th></tr>
+  <tr><td>Series</td><td>The name you typed for the stimulus when you sent it (Complex Stimulus's
+    <span class="ui">Name</span>): one circuit, one cell, one condition. A trial sent with no name is in the series
+    <b>(no name)</b>.</td></tr>
+  <tr><td>Stimulus</td><td>Which stimulus it was: its group in the Trials list (Step 5 V, Pulse 1 ms). Newt groups
+    the trials you send by their stimulus; merge, split or rename the groups there.</td></tr>
+</table>
+<p>The sentence over the table says what its rows are:</p>
+<table class="ref">
+  <tr><th>Rows</th><th>The table shows</th></tr>
+  <tr><td>each trial</td><td>A row for each trial, as it was measured.</td></tr>
+  <tr><td>each group's mean</td><td>A row for each group: every column's center (mean or median) and spread (SD, SEM,
+    95% CI or MAD) there, and how many trials. Click a row to see its trials' average in the preview.</td></tr>
+  <tr><td>each trial and its group's mean</td><td>Each group's trials, with their mean (in bold) under them.</td></tr>
+</table>
+<p>What a group is, once groups show: <span class="ui">Series, then Stimulus</span> (each step size of each circuit:
+  the usual one), <span class="ui">Series</span> (every trial of a circuit together: one estimate of its R from all
+  of them) or <span class="ui">All rows together</span> (everything shown, as one group).</p>
+<p>Charts made from the table plot what it shows: a point per trial, or a point (or bar) per group. With more than one
+  series, each series gets its own color, and a Scatter of the groups joins each series' points with its own line:
+  V<sub>max</sub> against I, one line for each circuit.</p>
+<p>Two buttons beside the preview change which rows show and in what order. Neither changes a measurement.</p>
 <table class="ref">
   <tr><th>Button</th><th>Does</th></tr>
   <tr><td>Sort by</td><td>Puts the rows in order of a column, then of others for ties. Only the order shown changes.</td></tr>
-  <tr><td>Filter</td><td>Shows only the rows that pass every test you give (<code>= ≠ &gt; ≥ &lt; ≤ contains</code>).
-    Nothing is deleted: clear it to see them all. <code>=</code> matches to the figures you type, so
-    <code>= 12.5</code> takes 12.46.</td></tr>
-  <tr><td>Combine by</td><td>Combines the rows that share a value, of <span class="ui">Group</span> (the Trials
-    panel's groups) or of a column, or <span class="ui">All rows</span> at once (every trial one estimate of the
-    same thing). The table then shows a row for each value: every column's center (mean or median)
-    and spread (SD, SEM, 95% CI or MAD) there, and how many trials. Click a combined row to see its trials' average in the preview.</td></tr>
+  <tr><td>Filter</td><td>Shows only the rows that pass every test you give (<code>= ≠ &gt; ≥ &lt; ≤ contains</code>),
+    or, with <span class="ui">or</span> between them, any of the tests. It's one word for every test, so
+    <code>A or B and C</code> can't come up. Nothing is deleted: clear it to see them all. <code>=</code> matches to the figures you type, so
+    <code>= 12.5</code> takes 12.46. Series and Stimulus can be filtered too: <code>Series ≠ (no name)</code>.</td></tr>
 </table>
-<p>Combine by and the charts use the rows that show: a row filtered out, or a trial unticked, is in neither.</p>
-<h3 id="groups">Groups and series</h3>
-<p>The table's <span class="ui">Group ▾</span> column says which group each trial is in. Click its name to choose
-  where groups come from, one or more of: the <b>Trials list</b> (a group for each stimulus sent), the
-  <b>Board resistor</b> or the <b>Board capacitor</b> (the breadboard each trial was recorded from, so nothing is typed).
-  Ticked together they nest: 1 MΩ · Step 5 µA, then 1 MΩ · Step 6 µA, … then 470 kΩ · Step 5 µA.</p>
-<p><span class="ui">Series</span>, in the same menu, is the level above the groups: say the resistor. Charts then
-  give each series its own color, and a Scatter of Combine by Group joins each series' points with its own line:
-  V<sub>max</sub> against I, one line for each resistor. Combine by Group still makes one row for each group.</p>
-<p>Each trial's breadboard values are columns too: <span class="ui">+ ▸ Trial ▸ Board resistor</span>.</p>
-<div class="note"><p>Rows combine when their value <b>reads the same in the table</b>. A current you sent is exact, so
-  every repeat of it combines. A value you measured varies a little from trial to trial (0.1001, 0.0999), so how many
-  figures its column shows decides which rows count as the same: set them with <span class="ui">Format</span> in the
-  column's settings.</p></div>
-<p>To plot the combined rows, press <span class="ui">Plot…</span> while the table combines them: a Scatter plots
-  what the table shows, one point per group, ± each Y column's own spread in the group, the one Combine by shows.
-  For a point per row, set Combine by to Nothing first. A Groups chart plotted then draws a bar, box or violin for
-  each of Combine by's groups: with <span class="ui">All rows</span>, one, of every row. A chart keeps what it was
-  made from: a Scatter of the rows and one of the groups can sit side by side.
+<p>The groups and the charts use the rows that show: a row filtered out, or a trial unticked, is in neither.</p>
+<h3 id="groups">Plotting groups</h3>
+<p>Press <span class="ui">Plot…</span> while the table shows groups: a Scatter plots one point per group, ± each Y
+  column's own spread in the group, the spread the sentence names. For a point per trial, set Rows to
+  <span class="ui">each trial</span> first. A Groups chart plotted then draws a bar, box or violin for each group:
+  with <span class="ui">All rows together</span>, one, of every row; with <span class="ui">Series</span>, one per
+  circuit, ready for a test of the difference. A chart keeps what it was made from: a Scatter of the trials and one
+  of the groups can sit side by side.
   <a href="plots.html#sure">SD, SEM and the 95% confidence interval</a> says what each one tells a reader: the SD
   is how much the trials vary, the SEM and the 95% CI how well their mean is known. Those two go with a mean, the
   MAD with a median.</p>
@@ -234,11 +246,17 @@ return fit_exp(v).tau</code></pre>
 <h2 id="saving">Saving and sharing recipes</h2>
 <table class="ref">
   <tr><th>Recipe ▾</th><th>Does</th></tr>
-  <tr><td>Save recipe…</td><td>A <code>.newtpad</code> file: to use again next session, or to give a lab partner or a class</td></tr>
-  <tr><td>Open recipe…</td><td>Rebuilds this DataPad from a <code>.newtpad</code> file</td></tr>
-  <tr><td>Copy table, Export CSV…</td><td>The table as it shows (Combine by's rows while it is on), with each group's
-    name and every figure of each number, not only the figures its column shows: work it out further from these</td></tr>
+  <tr><td>Save recipe…</td><td>Keeps this DataPad's columns (their names and settings) and its charts under a name of
+    your own. It is listed under My recipes in this menu in every session after: pick it to make those columns again
+    on the trials open then. My recipes › Delete a recipe removes one</td></tr>
+  <tr><td>Open recipe…</td><td>Rebuilds this DataPad from a recipe file, or from another session's <code>.newt</code>
+    file, where File › Save keeps the recipe too</td></tr>
+  <tr><td>Export recipe…</td><td>Writes the recipe to a <code>.newtpad</code> file, with no trials in it: to give a lab
+    partner or a class, who open it with Open recipe…</td></tr>
 </table>
+<p>The numbers themselves: <span class="ui">Export ▾ › Copy table</span> or <span class="ui">Save as CSV…</span>. Each
+  gives the table as it shows (its groups' rows while they show), with each trial's Series and Stimulus and every figure of each
+  number, not only the figures its column shows: work it out further from these.</p>
 <p>A recipe carries the columns and the charts made from them, never the numbers: it is worked out again
   from whatever trials you apply it to. A recipe file's Python columns wait for your OK before they run.</p>
 
@@ -246,20 +264,22 @@ return fit_exp(v).tau</code></pre>
 <table class="ref">
   <tr><th>You see</th><th>Check</th></tr>
   <tr><td>A red message under the fx line</td><td>It says what it couldn't read, and gives an example that works.</td></tr>
-  <tr><td>A blank column whose fx line ends in <code>?</code></td><td>It has nowhere to measure yet: in its ▾, click
-    its segments, or press Set window on the preview and click or drag there.</td></tr>
+  <tr><td>A blank column whose fx line ends in <code>?</code></td><td>It has nowhere to measure yet: open its settings,
+    then click a segment or drag a stretch on the preview.</td></tr>
   <tr><td>A blank column</td><td>The trials don't have that channel, or that segment letter. Click a row and look at the
     preview: is the shaded window where you meant?</td></tr>
   <tr><td>Spike columns are empty</td><td>No spikes found yet: the Spikes panel.</td></tr>
   <tr><td>Numbers that jump about</td><td>The window may catch the stimulus artifact or the edge of a step: narrow it with
     a part (<code>last 50 ms</code>).</td></tr>
-  <tr><td>A row that doesn't belong</td><td>Untick its trial in the Trials panel; it leaves Combine by and the plots.</td></tr>
-  <tr><td>Combine by gives a row for every trial</td><td>The column you combine by was measured, and its values differ in
-    the figures shown. Show fewer figures (<span class="ui">Format</span>, in its ▾), or combine by a value that is
-    exact, such as the stimulus as sent.</td></tr>
+  <tr><td>A row that doesn't belong</td><td>Untick its trial in the Trials panel; it leaves the groups and the plots.</td></tr>
+  <tr><td>Trials of one circuit in two series</td><td>Their stimuli were sent under different names (or one with none).
+    Filter the one you don't want, or send them again under one name.</td></tr>
+  <tr><td>Two stimuli in one group, or one split in two</td><td>Stimulus is the Trials list's grouping: merge, split or
+    rename the groups there.</td></tr>
 </table>
 </main>
 </div>
+<script src="quiz.js"></script>
 <script src="guide.js"></script>
 </body>
 </html>

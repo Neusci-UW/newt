@@ -60,24 +60,42 @@ def _same_kind(unit: str):
     return _converter([(unit, 1.0)])
 
 
-# Ohm and Ohms written Ω (with any prefix: kOhm is kΩ), and tau τ, wherever they're typed
+# Ohm and Ohms written Ω (with any prefix: kOhm is kΩ), and Greek letters spelled out (tau, Delta,
+# sigma) written as letters, wherever they're typed. A capital name gives the capital letter where it
+# doesn't look like a Latin one (Delta Δ, Sigma Σ, Omega Ω); the rest give the small letter (Tau τ,
+# Alpha α), as a capital starting a sentence.
 _OHM = r"(?<![A-Za-z])([pnuµμmkMG]?)[Oo][Hh][Mm][Ss]?"
-_TAU = r"(?<![A-Za-z0-9_])[Tt]au"
+_GREEK = {"alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ε", "zeta": "ζ", "eta": "η",
+          "theta": "θ", "iota": "ι", "kappa": "κ", "lambda": "λ", "mu": "μ", "nu": "ν", "xi": "ξ",
+          "omicron": "ο", "pi": "π", "rho": "ρ", "sigma": "σ", "tau": "τ", "upsilon": "υ", "phi": "φ",
+          "chi": "χ", "psi": "ψ", "omega": "ω"}
+_GREEK_CAPITAL = {"Gamma": "Γ", "Delta": "Δ", "Theta": "Θ", "Lambda": "Λ", "Xi": "Ξ", "Pi": "Π",
+                  "Sigma": "Σ", "Phi": "Φ", "Psi": "Ψ", "Omega": "Ω"}
+_GREEK_NAME = r"(?<![A-Za-z0-9_])(" + "|".join(f"[{n[0].upper()}{n[0]}]{n[1:]}" for n in _GREEK) + ")"
+
+
+def _greek(m: re.Match) -> str:
+    return _GREEK_CAPITAL.get(m.group(1)) or _GREEK[m.group(1).lower()]
 
 
 # a u written for µ: before a unit, at the start of a unit's word (uA, uF, us, uV/s, 10 uA)
 _MICRO = r"(?<![A-Za-z])u(?=(?:V|A|F|s|S|Ω|Hz|m|g|L|l|W|C|T|N|Pa|mol|[Oo]hm))"
+# in any other text, a u only where it is plainly a prefix: after a number ("10 uA", "1uF") or opening a
+# unit in brackets or after a slash ("(us)", "[uV]", "mV/us"), the unit a whole word: "use" stays "use"
+_MICRO_TEXT = (r"(?:(?<=\d)|(?<=\d )|(?<=[(\[/]))u"
+               r"(?=(?:V|A|F|s|S|Ω|Hz|m|g|L|l|W|C|T|N|Pa|mol|[Oo]hms?)(?![A-Za-z]))")
 
 
 def symbols(text: str, typing: bool = False, unit: bool = False) -> str:
-    """text with Ohm(s) as Ω and tau as τ; unit (a field that holds a unit): u as µ too, uA as
-    µA. typing: only a word already ended (something typed after it), so "Ohms" and "taut"
-    can still be typed out."""
-    end_ohm, end_tau = (r"(?=[^A-Za-z])", r"(?=[^A-Za-z0-9])") if typing else (r"(?![A-Za-z])", r"(?![A-Za-z0-9])")
+    """text with Ohm(s) as Ω, a Greek letter's name as the letter (tau τ, Delta Δ; whole words only)
+    and a u prefix as µ: in any text only a plain prefix (10 uA, 1uF, (us)); in a unit field (unit)
+    any u starting a unit, uA as µA. typing: only a word already ended (something typed after it),
+    so "Ohms", "taut" and "alphabet" can still be typed out."""
+    end_ohm, end_greek = (r"(?=[^A-Za-z])", r"(?=[^A-Za-z0-9])") if typing else (r"(?![A-Za-z])", r"(?![A-Za-z0-9])")
     text = re.sub(_OHM + end_ohm, r"\1Ω", text)
-    if unit:
-        text = re.sub(_MICRO, "µ", text)
-    return re.sub(_TAU + end_tau, "τ", text)
+    micro = _MICRO if unit else (_MICRO_TEXT.replace("(?![A-Za-z])", "(?=[^A-Za-z])") if typing else _MICRO_TEXT)
+    text = re.sub(micro, "µ", text)
+    return re.sub(_GREEK_NAME + end_greek, _greek, text)
 
 
 def parse_quantity(text: str, convert, default_unit: str = "") -> tuple[float, str]:

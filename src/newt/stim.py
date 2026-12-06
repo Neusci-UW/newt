@@ -86,7 +86,7 @@ def new_part(kind: str, level: float | None = None, dur: float | None = None) ->
     each V × level; file the file's volts × level."""
     p = {"kind": kind, "level": 0.0, "dur": 10.0, "d_level": "", "d_dur": "", "offset": 0.0}
     p.update({"base": {"dur": 100.0},
-              "step": {"level": 1.0, "dur": 10.0},
+              "step": {"level": 1.0, "dur": 100.0},
               "ramp": {"level": 1.0, "dur": 20.0, "start": 0.0},
               "pulse": {"level": 1.0, "dur": 1.0, "count": 1, "interval": 100.0, "biphasic": False},
               "sine": {"level": 1.0, "dur": 100.0, "freq": 10.0, "offset": 0.0},

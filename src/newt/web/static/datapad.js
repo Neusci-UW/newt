@@ -131,9 +131,7 @@ function fillBars() {
   const fx = $('fx');
   if (document.activeElement !== fx) fx.value = c ? c.recipe : '';
   fx.readOnly = !c || c.kind === 'python';
-  const err = c && c.error;
-  $('fxerr').textContent = err || '';
-  $('fxerr').hidden = !err;
+  $('fxerr').hidden = true;  // a column's trouble shows as ⚠ on its header, not in red here
   $('rowsmode').innerHTML = Object.entries(st.rows_modes).map(([k, t]) => `<option value="${k}"${k === st.rows_mode ? ' selected' : ''}>${esc(t)}</option>`).join('');
   const seg = $('rowsseg');
   seg.hidden = !['segment', 'pulse', 'cycle', 'spike'].includes(st.rows_mode);
@@ -551,7 +549,7 @@ $('pstrip').onclick = (e) => {
   const b = e.target.closest('[data-l]');
   if (!b || !D.head || D.head.avg) return;
   D.drag = null;
-  pcmd({cmd: 'segment', k: D.picked >= 0 ? D.picked : null, letter: b.dataset.l, extend: e.shiftKey, trial: curTrial()});
+  pcmd({cmd: 'segment', k: D.editing >= 0 ? D.editing : null, letter: b.dataset.l, extend: e.shiftKey, trial: curTrial()});
 };
 $('pquick').onclick = async (e) => {
   const b = e.target.closest('[data-key]');
@@ -585,7 +583,7 @@ function pointer(u) {
     if (!down) return;
     const d = down;
     down = null;
-    const k = D.picked >= 0 ? D.picked : null, trial = curTrial();
+    const k = D.editing >= 0 ? D.editing : null, trial = curTrial();   // the column being edited; one only picked is shown
     if (!d.moved) { D.drag = null; return pcmd({cmd: 'point', k, t: d.t, trial}); }
     const [t0, t1] = D.drag;
     if (D.st.rows_mode === 'manual') { redraw(); return pcmd({cmd: 'stretch', k: null, t0, t1, trial}); }   // waits for Add as a row
@@ -637,31 +635,28 @@ function renderEditor(place) {
     `<button data-a="remove" title="Take this column out">Remove</button><button data-a="close" title="Close (Esc)">×</button></div>`;
   h += `<label class="ef"><span>Name</span><input type="text" data-f="title" value="${esc(c.title_auto ? '' : c.title)}" placeholder="${esc(c.shown)} (automatic)" title="The name shown on the table and charts; _ makes a subscript (V_rest)"></label>`;
   h += `<label class="ef"><span>Variable name</span><input type="text" class="mono" data-f="name" value="${esc(c.name)}" title="What formulas call it: letters, digits and _"></label>`;
-  h += `<label class="ef"><span>What</span><select data-f="what">` + st.menu.map(([g, items]) => `<optgroup label="${esc(g)}">` +
-    items.map(([kind, key, label]) => opt(`${kind}:${key}`, label, what)).join('') + '</optgroup>').join('') + '</select></label>';
-  const segs = ((D.head && D.head.segs) || []).map((s) => s[0]).filter((L) => !/^\d/.test(L));
+  if (c.kind !== 'formula' && c.kind !== 'python') {        // + chose the kind: here, only which measurement
+    h += `<label class="ef"><span>Measure</span><select data-f="what">` + st.menu.map(([g, items]) => [g, items.filter(([kind]) => kind !== 'formula' && kind !== 'python')])
+      .filter(([, items]) => items.length).map(([g, items]) => `<optgroup label="${esc(g)}">` +
+      items.map(([kind, key, label]) => opt(`${kind}:${key}`, label, what)).join('') + '</optgroup>').join('') + '</select></label>';
+  }
   if (c.kind === 'measure') {
     h += `<label class="ef"><span>Of</span><select data-f="channel">${st.channels.map((ch) => opt(ch.name, ch.name, c.channel)).join('')}</select></label>`;
     if (c.key === 'when') {                                  // Find time when: the value it times the trace to
-      h += `<label class="ef"><span>Value</span><input type="text" class="mono" data-f="expr" value="${esc(c.expr)}" placeholder="0.63 * V_max" title="The value to find, in the channel's unit: a number, or a formula of the columns to its left. The time is counted from the window's start."></label>`;
+      h += `<label class="ef"><span>Formula</span><input type="text" class="mono" data-f="expr" value="${esc(c.expr)}" title="The value to find, in the channel's unit: a number, or a formula of the columns to its left. The time is counted from the window's start."></label>`;
       h += insertRow(k);
     }
-    h += `<label class="ef"><span>Over</span><select data-f="over" title="Measure the stretch the row stands for, or a window of its own in the row's trial">${opt('window', 'Its own window', c.over)}${opt('row', 'The row (the whole trial, segment, pulse…)', c.over)}</select></label>`;
   }
-  if (c.kind === 'level' || c.kind === 'duration' || (c.kind === 'measure' && c.over === 'window')) {
-    const s = c.sel, on = new Set();
-    if (s.first) { const a = segs.indexOf(s.first), b = segs.indexOf(s.last); if (a >= 0 && b >= 0) segs.slice(Math.min(a, b), Math.max(a, b) + 1).forEach((L) => on.add(L)); }
-    h += `<div class="ef"><span>Where</span><div><b>${esc(minus(c.where))}</b>${s.first ? '' : s.mode === 'point' ? ' (a moment)' : ' (a stretch of time)'}</div></div>`;
-    if (segs.length) {
-      h += `<div class="ef"><span>Segments</span><div class="segs">${segs.map((L) =>
-        `<button data-seg="${esc(L)}" aria-pressed="${on.has(L)}" title="Segment ${esc(L)}${c.kind === 'level' ? '' : '; Shift-click for a run'}">${esc(L)}</button>`).join('')}</div></div>`;
-    }
-    if (c.kind !== 'level' && s.first && s.mode !== 'phase') {
-      h += `<div class="ef"><span>Part</span><div class="part"><select data-f="mode">${opt('all', 'Whole', s.mode)}${opt('first', 'First', s.mode)}${opt('last', 'Last', s.mode)}${opt('range', 'Start +', s.mode)}</select>` +
-        (s.mode !== 'all' ? `<input type="number" data-f="a_ms" min="0" step="any" value="${s.a_ms}"> ms` : '') +
-        (s.mode === 'range' ? ` to +<input type="number" data-f="b_ms" min="0" step="any" value="${s.b_ms}"> ms` : '') + '</div></div>';
-    }
-    h += `<p class="enote">${c.kind === 'level' ? 'Click a segment above, or its letter on the preview.' : 'Or, with this column picked, click a segment’s letter on the preview, click the trace (a moment) or drag across it (a stretch).'}</p>`;
+  if (c.kind === 'level' || c.kind === 'duration' || c.kind === 'measure') {
+    // where it measures, as highlighted on the preview: said here, set there while this is open
+    const s = c.sel, mode = s.first ? '' : s.mode;
+    const say = c.kind === 'measure' && c.over === 'row' ? 'The row’s own stretch (its trial, segment or pulse)'
+      : c.where === '?' ? 'Not chosen yet'
+      : mode === 'point' ? `The moment ${minus(c.where)}` : mode ? `${minus(c.where)} of each trial`
+      : `Segment${s.first !== s.last ? 's' : ''} ${minus(c.where)}`;
+    h += `<div class="ef"><span>${c.kind === 'level' ? 'Segment' : 'Window'}</span><div><b>${esc(say)}</b></div></div>`;
+    h += `<p class="enote">${c.kind === 'level' ? 'Click a segment’s letter under the preview to change it.'
+      : 'While this is open, click a segment’s letter under the preview (Shift-click for a run), click the trace (a moment) or drag across it (a stretch) to change it.'}</p>`;
   } else if (c.kind === 'formula') {
     h += `<label class="ef"><span>=</span><input type="text" class="mono" data-f="expr" value="${esc(c.expr)}" placeholder="dV / I_B * 1000"></label>`;
     h += insertRow(k);
@@ -674,7 +669,6 @@ function renderEditor(place) {
     h += `<div class="ef"><span>Format</span><div class="part"><input type="number" data-f="digits" min="${c.places ? 0 : 1}" max="12" value="${c.digits}">` +
       `<select data-f="places" title="How its numbers show; they keep full precision">${opt('0', 'significant figures', c.places ? 1 : 0)}${opt('1', 'decimal places', c.places ? 1 : 0)}</select></div></div>`;
   }
-  if (c.error) h += `<p class="eerr">${esc(c.error)}</p>`;
   ed.innerHTML = h;
   ed.hidden = false;
   if (place || !ed.dataset.placed) {
@@ -697,7 +691,6 @@ $('editor').addEventListener('change', (e) => {
   if (!f || !c) return;
   if (f === 'what') { const [kind, key] = v.split(':'); return pcmd({cmd: 'what', k: D.editing, kind, key, channel: D.resp, trial: curTrial()}); }
   if (f === 'name') return pcmd({cmd: 'name', k: D.editing, name: v});
-  if (f === 'mode' || f === 'a_ms' || f === 'b_ms') return edit({sel: {...c.sel, [f]: f === 'mode' ? v : Math.max(0, +v || 0)}});
   if (f === 'digits') return edit({digits: +v});
   if (f === 'places') return edit({places: v === '1'});
   edit({[f]: v});
@@ -708,8 +701,6 @@ $('editor').addEventListener('mousedown', (e) => {          // put a name in wit
 $('editor').addEventListener('click', (e) => {
   const ins = e.target.closest('[data-ins]');
   if (ins) return insert(ins.dataset.ins);
-  const sg = e.target.closest('[data-seg]');
-  if (sg) return pcmd({cmd: 'segment', k: D.editing, letter: sg.dataset.seg, extend: e.shiftKey, trial: curTrial()});
   const a = e.target.closest('[data-a]');
   if (!a) return;
   const k = D.editing;

@@ -121,7 +121,7 @@ class LessonBridge(QtCore.QObject):
     editing = QtCore.pyqtSignal(bool)
 
     _LIVE = ("lessons are coming from the live site; to change this computer's copy, "
-             "untick Setup ▸ Lessons from the live site")
+             "untick Lessons from the live site on the Overview")
 
     def __init__(self, parent=None, main=None):
         super().__init__(parent)
@@ -206,6 +206,66 @@ class LessonBridge(QtCore.QObject):
             QtCore.QTimer.singleShot(0, self.main.reload_lessons)   # after this call has answered the page
         return ""
 
+    # -- a guide's quiz (web/static/guides/quiz.js; quizzes.QuizHub does the work) ----------------
+    quizReply = QtCore.pyqtSignal(str, str)      # the answer to a call that goes to GitHub: its tag, JSON
+
+    def _quizzes(self):
+        return getattr(self.main, "quizzes", None)
+
+    def _answer(self, tag: str):
+        return lambda result: self.quizReply.emit(tag, json.dumps(result))
+
+    @QtCore.pyqtSlot(str, result=str)
+    def quizSource(self, name: str) -> str:
+        """What the page needs first: the quiz in Newt's copy, whether to read the live site's,
+        who is signed in and in which mode."""
+        hub = self._quizzes()
+        return json.dumps(hub.source(name)) if hub is not None else ""
+
+    @QtCore.pyqtSlot(str, str, result=str)
+    def quizSave(self, name: str, text: str) -> str:
+        hub = self._quizzes()
+        return hub.save(name, text) if hub is not None else "quizzes are changed in the guide drawer"
+
+    @QtCore.pyqtSlot(str, result=str)
+    def quizSetToken(self, token: str) -> str:
+        hub = self._quizzes()
+        return hub.set_token(token) if hub is not None else "quizzes are changed in the guide drawer"
+
+    @QtCore.pyqtSlot(str, str, str)
+    def quizSuggest(self, name: str, text: str, tag: str) -> None:
+        hub = self._quizzes()
+        hub.suggest(name, text, self._answer(tag)) if hub is not None else self._answer(tag)({"error": "no quizzes here"})
+
+    @QtCore.pyqtSlot(str, str)
+    def quizSuggestions(self, name: str, tag: str) -> None:
+        hub = self._quizzes()
+        hub.suggestions(name, self._answer(tag)) if hub is not None else self._answer(tag)({"error": "no quizzes here"})
+
+    @QtCore.pyqtSlot(int, str, str, str)
+    def quizClose(self, number: int, reason: str, info: str, tag: str) -> None:
+        """Dismiss a suggestion: info is {how (it was addressed), about (the suggestion)}."""
+        hub = self._quizzes()
+        if hub is None:
+            return self._answer(tag)({"error": "no quizzes here"})
+        try:
+            info = json.loads(info or "{}")
+        except ValueError:
+            info = {}
+        info = info if isinstance(info, dict) else {}
+        hub.answer(number, reason, str(info.get("how") or ""), info.get("about") or {}, self._answer(tag))
+
+    @QtCore.pyqtSlot(str, str, str, str)
+    def quizPublish(self, name: str, text: str, accepted: str, tag: str) -> None:
+        hub = self._quizzes()
+        if hub is None:
+            return self._answer(tag)({"error": "no quizzes here"})
+        try:
+            taken = [a for a in json.loads(accepted or "[]") if isinstance(a, dict)]
+        except ValueError:
+            taken = []
+        hub.publish(name, text, taken, self._answer(tag))
+
     @QtCore.pyqtSlot(str, result=str)
     def openLesson(self, file: str) -> str:
         """Choose lessons' Open button. A web view here has no new windows, so a plain link
@@ -274,6 +334,7 @@ class MembranePage(QtWidgets.QWidget):
         # lesson page is clicked; True if Newt showed it
         self.on_link = on_link
         self._part = ""          # the landing page: the part of the neuron map to open at (show_part)
+        self._tools = []         # widgets at the left of the top row (the Overview's live-site switch)
         self.what = what      # names the page in the messages shown without WebEngine
         self.live = False        # show the page from the live site (LIVE_SITE), not Newt's own copy
         self._fell_back = False  # the live page didn't load, so Newt's copy is showing
@@ -304,6 +365,10 @@ class MembranePage(QtWidgets.QWidget):
             self.live = on
             if self.view is not None:
                 self._load()
+
+    def add_tool(self, widget: QtWidgets.QWidget) -> None:
+        """Put `widget` at the left of the page's top row (call before the page is first shown)."""
+        self._tools.append(widget)
 
     def _load(self) -> None:
         self._fell_back = False
@@ -342,6 +407,7 @@ class MembranePage(QtWidgets.QWidget):
 
     def _make_view(self) -> None:
         self.view = QWebEngineView(self)
+        self.view.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.NoContextMenu)   # not Chromium's Back, Reload, View source
         self.view.setPage(_LinkPage(self.on_link, self.view, _profile(self.main)))
         s = self.view.settings()
         # The page is a local file; let it fetch fonts and MathJax online when it has to.
@@ -362,6 +428,8 @@ class MembranePage(QtWidgets.QWidget):
         self.btn_lesson.hide()
         row = QtWidgets.QHBoxLayout()
         row.setContentsMargins(8, 6, 8, 0)
+        for w in self._tools:
+            row.addWidget(w)
         row.addStretch(1)
         row.addWidget(self.btn_lesson)
         row.addWidget(self.btn_refresh)

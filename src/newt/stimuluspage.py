@@ -27,6 +27,7 @@ from dataclasses import replace
 from .designparts import KindPicker, SegmentPanel, StimPicture
 from .simplestim import level_spin, set_level_units
 from .stimdesign import MAX_FADED, seg_name, segment_spans, trials_note
+from .unitbox import symbol_field
 
 
 def _heading(text: str, hint: str = "") -> QtWidgets.QLabel:
@@ -57,7 +58,7 @@ class StimulusPage(QtWidgets.QWidget):
         top.addWidget(self.summary_label)
         top.addStretch(1)
         top.addWidget(QtWidgets.QLabel("Name"))
-        self.name = QtWidgets.QLineEdit()
+        self.name = symbol_field(QtWidgets.QLineEdit())       # 10kOhm 1uF shows as 10kΩ 1µF
         self.name.setPlaceholderText("Optional")
         self.name.setMinimumWidth(140)
         self.name.setToolTip("Your name for this stimulus: its trials are grouped under it, and the DataPad "
@@ -336,7 +337,7 @@ class StimulusPage(QtWidgets.QWidget):
     def _name_edited(self) -> None:
         """The first output's stimulus takes the name typed (Ohm as Ω, u as µ: 10 kOhm 1uF is 10 kΩ 1µF)."""
         from .units import symbols
-        text = symbols(self.name.text().strip(), unit=True)
+        text = symbols(self.name.text().strip())
         self.name.setText(text)
         s = stimmod.to_segments(self.main.stimulus)
         if s.name != text:
@@ -432,6 +433,30 @@ class StimulusPage(QtWidgets.QWidget):
             self._once = False
 
     # -- showing it ----------------------------------------------------------------------
+    def undo_state(self) -> dict:
+        """What's set here, for Undo: each output's stimulus, the number of trials and the protocol."""
+        m, t = self.main, self.trials
+        return {"s": m.stimulus.to_dict(), "s2": m.stimulus2.to_dict() if m.stimulus2 is not None else None,
+                "n": self.n_trials.value(), "protocol": t.protocol.dumps(), "varying": t.varying}
+
+    def undo_put(self, st: dict) -> None:
+        m, t = self.main, self.trials
+        if (m.stimulus2.to_dict() if m.stimulus2 is not None else None) != st["s2"]:
+            m.set_stimulus2(stimmod.Stimulus.from_dict(st["s2"]) if st["s2"] else None)
+        if m.stimulus.to_dict() != st["s"]:
+            m.set_stimulus(stimmod.Stimulus.from_dict(st["s"]))
+        if self.n_trials.value() != st["n"]:
+            self.n_trials.blockSignals(True)
+            self.n_trials.setValue(st["n"])
+            self.n_trials.blockSignals(False)
+        if t.protocol.dumps() != st["protocol"]:
+            t._load_protocol_into_widgets(T.Protocol.loads(st["protocol"]))
+        if t.varying != st["varying"]:
+            t.set_varying(st["varying"])
+        if self.which == 1 and m.stimulus2 is None:
+            self.which = 0
+        self.refresh()
+
     def refresh(self, editor: bool = True) -> None:
         """Redraw the picture (and, with `editor`, the picked segment's settings)."""
         main, stim = self.main, self.stim

@@ -71,10 +71,10 @@ def test_comment_markers_follow_the_theme(app, win):
     pump(app, 0.1)
     win.comment_edit.setText("stim")
     win._add_comment()
-    ln = win.markers[0][1][0]
-    assert ln.pen.color().name() == theme.THEMES[theme.DARK].marker
+    lines = win.plots[0]._comment_lines                 # every comment's line on the plot, as one item
+    assert lines.pen.color().name() == theme.THEMES[theme.DARK].marker
     win.set_plot_theme(theme.LIGHT)
-    assert ln.pen.color().name() == theme.THEMES[theme.LIGHT].marker
+    assert lines.pen.color().name() == theme.THEMES[theme.LIGHT].marker
     win.btn_rec.setChecked(False)
     win.btn_run.setChecked(False)
 

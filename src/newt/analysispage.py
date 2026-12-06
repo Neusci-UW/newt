@@ -583,6 +583,7 @@ class AnalysisPage(QtWidgets.QWidget):
 
     def _analysis_state(self) -> dict:
         return {"spikes": self.raw.state(), "pad": self.pad_view.pad.state(),
+                "recipe": self.pad_view.recipe_state(),       # what Open recipe… takes from this session's .newt
                 "figure": getattr(self, "_web_figure", None), "plot_canvas": self.plot_canvas.state(),
                 "baseline": {"on": self.baseline_on,
                              "sel": self.baseline_sel.to_dict() if self.baseline_sel is not None else None}}
@@ -594,7 +595,9 @@ class AnalysisPage(QtWidgets.QWidget):
         ev = self.raw.events
         spikes = (ev.t.tobytes() + ev.unit.tobytes()) if ev is not None else b""
         state = self._analysis_state()
-        state["pad"]["columns"] = [{**c, "title": ""} if c.get("title_auto") else c for c in state["pad"]["columns"]]
+        for part in (state["pad"], state["recipe"] or {}):
+            if "columns" in part:
+                part["columns"] = [{**c, "title": ""} if c.get("title_auto") else c for c in part["columns"]]
         return hashlib.sha1(json.dumps(state, sort_keys=True).encode() + spikes).hexdigest()
 
     def save_analysis(self) -> bool:

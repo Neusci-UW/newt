@@ -113,7 +113,7 @@ class LiveMixin:
                 rw.set_compact(compact or getattr(rw, "overlaid", False))    # overlaid rows stay folded
 
     def _autoscale_view(self, vb) -> None:
-        """Right-click › Autoscale: fit this plot's y axis to its data now. With View ›
+        """Right-click › Auto-scale this channel: fit this plot's y axis to its data now. With View ›
         Auto-scale on it keeps fitting; off, it holds the new range."""
         vb._zoom_history.clear()
         vb.y_free = False                                # back within the data
@@ -186,7 +186,11 @@ class LiveMixin:
             self._update_readout()
         for k, mirror in self._mirrors:
             if k < len(self.curves):
-                mirror.setData(*self.curves[k].getOriginalDataset())
+                live = self.curves[k].stream_args()
+                if live is not None:
+                    mirror.set_stream(*live)             # (its own groups, for its own axis)
+                else:
+                    mirror.setData(*self.curves[k].getOriginalDataset())
         if self._multi is not None and self._multi_unfitted and self._mirrors \
                 and all(m.yData is not None and len(m.yData) for _, m in self._mirrors):
             self._multi.fit()                            # auto-scale off: fit once, then hold
@@ -371,10 +375,9 @@ class LiveMixin:
         if not self._calcs or self.calc_ring is None or not len(self.calc_ring):
             return
         n = len(self.cfg.channels)
-        x = self.calc_ring.t - self._axis_zero
         for k in range(len(self._calcs)):
             if n + k < len(self.curves):
-                self.curves[n + k].setData(x, self.calc_ring.y[k])
+                self._stream_to(self.curves[n + k], self.calc_ring, k)
 
     def _calc_sources(self) -> tuple[list[str], dict[str, str], float]:
         """(recorded channel names, their units, sample rate) of what's shown."""
@@ -865,6 +868,8 @@ class LiveMixin:
         stretches end to end, the trace broken where each joins, the waits left out."""
         # Drop chunks left over from the previous run; their timestamps
         # restart from 0, so drawing them would join old and new data.
+        g = getattr(self, "_glide_state", None)  # the clock's tie to the stream starts again
+        self._glide_state = None if g is None else [None, g[1]]   # (the edge never goes back)
         while True:
             try:
                 self.display_q.get_nowait()
@@ -955,7 +960,7 @@ class LiveMixin:
                 ln = pg.InfiniteLine(t - self._axis_zero, angle=90, pen=pen)
                 ln.setToolTip("A trial starts here")
                 ln.setZValue(5)
-                p.addItem(ln)
+                p.addItem(ln, ignoreBounds=True)  # (bars have no say in the y range: none to measure each frame)
                 items.append(ln)
         self._sent_bars.append((t, items))
 
@@ -1012,7 +1017,7 @@ class LiveMixin:
                                            brush=brush, pen=pg.mkPen(None))
                 band.setToolTip(tip)
                 band.setZValue(-10)
-                p.addItem(band)
+                p.addItem(band, ignoreBounds=True)
                 items.append(band)               # no label: its tooltip says what it is
             self._joins.append((t, kind, items, end))
             return
@@ -1027,7 +1032,7 @@ class LiveMixin:
             ln = pg.InfiniteLine(t - self._axis_zero, angle=90, pen=pen)
             ln.setToolTip(tip)
             ln.setZValue(5)
-            p.addItem(ln)
+            p.addItem(ln, ignoreBounds=True)
             items.append(ln)
         self._joins.append((t, kind, items, None))
 
@@ -1072,10 +1077,10 @@ class LiveMixin:
         self._stopped_at = time.monotonic()
 
     def _simple_windows(self, record_on: bool = False) -> bool:
-        """Simple Stimulus is on the run bar, set to save just around each stimulus, and
-        Record is on (or `record_on`: whatever Record is)."""
+        """Simple Stimulus is on the run bar (so each stimulus is saved as a trial of its own)
+        and Record is on (or `record_on`: whatever Record is)."""
         sp = getattr(self, "simple_page", None)
-        return (sp is not None and sp.windows.isChecked() and hasattr(self, "window_saver")
+        return (sp is not None and hasattr(self, "window_saver")
                 and self.settings.value("record_stim", "none") == "simple"
                 and (record_on or self.btn_rec.isChecked()))
 
@@ -1126,7 +1131,7 @@ class LiveMixin:
         tp = getattr(self, "trials_page", None)
         if tp is not None and tp.running:    # a protocol saves each stimulus's window instead
             tp.set_saving_windows(on)
-        elif self._simple_windows(record_on=True):   # so does Simple Stimulus, if it's set to
+        elif self._simple_windows(record_on=True):   # so does Simple Stimulus
             if on and self.btn_run.isChecked() and self.backend.running:
                 sp = self.simple_page
                 self.window_saver.start(sp.before.value(), sp.after.value())
@@ -1279,12 +1284,16 @@ class LiveMixin:
                 mark.setValue(x0)
             else:
                 mark.setRegion((x0, x1))
-        self._update_readout()
+        if not self._update_readout() and finished:   # a click or highlight away from any data
+            self.clear_readout()
 
-    def _update_readout(self) -> None:
+    def _update_readout(self) -> bool:
+        """Each plot's readout for the cursor or highlight; a plot with no samples there
+        shows none. True if any plot shows one."""
         if self._readout_at is None:
-            return
+            return False
         x0, x1 = self._readout_at
+        shown = False
         for k, (mark, label, p) in enumerate(self._readout_items):
             curve = self.curves[k] if k < len(self.curves) else None
             unit = self.plot_units[k] if k < len(self.plot_units) else ""
@@ -1302,7 +1311,10 @@ class LiveMixin:
                     if sel.any() and np.isfinite(y[sel]).any():
                         text = (f"{_time(x0)}–{_time(x1)} · Δ {_time(x1 - x0)} · "
                                 f"mean {fmt(np.nanmean(y[sel]))}")
-            label.setText(text or ("no data here" if x1 is None else "no data in the highlight"))
+            label.setText(text)
+            label.setVisible(bool(text))           # no samples there: no readout at all
+            shown = shown or bool(text)
+        return shown
 
     def clear_readout(self) -> bool:
         """Take the cursor or highlight away. True if there was one."""
@@ -1325,10 +1337,21 @@ class LiveMixin:
         k = self.monitor_units(ch)[1]
         return y * k if k != 1 else y
 
+    def _units_of(self, ch) -> tuple[float, float]:
+        """_shown as (scale, offset): a live channel is drawn as volts × scale + offset."""
+        k = self.monitor_units(ch)[1]
+        return ch.scale * k, ch.offset * k
+
+    def _stream_to(self, curve, ring, row: int, i0: int = 0, units=(1.0, 0.0)) -> None:
+        """Ring buffer row `row`, from its i0th sample held, into `curve`: it groups only the
+        samples new since the last frame (TraceCurve.set_stream)."""
+        curve.set_stream(ring.t[i0:], ring.y[row, i0:], ring.first() + i0, (id(ring), ring.generation),
+                         self._axis_zero, *units)
+
     def _redraw_live(self):
         if self.buf_t.size and self.buf_y.shape[0] == len(self.cfg.channels) <= len(self.curves):
-            for ch, curve, y in zip(self.cfg.channels, self.curves, self.buf_y):
-                curve.setData(self.buf_t - self._axis_zero, self._shown(ch, y))
+            for r, (ch, curve) in enumerate(zip(self.cfg.channels, self.curves)):
+                self._stream_to(curve, self.ring, r, units=self._units_of(ch))
             self._draw_calc_live()
             self._curves_updated()
 
@@ -1336,10 +1359,9 @@ class LiveMixin:
         """Change which stream time the live axis shows as 0; comment lines move with it."""
         delta = self._axis_zero - zero
         if delta:
-            for i, (t, lines) in enumerate(self.markers):
-                for ln in lines:
-                    ln.setValue(ln.value() + delta)
-                self.markers[i] = (t + delta, lines)
+            if self.markers:
+                self.markers = [(t + delta, *rest) for t, *rest in self.markers]
+                self._marks_changed()
             for t, items in self._sent_bars:
                 for ln in items:
                     ln.setValue(t - zero)
@@ -1350,6 +1372,51 @@ class LiveMixin:
                     else:
                         it.setValue(t - zero)
         self._axis_zero = zero
+
+    def _view_end(self, newest: float, arrived: bool) -> float:
+        """The live view's right edge this frame, in stream time. Reads land a chunk at a time
+        (every 50 ms at the auto size), so an edge at the newest sample jumped a read's worth
+        whenever one landed, on uneven frames: the edge goes by the clock instead (the stream's
+        time now, from when reads land), held back one read and half a frame, so the traces
+        glide at an even speed and still reach it (the newest samples wait just past it).
+        `arrived`: a read was just taken in."""
+        now = time.perf_counter()
+        read_s = self.cfg.chunk_size / max(float(self.cfg.sample_rate), 1e-9)
+        g = getattr(self, "_glide_state", None)          # [stream time less clock time, last edge]
+        if arrived:
+            off = newest - now
+            if g is None or g[0] is None or abs(off - g[0]) > max(0.25, 3 * read_s):
+                g = self._glide_state = [off, -np.inf if g is None else g[1]]   # a new run, or a jump
+            else:                                          # (each read is taken in up to a frame late)
+                g[0] += 0.1 * (off - g[0])
+        if g is None or g[0] is None:
+            return newest
+        lag = read_s + 0.5 * self.timer.interval() / 1000.0 + 0.005
+        end = min(now + g[0] - lag, newest)                # never past the data
+        if g[1] <= newest:
+            end = max(end, g[1])                           # never back
+        g[1] = end
+        return end
+
+    def _glide(self) -> None:
+        """A frame with no new read: the live view moves on by the clock (_view_end)."""
+        buf_t = self.buf_t
+        win = self.window_box.value()
+        end = self._view_end(float(buf_t[-1]), False) - self._axis_zero
+        start = max(end - win, min(0.0, float(buf_t[0]) - self._axis_zero))
+        if abs(start - self.plots[0].vb.viewRange()[0][0]) < 1e-9:
+            return                                         # (stopped, or the Window still filling)
+        self.plots[0].setXRange(start, start + win, padding=0)
+        # each trace regrouped for its new range now, not after this round of events (which
+        # can come after the frame is drawn: the trace a frame behind the axis and bars)
+        for p in self.plots:
+            for it in p.listDataItems():
+                if isinstance(it, TraceCurve):
+                    it.follow_view()
+        for _, mirror in self._mirrors:
+            mirror.follow_view()
+        for pw in self.plot_widgets:
+            pw.scene().prepareForPaint()
 
     def _refresh(self):
         if self.backend.error is not None:
@@ -1372,6 +1439,8 @@ class LiveMixin:
             ts.append(c.t + self._t_shift)     # (shifted: a run's stretches end to end)
             ys.append(c.data)
         if not ts:
+            if self.mode == LIVE and self.plots and len(self.ring):
+                self._glide()
             return
         if self.mode != LIVE:                    # looking at a trial: keep the history going
             for t, y in zip(ts, ys):
@@ -1390,31 +1459,29 @@ class LiveMixin:
             self._mark_block_start()
         if not self.plots:
             return
-        buf_t, buf_y = self.buf_t, self.buf_y
+        buf_t = self.buf_t
         t_min = buf_t[0] - self._axis_zero
         win = self.window_box.value()
-        i0 = int(np.searchsorted(buf_t, buf_t[-1] - win - 1.0 / self.cfg.sample_rate))
-        buf_t, buf_y = buf_t[i0:], buf_y[:, i0:]   # only the Window: the buffer may hold more
-        x = buf_t - self._axis_zero
-        t_end = x[-1]
+        t_end = self._view_end(float(buf_t[-1]), True) - self._axis_zero
         # the range first, so each TraceCurve groups its samples once for this frame (the views'
         # own limits are off while acquiring: they would lag a frame behind the newest data, and
         # fight a held voltage range). Always a whole Window wide, never starting before 0 s:
-        # until the Window fills, the trace grows from the left; after that the newest
-        # sample stays at the right edge.
+        # until the Window fills, the trace grows from the left; after that the right edge
+        # glides just behind the newest sample (_view_end).
         start = max(t_end - win, min(0.0, t_min))
         self.plots[0].setXRange(start, start + win, padding=0)
-        for ch, curve, y in zip(self.cfg.channels, self.curves, buf_y):
-            curve.setData(x, self._shown(ch, y))
+        # only the Window is given (the buffer may hold more), from the view's left edge
+        i0 = int(np.searchsorted(buf_t, start + self._axis_zero - 1.0 / self.cfg.sample_rate))
+        for r, ch, curve in zip(range(self.ring.n), self.cfg.channels, self.curves):
+            self._stream_to(curve, self.ring, r, i0, self._units_of(ch))
         self._draw_calc_live()
         self._curves_updated()
         if self._joins and self._joins[0][0] < float(self.ring.t[0]) - 1e-9:
             self._redraw_bounds()                # bars whose part of the history is gone
-        # drop markers that scrolled off (out of the buffer)
-        while self.markers and self.markers[0][0] < t_min:
-            _, lines = self.markers.pop(0)
-            for p, ln in zip(self.plots, lines):
-                p.removeItem(ln)
+        # drop markers that scrolled off (out of the buffer); those in it are drawn only when in view
+        gone = next((i for i, m in enumerate(self.markers) if m[0] >= t_min), len(self.markers))
+        if gone:
+            del self.markers[:gone]
         rate = self.backend.actual_rate
         lag = self.display_q.qsize()
         msg = f"rate {whole(round(rate, 1))}/ch" + ("" if self.backend.hardware_timed else " (software-timed!)")

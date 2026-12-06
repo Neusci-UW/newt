@@ -15,6 +15,15 @@ from pathlib import Path
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 ENTRY = "Show the Code…"
+# Other entries every right-click menu gets, before Show the Code…: (text, act(widget, global point)).
+# Leave a suggestion here… (suggestions.py) is one.
+_EXTRAS: list = []
+
+
+def add_menu_entry(text: str, act) -> None:
+    """Put `text` in every right-click menu; choosing it calls act(the widget right-clicked,
+    the point right-clicked, in screen coordinates)."""
+    _EXTRAS.append((text, act))
 _PACKAGE = __name__.split(".")[0]
 _MATH = {f"{_PACKAGE}.{m}" for m in ("analysis", "dsp", "fitting")}      # where the arithmetic lives
 MAX_MATH = 40                                  # functions listed for one chart
@@ -286,13 +295,14 @@ class CodeViewer(QtWidgets.QDialog):
 
 
 class ShowTheCode(QtCore.QObject):
-    """Adds Show the Code… to every right-click menu, and gives a menu of its own to a
-    right-click that has none. Install once, on the application."""
+    """Adds Show the Code… (and the entries add_menu_entry asks for) to every right-click menu,
+    and gives a menu of its own to a right-click that has none. Install once, on the application."""
 
     def __init__(self, app: QtWidgets.QApplication):
         super().__init__(app)
         self.app = app
         self._widget: QtWidgets.QWidget | None = None
+        self._point = QtCore.QPoint()                     # where it was right-clicked, on the screen
         self._pending = False
         self._turn = 0
         self._viewers: list[CodeViewer] = []
@@ -313,7 +323,8 @@ class ShowTheCode(QtCore.QObject):
         """A right-click is being handled: the menus that open until it's done get the entry."""
         if not self._pending:
             self._pending = True
-            self._widget = self.app.widgetAt(QtGui.QCursor.pos())
+            self._point = QtGui.QCursor.pos()
+            self._widget = self.app.widgetAt(self._point)
             self._turn += 1
             turn = self._turn
             QtCore.QTimer.singleShot(0, lambda: self._done(turn, fallback))
@@ -338,9 +349,11 @@ class ShowTheCode(QtCore.QObject):
         if self._widget is None and not force:
             return
         menu.setProperty("codeShown", True)
-        widget = self._widget
+        widget, point = self._widget, QtCore.QPoint(self._point)
         if menu.actions() and not menu.actions()[-1].isSeparator():
             menu.addSeparator()
+        for text, act in _EXTRAS:
+            menu.addAction(text).triggered.connect(lambda _=False, act=act: act(widget, point))
         menu.addAction(ENTRY).triggered.connect(lambda: self.open(widget))
         menu.adjustSize()
 

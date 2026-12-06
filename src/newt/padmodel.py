@@ -57,8 +57,10 @@ SEG_ROWS = ("segment", "pulse", "cycle", "bin", "spike")     # the row kinds a s
 MAX_ROWS = 20_000                                            # more rows than this and the table drags
 SPAN = "#span"                     # time-bin rows' "segment": a stretch of trial time dragged on the preview
 # the measurements, grouped as LabChart's column setup groups them
-GROUPS = (("Amplitude", ("value", "mean", "max", "min", "p2p", "amp", "start", "end", "sd", "rms")),
-          ("Area and slope", ("area", "absarea", "slope", "rise", "fall")),
+# what a derivative column can measure of the derivative (the Derivative menu, for its 1st and 2nd)
+DERIV_KEYS = ("mean", "max", "min", "p2p", "tmax", "tmin")
+DERIV_NAMES = {1: "1st derivative", 2: "2nd derivative"}
+GROUPS = (("Statistics", ("mean", "max", "min", "p2p", "amp", "start", "end", "sd", "rms", "area", "absarea")),
           ("Timing", ("tmax", "tmin", "when")),
           ("Spikes", ("spikes", "rate")),
           ("Frequency", ("freq",)))
@@ -269,6 +271,8 @@ class Column:
     units: list | None = None  # spike measurements: None = the units ticked in Spikes, [-1] = all, [k] = unit k
     digits: int = 4            # how its numbers show: this many significant figures …
     places: bool = False       # … or, with places, this many decimal places
+    deriv: int = 0             # measure: of the trace (0), or of its 1st or 2nd derivative (per ms, per ms²)
+    smooth_ms: float = 0.0     # … the trace smoothed over this long first (a moving average; 0: not smoothed)
 
     def fmt(self, v: float) -> str:
         if self.kind == "measure" and self.key == "spikes" and not self.places \
@@ -313,6 +317,8 @@ class Column:
             d["title_auto"] = not d.get("title")
         if d.get("kind") == "measure" and d.get("key") == "tau":   # the fitted τ is gone: find when, value to give
             d["key"], d["expr"] = "when", ""
+        if d.get("kind") == "measure" and d.get("key") == "value":   # Value is gone: at a moment, the mean
+            d["key"] = "mean" if d["sel"].is_point() or d.get("over", "window") != "window" else "start"
         return Column(**{k: d[k] for k in Column.__dataclass_fields__ if k in d})
 
 
@@ -543,8 +549,13 @@ def auto_title(c: Column, unit: str) -> str:
         if c.key == "when":
             return f"Time to {c.expr}" if c.expr else "Time to Value"
         q = quantity(c.channel, unit)
+        if c.deriv:                                       # Max dV/dt, Mean d²V/dt²
+            sym = (q[0] if q in ("Voltage", "Current") else "y").replace("C", "I")
+            q = f"d{sym}/dt" if c.deriv == 1 else f"d²{sym}/dt²"
+        if c.key in ("value", "mean") and c.over == "window" and c.sel.is_point():
+            return f"{q} {c.sel.label()}"             # a moment's mean is its value: V at 5 ms
         if c.key == "value":
-            return f"{q} {c.sel.label()}" if c.over == "window" and c.sel.is_point() else q
+            return q
         return f"{WORDS.get(c.key, D.MEASUREMENTS[c.key][0])} {q}".strip()
     if c.kind == "level":
         return "Stimulus Level"
@@ -633,8 +644,8 @@ def quick_column(key: str, channel: str, unit: str, q: Selection, taken: list[st
 
 
 def window_to_segment(c: Column, letter: str, extend: bool, segs: list) -> None:
-    """Column c measures over segment `letter` (extend: from its first segment to it, B–D),
-    keeping its part (last 50 ms…); a point's value becomes the mean."""
+    """Column c measures over segment `letter` (extend: from its first segment to it, B–D), all
+    of it, as highlighted (a phase picked in phase view stays); a point's value becomes the mean."""
     if c.kind == "level":
         c.sel = Selection.seg(letter)
     elif extend and not c.sel.is_time():
@@ -645,7 +656,7 @@ def window_to_segment(c: Column, letter: str, extend: bool, segs: list) -> None:
         c.sel = Selection(a, b)
     else:
         old = c.sel
-        c.sel = Selection(letter, letter, old.mode if not old.is_time() else "all", old.a_ms, old.b_ms,
+        c.sel = Selection(letter, letter, "phase" if old.is_phase() else "all", old.a_ms, old.b_ms,
                           ph0=old.ph0, ph1=old.ph1)
         if c.sel.is_phase() and not cycles(c.sel, segs):
             c.sel.mode = "all"                # this segment doesn't repeat: all of it
@@ -662,8 +673,8 @@ def window_to_point(c: Column, t: float) -> bool:
     if c.kind != "measure":
         return False
     c.sel, c.over = Selection.point(t), "window"
-    if c.key in D.SPIKE_KEYS or c.key not in ("value", "start", "end"):
-        c.key = "value"
+    if c.key in D.SPIKE_KEYS or c.key not in ("mean", "start", "end"):
+        c.key = "mean"                        # over one moment: its value
     return True
 
 
@@ -1079,15 +1090,11 @@ class Pad:
         self.rows_span: list[float] | None = None    # time-bin rows over a dragged stretch (rows_seg SPAN): [t0, t1], s
         self.rows_note = ""                      # why the rows are missing or cut short (set by rows())
         self.manual: list[dict] = []             # by-hand rows: {"trial", "t0", "t1"}
-        # Combine by: the rows that share a value of `by` (ALL_ROWS: every row, one combined row; "group": the Trials list's groups, by
-        # number; or a column's name; None: not combined), as their center and spread
-        self.combine: dict = {"by": None, "center": "mean", "spread": "sd"}
-        # where the Group column's groups come from, one or more (GROUP_FROM): the Trials list's own (the stimulus
-        # sent), and/or the breadboard each trial was recorded from: 1 MΩ · Step 5 µA
-        self.group_from: list[str] = ["shape", "list"]
-        # the level above the groups: the groups in each series (one of group_from; "" for none). A chart colors
-        # by series and splits it into its own line or set of bars: V_max against I, one line for each resistor
-        self.series_from: str = "shape"         # a series for each stimulus shape (the name you gave it)
+        # How the table's rows show (the sentence over it). Every trial has a Series (the name typed for its
+        # stimulus) and a Stimulus (its group in the Trials list); show: "trials" (a row each), "means" (a row
+        # for each group: its center ± spread) or "both" (each group's trials, then its mean). by (GROUP_BY):
+        # "group" (Series, then Stimulus), "series" (a series' stimuli pooled) or ALL_ROWS (every row at once)
+        self.combine: dict = {"show": "trials", "by": "group", "center": "mean", "spread": "sd"}
         self.version = 0                         # bumped when the recordings change (gain, fit, baseline)
         self.spike_version = 0                   # bumped when the spikes found, or the units ticked, change
         self.code_held = False                   # Python columns that came with a file wait for a yes (CODE_HELD)
@@ -1125,8 +1132,7 @@ class Pad:
     def state(self) -> dict:
         return {"columns": [c.to_dict() for c in self.columns], "rows": self.rows_mode,
                 "rows_seg": self.rows_seg, "rows_bin": self.rows_bin, "rows_span": self.rows_span,
-                "manual": list(self.manual), "combine": dict(self.combine), "group_from": list(self.group_from),
-                "series_from": self.series_from}
+                "manual": list(self.manual), "combine": dict(self.combine)}
 
     def restore(self, state: dict | None) -> None:
         state = state or {}
@@ -1148,12 +1154,11 @@ class Pad:
         except (TypeError, ValueError):
             self.rows_span = None
         self.manual = list(state.get("manual", []))
-        gf = [k for k in (state.get("group_from") or []) if k in GROUP_FROM]
-        self.group_from = gf or (["list"] if "group_from" in state else ["shape", "list"])
-        sf = state.get("series_from", "" if "group_from" in state else "shape") or ""
-        self.series_from = sf if sf in self.group_from else ""
         cb = state.get("combine") or {}
-        self.combine = {"by": cb.get("by") if isinstance(cb.get("by"), str) else None,
+        by, show = cb.get("by"), cb.get("show")
+        if show not in SHOWS:                    # (from before: by None was a row per trial, else combined)
+            show = "trials" if by is None or by not in GROUP_BY else "means"
+        self.combine = {"show": show, "by": by if by in GROUP_BY else "group",
                         "center": "median" if cb.get("center") == "median" else "mean",
                         "spread": cb.get("spread") if cb.get("spread") in SPREADS else "sd"}
         self._cache.clear()
@@ -1234,8 +1239,6 @@ class Pad:
             key = json.dumps(c.to_dict(), sort_keys=True) + sig
             if c.kind == "measure" and c.key in D.SPIKE_KEYS:
                 key += f"|spikes {self.spike_version}"
-            if c.kind == "info":                              # the groups' names follow where they come from
-                key += f"|groups {self.group_from}"
             cached = self._cache.get(c.name)
             live.add(c.name)
             try:
@@ -1270,6 +1273,8 @@ class Pad:
 
     def _compute(self, c: Column, src: Source, tab: Table, segs: dict) -> None:
         rows, out = tab.rows, np.full(len(tab.rows), np.nan)
+        if c.kind == "measure" and c.deriv and c.key not in D.SPIKE_KEYS:
+            src = DerivSource(src, c.deriv, c.smooth_ms)     # the same measures, of the derivative
         if c.kind == "measure":
             wins = []
             spiky = c.key in D.SPIKE_KEYS
@@ -1295,7 +1300,7 @@ class Pad:
                 elif st is not None:                 # (spikes can be found again: not kept)
                     out[k] = measure_window(src, r.trial, channel, c.key, w, st)
                 else:
-                    cell = (self.version, r.trial, channel, c.key, w, v)
+                    cell = (self.version, r.trial, channel, c.key, w, v, c.deriv, c.smooth_ms)
                     if cell not in self._cells:
                         if len(self._cells) > 500_000:
                             self._cells.clear()
@@ -1313,7 +1318,7 @@ class Pad:
             if missing:
                 tab.errors[c.name] = f"{missing} row(s) have no {c.sel.label()}: " + _no_window(c)
             tab.windows[c.name] = wins
-            tab.units[c.name] = D.unit_of(c.key, src.unit(channel)) if channel else ""
+            tab.units[c.name] = deriv_unit(D.unit_of(c.key, src.unit(channel)), c) if channel else ""
         elif c.kind in ("level", "duration"):
             units, per_v = src.stim_units()
             for k, r in enumerate(rows):
@@ -1363,7 +1368,8 @@ class Pad:
     def _when_values(self, c: Column, tab: Table) -> np.ndarray:
         """Time to reach value's value in each row: a number, or a formula of the columns to its left."""
         if not c.expr.strip():
-            raise ValueError("Give the value to find: a number, or a formula of the columns to its left (0.63 * V_max)")
+            raise ValueError("Type in Formula the level the trace has to reach, in the channel's unit: a number, "
+                             "or a formula using the columns to the left of this one")
         rows = tab.rows
         env = dict(FUNCS)
         env["prev"] = lambda x: prev_in_trial(x, rows)
@@ -1483,6 +1489,47 @@ def measure_sel(src: Source, i: int, channel: str, key: str, sel: Selection, seg
     return measure_window(src, i, channel, key, w, spike_times, value)
 
 
+def derivative(y: np.ndarray, fs: float, order: int, smooth_ms: float = 0.0) -> np.ndarray:
+    """y's 1st or 2nd derivative, per ms (per ms²), after a moving average smoothing_ms long (0: none).
+    Noise grows with each derivative: smoothing first keeps a spike's rise from drowning in it."""
+    y = np.asarray(y, float)
+    n = int(round(smooth_ms * fs / 1000))
+    if n > 1 and len(y) > n:
+        k = np.ones(n) / n
+        pad = np.pad(y, (n // 2, n - 1 - n // 2), mode="reflect", reflect_type="odd")   # mirrored: the ends keep their slope
+        y = np.convolve(pad, k, mode="valid")
+    dt = 1000.0 / fs                                                    # ms per sample
+    for _ in range(max(1, min(2, order))):
+        y = np.gradient(y, dt) if len(y) > 1 else np.full_like(y, np.nan)
+    return y
+
+
+def deriv_unit(unit: str, c: Column) -> str:
+    """A derivative column's unit: the trace's per ms (per ms²); a time stays in ms."""
+    if not c.deriv or c.key in D.TIME_KEYS or not unit:
+        return unit
+    return f"{unit}/ms" if c.deriv == 1 else f"{unit}/ms²"
+
+
+class DerivSource:
+    """A Source whose traces are the 1st or 2nd derivative of the real one's (each worked out once
+    per trial and channel); the rest as the real one."""
+
+    def __init__(self, src, order: int, smooth_ms: float):
+        self._src, self._order, self._smooth = src, order, smooth_ms
+        self._made: dict = {}
+
+    def __getattr__(self, name):
+        return getattr(self._src, name)
+
+    def trace(self, i: int, channel: str):
+        key = (i, channel)
+        if key not in self._made:
+            got = self._src.trace(i, channel)
+            self._made[key] = None if got is None else (derivative(got[0], got[1], self._order, self._smooth), got[1])
+        return self._made[key]
+
+
 def measure_window(src: Source, i: int, channel: str, key: str, w, spike_times=None, value=None) -> float:
     if w is None:
         return float("nan")
@@ -1559,11 +1606,12 @@ def _why(e: Exception) -> str:
     return f"{type(e).__name__}: {e}"
 
 
-GROUP_FROM = {"resistor": "Board resistor", "capacitor": "Board capacitor",
-              "shape": "Stimulus shape (the name you gave it)",
-              "list": "The Trials list (the stimulus sent)"}     # in the order they make up a group's name
-ALL_ROWS = "(all)"               # Combine by every row at once: one combined row (never a column's name)
+ALL_ROWS = "(all)"               # every row at once: one combined row (never a column's name)
 ALL_ROWS_NAME = "All rows"
+NO_SERIES = "(no name)"          # the Series of a trial whose stimulus was sent with no name
+# the sentence over the table: what its rows are, and what a group is
+SHOWS = {"trials": "each trial", "means": "each group's mean", "both": "each trial and its group's mean"}
+GROUP_BY = {"group": "Series, then Stimulus", "series": "Series", ALL_ROWS: "All rows together"}
 
 
 # ------------------------------------------------------------------------------- summaries
@@ -1571,6 +1619,8 @@ def summary_keys(tab: Table, src: Source, by: str) -> list[str]:
     """Which summary row each row counts in (see summarize)."""
     if by == "group":
         return [src.group(r.trial)[0] for r in tab.rows]
+    if by == "series" and hasattr(src, "series"):
+        return [src.series(r.trial) for r in tab.rows]
     if by in tab.values:
         return [fmt(v) for v in tab.values[by]]
     if by in tab.text:
@@ -1678,13 +1728,14 @@ def to_csv(tab: Table, cols: list[Column], src: Source | None = None) -> list[li
     column's Format shows. Row (which segment, pulse or bin of its trial a row is) is a column
     only when some row has one: a table with a row per trial has none."""
     labelled = any(r.label for r in tab.rows)
-    head = ["Trial", "Group", "Group name"] + (["Row"] if labelled else []) + [
+    head = ["Trial", "Series", "Stimulus"] + (["Row"] if labelled else []) + [
         f"{c.shown()} ({tab.units.get(c.name, '')})" if tab.units.get(c.name) else c.shown() for c in cols]
     out = [head]
-    number = getattr(src, "group_number", None)      # the Trials list's group, numbered (Qt's PageSource)
+    series, stimulus = getattr(src, "series", None), getattr(src, "stimulus", None)   # (Qt's PageSource)
     for k, r in enumerate(tab.rows):
-        line = [str(r.trial + 1), str(number(r.trial) or "") if number else "",
-                (src.group(r.trial)[0] or "") if src is not None else ""] + ([r.label] if labelled else [])
+        line = [str(r.trial + 1), series(r.trial) if series else "",
+                stimulus(r.trial) if stimulus else (src.group(r.trial)[0] or "") if src is not None else ""] \
+            + ([r.label] if labelled else [])
         for c in cols:
             line.append(tab.text[c.name][k] if c.name in tab.text else full(tab.column(c.name)[k]))
         out.append(line)

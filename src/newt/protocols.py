@@ -206,8 +206,8 @@ class Protocol:
     order: str = "blocked"
     gap_s: float = 2.0            # from the start of one trial to the start of the next (check() sets it from rest_s)
     rest_s: float | None = None   # Between: from the end of the longest stimulus to the next's start (None: gap_s as given)
-    before_ms: float = 5.0        # window shown around each stimulus
-    after_ms: float = 30.0
+    before_ms: float = 0.0        # recording kept outside each stimulus, before and after it: none. A trial is the
+    after_ms: float = 0.0         # stimulus as designed, its Baseline segments its time before and after
     measure: str = "p2p"
     measure_from_ms: float = 2.0
     measure_to_ms: float = 15.0
@@ -421,8 +421,8 @@ def check(p: Protocol, s: Stimulus, rate: float, max_v: float, s2: Stimulus | No
         c.errors.append("a and b are the same setting; pick two different ones.")
     if p.repeats < 1:
         c.errors.append("Repeats must be at least 1.")
-    if p.before_ms < 0 or p.after_ms <= 0:
-        c.errors.append("The window needs 0 ms or more before and more than 0 ms after the stimulus.")
+    if p.before_ms < 0 or p.after_ms < 0:
+        c.errors.append("The window needs 0 ms or more before and after the stimulus.")
     if c.errors:
         return c
     nb = len(c.b_vals) if c.b_vals else 1
@@ -469,12 +469,16 @@ def check(p: Protocol, s: Stimulus, rate: float, max_v: float, s2: Stimulus | No
     if bad:
         c.errors += bad[:3] + ([f"…and {len(bad) - 3} more."] if len(bad) > 3 else [])
         return c
-    need = c.longest_s + p.after_ms / 1000.0 + 0.1
+    # Between 0: stimuli back to back. The whole protocol is one waveform on the output's own
+    # clock, and each stimulus is looked for only up to the next one's sending (Capture._span);
+    # sent stimulus by stimulus, Capture.can_send spaces them as far as the recording needs.
+    need = c.longest_s + p.after_ms / 1000.0
     if p.rest_s is not None:                   # Between: the rest after a stimulus, its After window at least
-        p.gap_s = c.longest_s + max(float(p.rest_s), p.after_ms / 1000.0 + 0.1)
+        p.gap_s = c.longest_s + max(float(p.rest_s), p.after_ms / 1000.0)
     if p.gap_s < need:
-        c.errors.append(f"Stimuli {p.gap_s:g} s apart would overlap: the longest stimulus plus the "
-                        f"{p.after_ms:g} ms after it needs at least {need:.2f} s.")
+        after = f" plus the {p.after_ms:g} ms after it" if p.after_ms else ""
+        c.errors.append(f"Stimuli {p.gap_s:g} s apart would overlap: the longest stimulus{after} needs "
+                        f"at least {need:.2f} s.")
     c.duration_s = c.n_trials * p.gap_s
     if c.duration_s > LONG_PROTOCOL_S:
         c.warnings.append(f"This takes about {c.duration_s / 60:.0f} minutes. Long protocols can "
@@ -638,6 +642,10 @@ class _Pending:
     dur_s: float
     t_next: float | None = None   # the same, for the trial sent after it
     began: float | None = None    # where the backend says its waveform began (Capture.known)
+    lag: float | None = None      # found: how long after it was sent it really started (s)
+
+
+LAGS_KEPT = 9          # the stimuli found whose send-to-start time lines up the ones that can't be
 
 
 class Capture:
@@ -665,7 +673,7 @@ class Capture:
         response, and a pulse matches a slow response late (by ln 2 time constants, for an
         RC circuit's)."""
         self.known = known
-        # Before and After count from the ends of what was sent (the Record page's Save boxes:
+        # Before and After count from the ends of what was sent (each stimulus's saved trial:
         # Before more ahead of its first sample, leading baseline included, After more past its
         # last), instead of from its time 0 (where each only matters once it reaches past that end).
         self.after_from_end = False
@@ -684,6 +692,9 @@ class Capture:
         self.pending: list[_Pending] = []
         self.last_fire: float | None = None    # stream time of the last stimulus sent
         self.last_dur = 0.0
+        # how long after being sent the stimuli found really started: a stimulus that can't be found
+        # (a 0 V step: nothing to match) is lined up by these instead of by when it was sent
+        self.lags: list[float] = []
 
     @property
     def latest(self) -> float:
@@ -765,17 +776,29 @@ class Capture:
             hi = min(self.t.size, int((s_hi + pd.dur_s - self.t[0]) * self.rate) + pd.pad + 1)
             k, match = find_stimulus(self.data[self.monitor_row, lo:hi], pd.tpl)
             if match < MATCH_THRESHOLD:
-                # not lined up: still keep the window from when it was sent, so nothing is lost
-                raw, before_s = self._saved(pd, p, pd.t_fire + pd.delay_s)
+                # not lined up: still keep the window, from when it was sent and as late as the ones
+                # found started after theirs (the middle of the last few), so nothing is lost
+                raw, before_s = self._saved(pd, p, pd.t_fire + pd.delay_s + self.typical_lag())
                 return Result(pd.trial, False, match, raw=raw, raw_before_s=before_s)
             t0 = float(self.t[lo + k + pd.pad]) + pd.delay_s
-        got = cut(self.t, self.data, t0, p.before_ms, p.after_ms, self.rate)
+            if pd.lag is None:                  # once a stimulus (this can run again for it)
+                pd.lag = min(max(t0 - pd.delay_s - pd.t_fire, -self.slack), 0.5)
+                self.lags = (self.lags + [pd.lag])[-LAGS_KEPT:]
+        if self.after_from_end:                 # the whole stimulus, as saved: leading baseline to last sample
+            got = cut(self.t, self.data, t0, pd.delay_s * 1000.0 + p.before_ms, self._after_s(pd, p) * 1000.0,
+                      self.rate)
+        else:
+            got = cut(self.t, self.data, t0, p.before_ms, p.after_ms, self.rate)
         if got is None:
             return Result(pd.trial, False, match, t0)
         t_ms, raw = got
         saved, before_s = self._saved(pd, p, t0)
         return Result(pd.trial, True, match, t0, t_ms, self.to_units(raw), raw=saved, raw_before_s=before_s,
                       known=began is not None)
+
+    def typical_lag(self) -> float:
+        """The middle of the last few found stimuli's send-to-start times (0 before any is found)."""
+        return float(np.median(self.lags)) if self.lags else 0.0
 
     def _began(self, pd: _Pending) -> float | None:
         """Where the backend says pd's waveform began in the stream (see `known`), or None:

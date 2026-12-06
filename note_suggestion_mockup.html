@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mock-up: suggestions from anywhere in Newt</title>
+<style>
+:root{--bg:#f3f4f1;--surface:#fff;--ink:#1c2220;--muted:#5b6662;--line:#d6dcd8;--accent:#0d6b7c;--bad:#c0392b;--sug:#7a4fd0;
+  --body:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;--mono:ui-monospace,Menlo,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:#e9ebe8;color:var(--ink);font:14px/1.5 var(--body);padding:20px}
+h1{font-size:19px;margin:0 0 4px}
+.lede{color:var(--muted);margin:0 0 12px;max-width:105ch}
+.steps{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--surface);margin:0 0 14px}
+.steps button{border:0;border-radius:0;padding:7px 14px}
+.steps button.on{background:var(--sug);color:#fff}
+button{font:inherit;font-size:13.5px;cursor:pointer;border-radius:7px;border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:5px 11px}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.sugb{background:var(--sug);border-color:var(--sug);color:#fff;font-weight:500}
+.stage{position:relative;width:1120px;height:700px}
+/* a Newt window, drawn roughly */
+.win{position:absolute;inset:0;border:1px solid #c3c9c5;border-radius:10px;overflow:hidden;background:var(--bg);box-shadow:0 8px 28px rgba(0,0,0,.12);display:flex;flex-direction:column}
+.title{height:30px;background:#e4e7e4;display:flex;align-items:center;gap:7px;padding:0 10px;font-size:12px;color:var(--muted)}
+.title i{width:11px;height:11px;border-radius:50%;background:#d0d4d1;display:inline-block}
+.tabs{display:flex;gap:2px;padding:6px 10px 0;background:#eceee9;border-bottom:1px solid var(--line);font-size:13px}
+.tabs span{padding:5px 12px;border-radius:7px 7px 0 0;color:var(--muted)}
+.tabs span.on{background:var(--surface);color:var(--ink);border:1px solid var(--line);border-bottom:0}
+.tabs .sp{flex:1}
+.avatar{width:24px;height:24px;border-radius:50%;background:var(--accent);color:#fff;font-size:11px;display:flex;align-items:center;justify-content:center;margin:0 0 4px}
+.body{flex:1;display:flex;min-height:0}
+.trials{width:190px;border-right:1px solid var(--line);background:var(--surface);padding:10px;font-size:12.5px;color:var(--muted)}
+.trials div{padding:3px 6px;border-radius:5px}
+.trials div.on{background:var(--bg);color:var(--ink)}
+.plots{flex:1;display:flex;flex-direction:column;gap:8px;padding:10px}
+.plot{flex:1;background:var(--surface);border:1px solid var(--line);border-radius:8px;position:relative}
+.plot .lab{position:absolute;left:10px;top:6px;font-size:12px;color:var(--muted)}
+.plot svg{position:absolute;inset:22px 10px 10px 10px;width:calc(100% - 20px);height:calc(100% - 32px)}
+/* the right-click menu */
+.menu{position:absolute;min-width:230px;background:var(--surface);border:1px solid #c9cfcb;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:4px;font-size:13px;z-index:5}
+.menu div{padding:5px 10px;border-radius:5px}
+.menu div:hover{background:color-mix(in srgb,var(--accent) 12%,var(--surface))}
+.menu hr{border:0;border-top:1px solid var(--line);margin:4px 0}
+.menu .note{color:var(--sug);font-weight:500}
+.menu .note:hover{background:color-mix(in srgb,var(--sug) 12%,var(--surface))}
+.pin{position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;border:3px solid var(--sug);border-radius:50%;box-shadow:0 0 0 3px rgba(255,255,255,.85);z-index:4}
+.pin::after{content:"";position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px;border-radius:50%;background:var(--sug)}
+.veil{position:absolute;inset:0;background:rgba(20,24,22,.32);z-index:6}
+/* the note window */
+.dlg{position:absolute;left:250px;top:90px;width:620px;background:var(--surface);border-radius:12px;box-shadow:0 16px 48px rgba(0,0,0,.28);z-index:7;overflow:hidden}
+.dlg h3{margin:0;padding:12px 16px 4px;font-size:15px}
+.dlg .where{padding:0 16px 10px;font-size:12.5px;color:var(--muted)}
+.shot{position:relative;margin:0 16px;border:1px solid var(--line);border-radius:8px;overflow:hidden;height:230px;background:var(--bg)}
+.mini{position:absolute;inset:0;transform-origin:0 0}
+.dlg .f{padding:10px 16px 0}
+.dlg label{display:block;font-size:12px;font-weight:600;color:var(--muted);margin:0 0 4px}
+.chips{display:flex;gap:6px}
+.chips span{border:1px solid var(--line);border-radius:999px;padding:3px 11px;font-size:13px;cursor:pointer}
+.chips span.on{border-color:var(--sug);background:color-mix(in srgb,var(--sug) 10%,var(--surface));color:var(--sug)}
+.dlg textarea{width:100%;min-height:74px;font:inherit;font-size:13.5px;padding:7px 9px;border:1px solid var(--line);border-radius:7px;resize:vertical}
+.dlg .foot{display:flex;align-items:center;gap:8px;padding:12px 16px 14px}
+.dlg .foot .sp{flex:1}
+.hint{font-size:12px;color:var(--muted)}
+.toast{position:absolute;right:16px;bottom:16px;background:var(--ink);color:#fff;border-radius:8px;padding:8px 14px;font-size:13px;z-index:8}
+/* the instructor's inbox */
+.inbox{position:absolute;inset:40px 60px;background:var(--surface);border-radius:12px;box-shadow:0 16px 48px rgba(0,0,0,.28);z-index:7;display:flex;flex-direction:column;overflow:hidden}
+.ihead{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line)}
+.ihead b{font-size:15px}
+.ihead .sp{flex:1}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+.seg button{border:0;border-radius:0;padding:4px 11px;font-size:13px}
+.seg button.on{background:var(--sug);color:#fff}
+.ibody{flex:1;display:flex;min-height:0}
+.list{width:330px;border-right:1px solid var(--line);overflow:auto}
+.item{padding:9px 12px;border-bottom:1px solid var(--line);cursor:pointer;font-size:13px}
+.item.on{background:color-mix(in srgb,var(--sug) 8%,var(--surface))}
+.item .top{display:flex;gap:6px;align-items:baseline}
+.item .top b{font-weight:600}
+.item .top span{color:var(--muted);font-size:12px;margin-left:auto}
+.item .w{color:var(--muted);font-size:12px}
+.item .t{margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kind{display:inline-block;font-size:11px;font-weight:600;border-radius:999px;padding:0 7px;border:1px solid}
+.kind.idea{color:var(--sug);border-color:color-mix(in srgb,var(--sug) 45%,var(--line))}
+.kind.wrong{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 45%,var(--line))}
+.kind.q{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
+.kind.quiz{color:var(--muted);border-color:var(--line)}
+.detail{flex:1;overflow:auto;padding:14px 16px}
+.detail .meta{font-size:12.5px;color:var(--muted);margin:0 0 8px}
+.detail .text{font-size:14.5px;margin:10px 0 12px}
+.big{position:relative;border:1px solid var(--line);border-radius:8px;overflow:hidden;height:330px;background:var(--bg)}
+.acts{display:flex;gap:8px;margin-top:12px}
+.legend{margin:14px 0 0;max-width:112ch;font-size:13px;color:var(--muted)}
+.legend b{color:var(--ink)}
+</style>
+</head>
+<body>
+<h1>Suggestions from anywhere in Newt</h1>
+<p class="lede">Right-click any spot, pick <b>Leave a suggestion here…</b>, write it. Newt sends it with a picture of the window, ringed where you clicked, to the instructor's private repository (the one quiz suggestions use). Only the Instructor account can read them.</p>
+<div class="steps" id="steps"><button data-s="1" class="on">1 · Right-click</button><button data-s="2">2 · Write it</button><button data-s="3">3 · Sent</button><button data-s="4">4 · Instructor reads it</button></div>
+
+<div class="stage" id="stage">
+  <div class="win" id="win">
+    <div class="title"><i></i><i></i><i></i><span style="margin-left:8px">NEWT — RC circuit.newt</span></div>
+    <div class="tabs"><span>Start</span><span class="on">Record</span><span>Simple Stimulus</span><span>DataPad</span><span>Single Plot</span><span>Breadboard</span><span class="sp"></span><div class="avatar" id="av">MR</div></div>
+    <div class="body">
+      <div class="trials"><div>Live</div><div>Step 10 V</div><div class="on">&nbsp;&nbsp;trial 3</div><div>&nbsp;&nbsp;trial 4</div><div>&nbsp;&nbsp;trial 5</div></div>
+      <div class="plots">
+        <div class="plot"><span class="lab">Vm (mV)</span>
+          <svg viewBox="0 0 100 40" preserveAspectRatio="none"><path d="M0 34 L20 34 C24 34 25 12 32 9 C40 7 60 7 70 7 L72 7 C74 7 75 30 80 33 L100 34" fill="none" stroke="#1c2220" stroke-width=".5"/></svg></div>
+        <div class="plot" style="flex:.55"><span class="lab">Stimulus sent (V)</span>
+          <svg viewBox="0 0 100 40" preserveAspectRatio="none"><path d="M0 34 L20 34 L20 8 L72 8 L72 34 L100 34" fill="none" stroke="#0d6b7c" stroke-width=".5"/></svg></div>
+      </div>
+    </div>
+  </div>
+  <div id="layer"></div>
+</div>
+
+<div class="legend">
+  <p><b>Where it's offered:</b> at the end of every right-click menu Newt already has (plots, the DataPad, the Trials list, the Breadboard…), after a line. Where a spot has no menu, a right-click there shows a menu with only this. The web pages (lessons, guides) get it too.</p>
+  <p><b>What goes with it:</b> the picture of the whole window with the ring, which tab and part of it you clicked (Record ▸ plot of Vm), the open file's name, your name, Newt's version. Nothing is sent until you press Send; the window says so.</p>
+  <p><b>The instructor:</b> <b>Suggestions</b> in the avatar menu (Instructor only), with the count waiting. These and the guides' quiz suggestions in one list; <b>Done</b> or <b>Dismiss</b> takes one off it. Quiz suggestions are still taken into a quiz from the guide's Edit mode.</p>
+</div>
+
+<script>
+const PIN = {x: 640, y: 190};            // where the student right-clicked (stage px)
+let step = 1, kind = 'wrong';
+const NOTES = [
+  {who:'Maya R.', when:'2 min ago', where:'Record ▸ plot of Vm', file:'RC circuit.newt', kind:'wrong', text:'The flat top is lower than I R. Is the 1 MΩ series resistance being counted?', pin:{x:640,y:190}},
+  {who:'Jordan K.', when:'1 h ago', where:'DataPad ▸ column R', file:'Lab 2.newt', kind:'q', text:'Why does R come out in MΩ here when I typed kΩ?', pin:{x:430,y:300}},
+  {who:'Maya R.', when:'yesterday', where:'Guide: Circuits ▸ question 2', file:'', kind:'quiz', text:'Option 3 gives the answer away. (Open the guide in Edit to take it into the quiz.)', pin:null},
+  {who:'Sam T.', when:'2 days ago', where:'Breadboard ▸ parts list', file:'', kind:'idea', text:'Could the capacitor show its value on the board?', pin:{x:250,y:230}},
+];
+const KIND = {wrong:'Something’s wrong', q:'Confusion point', idea:'An idea', quiz:'Quiz'};
+const layer = document.getElementById('layer');
+// a small copy of the window, for the pictures
+function shot(scale, pin){
+  const w = document.getElementById('win').cloneNode(true);
+  w.removeAttribute('id'); w.style.cssText = `position:absolute;left:0;top:0;width:1120px;height:700px;transform:scale(${scale});transform-origin:0 0;box-shadow:none;border-radius:0`;
+  const box = document.createElement('div'); box.className = 'mini'; box.append(w);
+  if (pin) { const p = document.createElement('div'); p.className = 'pin'; p.style.left = pin.x * scale + 'px'; p.style.top = pin.y * scale + 'px'; p.style.transform = `scale(${Math.max(scale * 1.6, .7)})`; box.append(p); }
+  return box;
+}
+function render(){
+  document.querySelectorAll('#steps button').forEach(b => b.classList.toggle('on', +b.dataset.s === step));
+  document.getElementById('av').textContent = step === 4 ? 'IN' : 'MR';
+  layer.innerHTML = '';
+  if (step === 1) {
+    layer.innerHTML = `<div class="pin" style="left:${PIN.x}px;top:${PIN.y}px;opacity:.0"></div>
+      <div class="menu" style="left:${PIN.x}px;top:${PIN.y}px">
+        <div>Zoom to fit</div><div>Zoom box</div><div>Show all trials</div><div>Copy picture</div><div>Export trace as CSV…</div>
+        <hr><div class="note" id="leave">✎ Leave a suggestion here…</div></div>`;
+    document.getElementById('leave').onclick = () => { step = 2; render(); };
+  }
+  if (step === 2) {
+    layer.innerHTML = `<div class="pin" style="left:${PIN.x}px;top:${PIN.y}px"></div><div class="veil"></div>
+      <div class="dlg"><h3>A suggestion for the instructor</h3>
+        <div class="where">Record ▸ plot of Vm · RC circuit.newt</div>
+        <div class="shot" id="shot"></div>
+        <div class="f"><label>It's</label><div class="chips">${['wrong','q','idea'].map(k=>`<span data-k="${k}" class="${k===kind?'on':''}">${KIND[k]}</span>`).join('')}</div></div>
+        <div class="f"><label>Suggestion</label><textarea placeholder="What did you notice, or what would you change?">The flat top is lower than I R. Is the 1 MΩ series resistance being counted?</textarea></div>
+        <div class="foot"><span class="hint">Sent with your name and this picture of the window, to the instructor only.</span><span class="sp"></span><button id="cancel">Cancel</button><button class="sugb" id="send">Send suggestion</button></div>
+      </div>`;
+    document.getElementById('shot').append(shot(588/1120, PIN));
+    layer.querySelectorAll('.chips span').forEach(c => c.onclick = () => { kind = c.dataset.k; render(); });
+    document.getElementById('cancel').onclick = () => { step = 1; render(); };
+    document.getElementById('send').onclick = () => { step = 3; render(); };
+  }
+  if (step === 3) layer.innerHTML = '<div class="toast">✓ Suggestion sent to the instructor</div>';
+  if (step === 4) {
+    layer.innerHTML = `<div class="veil"></div><div class="inbox"><div class="ihead"><b>Suggestions</b><span class="hint">· ${NOTES.length} waiting</span><span class="sp"></span>
+      <span class="seg"><button class="on">All</button><button>From Newt</button><button>Quiz</button></span><button>Close</button></div>
+      <div class="ibody"><div class="list" id="list"></div><div class="detail" id="detail"></div></div></div>`;
+    const list = document.getElementById('list');
+    let on = 0;
+    const show = () => {
+      list.innerHTML = NOTES.map((n,i)=>`<div class="item ${i===on?'on':''}" data-i="${i}"><div class="top"><b>${n.who}</b><span class="kind ${n.kind}">${KIND[n.kind]}</span><span>${n.when}</span></div><div class="w">${n.where}</div><div class="t">${n.text}</div></div>`).join('');
+      list.querySelectorAll('.item').forEach(it => it.onclick = () => { on = +it.dataset.i; show(); });
+      const n = NOTES[on], d = document.getElementById('detail');
+      d.innerHTML = `<p class="meta"><b style="color:var(--ink)">${n.who}</b> · ${n.when} · ${n.where}${n.file?` · ${n.file}`:''} · Newt 1.4.0</p>
+        <span class="kind ${n.kind}">${KIND[n.kind]}</span><p class="text">${n.text}</p>${n.pin?'<div class="big" id="big"></div>':''}
+        <div class="acts">${n.kind==='quiz'?'<button class="primary">Open the guide in Edit</button>':'<button class="primary">Done</button>'}<button>Dismiss</button><button>Open on GitHub</button></div>`;
+      if (n.pin) document.getElementById('big').append(shot(640/1120, n.pin));
+    };
+    show();
+  }
+}
+document.getElementById('steps').onclick = e => { const b = e.target.closest('button'); if (b) { step = +b.dataset.s; render(); } };
+render();
+</script>
+</body>
+</html>

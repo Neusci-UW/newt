@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Mock-up: instructors and the edit trace</title>
+<style>
+  :root { --ink:#1f2328; --sub:#5c6370; --line:#d0d5dc; --blue:#1a5fd0; --sug:#7a4fd0; --sugbg:#f1ebfd;
+          --red:#b42318; --redbg:#fdecea; --amb:#9a6700; --ambbg:#fff4d6; --grn:#1a7f37; --grnbg:#e6f4ea; }
+  body { margin:0; background:#e9ecf0; font:14px/1.45 -apple-system, "Segoe UI", sans-serif; color:var(--ink); }
+  .page { max-width:1180px; margin:0 auto; padding:28px 24px 60px; }
+  h1 { font-size:22px; margin:0 0 4px; } .lead { color:var(--sub); margin:0 0 26px; }
+  .step { display:flex; gap:8px; align-items:baseline; margin:34px 0 10px; }
+  .step b { background:var(--ink); color:#fff; border-radius:50%; width:22px; height:22px; display:inline-grid; place-items:center; font-size:12px; }
+  .step span { font-weight:600; font-size:16px; } .step em { color:var(--sub); font-style:normal; }
+  .row { display:flex; gap:26px; align-items:flex-start; flex-wrap:wrap; }
+  .win { background:#fff; border-radius:12px; box-shadow:0 10px 30px #0002, 0 0 0 1px #0001; overflow:hidden; }
+  .bar { height:28px; background:#f3f4f6; border-bottom:1px solid #e4e6ea; display:flex; align-items:center; gap:6px; padding:0 10px; font-size:12px; color:var(--sub); }
+  .bar i { width:11px; height:11px; border-radius:50%; background:#e0e3e8; display:inline-block; } .bar .t { margin-left:8px; }
+  .pad { padding:20px 24px 18px; }
+  .title { font-size:20px; font-weight:700; margin:0 0 2px; } .sub { color:var(--sub); }
+  .btn { display:inline-block; border-radius:8px; padding:7px 16px; background:#e3e6ea; font-weight:500; }
+  .btn.blue { background:var(--blue); color:#fff; font-weight:600; } .btn.purple { background:var(--sug); color:#fff; font-weight:600; }
+  .btn.link { background:none; color:var(--blue); padding:4px; }
+  .note { font-size:12.5px; color:var(--sub); max-width:330px; border-left:3px solid #c9ced6; padding:2px 0 2px 12px; }
+  .note b { color:var(--ink); }
+  /* 1: which instructor */
+  .people { display:grid; grid-template-columns:repeat(3, 108px); gap:14px; margin:18px 0 8px; }
+  .p { text-align:center; padding:10px 4px; border-radius:12px; border:1px solid transparent; }
+  .p.sel { border-color:var(--blue); background:#eef4ff; }
+  .av { width:58px; height:58px; border-radius:50%; margin:0 auto 6px; display:grid; place-items:center; color:#fff; font-weight:700; font-size:21px; }
+  .p .n { font-weight:600; } .p .s { font-size:11.5px; color:var(--sub); }
+  .p.add .av { background:#fff; border:2px dashed #b8bec8; color:#8a9099; }
+  /* 2: menu */
+  .menu { width:300px; padding:6px 0; font-size:13.5px; }
+  .menu div { padding:5px 16px; } .menu .hd { color:var(--sub); } .menu hr { border:0; border-top:1px solid #e4e6ea; margin:5px 0; }
+  .menu .on { background:var(--blue); color:#fff; } .menu .ct { color:var(--sub); } .menu .on .ct { color:#dbe6ff; }
+  .menu .sw { display:flex; justify-content:space-between; }
+  /* 3: done */
+  .chips span { display:inline-block; border:1px solid #c9ced6; border-radius:15px; padding:4px 12px; margin-right:6px; }
+  .chips .on { border-color:var(--grn); background:var(--grnbg); color:var(--grn); font-weight:600; }
+  .box { border:1px solid #c9ced6; border-radius:8px; padding:8px 10px; min-height:46px; margin:10px 0 6px; }
+  .tag { display:inline-block; font-size:12px; font-weight:600; border-radius:5px; padding:1px 7px; }
+  .t-wrong { color:var(--red); background:var(--redbg); } .t-conf { color:var(--amb); background:var(--ambbg); }
+  .t-idea { color:var(--grn); background:var(--grnbg); } .t-quiz { color:var(--sug); background:var(--sugbg); }
+  /* 4: trace */
+  .trace { width:1080px; } .tgrid { display:grid; grid-template-columns:220px 1fr; min-height:520px; }
+  .who { border-right:1px solid #e4e6ea; padding:16px 12px; background:#fafbfc; }
+  .who h4 { margin:12px 6px 6px; font-size:11px; letter-spacing:.06em; color:#8a9099; }
+  .who .w { display:flex; align-items:center; gap:9px; padding:6px 8px; border-radius:8px; }
+  .who .w.on { background:#eef4ff; font-weight:600; } .who .w small { margin-left:auto; color:var(--sub); font-weight:400; }
+  .mini { width:24px; height:24px; border-radius:50%; display:grid; place-items:center; color:#fff; font-size:11px; font-weight:700; flex:none; }
+  .feed { padding:16px 22px; }
+  .seg span { display:inline-block; border:1px solid #c9ced6; border-radius:15px; padding:3px 12px; margin-right:4px; font-size:13px; }
+  .seg .on { border-color:var(--sug); background:var(--sugbg); color:#4b2a96; font-weight:600; }
+  .day { font-size:11.5px; letter-spacing:.06em; color:#8a9099; margin:18px 0 6px; font-weight:600; }
+  .ev { display:flex; gap:12px; padding:10px 12px; border:1px solid #e4e6ea; border-radius:10px; margin-bottom:8px; }
+  .ev.open { border-color:#b9a4ea; box-shadow:0 0 0 3px #f1ebfd; }
+  .ev .what { flex:1; } .ev .when { color:var(--sub); font-size:12.5px; white-space:nowrap; }
+  .ev .line1 b { font-weight:600; }
+  .detail { margin-top:10px; padding-top:10px; border-top:1px dashed #d9dde3; }
+  .q { background:#fafbfc; border:1px solid #e9ecf0; border-radius:8px; padding:8px 11px; margin:6px 0; font-size:13.5px; }
+  .q .lab { font-size:11.5px; color:var(--sub); font-weight:600; margin-bottom:2px; }
+  del { background:#ffe3e1; color:#8e1b12; text-decoration:line-through; } ins { background:#dcf5e3; color:#11602b; text-decoration:none; }
+  .addr { display:flex; gap:8px; align-items:flex-start; margin:6px 0; font-size:13.5px; }
+  .addr .how { color:var(--sub); font-style:italic; }
+  .thumb { width:150px; height:84px; border-radius:6px; border:1px solid var(--line); background:linear-gradient(#f3f4f6 0 18%, #fff 18%); position:relative; flex:none; }
+  .thumb::after { content:""; position:absolute; left:92px; top:38px; width:22px; height:22px; border-radius:50%; border:3px solid var(--sug); box-shadow:0 0 0 2px #fff; }
+  .store { margin-top:40px; background:#fff; border-radius:12px; padding:18px 22px; box-shadow:0 0 0 1px #0001; }
+  .store h3 { margin:0 0 8px; font-size:15px; } .store li { margin:4px 0; } code { background:#f1f3f5; padding:1px 5px; border-radius:4px; font-size:12.5px; }
+</style></head>
+<body><div class="page">
+<h1>Instructors and the edit trace</h1>
+<p class="lead">Every instructor sees every other instructor, and what each of them changed: quiz edits word by word, and how each suggestion was answered.</p>
+
+<div class="step"><b>1</b><span>Signing in as Instructor asks which instructor you are</span><em>after the Instructor password</em></div>
+<div class="row">
+  <div class="win" style="width:440px"><div class="bar"><i></i><i></i><i></i><span class="t">Newt</span></div>
+    <div class="pad" style="text-align:center">
+      <div class="title">Which instructor are you?</div>
+      <div class="sub">Your edits and answers to suggestions are kept under your name.</div>
+      <div class="people" style="margin-left:auto;margin-right:auto;width:352px">
+        <div class="p sel"><div class="av" style="background:#1a5fd0">KS</div><div class="n">Kyobi</div><div class="s">last edit 3 Dec</div></div>
+        <div class="p"><div class="av" style="background:#c2410c">JP</div><div class="n">J. Park</div><div class="s">last edit 28 Nov</div></div>
+        <div class="p"><div class="av" style="background:#0f766e">ML</div><div class="n">M. Lopez</div><div class="s">no edits yet</div></div>
+        <div class="p add"><div class="av">+</div><div class="n">Add me</div><div class="s">a new instructor</div></div>
+      </div>
+      <div style="margin-top:10px"><span class="btn blue">Continue as Kyobi</span></div>
+      <div class="sub" style="font-size:12px;margin-top:10px">The list comes from GitHub: every Newt shows the same instructors.</div>
+    </div></div>
+  <div class="note"><b>Synced.</b> The list is one file in the private suggestions repository, so an instructor added on one computer shows on all of them.<br><br>
+    <b>Add me</b> asks for a name and makes your card (the same card editor as students).<br><br>
+    <b>Names, not passwords.</b> The Instructor password is still the lock; the name only says who did what. Each name keeps its own GitHub key for Publish on this computer.</div>
+</div>
+
+<div class="step"><b>2</b><span>The avatar menu</span><em>who you are, and the two windows</em></div>
+<div class="row">
+  <div class="win menu">
+    <div class="hd">Signed in as Instructor · Kyobi</div><hr>
+    <div>Quests &amp; Rewards…</div>
+    <div class="sw on"><span>Suggestions…</span><span class="ct">3 waiting</span></div>
+    <div>Edit Trace…</div>
+    <div>Change Instructor…</div>
+    <div>Manage Users…</div><div>Change Instructor Password…</div><div>Quest Testing ▸</div>
+    <div>Switch User…</div><hr><div>Log Out</div>
+  </div>
+  <div class="note"><b>Change Instructor…</b> opens step 1 again, for when a colleague takes over the same computer.<br><br>
+    <b>Edit Trace…</b> is new: step 4.</div>
+</div>
+
+<div class="step"><b>3</b><span>Done or Dismiss asks how it was addressed</span><em>in the Suggestions window</em></div>
+<div class="row">
+  <div class="win" style="width:440px"><div class="bar"><i></i><i></i><i></i><span class="t">Suggestions</span></div>
+    <div class="pad">
+      <div style="margin-bottom:6px"><span class="tag t-conf">Confusion point</span> <span class="sub">from Ana · DataPad · 2 Dec</span></div>
+      <div style="margin-bottom:12px">“I don’t know what Δt means in the Rows sentence.”</div>
+      <div class="chips"><span class="on">✓ Done</span><span>Dismiss</span></div>
+      <div class="box">Renamed the column to “Time between samples (Δt)” and linked the Sampling guide.</div>
+      <div class="sub" style="font-size:12px">Optional, one or two lines. Ana doesn’t see it; other instructors do, in the trace.</div>
+      <div style="text-align:right;margin-top:12px"><span class="btn">Cancel</span> <span class="btn blue">Mark done</span></div>
+    </div></div>
+  <div class="note"><b>Quiz suggestions</b> are answered the same way when you Publish: each accepted or dismissed suggestion can carry a line, filled in from the editor.</div>
+</div>
+
+<div class="step"><b>4</b><span>Edit Trace</span><em>everyone’s edits, newest first</em></div>
+<div class="win trace"><div class="bar"><i></i><i></i><i></i><span class="t">Edit Trace</span></div>
+  <div class="tgrid">
+    <div class="who">
+      <h4>INSTRUCTORS</h4>
+      <div class="w"><span class="mini" style="background:#8a9099">∗</span>Everyone<small>14</small></div>
+      <div class="w on"><span class="mini" style="background:#1a5fd0">KS</span>Kyobi<small>8</small></div>
+      <div class="w"><span class="mini" style="background:#c2410c">JP</span>J. Park<small>6</small></div>
+      <div class="w"><span class="mini" style="background:#0f766e">ML</span>M. Lopez<small>0</small></div>
+      <h4>SHOW</h4>
+      <div class="seg" style="padding:0 6px"><span class="on">All</span><span>Quizzes</span><span>Suggestions</span></div>
+    </div>
+    <div class="feed">
+      <div class="day">THIS WEEK</div>
+      <div class="ev open"><span class="mini" style="background:#1a5fd0">KS</span><div class="what">
+        <div class="line1"><b>Kyobi</b> published the <b>Choosing a sampling rate</b> quiz <span class="tag t-quiz">2 changed · 1 new · 2 suggestions</span></div>
+        <div class="detail">
+          <div class="q"><div class="lab">QUESTION 2 · REWORDED</div>A 100 Hz sine is sampled at <del>150</del> <ins>250</ins> Hz. What do you see <ins>on the chart</ins>?</div>
+          <div class="q"><div class="lab">QUESTION 4 · RIGHT ANSWER MOVED</div><del>“Twice the highest frequency”</del> → <ins>“More than twice the highest frequency”</ins></div>
+          <div class="q"><div class="lab">QUESTION 6 · NEW</div><ins>Why does a 1 kHz rate show a 900 Hz sine as 100 Hz?</ins></div>
+          <div class="addr"><span class="tag t-quiz">Accepted</span><div>Bo’s suggestion for Question 2 <span class="how">— “Kept Bo’s wording, added ‘on the chart’.”</span></div></div>
+          <div class="addr"><span class="tag" style="background:#eef0f3;color:#5c6370">Dismissed</span><div>Ana’s suggestion for Question 5 <span class="how">— “Already covered in section 3.”</span></div></div>
+          <div style="margin-top:8px"><span class="btn link">See the whole quiz before and after</span> <span class="btn link">Open on GitHub</span></div>
+        </div></div><div class="when">3 Dec, 14:02</div></div>
+
+      <div class="ev"><span class="mini" style="background:#1a5fd0">KS</span><div class="what">
+        <div class="line1"><b>Kyobi</b> marked done: <span class="tag t-conf">Confusion point</span> from Ana on the DataPad</div>
+        <div class="addr" style="margin-top:6px"><div class="thumb"></div><div><div>“I don’t know what Δt means in the Rows sentence.”</div><div class="how">How: Renamed the column to “Time between samples (Δt)” and linked the Sampling guide.</div></div></div>
+        </div><div class="when">2 Dec, 16:40</div></div>
+
+      <div class="day">LAST WEEK</div>
+      <div class="ev"><span class="mini" style="background:#c2410c">JP</span><div class="what">
+        <div class="line1"><b>J. Park</b> dismissed: <span class="tag t-idea">An idea</span> from Chen on the Breadboard</div>
+        <div class="how" style="color:var(--sub);font-style:italic;margin-top:3px">How: “Planned for Lab 4, not now.”</div></div><div class="when">28 Nov, 10:15</div></div>
+      <div class="ev"><span class="mini" style="background:#c2410c">JP</span><div class="what">
+        <div class="line1"><b>J. Park</b> published the <b>Comparing groups</b> quiz <span class="tag t-quiz">1 changed</span></div></div><div class="when">27 Nov, 09:31</div></div>
+    </div>
+  </div></div>
+
+<div class="store"><h3>Where it is kept (the private suggestions repository)</h3><ul>
+  <li><code>instructors.json</code>: the names and their cards. Add me writes it.</li>
+  <li>The trace: one entry per edit, added as a comment on one “Edit trace” issue. Comments are only ever added, so two instructors editing at once never overwrite each other.</li>
+  <li>A quiz entry keeps the questions it changed, before and after, so the trace can show the words that changed without fetching old versions.</li>
+  <li>A Done or Dismiss also leaves its line on the suggestion’s own issue, so GitHub shows it there too.</li>
+</ul></div>
+</div></body></html>

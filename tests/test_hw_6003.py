@@ -84,8 +84,6 @@ def _protocol(w, gap_s: float, n: int = 4):
     tr = w.trials_page
     tr.repeats.setValue(1)
     tr.gap.setValue(gap_s)
-    tr.before.setValue(5)
-    tr.after.setValue(30)
     w.set_record_stim("complex")
     w.btn_rec.setChecked(True)
     return tr

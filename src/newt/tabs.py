@@ -36,19 +36,36 @@ class _Pane(QtWidgets.QWidget):
     def hold(self, w: QtWidgets.QWidget | None) -> None:
         """Float `w` at the top right, across the tab row and the row under it, so neither
         row grows to fit it; the rows keep room for it at their right ends."""
+        if self._held is not None and self._held is not w:
+            self._held.removeEventFilter(self)
         self._held = w
         if w is not None:
             w.setParent(self)
             w.show()
-        room = 8 if w is None else w.sizeHint().width() + 16
-        self.head_layout.setContentsMargins(8, 0, room, 0)
-        self.sub_layout.setContentsMargins(8, 0, room, 0)
+            w.installEventFilter(self)
+        self._make_room()
         QtCore.QTimer.singleShot(0, self._place_held)
+
+    def eventFilter(self, obj, ev):
+        # what it holds changed size (the stimulus chip shown, or its text longer): fitted
+        # again at once, or the chip is squeezed into the room it had ("Stim" with Stop cut off)
+        if obj is self._held and ev.type() == QtCore.QEvent.Type.LayoutRequest \
+                and obj.sizeHint().width() != obj.width():
+            self._place_held()
+        return False
+
+    def _make_room(self) -> None:
+        w = self._held
+        room = 8 if w is None else w.sizeHint().width() + 16
+        if self.head_layout.contentsMargins().right() != room:
+            self.head_layout.setContentsMargins(8, 0, room, 0)
+            self.sub_layout.setContentsMargins(8, 0, room, 0)
 
     def _place_held(self) -> None:
         w = self._held
         if w is None or w.parentWidget() is not self:
             return
+        self._make_room()
         head_h = self.head_layout.parentWidget().height()
         below = self.sub_head.height() if self.sub_head.isVisible() else head_h
         w.setFixedHeight(max(head_h, head_h + below - 6))

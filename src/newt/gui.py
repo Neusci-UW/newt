@@ -63,15 +63,16 @@ from .membranepage import COURSE_PAGE, HOME_PAGE, LESSON_PAGES, LIVE_SITE, Membr
 from .stimwindow import StimPage
 from .protocolspage import ProtocolsPage
 from .stimuluspage import StimulusPage
-from .simplestim import SimpleStimPage, TimeSpin
+from .simplestim import SimpleStimPage
 from .simplestimulus import time_text
 from .dockstim import NOUNS, DockedDesign, DockedStimulator, DockedTimed, complex_plan, simple_plan
 from .windowsaver import WindowSaver
-from .ministim import MiniStimulator
 from .tabs import TabArea
+from . import undo as U
 from . import colors
 from .channelsetup import ChannelSetupMixin
 from .commentcontrol import CommentsMixin
+from . import instructors, suggestions
 from .codeview import ShowTheCode
 from .liveview import LiveMixin
 from .mainparts import LIVE, REVIEW, WINDOW_MAX, PlotArea, WindowBox, _CommentEdit  # noqa: F401 (LIVE, REVIEW: for importers)
@@ -102,7 +103,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self.backend: Backend = make_backend(cfg)
         self.display_q: queue.Queue = self.backend.subscribe()
         self.recorder = Recorder(self.backend)
-        self.markers: list[tuple[float, list[pg.InfiniteLine]]] = []
+        self.markers: list[tuple[float, str, float]] = []   # comments on the plots: (t, label, height); commentcontrol.CommentLines
         self.mode = LIVE
         # Live session: each Record press is one block, like LabChart.
         self.session_dir: Path | None = None
@@ -134,6 +135,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self._live_comments_dirty = False    # a saved session's .mat needs re-exporting
         self._review_mat_stale = False
         self._shown_comments: list[dict] = []
+        self._shown_block = None                 # the block _shown_comments came from
         # Live time axis: stream time shown as 0. It's the start of the block
         # being (or last) recorded, so live times match the saved comment times.
         self._axis_zero = 0.0
@@ -166,7 +168,10 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self._build_live_plots()
         self._apply_app_theme()
         self._alloc_buffers()
-        self.timer = QtCore.QTimer(self, interval=33, timeout=self._refresh)
+        # precise: a coarse timer's frames come up to 5% early or late, and the live view moves
+        # by the clock each frame (LiveView._view_end), so uneven frames show as judder
+        self.timer = QtCore.QTimer(self, interval=33, timeout=self._refresh,
+                                   timerType=QtCore.Qt.TimerType.PreciseTimer)
         self._rate_busy = False
         self._set_mode(LIVE)
         self._sync_setup_controls()
@@ -364,10 +369,6 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self.btn_overlay_ch.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.MenuButtonPopup)
         bb.addWidget(self.btn_comments)
         bb.addSpacing(6)
-        self.btn_mini_stim = QtWidgets.QPushButton("Stimulator", checkable=True)
-        self.btn_mini_stim.setToolTip("A small stimulator over the plots: run, fire, stop and the level")
-        self.btn_mini_stim.setVisible(False)      # replaced by the stimulator docked under Trials
-        bb.addWidget(self.btn_mini_stim)
         # Time scale, at the bottom right like LabChart's: newest data, all the data,
         # zoom out, Window (the toolbar's, mirrored) and zoom in.
         self.time_bar = QtWidgets.QWidget()
@@ -511,13 +512,9 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self.left_column.addWidget(self.dock_design)
         self.dock_timed = DockedTimed(self)                          # or, with no stimulus, timed runs
         self.left_column.addWidget(self.dock_timed)
-        self._wire_save_box()
+        self._wire_run_plan()
         self.set_record_stim(self.settings.value("record_stim", "none"))
         fit_left()
-        # A small stimulator floating over the Record page's plots.
-        self.mini_stim = MiniStimulator(self, self.plot_area)
-        self.mini_stim.hide()
-        self.btn_mini_stim.toggled.connect(self.set_mini_stim)
         self.analysis_page = AnalysisPage(self)
         self.blocks_panel.color_requested.connect(self.analysis_page.pick_color)
         self.blocks_panel.color_cleared.connect(lambda name: self.analysis_page.set_page_color(name, None))
@@ -540,6 +537,13 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self.course_page = MembranePage(self, page=COURSE_PAGE, what="Choose lessons")
         # The landing page: the neuron map and the lesson list. Its links show the lesson's tab.
         self.home_page = MembranePage(self, page=HOME_PAGE, what="Overview", on_link=self._lesson_link)
+        self.chk_live_lessons = QtWidgets.QCheckBox("Lessons from the live site")
+        self.chk_live_lessons.setChecked(self.settings.value("lessons_live", True, type=bool))
+        self.chk_live_lessons.setToolTip("Show the lessons as they are on the lessons website, so newly unlocked lessons "
+                                         "appear without updating Newt (offline, Newt shows its own copy). Untick to "
+                                         "use and edit this computer's copy: Choose lessons and Edit lesson.")
+        self.chk_live_lessons.toggled.connect(self.set_live_lessons)
+        self.home_page.add_tool(self.chk_live_lessons)
         placeholder = lambda title, text: self._placeholder(title, text)
         # Record and Stimulus (the stimulator and its protocols) are sub-pages of Acquisition. Either half of
         # a split can show any page, two of Acquisition's included.
@@ -553,20 +557,21 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
             ("analysis", "DataPad", self.analysis_page),
             ("singleplot", "Single Plot", self.analysis_page.single_plot),
             ("plotcanvas", "Figure Canvas", self.analysis_page.plot_canvas),
-            ("sim", "Neural network simulator", with_banner(self, self.sim_page)),
             ("board", "Breadboard simulator", with_banner(self, self.board_page)),
             ("bristle", "Bristle simulator", with_banner(self, self.bristle_page)),
+            ("sim", "Neural network simulator", with_banner(self, self.sim_page)),
             ("lessonhome", "Overview", self.home_page),
             *lesson_tabs,
             ("course", "Choose lessons", self.course_page),
-            ("start", "Start", self.start_page)], groups=[
-            ("start", "Start", ["start"]),
+            ("start", "Guide", self.start_page)], groups=[
+            ("start", "Guide", ["start"]),
             ("acquisition", "Acquisition", ["acq", "simple", "stim"]),
             ("analysis", "Analysis", ["analysis", "singleplot", "plotcanvas"]),
-            ("datasim", "Data Simulation", ["sim", "board", "bristle"]),   # data sources Acquisition can record
+            ("datasim", "Data Simulation", ["board", "bristle", "sim"]),   # data sources Acquisition can record
             ("lessons", "Lessons", ["lessonhome", *self.lesson_pages, "course"]),
         ])
         self.tabs.changed.connect(self._tabs_changed)
+        self._build_undo()
         self.tabs.set_corner(self.tab_corner)
         # A guide opens in a drawer on the right, beside the work (hidden until one is asked for)
         self.guide_drawer = GuideDrawer(self)
@@ -581,6 +586,14 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self.start_page.set_quest(self.quest)
         self.questbook = None          # Quests & Rewards: made the first time it is opened
         self.user_badge.open_quests = self.open_quests
+        self.user_badge.open_suggestions = lambda: suggestions.open_window(self)
+        self.user_badge.suggestions_count = lambda: suggestions.waiting(self)
+        self.user_badge.open_trace = lambda: instructors.open_trace(self)
+        self.user_badge.change_instructor = lambda: instructors.ask_who(self)
+        from .questtest import QuestTester
+        self.quest_tester = QuestTester(self)   # the instructor's: checkpoints, bug snapshots, jumps
+        qt_menu = self.user_badge.menu_quest_test
+        qt_menu.aboutToShow.connect(lambda: self.quest_tester.fill_menu(qt_menu))
         if self.settings.value("wear_logo", ""):
             self.wear_logo(str(self.settings.value("wear_logo", "")))
 
@@ -615,6 +628,17 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self.recent_menu = m.addMenu("&Recent Sessions")
         self.recent_menu.aboutToShow.connect(self._fill_recent_menu)
         m.aboutToShow.connect(self._update_menu_state)
+        # Undo and Redo: the tab in use's (undo.py), its name in the item ("Undo in DataPad")
+        e = self.menuBar().addMenu("&Edit")
+        self.act_undo = e.addAction("Undo", lambda: self.undo_watcher.undo())
+        self.act_redo = e.addAction("Redo", lambda: self.undo_watcher.redo())
+        for act, key in ((self.act_undo, QtGui.QKeySequence.StandardKey.Undo),
+                         (self.act_redo, QtGui.QKeySequence.StandardKey.Redo)):
+            act.setShortcut(key)
+            act.setShortcutContext(QtCore.Qt.ShortcutContext.ApplicationShortcut)   # a settings window too
+            act.setEnabled(False)
+        e.aboutToShow.connect(lambda: hasattr(self, "undo_watcher") and self.undo_watcher.flush())
+        self._show_undo()
 
         s = self.setup_menu = self.menuBar().addMenu("&Setup")
         self.wiring_menu = s.addMenu("Input &wiring")
@@ -638,14 +662,6 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self.input_menu.aboutToShow.connect(self._fill_input_menu)
         self.act_stim_units = s.addAction("&Stimulus units…", self.stim_units_dialog)
         self.act_stim_units.setToolTip("Show the stimulus in other units: a gain, or a current by Ohm's law")
-        s.addSeparator()
-        self.act_live_lessons = s.addAction("Lessons from the &live site")
-        self.act_live_lessons.setCheckable(True)
-        self.act_live_lessons.setChecked(self.settings.value("lessons_live", True, type=bool))
-        self.act_live_lessons.setToolTip("Show the lessons as they are on the lessons website, so newly unlocked lessons "
-                                         "appear without updating Newt (offline, Newt shows its own copy). Untick to "
-                                         "use and edit this computer's copy: Choose lessons and Edit lesson.")
-        self.act_live_lessons.toggled.connect(self.set_live_lessons)
         s.setToolTipsVisible(True)
 
         av = self.menuBar().addMenu("&Audio/Video")
@@ -718,7 +734,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
             return
         rows.setdefault(page, {})[lesson] = row
         self.settings.setValue("lesson_progress", json.dumps(rows))
-        self.quest.moved.emit()                  # the Start tab's rank and the journal follow
+        self.quest.moved.emit()                  # the Guide tab's rank and the journal follow
 
     def wear_logo(self, key: str) -> None:
         """The logo at the top right: the app's own newt, or one won in Quests & Rewards."""
@@ -727,7 +743,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self.logo.setIcon(icon if icon is not None else app_icon())
 
     def open_guide(self, file: str) -> None:
-        """A guide (the Start page lists them), in the drawer on the right of the window. The
+        """A guide (the Guide tab lists them), in the drawer on the right of the window. The
         first one opened gives the drawer about two fifths of the window."""
         d = self.guide_drawer
         first = d.page is None
@@ -819,12 +835,12 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         return course()
 
     def start_live_lessons(self) -> None:
-        """Called once the window is up: follow the live site if Setup says to."""
-        if self.act_live_lessons.isChecked():
+        """Called once the window is up: follow the live site if the Overview's switch says to."""
+        if self.chk_live_lessons.isChecked():
             self.set_live_lessons(True)
 
     def set_live_lessons(self, on: bool) -> None:
-        """Setup ▸ Lessons from the live site. On: the lesson pages and the course list come
+        """The Overview's Lessons from the live site. On: the lesson pages and the course list come
         from the lessons website (the list as last seen until it has been fetched again, and
         Newt's own pages when the site can't be reached). Off: this computer's copy."""
         self.settings.setValue("lessons_live", on)
@@ -885,7 +901,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
             if self.lessons_live:
                 QtWidgets.QMessageBox.information(
                     self, "Choose lessons", "The lessons are coming from the live site, where the course is already "
-                    "chosen.\n\nTo choose lessons on this computer, untick Setup ▸ Lessons from the live site.")
+                    "chosen.\n\nTo choose lessons on this computer, untick Lessons from the live site on the Overview.")
             else:
                 self.tabs.show_tab("course")
             return True
@@ -924,8 +940,6 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         style.restyle(mode)
         self.comments_panel.link_color = style.tokens(mode)["link"]
         self.stim_page.apply_theme(mode)
-        if hasattr(self, "mini_stim"):
-            self.mini_stim.apply_theme(mode)
         if hasattr(self, "simple_page"):
             self.simple_page.apply_theme(mode)
         if hasattr(self, "dock_stim"):
@@ -966,11 +980,8 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         if self._multi is not None:
             self._multi.recolor()
         mc = theme.THEMES[mode].marker
-        for _, lines in self.markers:
-            for ln in lines:
-                ln.setPen(pg.mkPen(mc, style=QtCore.Qt.PenStyle.DashLine))
-                if getattr(ln, "label", None) is not None:   # only the top plot's line has one
-                    ln.label.setColor(mc)
+        for item in self._comment_lines():
+            item.set_color(mc)
         self._apply_app_theme()
 
     # -- tabs ----------------------------------------------------------------
@@ -987,7 +998,61 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         v.addStretch(1)
         return w
 
+    def _build_undo(self) -> None:
+        """One undo history per tab (undo.py): Acquisition's, Analysis's and Data Simulation's,
+        each shared by the pages under it. Lessons and Start have none."""
+        import copy
+
+        def show(pid: str) -> None:
+            self.tabs.show_tab(pid.split(".")[0])         # "acq.comments": a part of the Record page
+
+        ap, pages = self.analysis_page, self.tabs.pages
+        acq = self.undo_acq = U.History(show)
+        acq.add("acq", "Record", pages["acq"], self.channels_undo_put, self.channels_undo_state)
+        acq.add("acq.comments", "Comments", None, self.put_comment)
+        acq.add("simple", "Simple Stimulus", pages["simple"], self.simple_page.undo_put, self.simple_page.values)
+        acq.add("stim", "Complex Stimulus", pages["stim"], self.stimulus_page.undo_put, self.stimulus_page.undo_state)
+
+        an = U.History(show)
+        an.add("analysis", "DataPad", pages["analysis"], ap.pad_view.undo_put, ap.pad_view.undo_state)
+        an.add("singleplot", "Single Plot", pages["singleplot"], ap.canvas.undo_put, ap.canvas.undo_state)
+        an.add("singleplot.view", "Single Plot", None, ap.single_plot.put_view)
+        an.add("plotcanvas", "Figure Canvas", pages["plotcanvas"], ap.plot_canvas._put)     # it tells its own
+        ap.single_plot.on_view_step = lambda a, b: an.push("singleplot.view", a, b, "view", within=0.35)
+        ap.plot_canvas.on_step = lambda a, b, tag: an.push("plotcanvas", a, b, tag, within=1.0)
+
+        sim = U.History(show)
+        for pid, name, page, attr in (("sim", "Neural network simulator", self.sim_page, "sim_network"),
+                                      ("board", "Breadboard simulator", self.board_page, "sim_breadboard"),
+                                      ("bristle", "Bristle simulator", self.bristle_page, "sim_bristle")):
+            def put(s, attr=attr, page=page) -> None:
+                setattr(self.cfg, attr, copy.deepcopy(s))  # a new object: the acquisition thread takes it whole
+                page.load()
+            sim.add(pid, name, pages[pid], put, lambda attr=attr: copy.deepcopy(getattr(self.cfg, attr)), U.same_value)
+
+        self.undo_watcher = U.Watcher([acq, an, sim], self.tabs.visible, parent=self)
+        self.undo_watcher.active_changed.connect(self._show_undo)
+        QtWidgets.QApplication.instance().installEventFilter(self.undo_watcher)
+        self.undo_watcher.tabs_changed()
+
+    def _show_undo(self) -> None:
+        """Edit › Undo and Redo name the page they'd change, greyed with nothing to do."""
+        w = getattr(self, "undo_watcher", None)
+        if w is None or not hasattr(self, "act_undo"):     # (the menu is made after the pages)
+            return
+        for act, verb, back in ((self.act_undo, "Undo", True), (self.act_redo, "Redo", False)):
+            name = w.active.next_name(back) if w.active is not None else ""
+            act.setEnabled(bool(name) or (back and w.active is not None and w.timer.isActive()))
+            act.setText(f"{verb} in {name}" if name else verb)
+
+    def clear_undo(self) -> None:
+        """A session opened or started: nothing to undo."""
+        if hasattr(self, "undo_watcher"):
+            self.undo_watcher.clear()
+
     def _tabs_changed(self):
+        if hasattr(self, "undo_watcher"):
+            self.undo_watcher.tabs_changed()
         self._fit_strips()
         self._update_toolbar()
         # Looking at the lessons: see whether the live site has unlocked any since last asked
@@ -1035,7 +1100,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
             f = QtWidgets.QFrame()
             f.setFrameShape(QtWidgets.QFrame.Shape.VLine)
             return f
-        for w in (self.btn_run, self.btn_rec, self._build_save_box(), sep(), self.lbl_rate, self.rate_box):
+        for w in (self.btn_run, self.btn_rec, sep(), self.lbl_rate, self.rate_box):
             rl.addWidget(w)
         self.stim_mode_group = QtWidgets.QButtonGroup(self)
         self.stim_mode_buttons = {}
@@ -1067,81 +1132,15 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
             lambda b: self.set_record_stim(next(k for k, x in self.stim_mode_buttons.items() if x is b)))
         return bar
 
-    def _build_save_box(self) -> QtWidgets.QWidget:
-        """Beside Record: what it saves when stimuli are sent. Around each stimulus (a trial
-        for each, from Before it starts to After it ends, nothing in between) or everything.
-        The values are Simple Stimulus's (its `windows`, `before`, `after`: see _wire_save_box);
-        Complex Stimulus always saves around each stimulus, with the same Before and After."""
-        self.save_box = box = QtWidgets.QWidget()
-        lay = QtWidgets.QHBoxLayout(box)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(6)
-        lay.addWidget(QtWidgets.QLabel("Save"))
-        self.save_group = QtWidgets.QButtonGroup(self)
-        self.save_buttons = {}
-        seg = QtWidgets.QHBoxLayout()
-        seg.setSpacing(2)
-        for key, name in (("each", "Each stimulus"), ("all", "Everything")):     # short: the page is no wider for it
-            b = QtWidgets.QPushButton(name, checkable=True)
-            self.save_group.addButton(b)
-            self.save_buttons[key] = b
-            seg.addWidget(b)
-        self.save_buttons["each"].setToolTip("With Record on, each stimulus is saved as a trial of its own, from "
-                                             "Before it starts to After it ends. Nothing in between is saved")
-        lay.addLayout(seg)
-        self.save_win = QtWidgets.QWidget()
-        wl = QtWidgets.QHBoxLayout(self.save_win)
-        wl.setContentsMargins(0, 0, 0, 0)
-        wl.setSpacing(6)
-        # one buffer, the same before each stimulus starts and after it ends
-        self.save_before = TimeSpin(0, 60000, 1, "ms", "Acquired and kept before each stimulus starts, "
-                                    "and the same after it ends")
-        self.save_before.setMinimumWidth(64)
-        wl.addWidget(self.save_before)
-        wl.addWidget(QtWidgets.QLabel("before and after"))
-        self.save_before.setAccessibleName("Buffer before and after each stimulus")
-        lay.addWidget(self.save_win)
-        return box
-
-    def _wire_save_box(self) -> None:
-        """The Save box shows and changes Simple Stimulus's values (made once that page exists)."""
+    def _wire_run_plan(self) -> None:
+        """The run plan beside Start follows Simple and Complex Stimulus (once those pages exist).
+        How much is saved around each stimulus isn't on the run bar: Simple Stimulus keeps its
+        Pre/Post stim, and a Complex Stimulus trial is the stimulus as designed (its Baseline
+        segments are the time before and after)."""
         sp = self.simple_page
-        sp.changed.connect(self._show_save_box)
-        self.save_before.valueChanged.connect(lambda v: (sp.before.setValue(v), self.use_save_window()))
-        self.save_group.buttonClicked.connect(lambda b: sp.windows.setChecked(b is self.save_buttons["each"]))
         sp.changed.connect(self._show_run_plan)
         sp.state_changed.connect(self._show_run_plan)
         self.trials_page.placed.connect(self._show_run_plan)
-        self._show_save_box()
-
-    def _show_save_box(self) -> None:
-        sp = self.simple_page
-        mode = self.settings.value("record_stim", "none")
-        running = self.btn_run.isChecked()
-        self.save_box.setVisible(self.stim_out is not None and mode != "none")   # None: a trial per acquisition
-        box = self.save_before
-        if box.value() != sp.before.value() and not box.hasFocus():
-            box.blockSignals(True)
-            box.setValue(sp.before.value())
-            box.blockSignals(False)
-        each = mode == "complex" or sp.windows.isChecked()
-        self.save_buttons["each" if each else "all"].setChecked(True)
-        self.save_buttons["all"].setEnabled(mode != "complex")
-        self.save_buttons["all"].setToolTip(
-            "Complex Stimulus saves each stimulus as a trial of its own" if mode == "complex" else
-            "With Record on, everything from Start to Stop is saved, then cut into a trial for each stimulus")
-        self.save_win.setVisible(each or mode == "simple")     # Simple: the buffer is acquired either way
-        self.save_box.setEnabled(not running)      # what a run saves is set before it starts
-
-    def use_save_window(self) -> None:
-        """Complex Stimulus's trials are saved with the Save box's Before and After."""
-        tp, sp = getattr(self, "trials_page", None), getattr(self, "simple_page", None)
-        if tp is None or sp is None or tp.running:
-            return
-        for box, v in ((tp.before, sp.before.value()), (tp.after, sp.after.value())):
-            v = min(max(v, box.minimum()), box.maximum())
-            if abs(box.value() - v) > 1e-9:
-                box.setValue(v)
 
     def _run_toggled(self, on: bool) -> None:
         """Start or Stop (after liveview's _toggle_run): the run bar follows, and when a run
@@ -1163,7 +1162,6 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
             else:
                 self._run_result = "Saved."
         if hasattr(self, "simple_page"):
-            self._show_save_box()
             self._show_rec_armed()
         self._show_run_plan()
 
@@ -1182,11 +1180,9 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         return "sent", cfg.chunk_size / max(cfg.sample_rate, 1e-9)
 
     def _saves_each(self) -> bool:
-        """With Record on, a run now saves a trial around each stimulus (not everything)."""
-        if self.stim_out is None:
-            return False
-        mode = self.settings.value("record_stim", "none")
-        return mode == "complex" or (mode == "simple" and self.simple_page.windows.isChecked())
+        """With Record on, a run now saves a trial around each stimulus (not everything): it
+        does whenever the run bar's Stimulus is Simple or Complex, and None saves everything."""
+        return self.stim_out is not None and self.settings.value("record_stim", "none") in ("simple", "complex")
 
     def _show_run_plan(self) -> None:
         """The run bar's line. Stopped: what Start will send, and what will be saved. Running:
@@ -1236,10 +1232,10 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
                 saved = ("Each acquisition is saved as a trial." if timed and dt.length.value() > 0 else
                          "It is saved as a trial.")
             elif self._saves_each():
-                saved = (f"Each stimulus is saved as a trial, with {time_text(sp.before.value())} "
+                saved = (f"Each stimulus is saved as a trial, with {time_text(sp.pre_post_ms())} "
                          f"before and after it.")
             else:
-                saved = "Everything is saved, then cut into a trial for each stimulus."
+                saved = "It is saved as a trial."
             text = (self._run_result + " &nbsp; " if self._run_result else "") + does.rstrip(".") + ". " + saved
         if text != self.run_plan.text():
             self.run_plan.setText(text)
@@ -1259,17 +1255,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
             b.setEnabled(has)
         if hasattr(self, "dock_stim"):
             self._run_result = ""
-            if mode == "complex":
-                self.use_save_window()
-            self._show_save_box()
             self._show_run_plan()
-
-    def set_mini_stim(self, on: bool) -> None:
-        """Show or hide the small stimulator over the Record page's plots."""
-        self.settings.setValue("mini_stim", bool(on))
-        if self.btn_mini_stim.isChecked() != on:
-            self.btn_mini_stim.setChecked(on)
-        self.mini_stim.setVisible(on)
 
     def _update_stim_chip(self):
         busy = self.stim_out is not None and self.stim_out.busy
@@ -1387,6 +1373,7 @@ def run(cfg: Config, config_path: str | Path | None = None, open_path: str | Non
     app = pg.mkQApp("NEWT")
     opener = _FileOpener(app)
     ShowTheCode(app)                                   # Show the Code… in every right-click menu
+    suggestions.install()                              # and Leave a suggestion here…
     # pyqtgraph sets its own icon and Windows taskbar ID in mkQApp; replace both
     # before the window opens, or the taskbar keeps showing pyqtgraph's icon.
     if sys.platform == "win32":
@@ -1414,12 +1401,14 @@ def run(cfg: Config, config_path: str | Path | None = None, open_path: str | Non
     w.setGeometry(QtWidgets.QStyle.alignedRect(QtCore.Qt.LayoutDirection.LeftToRight,
                                                QtCore.Qt.AlignmentFlag.AlignCenter, size, room))
     if not open_path and w.quest.levels[0].key not in w.quest.done_levels():
-        w.tabs.show_tab("start")                       # the Start page, until the first quest is finished
+        w.tabs.show_tab("start")                       # the Guide tab, until the first quest is finished
     w.showMaximized()                                  # open filling the screen
     if open_path:
         opener.waiting.append(str(Path(open_path).resolve()))
     QtCore.QTimer.singleShot(0, lambda: opener.ready(w))
     QtCore.QTimer.singleShot(0, w.start_live_lessons)
+    if settings.admin:                                 # after the Instructor password: which instructor?
+        QtCore.QTimer.singleShot(int(SPLASH_S * 1000) + 200, lambda: instructors.ask_who(w))
     left = SPLASH_S - (time.monotonic() - shown)       # long enough to see, on a fast computer too
     QtCore.QTimer.singleShot(max(0, int(left * 1000)), lambda: splash.finish(w))
     code = app.exec()

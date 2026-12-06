@@ -67,13 +67,13 @@
 <h2 id="kinds">Which chart for which question</h2>
 <table class="ref">
   <tr><th>Kind</th><th>Shows</th><th>Asks</th></tr>
-  <tr><td>Scatter (Y against X)</td><td>One point per row (or per group of Combine by)</td><td>How does one thing depend on another?
+  <tr><td>Scatter (Y against X)</td><td>One point per row (or per group, when the table shows groups)</td><td>How does one thing depend on another?
     I–V curves, f–I curves, recruitment, latency against distance.</td></tr>
   <tr><td>Groups</td><td>Each group's values side by side, shown as bars (the mean ± an error bar), boxes,
     violins or the dots alone</td><td>Do conditions differ? Control and drug, before and after. With no groups, how
     one column's values spread, and how sure its mean is.</td></tr>
   <tr><td>Histogram</td><td>How many rows fall in each bin of one column</td><td>How are values spread? Spike sizes,
-    intervals. Its bin width is in the chart's settings.</td></tr>
+    intervals. Its bins (Auto, a number of them, a width or your own edges) are in the chart's settings.</td></tr>
 </table>
 <p>Single Plot's <span class="ui">Quick charts</span> also opens the Response and Stimulus traces, and, under
   <span class="ui">Check the spike sorting</span>, the Waveforms and PCA map. <span class="ui">Active charts</span>
@@ -84,10 +84,15 @@
   number, look at them: are most of them close together? Do a few stray far off? Is the pile lopsided?</p>
 <ul>
   <li><b>Histogram.</b> Splits the values into bins of equal width and counts the rows in each
-    (<span class="ui">Count</span>), or divides each count by how many rows its group has
-    (<span class="ui">Relative frequency</span>, for comparing groups of different sizes). Tall bars are where
-    most of the values fall. The bin width changes the picture: too wide hides the shape, too narrow makes every
-    bar one or two rows.</li>
+    (<span class="ui">Count</span>), or gives each count as a share of how many rows its group has:
+    <span class="ui">Percent</span>, or <span class="ui">Probability</span> (0 to 1: the bars add up to 1). Use
+    a share to compare groups of different sizes. Tall bars are where
+    most of the values fall. The bins change the picture: too wide hides the shape, too narrow makes every
+    bar one or two rows. A new histogram starts on <span class="ui">Auto</span>: a round width worked out from the
+    values (numpy's auto rule). <span class="ui">Bins</span> in its settings sets a
+    <span class="ui">Number of bins</span> (equally wide, from the least value to the most), a
+    <span class="ui">Bin width</span> (bins start at whole multiples of it), or your own
+    <span class="ui">Edges</span> (bins of different widths; values outside the edges aren't counted).</li>
   <li><b>Box</b> (a Groups chart shown as Box). The line in the box is the median: half the values are above it,
     half below. The box holds the middle half of the values. The whiskers reach the furthest values that aren't
     far off; a value past them is drawn on its own as a hollow circle.</li>
@@ -112,8 +117,9 @@
     value.</li>
 </ul>
 <p>So say which one a figure shows: in a Groups chart, <span class="ui">Error bars</span> chooses ± SEM, ± SD or
-  ± 95% CI, and its legend or caption should name it. On a Scatter with a point for each group, the error bars are
-  the spread <span class="ui">Combine by</span> is set to (SD, SEM, 95% CI or MAD).</p>
+  ± 95% CI, and its legend or caption should name it. On a Scatter with a point for each group, the spread is
+  the one the DataPad's table shows its groups with (SD, SEM, 95% CI or MAD): a shaded band along each series' line,
+  or error bars where the points have no line.</p>
 
 <h2 id="points">Leaving points out, and adding them</h2>
 <p>Tick <span class="ui">Exclude points</span> in a chart's settings, then click a point to leave its row out. It stays
@@ -151,7 +157,9 @@
   <li><b>Drawings and pictures</b>: lines, shapes and labels; <span class="ui">Add image…</span> puts in a
     diagram of the setup or a photo (PNG, JPEG, TIFF, SVG or PDF).</li>
   <li><b>Freeze</b> keeps the numbers a figure shows now, so later DataPad changes leave it as it is.</li>
-  <li><b>Undo</b> (<kbd>⌘</kbd>/<kbd>Ctrl</kbd> <kbd>Z</kbd>) takes back any change on the page.</li>
+  <li><span class="ui">Edit › Undo</span> (<kbd>⌘</kbd>/<kbd>Ctrl</kbd> <kbd>Z</kbd>) takes back the last change
+    anywhere in Analysis (the DataPad, Single Plot or this page), in the order made, and shows the page it
+    changes. Acquisition and Data Simulation each keep their own.</li>
   <li><b>Export…</b> saves the page as PDF or SVG (every line and label its own object, to edit in Illustrator or
     Inkscape) or PNG.</li>
 </ul>
@@ -166,6 +174,7 @@
 </ul>
 </main>
 </div>
+<script src="quiz.js"></script>
 <script src="guide.js"></script>
 </body>
 </html>

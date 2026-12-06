@@ -420,6 +420,7 @@ class SessionFilesMixin:
         self.back_to_live()
         self.settings.setValue("last_live_session", "")     # a fresh one next start too, until recorded
         self.statusBar().showMessage("New session. Press Record to start; use Save to name it.", 10000)
+        getattr(self, "clear_undo", lambda: None)()
         return True
 
     def save(self) -> bool:
@@ -484,6 +485,7 @@ class SessionFilesMixin:
         path = Path(path).resolve()
         self.save_session_files()
         self._newt_files = newtfile.save(path, folder, self.app_state())
+        self.newt_saves = getattr(self, "newt_saves", 0) + 1     # (the quest waits for one)
         self.newt_path, self._newt_folder = path, folder
         self._remember(path)
         self._update_title()
@@ -575,6 +577,7 @@ class SessionFilesMixin:
                 self.tabs.shown = shown
                 self.tabs.set_layout(d["tabs"]["layout"])
         part("the tabs", tabs)
+        getattr(self, "clear_undo", lambda: None)()
         if skipped:
             self.statusBar().showMessage("Couldn't put back " + ", ".join(skipped), 15000)
 
@@ -653,6 +656,7 @@ class SessionFilesMixin:
         self._show_review_block(0)
         self._fill_recorded()
         self.analysis_page.source_changed()
+        getattr(self, "clear_undo", lambda: None)()
 
     def open_mat(self, path: str | Path) -> Path:
         """Review a LabChart-style .mat. It's turned into a session folder under

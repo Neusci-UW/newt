@@ -115,6 +115,7 @@ class StimPage(QtWidgets.QWidget):
         self.sim_note.setWordWrap(True)
         self.sim_note.setTextFormat(QtCore.Qt.TextFormat.RichText)
         self.sim_note.linkActivated.connect(lambda *_: self.main.tabs.show_tab("sim"))
+        self.sim_note.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.NoContextMenu)   # not Copy Link Location
         self.sim_note.setVisible(False)
         ov.addWidget(self.sim_note)
         self.buttons_panel = QtWidgets.QWidget()

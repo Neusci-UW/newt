@@ -1,6 +1,6 @@
 """The Analysis canvas: an endless whiteboard of charts (see board.py). It starts empty and
-nothing is put on it for you: you choose every chart and where it goes. + Add chart, or
-right-click empty space, opens any chart, as many times as you like. Click a chart for its
+nothing is put on it for you: you choose every chart and where it goes. + Add chart
+opens any chart, as many times as you like. Click a chart for its
 settings, beside the board; shift-click or drag a box to pick several and change them
 together.
 
@@ -66,7 +66,7 @@ class _Toolbar(QtWidgets.QFrame):
         self.btn[B.SELECT].setChecked(True)
         row.addSpacing(8)
         self.btn_add = QtWidgets.QPushButton("+ Add chart")
-        self.btn_add.setToolTip("Put another chart on the board (or right-click empty space). Any chart can be "
+        self.btn_add.setToolTip("Put another chart on the board. Any chart can be "
                                 "open more than once")
         self.btn_add.setMenu(canvas.add_menu)
         row.addWidget(self.btn_add)
@@ -91,9 +91,8 @@ class _Toolbar(QtWidgets.QFrame):
         self.btn_grid.setChecked(True)
         row.addWidget(self.btn_grid)
         self.btn_color = QtWidgets.QToolButton(autoRaise=True)
-        self.btn_color.setToolTip("The board's color: click to choose it, right-click to go back to the default. "
-                                  "Kept on this computer, for light and dark mode each")
-        self.btn_color.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.CustomContextMenu)
+        self.btn_color.setToolTip("The board's color: click to choose it. Kept on this computer, for light and "
+                                  "dark mode each")
         row.addWidget(self.btn_color)
 
     def show_color(self, color: str, edge: str) -> None:
@@ -151,7 +150,6 @@ class ChartCanvas(QtWidgets.QWidget):
         self.floating.btn_fit.clicked.connect(lambda: self.space.fit_all())
         self.floating.btn_grid.toggled.connect(lambda on: self.space.set_grid(on))
         self.floating.btn_color.clicked.connect(self._pick_board_color)
-        self.floating.btn_color.customContextMenuRequested.connect(self._board_color_menu)
         self._show_board_color()
         self.btn_add = self.floating.btn_add
 
@@ -246,7 +244,6 @@ class ChartCanvas(QtWidgets.QWidget):
         space.set_locked(self.lock.isChecked())
         space.picked_changed.connect(lambda s=space: self._picked() if s is self.space else None)
         space.moved.connect(self.changed)
-        space.context_requested.connect(self._context_menu)
         space.delete_requested.connect(self.close_picked)
         space.step_requested.connect(self.page.step_list)
         space.export_requested.connect(self.export)
@@ -318,6 +315,60 @@ class ChartCanvas(QtWidgets.QWidget):
         size = fields.pop("dots", None)
         fields.update({"threshold": True, "dots": True, **({"dot_size": size} if size is not None else {})})
         return {**s, "fields": fields, "ticked": [[channel, 0]] if channel else [], "spikes_set": True}
+
+    def undo_state(self) -> dict:
+        """The charts on the layout showing, with their settings and places, for Undo (not the
+        board's zoom or scroll)."""
+        if self.space is None:
+            return {}
+        return {"layout": self.space.name, "charts": self.state_of(self.space)["charts"]}
+
+    def undo_put(self, s: dict) -> None:
+        """The charts as `s` (an undo_state) has them: those since opened closed, those since
+        closed opened again, the rest set back and put back where they were."""
+        if not s:
+            return
+        if s["layout"] != self.space.name and self.layouts.findText(s["layout"]) >= 0:
+            self.show_layout(s["layout"])
+        space, single = self.space, self.page.single_plot
+        want = {d["id"] for d in s["charts"]}
+        for c in [c for c in space.charts if c.id not in want]:
+            if c is single.focus_chart:
+                single.leave_focus(switch=False)
+            self.close_chart(c)
+        have = {c.id: c for c in space.charts}
+        added = []
+        self._quiet = True
+        try:
+            for d in s["charts"]:
+                if d["kind"] not in KINDS:
+                    continue
+                c, place = have.get(d["id"]), QtCore.QRectF(*d["place"])
+                if c is None:
+                    c = self._make_chart(space, d["kind"], d["id"])
+                    c.restore(d)
+                    c.channels_changed()
+                    self._put(space, c, place)
+                    added.append(c)
+                else:
+                    if c.state() != {k: v for k, v in d.items() if k not in ("id", "kind", "place")}:
+                        c.restore(d)
+                        c.refresh()
+                    if c.dock is not None and c.dock.place != place:
+                        c.dock.place = QtCore.QRectF(place)
+                c.show_title()
+        finally:
+            self._quiet = False
+        space.place_all()
+        self.relink_all(space)
+        self.page.raw.pins_changed()
+        self.page.layout_changed()
+        self._picked()
+        self.changed()
+        if single.focus_chart is not None:
+            single.show_spec(single._live_spec(single.focus_chart), live=True)
+        elif added:
+            single.focus(added[0])
 
     def changed(self) -> None:
         """Something a layout remembers changed: save it once the changes stop."""
@@ -455,16 +506,6 @@ class ChartCanvas(QtWidgets.QWidget):
         sub = menu.addMenu(title + (f"  ({n} open)" if n else ""))
         sub.setToolTipsVisible(True)
         return sub
-
-    def _context_menu(self, at: QtCore.QPointF, where: QtCore.QPoint) -> None:
-        """Right-click on empty board: the charts, to put one there."""
-        menu = QtWidgets.QMenu(self)
-        menu.addSection("Add a chart here")
-        self._fill_add_menu(menu, at)
-        menu.addSeparator()
-        menu.addAction("Tidy up", self.space.tidy)
-        menu.addAction("Show every chart", self.space.fit_all)
-        menu.exec(where)
 
     def add(self, kind: str, beside=None, at: QtCore.QPointF | None = None):
         """Open a chart: at `at` (board place), beside the one given, else where there's room."""
@@ -699,17 +740,6 @@ class ChartCanvas(QtWidgets.QWidget):
         if color.isValid():
             self.settings.setValue(f"analysis/board_color/{self._mode}", color.name())
             self._show_board_color()
-
-    def _board_color_menu(self, at: QtCore.QPoint) -> None:
-        menu = QtWidgets.QMenu(self)
-        default = menu.addAction("Default")
-        default.setToolTip("The light or dark mode's own board color")
-        default.triggered.connect(self._default_board_color)
-        menu.exec(self.floating.btn_color.mapToGlobal(at))
-
-    def _default_board_color(self) -> None:
-        self.settings.remove(f"analysis/board_color/{self._mode}")
-        self._show_board_color()
 
     def apply_theme(self, mode: str) -> None:
         self._mode = mode

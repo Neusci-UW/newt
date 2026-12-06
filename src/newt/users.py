@@ -47,6 +47,13 @@ class UserSettings(QtCore.QSettings):
         else:
             self._dir = None
             self._own = QtCore.QSettings(ORG, f"{APP}.user.{_slug(name)}")
+        for k in self._own.allKeys():           # an empty value (quest checkpoints once put them back) reads as
+            if self._own.value(k) is None:      # None, not the default a page asks for: gone, it reads as unset
+                self._own.remove(k)
+
+    def allKeys(self) -> list:
+        """Every key value() reads: the computer's own (MACHINE) and the person's."""
+        return [k for k in QtCore.QSettings.allKeys(self) if _machine(k)] + list(self._own.allKeys())
 
     def value(self, key, default=None, type=None):   # noqa: A002 (QSettings' own name)
         store = self if _machine(key) else self._own
@@ -102,6 +109,12 @@ def look_of(name: str) -> dict:
     """A person's card: colour, shape and what's inside ("" for their initial)."""
     saved = next((p.get("look") for p in people(QtCore.QSettings(ORG, APP))
                   if p["name"].lower() == name.lower()), None) or {}
+    return clean_look(name, saved)
+
+
+def clean_look(name: str, saved) -> dict:
+    """A card as it may be drawn: anything unknown in `saved` falls back to the name's own."""
+    saved = saved if isinstance(saved, dict) else {}
     return {"colour": saved.get("colour") if saved.get("colour") in PALETTE else _colour(name),
             "shape": saved.get("shape") if saved.get("shape") in SHAPES else "circle",
             "emoji": saved.get("emoji") if saved.get("emoji") in EMOJI else "",
@@ -333,6 +346,10 @@ class UserBadge(QtWidgets.QToolButton):
         self.setStyleSheet("QToolButton { border: 0; background: transparent; } "
                            "QToolButton::menu-indicator { image: none; width: 0; }")
         self.open_quests = None                 # set by the window: opens Quests & Rewards
+        self.open_suggestions = None            # set by the window: the instructor's Suggestions window
+        self.suggestions_count = None           # set by the window: how many wait (None if not known yet)
+        self.open_trace = None                  # set by the window: the instructors' Edit Trace
+        self.change_instructor = None           # set by the window: Which instructor are you?
         m = QtWidgets.QMenu(self)
         self.head = m.addAction("")
         self.head.setEnabled(False)
@@ -342,9 +359,13 @@ class UserBadge(QtWidgets.QToolButton):
         m.addAction(rank)
         m.addSeparator()
         self.act_quests = m.addAction("Quests && Rewards…", lambda: self.open_quests and self.open_quests())
+        self.act_suggest = m.addAction("Suggestions…", lambda: self.open_suggestions and self.open_suggestions())
+        self.act_trace = m.addAction("Edit Trace…", lambda: self.open_trace and self.open_trace())
+        self.act_who = m.addAction("Change Instructor…", lambda: self.change_instructor and self.change_instructor())
         self.act_edit = m.addAction("Edit My Card…", self._edit)
         self.act_manage = m.addAction("Manage Users…", self._manage)
         self.act_pw = m.addAction("Change Instructor Password…", self._change_pw)
+        self.menu_quest_test = m.addMenu("Quest Testing")       # filled by the window (questtest): the instructor's only
         m.addAction("Switch User…", switch)
         m.addSeparator()
         m.addAction("Log Out", log_out)
@@ -362,17 +383,27 @@ class UserBadge(QtWidgets.QToolButton):
         except Exception:
             n = 0
         self.act_quests.setText("Quests && Rewards…" + (f"   ({n} new)" if n else ""))
+        waiting = self.suggestions_count() if is_admin(self.settings) and self.suggestions_count else None
+        self.act_suggest.setText("Suggestions…" + (f"   ({waiting} waiting)" if waiting else ""))
         title = str(self.settings.value("wear_title", "") or "")
-        self.head.setText(f"Signed in as {self.name}" + (f" · “{title}”" if title else "") if self.name
+        self.head.setText(f"Signed in as {self._who()}" + (f" · “{title}”" if title else "") if self.name
                           else "Guest (nothing is kept)")
         self.setToolTip((f"Signed in as {self.name}" if self.name else "Using Newt as a guest: nothing is kept")
                         + f" · {ranks.RANKS[ranks.rank_of(xp)][0]}")
 
+    def _who(self) -> str:
+        """The name, and for the instructor which instructor ("Instructor · Kyobi")."""
+        who = str(self.settings.value("instructor_name", "") or "") if is_admin(self.settings) else ""
+        return f"{self.name} · {who}" if who else self.name
+
     def _named(self) -> None:
-        self.head.setText(f"Signed in as {self.name}" if self.name else "Guest (nothing is kept)")
+        self.head.setText(f"Signed in as {self._who()}" if self.name else "Guest (nothing is kept)")
         self.act_edit.setVisible(bool(self.name))
         self.act_manage.setVisible(is_admin(self.settings))     # the instructor's only
+        for act in (self.act_suggest, self.act_trace, self.act_who):
+            act.setVisible(is_admin(self.settings))
         self.act_pw.setVisible(is_admin(self.settings))
+        self.menu_quest_test.menuAction().setVisible(is_admin(self.settings))
         self.setToolTip(f"Signed in as {self.name}" if self.name else "Using Newt as a guest: nothing is kept")
         self.update()
 
@@ -623,6 +654,8 @@ def sign_in(parent=None) -> UserSettings | None:
         name = None                                          # wrong or cancelled: back to the cards
     s = UserSettings(name)
     s.admin = name == INSTRUCTOR
+    if s.admin:
+        ranks.save_done(s, set())    # each sign-in starts with no quest done: Quest Testing sets them
     if name != GUEST:
         _used(s, name)
     return s

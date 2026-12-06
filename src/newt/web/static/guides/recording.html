@@ -85,11 +85,11 @@
   <li><span class="ui">Start repeating</span> sends one every few seconds until Stop (or a set number of times).</li>
   <li>For threshold and recruitment, a stimulus that grows from one trial to the next, use Complex Stimulus below:
     a <code>+0.5</code> in a level's dashed box raises it each trial.</li>
-  <li>On the Record page, beside Record, <span class="ui">Save</span> › <span class="ui">Each stimulus</span>: with Record
-    on, each stimulus becomes a trial of its own, from the time set <span class="ui">before</span> it starts to the time
-    set <span class="ui">after</span> it ends, and nothing between stimuli is kept. This makes one trial per stimulus,
-    which is what the DataPad wants, and keeps the file small. <span class="ui">Everything</span> saves it all, then
-    cuts it into a trial for each stimulus.</li>
+  <li>With Record on, each stimulus is saved as a trial of its own: its <span class="ui">Pre/Post stim</span>
+    before it, the stimulus, and the same time after it. Nothing between stimuli is kept. This makes one trial per stimulus, which is what the DataPad
+    wants, and keeps the file small. (A Complex Stimulus trial is the stimulus as designed: its Baseline segments are the time
+    before and after.) To keep everything, stimuli and the gaps between them, pick
+    <span class="ui">None</span> on the run bar (see <a href="#none">None</a> below).</li>
   <li><span class="ui">Save as preset…</span> keeps the settings under a name.</li>
 </ul>
 
@@ -111,9 +111,9 @@
   of Vm during segment B), and finds segment B in every trial even when its timing changes. A step protocol built as
   A baseline, B step, C recovery is easy to measure.</p></div>
 
-<h3>None: timed recordings</h3>
+<h3 id="none">None: timed recordings</h3>
 <p>With no stimulus, Start can acquire for a set time, a number of times, with a wait between. With Record on, each
-  one is a trial.</p>
+  one is a trial, and everything in it is kept.</p>
 
 <h3>Stopping, always</h3>
 <p><kbd>Esc</kbd> stops any stimulus from any tab and sets the outputs to 0 V. While a stimulus is going, a
@@ -150,6 +150,7 @@
 </table>
 </main>
 </div>
+<script src="quiz.js"></script>
 <script src="guide.js"></script>
 </body>
 </html>

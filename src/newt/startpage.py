@@ -1,7 +1,7 @@
-"""The Start page, and the drawer the guides open in.
+"""The Guide tab (StartPage), and the drawer the guides open in.
 
-Start is the first tab: the getting started quests as cards with their progress, and the
-guides under them. Newt opens on it until the first quest is finished; after that it opens
+Guide is the first tab: the getting started quests as cards with their progress, and every
+guide under them. Newt opens on it until the first quest is finished; after that it opens
 on Record, and the tab stays. A card starts its quest (or goes back to the one that is on);
 a guide opens in the GuideDrawer, on the right of the window, so it's read beside the work.
 
@@ -17,7 +17,9 @@ from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 from . import style
 from .membranepage import MembranePage
 from .quest import AMBER
+from .quizzes import hub
 from .ranks import RANKS, guides_read, rank_of, to_next
+from .users import is_admin
 
 # The guides: tutorials and background, as pages (shared with the HTML front end)
 GUIDE_PAGES = Path(__file__).with_name("web") / "static" / "guides"
@@ -33,6 +35,22 @@ GUIDES = (
                     ("stats-relationships.html", "Trends and relationships"),
                     ("stats-tests.html", "Parametric or non-parametric?"))),
 )
+
+
+def _unlisted() -> tuple:
+    """Any guide page GUIDES leaves out, under its <title>, so the tab always has every guide."""
+    listed = {f for _, pages in GUIDES for f, _ in pages} | {"index.html"}
+    out = []
+    for path in sorted(GUIDE_PAGES.glob("*.html")):
+        if path.name not in listed:
+            text = path.read_text(encoding="utf-8", errors="replace")
+            a, b = text.find("<title>"), text.find("</title>")
+            out.append((path.name, text[a + 7:b].strip() if 0 <= a < b else path.stem))
+    return tuple(out)
+
+
+if _extra := _unlisted():
+    GUIDES += (("More guides", _extra),)
 
 
 def _label(text: str, name: str, wrap: bool = False, size: float = 1.0, bold: bool = False) -> QtWidgets.QLabel:
@@ -237,6 +255,27 @@ class GuideDrawer(QtWidgets.QWidget):
         self.read_note = _label("", "guideRead")
         self.read_note.setTextFormat(QtCore.Qt.TextFormat.RichText)
         head.addSpacing(8)
+        # Read the quiz, suggest a change to it (anyone), or change it (the instructor): quiz.js
+        self.quizzes = hub(main)
+        self.quizzes.waiting.connect(self._waiting)
+        self.modes = {}
+        group = QtWidgets.QButtonGroup(self)
+        for m, text, tip in (("read", "Read", "Answer the quiz at the end of the guide"),
+                             ("suggest", "Suggest", "Suggest a change to a question, or a new one: it goes to the instructor"),
+                             ("edit", "Edit", "Change this guide's quiz, and take or turn down suggestions")):
+            b = QtWidgets.QPushButton(text)
+            b.setObjectName("guideMode")
+            b.setProperty("pos", m)
+            b.setCheckable(True)
+            b.setToolTip(tip)
+            b.clicked.connect(lambda _=False, m=m: self.set_mode(m))
+            group.addButton(b)
+            head.addWidget(b)
+            self.modes[m] = b
+        head.setSpacing(0)
+        self.modes["read"].setChecked(True)
+        self.modes["edit"].hide()
+        head.addSpacing(8)
         head.addWidget(self.read_note)
         head.addStretch(1)
         every = QtWidgets.QPushButton("All guides")
@@ -252,7 +291,7 @@ class GuideDrawer(QtWidgets.QWidget):
         self._body = v
         self._shown = ""                        # the guide on show (links are followed inside the page)
         self._files = {f for _, pages in GUIDES for f, _ in pages}
-        self._watch = QtCore.QTimer(self)       # is the guide read to its end? asked now and then, only while open
+        self._watch = QtCore.QTimer(self)       # is the guide's quiz all right? asked now and then, only while open
         self._watch.setInterval(1500)
         self._watch.timeout.connect(self._ask_end)
 
@@ -264,28 +303,53 @@ class GuideDrawer(QtWidgets.QWidget):
         super().hideEvent(e)
         self._watch.stop()
 
-    _END_JS = ("(function(){var e=document.scrollingElement||document.documentElement;"
-               "return (e.scrollTop+window.innerHeight>=e.scrollHeight-60)?'1:'+location.pathname.split('/').pop()"
-               ":'0:'+location.pathname.split('/').pop();})()")
+    _END_JS = ("(function(){var q=window.GuideQuiz;"
+               "return (q&&q.done?'1:':'0:')+location.pathname.split('/').pop();})()")
 
     def _ask_end(self) -> None:
         view = getattr(self.page, "view", None)
         if view is not None and getattr(self.main, "quest", None) is not None:
             view.page().runJavaScript(self._END_JS, self._at_end)
 
+    def set_mode(self, mode: str) -> None:
+        """Read, Suggest or Edit (the instructor's) the quiz of the guide on show."""
+        if mode == "edit" and not is_admin(self.main.settings):
+            mode = "read"
+        self.quizzes.mode = mode
+        self.modes[mode].setChecked(True)
+        view = getattr(self.page, "view", None)
+        if view is not None:
+            view.page().runJavaScript(f"window.GuideQuiz && GuideQuiz.setMode('{mode}')")
+
+    def _waiting(self, name: str, n: int) -> None:
+        if f"{name}.html" == self._shown:
+            self.modes["edit"].setText(f"Edit · {n}" if n else "Edit")
+
     def _at_end(self, answer) -> None:
         end, _, file = str(answer or "").partition(":")
-        if file not in self._files:
+        quiz = file in self._files
+        for b in self.modes.values():
+            b.setVisible(quiz)
+        admin = is_admin(self.main.settings)
+        self.modes["edit"].setVisible(quiz and admin)
+        last = "1" if not admin else ""           # Suggest ends the control when Edit isn't there
+        if self.modes["suggest"].property("last") != last:
+            self.modes["suggest"].setProperty("last", last)
+            self.modes["suggest"].style().polish(self.modes["suggest"])
+        if not admin and self.quizzes.mode == "edit":
+            self.set_mode("read")
+        if not quiz:
             self.read_note.setText("")
             return
         amber = AMBER if self._mode == style.DARK else "#b97a0c"
         if file != self._shown:                 # a new guide on show: say whether it is already read
             self._shown = file
-            self.read_note.setText("✓ Read" if file in guides_read(self.main.settings) else "")
+            self.modes["edit"].setText("Edit")
+            self.read_note.setText("✓ Quiz passed" if file in guides_read(self.main.settings) else "")
         if end == "1":
             got, rank = self.main.quest.read_guide(file)
             if got:
-                self.read_note.setText(f"✓ Read · <b style='color:{amber}'>+{got} XP</b>"
+                self.read_note.setText(f"✓ Quiz passed · <b style='color:{amber}'>+{got} XP</b>"
                                        + (f" · New rank: <b>{rank}</b>" if rank else ""))
 
     def open(self, file: str) -> None:
@@ -304,5 +368,16 @@ class GuideDrawer(QtWidgets.QWidget):
 
     def apply_theme(self, mode: str) -> None:
         self._mode = mode
+        t = style.tokens(mode)
+        # Read · Suggest · Edit as one segmented control; Suggest is purple, as its marks on the page are
+        purple = "#7a4fd0" if mode == style.LIGHT else "#b69cff"
+        self.setStyleSheet(f"""
+QPushButton#guideMode {{ background: {t['button']}; border: 0; border-radius: 0; padding: 3px 10px; color: {t['ink']}; }}
+QPushButton#guideMode:hover {{ background: {t['button_hover']}; }}
+QPushButton#guideMode[pos="read"] {{ border-top-left-radius: 6px; border-bottom-left-radius: 6px; }}
+QPushButton#guideMode[pos="edit"], QPushButton#guideMode[last="1"] {{ border-top-right-radius: 6px; border-bottom-right-radius: 6px; }}
+QPushButton#guideMode:checked {{ background: {t['focus']}; color: white; }}
+QPushButton#guideMode[pos="suggest"]:checked {{ background: {purple}; }}
+""")
         if self.page is not None:
             self.page.apply_theme(mode)

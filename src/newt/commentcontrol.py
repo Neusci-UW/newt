@@ -2,15 +2,80 @@
 delete, add at a time), and their marks on the plots."""
 from __future__ import annotations
 
+import bisect
+from operator import itemgetter
 from pathlib import Path
 
 import pyqtgraph as pg
-from pyqtgraph.Qt import QtCore, QtGui
+from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 from . import trialfile
 from . import theme
 from .comments import CommentPopup
 from .mainparts import LIVE, REVIEW
+
+_time = itemgetter(0)
+
+
+class CommentLines(pg.GraphicsObject):
+    """Every comment's dashed line on one plot, and on the top plot their labels, as one item
+    that draws only those in view. (A line item each was moved again every frame while the
+    view scrolled: every comment's, on every plot, in view or not.)"""
+
+    PAD = 4                                     # label to line, px (as a line's own label sat)
+
+    def __init__(self, marks, labelled: bool, color: str):
+        super().__init__()
+        self.marks = marks                      # f() → the window's [(t, label, height)], in time order
+        self.labelled = labelled
+        self.setAcceptedMouseButtons(QtCore.Qt.MouseButton.NoButton)
+        self.set_color(color)
+
+    def set_color(self, color: str) -> None:
+        self.pen = pg.mkPen(color, style=QtCore.Qt.PenStyle.DashLine)
+        self.pen.setCosmetic(True)
+        self.color = QtGui.QColor(color)
+        self.update()
+
+    def boundingRect(self):
+        vb = self.getViewBox()
+        return vb.viewRect() if vb is not None else QtCore.QRectF()
+
+    def shape(self):
+        return QtGui.QPainterPath()             # nothing to click or hover: the plot under it gets those
+
+    def viewRangeChanged(self):
+        self.prepareGeometryChange()
+
+    def viewTransformChanged(self):
+        self.prepareGeometryChange()
+
+    def paint(self, p, *args):
+        vb, marks = self.getViewBox(), self.marks()
+        if vb is None or not marks:
+            return
+        (x0, x1), (y0, y1) = vb.viewRange()
+        shown = marks[bisect.bisect_left(marks, x0, key=_time):bisect.bisect_right(marks, x1, key=_time)]
+        if not shown:
+            return
+        tr = p.transform()
+        p.save()
+        p.resetTransform()                      # in pixels: dashes and text keep their size
+        top, bottom = tr.map(QtCore.QPointF(x0, y1)).y(), tr.map(QtCore.QPointF(x0, y0)).y()
+        xs = [tr.map(QtCore.QPointF(m[0], y0)).x() for m in shown]
+        p.setPen(self.pen)
+        p.drawLines([QtCore.QLineF(x, top, x, bottom) for x in xs])
+        if self.labelled:
+            p.setFont(QtWidgets.QApplication.font())
+            p.setPen(self.color)
+            fm = p.fontMetrics()
+            mid = (tr.map(QtCore.QPointF(x0, y0)).x() + tr.map(QtCore.QPointF(x1, y0)).x()) / 2
+            lift = (fm.ascent() - fm.descent()) / 2
+            for x, (_, text, h) in zip(xs, shown):
+                # beside the line, on the side with room: right of it in the left half of the view
+                left = x + self.PAD if x < mid else x - self.PAD - fm.horizontalAdvance(text)
+                p.drawText(QtCore.QPointF(left, bottom + (top - bottom) * h + lift), text)
+        p.restore()
 
 
 class CommentsMixin:
@@ -19,14 +84,26 @@ class CommentsMixin:
         if not text or not self.recorder.recording:
             return
         self._log_comment(text)
+        c = self.recorder.last_comment
+        if c is not None:
+            self._comment_step(("remove", self.recorder.path, dict(c)), ("insert", self.recorder.path, dict(c)))
         self.comment_edit.clear()
         if self.comment_pop.isVisible():
             self.comment_pop.hide()
 
     def _log_comment(self, text: str) -> None:
+        self.recorder.last_comment = None
         t = self.recorder.add_comment(text)      # saved to the block straight away
         self._add_marker(t + self._t_shift - self._axis_zero, text)
-        self.refresh_comments(redraw_markers=False)
+        c = self.recorder.last_comment
+        if c is not None and self._comment_block() == self.recorder.path == self._shown_block:
+            # one row more: a stimulus logs one with each send, and reading every comment of a
+            # long block again each time would hold up the GUI more the longer it records
+            self._shown_comments.append(c)
+            self.comments_panel.append_comment(c["t"], c["text"])
+            self.btn_comments.setText(f"Comments ({len(self._shown_comments)})")
+        else:
+            self.refresh_comments(redraw_markers=False)
 
     def _set_comment_box(self, recording: bool):
         self.comment_edit.setEnabled(recording)
@@ -70,6 +147,7 @@ class CommentsMixin:
     def refresh_comments(self, redraw_markers: bool = True) -> None:
         """Reload the panel (and the comment lines on the plots) from the block file."""
         block = self._comment_block()
+        self._shown_block = block
         self._shown_comments = self._read_block_comments(block) if block else []
         self.comments_panel.set_comments(f"Comments · {block.stem}" if block else "Comments",
                                          [(c["t"], c["text"]) for c in self._shown_comments],
@@ -90,8 +168,8 @@ class CommentsMixin:
         for c in self._shown_comments:
             self._add_marker(c["t"] + offset, c["text"])
 
-    def _save_comments(self, comments: list[dict]) -> None:
-        block = self._comment_block()
+    def _save_comments(self, comments: list[dict], block: Path | None = None) -> None:
+        block = block or self._comment_block()
         if block is None:
             return
         try:
@@ -110,13 +188,43 @@ class CommentsMixin:
 
     def edit_comment(self, row: int, text: str) -> None:
         comments = [dict(c) for c in self._shown_comments]
-        if 0 <= row < len(comments) and text.strip():
+        if 0 <= row < len(comments) and text.strip() and text.strip() != comments[row]["text"]:
+            old, block = dict(comments[row]), self._comment_block()
             comments[row]["text"] = text.strip()
             self._save_comments(comments)
+            self._comment_step(("insert", block, old), ("insert", block, comments[row]), replace=True)
 
     def delete_comment(self, row: int) -> None:
         if 0 <= row < len(self._shown_comments):
+            gone, block = dict(self._shown_comments[row]), self._comment_block()
             self._save_comments([c for i, c in enumerate(self._shown_comments) if i != row])
+            self._comment_step(("insert", block, gone), ("remove", block, gone))
+
+    # -- undo (Acquisition's: undo.py) ----------------------------------------
+    # A step is one comment added, changed or taken away, not the block's list as it was: a stimulus
+    # logs a comment with each send, and those logged since must stay.
+    def _comment_step(self, before: tuple, after: tuple, replace: bool = False) -> None:
+        h = getattr(self, "undo_acq", None)
+        if h is not None:
+            h.push("acq.comments", (*before, replace), (*after, replace))
+
+    def put_comment(self, op: tuple) -> bool:
+        """Undo or Redo of a comment: ("insert" | "remove", block, comment, replace). Insert puts the
+        comment back (replace: in place of the one at its time, its text changed); remove takes away
+        the one at its time with its text."""
+        what, block, c, replace = op
+        if block is None:
+            return False
+        comments = [dict(x) for x in self._read_block_comments(block)]
+        at = [i for i, x in enumerate(comments) if x["t"] == c["t"] and (replace or x["text"] == c["text"])]
+        if what == "remove":
+            comments = [x for i, x in enumerate(comments) if i not in at[:1]]
+        elif at and replace:
+            comments[at[0]] = dict(c)
+        else:
+            comments = sorted(comments + [dict(c)], key=lambda x: x["t"])
+        self._save_comments(comments, block)
+        return True
 
     def add_comment_at(self, t: float, text: str) -> None:
         """Add a comment at time t (s from the block's start), e.g. from a double-click in review."""
@@ -124,8 +232,9 @@ class CommentsMixin:
             return
         fs = (self.review_block or {}).get("sample_rate") if self.mode == REVIEW else self.backend.actual_rate
         fs = fs or self.cfg.sample_rate
-        self._save_comments(self._shown_comments + [
-            {"t": float(t), "sample_index": int(round(t * fs)), "text": text.strip()}])
+        c, block = {"t": float(t), "sample_index": int(round(t * fs)), "text": text.strip()}, self._comment_block()
+        self._save_comments(self._shown_comments + [c])
+        self._comment_step(("remove", block, c), ("insert", block, c))
 
     def jump_to(self, t: float) -> None:
         """Centere the review plots on a comment."""
@@ -148,24 +257,34 @@ class CommentsMixin:
         self._popup.show_at(QtGui.QCursor.pos())
 
     def _add_marker(self, t: float, text: str):
-        lines = []
         # Stagger labels over three heights so nearby comments don't print on top of each
         # other, and keep them short on the plot (the Comments list has the full text).
         self._marker_count = getattr(self, "_marker_count", 0) + 1
         label_y = 0.92 - 0.09 * ((self._marker_count - 1) % 3)
         short = text if len(text) <= 32 else text[:31].rstrip() + "…"
-        for p in self.plots:
-            mc = theme.THEMES[self.plot_mode].marker
-            ln = pg.InfiniteLine(t, angle=90, pen=pg.mkPen(mc, style=QtCore.Qt.PenStyle.DashLine),
-                                 label=short if p is self.plots[0] else None,
-                                 labelOpts={"position": label_y, "color": mc})
-            p.addItem(ln)
-            lines.append(ln)
-        self.markers.append((t, lines))
+        bisect.insort(self.markers, (t, short, label_y), key=_time)
+        self._marks_changed()
+
+    def _comment_lines(self) -> list[CommentLines]:
+        """Each plot's CommentLines, made the first time a plot needs one."""
+        out = []
+        mc = theme.THEMES[self.plot_mode].marker
+        for i, p in enumerate(getattr(self, "plots", [])):
+            item = getattr(p, "_comment_lines", None)
+            if item is None:
+                item = p._comment_lines = CommentLines(lambda: self.markers, i == 0, mc)
+                p.addItem(item, ignoreBounds=True)   # (no say in the y range)
+            item.labelled = i == 0
+            out.append(item)
+        return out
+
+    def _marks_changed(self) -> None:
+        """self.markers changed: drawn again."""
+        for item in self._comment_lines():
+            item.update()
 
     def _clear_markers(self):
         self._marker_count = 0
-        for _, lines in self.markers:
-            for p, ln in zip(getattr(self, "plots", []), lines):
-                p.removeItem(ln)
         self.markers = []
+        if getattr(self, "plots", None):
+            self._marks_changed()

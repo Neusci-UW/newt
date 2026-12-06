@@ -327,6 +327,10 @@ def _time_ends(item) -> tuple[float, float] | None:
     view (clipped to it), so its bounds would stop zooming out at the view itself."""
     if not isinstance(item, pg.PlotDataItem):
         return None
+    st = getattr(item, "_stream", None)
+    if st is not None:                          # (live: from its times, not a whole copy of them)
+        t, x0 = st[0], st[3]
+        return (float(t[0] - x0), float(t[-1] - x0)) if len(t) else None
     x = item.getOriginalDataset()[0]
     if x is None or not len(x):
         return None
@@ -343,14 +347,36 @@ class TraceCurve(pg.PlotDataItem):
     from the left edge of the view every frame, which aliases)."""
 
     mode = "peak"                      # for every TraceCurve; View › Zoomed-out traces
+    _stream = None                     # live samples (set_stream), or None for setData's
 
     def setData(self, *args, **kw):
+        if self._stream is not None:
+            self._stream = self._groups = None
+            self.__dict__.pop("_full", None)        # (a live trace's, built or not)
         if len(args) == 2 and not kw:
             self._full = (np.asarray(args[0], float), np.asarray(args[1], float))
             self._key = None
             self._redisplay()
         else:
             super().setData(*args, **kw)
+
+    def set_stream(self, t, y, n0: int, gen, x0: float = 0.0, scale: float = 1.0, offset: float = 0.0) -> None:
+        """Live samples, drawn as setData(t - x0, y * scale + offset) would draw them, but at a
+        cost per frame that doesn't grow with the Window: t, y are the samples held (views of a
+        ring buffer), n0 the stream's number for t[0], and gen changes whenever the numbers
+        start again. Each group of samples drawn is worked out once, kept by its number in the
+        stream, and only the groups new since the last frame are worked out; scale and offset
+        go on the groups, not on every sample."""
+        if gen != getattr(self, "_gen", None):
+            self._groups, self._gen = None, gen
+        self._stream = (t, y, int(n0), float(x0), float(scale), float(offset))
+        self._full = None                       # (getOriginalDataset builds it, if it's asked for)
+        self._key = None
+        self._redisplay()
+
+    def stream_args(self) -> tuple | None:
+        """What set_stream was last given (for a copy of this trace on another axis), or None."""
+        return None if self._stream is None else self._stream[:3] + (self._gen,) + self._stream[3:]
 
     def viewTransformChanged(self):
         super().viewTransformChanged()
@@ -376,6 +402,8 @@ class TraceCurve(pg.PlotDataItem):
         """Auto-scale to the samples themselves, not the averages drawn: averaging
         shrinks noise and spikes when zoomed out, and the voltage axis would shrink
         with it, looking as if the wheel zoomed voltage too."""
+        if self._stream is not None:
+            return self._stream_bounds(ax, frac, orthoRange)
         x, y = getattr(self, "_full", (np.empty(0), np.empty(0)))
         if not len(x):
             return super().dataBounds(ax, frac, orthoRange)
@@ -392,6 +420,9 @@ class TraceCurve(pg.PlotDataItem):
 
     def getOriginalDataset(self):
         """The full trace, not the groups drawn."""
+        if self._stream is not None and self._full is None:
+            t, y, _, x0, k, c = self._stream
+            self._full = (t - x0, y * k + c if (k, c) != (1.0, 0.0) else np.asarray(y, float))
         if hasattr(self, "_full"):
             return self._full
         return super().getOriginalDataset()
@@ -401,7 +432,34 @@ class TraceCurve(pg.PlotDataItem):
         self._key = None
         self._redisplay()
 
+    def follow_view(self) -> None:
+        """Regroup for the view's range now (a live view that moved by itself), not once this
+        round of events is over; only what changed is worked out."""
+        self._redisplay()
+
+    def _groups_across(self, vb) -> float:
+        """How many groups fit across the view: one a pixel, or one per half the line's width
+        for a thick line, which can't show anything finer (and each group is a segment drawn:
+        a 5 px trace draws in about half the time)."""
+        pen = self.opts.get("pen")
+        w = pen.widthF() if isinstance(pen, QtGui.QPen) else 1.0
+        return max(1.0, vb.width() / max(1.0, w / 2))
+
+    def _group_size(self, span: float, held: int, vb) -> int:
+        """Samples per group drawn: a power of two (groups stay fixed to sample numbers), and
+        at least as many groups as _groups_across asks for, so a thick line's min-max bars
+        always overlap into a band. From the samples the view spans, not the ones held in it:
+        a live trace filling its Window keeps one grouping instead of doubling partway (the
+        band then broke into teeth a line's width apart)."""
+        per = span / self._groups_across(vb)
+        if not np.isfinite(per) or per < 2:
+            return 1
+        return int(min(2 ** int(np.log2(per)), 2 ** int(np.log2(max(1, held)))))   # (at least one group)
+
     def _redisplay(self) -> None:
+        if self._stream is not None:
+            self._redisplay_stream()
+            return
         x, y = getattr(self, "_full", (np.empty(0), np.empty(0)))
         vb = self.getViewBox()
         if len(x) < 2 or vb is None:
@@ -410,9 +468,7 @@ class TraceCurve(pg.PlotDataItem):
         lo, hi = vb.viewRange()[0]
         dt = (x[-1] - x[0]) / (len(x) - 1) or 1.0
         i0, i1 = np.searchsorted(x, [lo, hi])
-        visible = max(1, int(i1 - i0))
-        width = max(1.0, vb.width())
-        ds = 1 if visible <= width else 2 ** int(np.ceil(np.log2(visible / width)))
+        ds = self._group_size((hi - lo) / abs(dt), len(x), vb)
         first = int(round(x[0] / dt))                   # sample number of x[0]
         a = max(0, int(i0) - ds)
         a += (-(first + a)) % ds                        # start a group on a multiple of ds
@@ -426,11 +482,111 @@ class TraceCurve(pg.PlotDataItem):
         elif ds == 1:
             super().setData(x[a:a + n], y[a:a + n])
         elif self.mode == "peak":
-            yy = y[a:a + n * ds].reshape(n, ds)
-            xx = x[a:a + n * ds:ds]
-            super().setData(np.repeat(xx, 2), np.column_stack([yy.min(1), yy.max(1)]).ravel())
+            g = self._work_out(y[a:a + n * ds], ds)
+            super().setData(*self._peak_path(x[a:a + n * ds:ds], g[:, 0], g[:, 1], g[:, 3] > 0))
         else:
             super().setData(x[a:a + n * ds].reshape(n, ds).mean(1), y[a:a + n * ds].reshape(n, ds).mean(1))
+
+    # -- live (set_stream) ---------------------------------------------------------------------
+    def _redisplay_stream(self) -> None:
+        t, y, n0, x0, k, c = self._stream
+        vb = self.getViewBox()
+        if len(t) < 2 or vb is None:
+            super().setData(*self.getOriginalDataset())
+            return
+        lo, hi = vb.viewRange()[0]
+        i0, i1 = (int(i) for i in np.searchsorted(t, [lo + x0, hi + x0]))
+        dt = float(t[-1] - t[0]) / (len(t) - 1)
+        ds = self._group_size((hi - lo) / dt if dt > 0 else i1 - i0, len(t), vb)
+        a = max(0, i0 - ds)
+        a += (-(n0 + a)) % ds                           # a group starts on a multiple of ds
+        n = (min(len(t), i1 + ds) - a) // ds            # whole groups only: they never change
+        key = (ds, n0 + a, n, self.mode, x0, k, c)
+        if key == self._key:
+            return
+        self._key = key
+        if n <= 0:
+            super().setData(np.empty(0), np.empty(0))
+            return
+        if ds == 1:
+            super().setData(t[a:a + n] - x0, y[a:a + n] * k + c)
+            return
+        g = self._stream_groups(ds, (n0 + a) // ds, n, a)
+        if self.mode == "peak":
+            super().setData(*self._peak_path(t[a:a + n * ds:ds] - x0, g[:, 0] * k + c, g[:, 1] * k + c, g[:, 3] > 0))
+        else:                                           # evenly sampled: a group's mean time is its middle
+            mid = (t[a:a + n * ds:ds] + t[a + ds - 1:a + n * ds:ds]) / 2
+            super().setData(mid - x0, g[:, 2] * k + c)
+
+    @staticmethod
+    def _work_out(y: np.ndarray, ds: int) -> np.ndarray:
+        """(groups, 4): each group's min, max, mean, and 1 if its max came before its min."""
+        yy = y.reshape(-1, ds)
+        i_lo, i_hi = yy.argmin(1), yy.argmax(1)
+        r = np.arange(len(yy))
+        return np.column_stack([yy[r, i_lo], yy[r, i_hi], yy.mean(1, dtype=float), i_hi < i_lo])
+
+    @staticmethod
+    def _peak_path(x: np.ndarray, lo: np.ndarray, hi: np.ndarray, hi_first: np.ndarray):
+        """Each group's min and max at its time, in the order they came, so a step is drawn as
+        one edge (min then max always drew a falling step as down, up, down)."""
+        return np.repeat(x, 2), np.column_stack([np.where(hi_first, hi, lo), np.where(hi_first, lo, hi)]).ravel()
+
+    def _stream_groups(self, ds: int, g0: int, n: int, a: int) -> np.ndarray:
+        """Groups g0 … g0 + n - 1 of ds samples (the first starting at sample a of those held):
+        the ones kept from earlier frames, and only the rest worked out."""
+        y = self._stream[1]
+        kept = self._groups
+        if kept is not None and kept[0] == ds:
+            k0, v = kept[1], kept[2]
+            lo, hi = max(g0, k0), min(g0 + n, k0 + len(v))
+            if hi > lo:
+                parts = []
+                if lo > g0:                             # (the view moved back, or widened)
+                    parts.append(self._work_out(y[a:a + (lo - g0) * ds], ds))
+                parts.append(v[lo - k0:hi - k0])
+                if hi < g0 + n:                         # the new ones
+                    parts.append(self._work_out(y[a + (hi - g0) * ds:a + n * ds], ds))
+                v = parts[0] if len(parts) == 1 else np.concatenate(parts)
+                self._groups = (ds, g0, v)
+                return v
+        v = self._work_out(y[a:a + n * ds], ds)
+        self._groups = (ds, g0, v)
+        return v
+
+    def _stream_bounds(self, ax, frac, orthoRange):
+        t, y, n0, x0, k, c = self._stream
+        if not len(t):
+            return None, None
+        if ax == 0:
+            return float(t[0] - x0), float(t[-1] - x0)
+        i0, i1 = (0, len(t)) if orthoRange is None else \
+            (int(i) for i in np.searchsorted(t, [orthoRange[0] + x0, orthoRange[1] + x0]))
+        if frac < 1.0:
+            return tuple(float(v) for v in np.nanpercentile(y[i0:i1] * k + c, [50 * (1 - frac), 50 * (1 + frac)]))
+        # the kept groups' extremes, and only the samples at the ends that no whole group covers
+        spans, lows, highs = [(i0, i1)], [], []
+        kept = self._groups
+        if kept is not None:
+            ds, k0, v = kept
+            g_lo = max(-(-(n0 + i0) // ds), k0)
+            g_hi = min((n0 + i1) // ds, k0 + len(v))
+            if g_hi > g_lo:
+                seg = v[g_lo - k0:g_hi - k0]
+                lows.append(np.fmin.reduce(seg[:, 0]))
+                highs.append(np.fmax.reduce(seg[:, 1]))
+                spans = [(i0, g_lo * ds - n0), (g_hi * ds - n0, i1)]
+        for s0, s1 in spans:
+            if s1 > s0:
+                lows.append(np.fmin.reduce(y[s0:s1]))
+                highs.append(np.fmax.reduce(y[s0:s1]))
+        if not lows:
+            return None, None
+        lo, hi = float(np.fmin.reduce(lows)), float(np.fmax.reduce(highs))
+        if not (np.isfinite(lo) and np.isfinite(hi)):
+            return None, None
+        lo, hi = lo * k + c, hi * k + c
+        return (min(lo, hi), max(lo, hi))
 
 
 class SpikeCuts(pg.PlotCurveItem):

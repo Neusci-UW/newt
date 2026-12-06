@@ -8,7 +8,8 @@ corner, keeping its shape, its text and lines growing with it as a picture would
 is changed in the settings beside the page). Align lines up the figures picked or spaces them evenly; the
 arrow keys move what's picked 1 mm (Shift 10, Alt 0.1). Drawings are caught by their lines and
 reshaped by their ends or corners (Shift: level, upright, square). Every change can be undone
-(Undo, ⌘/Ctrl Z), DataPad numbers apart: linked figures always show the table as it is.
+(Edit › Undo, ⌘/Ctrl Z, in step with the rest of Analysis: undo.py), DataPad numbers apart: linked
+figures always show the table as it is.
 
 The figures are drawn one at a time between what the mouse and keys ask for (draw_soon), only
 when they changed or a zoom needs more pixels of them, so the window never waits on them.
@@ -26,7 +27,6 @@ as pictures at 300 dpi when they're added, and every picture is kept inside the 
 from __future__ import annotations
 
 import math
-import time
 from pathlib import Path
 
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
@@ -39,7 +39,6 @@ PX = 4.0                          # scene units per mm
 MAX_PX = 3000                     # the most pixels along a figure's longer side, however far the zoom
 HANDLE = 8.0                      # a handle's side, in pixels on the screen
 SNAP = 6.0                        # how near (pixels on the screen) an edge catches on another
-STEPS = 50                        # changes kept, to undo
 BLUE, GUIDE = "#1a5fd0", "#e0338a"                      # what's picked; the lines where edges line up
 ALIGN = (("left", "Align left edges"), ("center", "Align horizontal centers"), ("right", "Align right edges"), None,
          ("top", "Align top edges"), ("middle", "Align vertical centers"), ("bottom", "Align bottom edges"), None,
@@ -570,11 +569,7 @@ class _View(QtWidgets.QGraphicsView):
             return super().keyPressEvent(ev)            # typing in a label
         K, M = QtCore.Qt.Key, QtCore.Qt.KeyboardModifier
         step = {K.Key_Left: (-1, 0), K.Key_Right: (1, 0), K.Key_Up: (0, -1), K.Key_Down: (0, 1)}.get(ev.key())
-        if ev.matches(QtGui.QKeySequence.StandardKey.Undo):
-            self.canvas.undo()
-        elif ev.matches(QtGui.QKeySequence.StandardKey.Redo):
-            self.canvas.redo()
-        elif ev.key() in (K.Key_Delete, K.Key_Backspace):
+        if ev.key() in (K.Key_Delete, K.Key_Backspace):
             self.canvas.remove_picked()
         elif ev.key() == K.Key_Escape:
             self.canvas.set_tool("select")
@@ -703,6 +698,11 @@ class PlotCanvasPage(QtWidgets.QWidget):
             bl.addWidget(QtWidgets.QLabel(lab))
             bl.addWidget(box)
             self.board_mm[key] = box
+        # its room kept while hidden: showing it as an artboard is picked (each one drawn) would widen
+        # the row, and with it the window, which jumped as each was drawn
+        keep = self.board_box.sizePolicy()
+        keep.setRetainSizeWhenHidden(True)
+        self.board_box.setSizePolicy(keep)
         self.board_box.hide()
         draw.addWidget(self.board_box)
         draw.addStretch(1)
@@ -722,15 +722,7 @@ class PlotCanvasPage(QtWidgets.QWidget):
         self.act_plots.setCheckable(True)
         self.act_plots.setChecked(True)
         self.btn_align.setMenu(menu)
-        self.btn_undo, self.btn_redo = QtWidgets.QToolButton(text="Undo"), QtWidgets.QToolButton(text="Redo")
-        for b, key, what in ((self.btn_undo, QtGui.QKeySequence.StandardKey.Undo, "Take back the last change to the page"),
-                             (self.btn_redo, QtGui.QKeySequence.StandardKey.Redo, "Put back what Undo took away")):
-            keys = QtGui.QKeySequence(key).toString(QtGui.QKeySequence.SequenceFormat.NativeText)
-            b.setToolTip(f"{what} ({keys})")
         draw.addWidget(self.btn_align)
-        draw.addSpacing(6)
-        draw.addWidget(self.btn_undo)
-        draw.addWidget(self.btn_redo)
         lay.addLayout(draw)
         self.moving: Panel | None = None                  # the figure the mouse is dragging: it catches on edges
         self.dragging = False                             # the mouse is down on the page, in Select
@@ -739,10 +731,9 @@ class PlotCanvasPage(QtWidgets.QWidget):
         self._draw_timer.timeout.connect(self._draw_next)
         self._sharp = QtCore.QTimer(self, singleShot=True, interval=200)       # once a zoom settles
         self._sharp.timeout.connect(self._sharpen)
-        self._undo: list[dict] = []                       # the page before each change (see _now), and those undone
-        self._redo: list[dict] = []
-        self._was: dict | None = None                     # the page as last kept
-        self._undoing, self._tag, self._tag_at = False, None, 0.0
+        self._was: dict | None = None                     # the page as last kept, to undo (see _now)
+        self._undoing = False
+        self.on_step = None                               # f(before, after, tag): a change, for Analysis's undo
         self._show_color()
         self.ann_width.valueChanged.connect(lambda v: self._restyle_picked(width=v))
         self.ann_size.valueChanged.connect(lambda v: self._restyle_picked(size=v))
@@ -771,8 +762,6 @@ class PlotCanvasPage(QtWidgets.QWidget):
         self.page_w.valueChanged.connect(lambda *_: self.set_page(size=(self.page_w.value(), self.page_h.value())))
         self.page_h.valueChanged.connect(lambda *_: self.set_page(size=(self.page_w.value(), self.page_h.value())))
         self.letters.toggled.connect(lambda *_: (self.scene.update(), self.changed()))
-        self.btn_undo.clicked.connect(self.undo)
-        self.btn_redo.clicked.connect(self.redo)
         self.btn_edit.clicked.connect(lambda: self.edit(self._one()))
         self.btn_fit.clicked.connect(self.fit)
         self.btn_in.clicked.connect(lambda: self._zoom_center(1.25))
@@ -1003,24 +992,9 @@ class PlotCanvasPage(QtWidgets.QWidget):
         now = self._now()
         if self._same(now, self._was):
             return
-        t = time.monotonic()
-        if not (tag and tag == self._tag and t - self._tag_at < 1.0 and self._undo):
-            self._undo.append(self._was)
-            del self._undo[:-STEPS]
-        self._tag, self._tag_at, self._was = tag, t, now
-        self._redo.clear()
-        self._show_undo()
-
-    def undo(self) -> None:
-        self.changed()                                    # (anything not kept yet)
-        if self._undo:
-            self._redo.append(self._was)
-            self._put(self._undo.pop())
-
-    def redo(self) -> None:
-        if self._redo:
-            self._undo.append(self._was)
-            self._put(self._redo.pop())
+        if self.on_step is not None:
+            self.on_step(self._was, now, tag)
+        self._was = now
 
     def _put(self, s: dict) -> None:
         """The page as it was at `s` (a _now): the same figures and drawings put back as they
@@ -1051,23 +1025,16 @@ class PlotCanvasPage(QtWidgets.QWidget):
                 a.put(state)
         finally:
             self._undoing = False
-        self.moving, self._tag = None, None
+        self.moving = None
         self.relabel()
         self.data_changed()
         self._was = self._now()
         self._picked()
         self.sync_figure(again=True)
-        self._show_undo()
 
     def _fresh(self) -> None:
-        """A page just opened: nothing to undo yet."""
-        self._undo, self._redo, self._tag = [], [], None
+        """A page just opened: what's on it is where changes start from."""
         self._was = self._now()
-        self._show_undo()
-
-    def _show_undo(self) -> None:
-        self.btn_undo.setEnabled(bool(self._undo))
-        self.btn_redo.setEnabled(bool(self._redo))
 
     # -- panels -----------------------------------------------------------------------------
     def add_panel(self, spec: dict, data: dict, at: tuple[float, float] | None = None,

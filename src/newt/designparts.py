@@ -15,6 +15,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
+from pyqtgraph import arrayToQPath
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 from . import stim as stimmod
@@ -115,12 +116,17 @@ class StimPicture(QtWidgets.QWidget):
                            sel=QtGui.QColor(26, 95, 208, 20), axis="#c9ced6")
         self._hover = -1
         self.compact = False          # a small copy: just the traces, no letters, axis or numbers
+        self._range = (0.0, 1.0)      # the waves' lowest and highest values
+        self._paths: tuple | None = None   # (key, picture): the traces, kept until the data or size changes
 
     def set_data(self, waves, spans, names, sel, dims, rate, units, k, trial_ids=None, n_trials=1) -> None:
         self.waves, self.spans, self.names, self.sel, self.dims = waves, spans, names, sel, dims
         self.trial_ids = list(trial_ids) if trial_ids is not None else [0] * len(waves)
         self.n_trials = max(1, n_trials)
         self.rate, self.units, self.k = rate, units, k
+        self._range = (min([0.0] + [float(w.min()) for w in waves if len(w)]),
+                       max([0.0] + [float(w.max()) for w in waves if len(w)]))
+        self._paths = None
         self.update()
 
     def _geom(self):
@@ -130,8 +136,7 @@ class StimPicture(QtWidgets.QWidget):
                       else (52, self.width() - 14, 30, self.height() - below))
         n = max((len(w) for w in self.waves), default=1)
         n = max(n, self.spans[-1][1] if self.spans else 1, 2)
-        lo = min([0.0] + [float(w.min()) for w in self.waves if len(w)])
-        hi = max([0.0] + [float(w.max()) for w in self.waves if len(w)])
+        lo, hi = self._range
         if hi - lo < 1e-9:
             hi, lo = lo + 1.0, lo - 0.1
         pad = (hi - lo) * 0.08
@@ -169,29 +174,26 @@ class StimPicture(QtWidgets.QWidget):
         if i >= 0:
             self.picked.emit(i)
 
-    def _trace(self, w: np.ndarray, X, Y, L, R) -> QtGui.QPainterPath:
+    def _trace(self, w: np.ndarray, L, R, T, B, n, lo, hi) -> QtGui.QPainterPath:
         """The waveform as a path, at most two points per pixel (min and max), so noise
-        and fast sines still show their full height."""
-        path = QtGui.QPainterPath()
-        n = len(w)
+        and fast sines still show their full height. In numpy: this runs for every trial."""
+        w = np.asarray(w, dtype=float)
+        m = len(w)
+        if m == 0:
+            return QtGui.QPainterPath()
         cols = max(1, int(R - L))
-        if n <= cols * 2:
-            for i, v in enumerate(w):
-                (path.lineTo if i else path.moveTo)(QtCore.QPointF(X(i), Y(float(v))))
-            return path
-        edges = np.linspace(0, n, cols + 1).astype(int)
-        first = True
-        for c in range(cols):
-            a, b = edges[c], max(edges[c] + 1, edges[c + 1])
-            seg = w[a:b]
-            for v in ((seg.min(), seg.max()) if seg[0] <= seg[-1] else (seg.max(), seg.min())):
-                pt = QtCore.QPointF(X((a + b) / 2), Y(float(v)))
-                if first:
-                    path.moveTo(pt)
-                    first = False
-                else:
-                    path.lineTo(pt)
-        return path
+        if m <= cols * 2:
+            idx, ys = np.arange(m, dtype=float), w
+        else:
+            edges = np.linspace(0, m, cols + 1).astype(int)[:-1]
+            mx, mn = np.maximum.reduceat(w, edges), np.minimum.reduceat(w, edges)
+            ends = np.append(edges[1:], m)
+            rising = w[edges] <= w[np.maximum(ends - 1, edges)]
+            ys = np.column_stack([np.where(rising, mn, mx), np.where(rising, mx, mn)]).ravel()
+            idx = np.repeat((edges + ends) / 2, 2)
+        xs = L + idx / (n - 1) * (R - L)
+        ys = B - (ys - lo) / (hi - lo) * (B - T)
+        return arrayToQPath(xs, ys, connect="all")
 
     def paintEvent(self, ev):
         c = self.colors
@@ -246,16 +248,29 @@ class StimPicture(QtWidgets.QWidget):
             p.drawText(QtCore.QRectF(R - 120, B + 4, 120, 16), QtCore.Qt.AlignmentFlag.AlignRight, f"{total_ms:.4g} ms")
         # every trial in its color along the map, the shown one last and thickest
         many = self.n_trials > 1
-        for j, w in enumerate(self.waves):
-            last = j == len(self.waves) - 1
-            tid = self.trial_ids[j] if j < len(self.trial_ids) else 0
-            col = trial_color(tid / (self.n_trials - 1)) if many else QtGui.QColor(c["wave"])
-            if many and not last:
-                col.setAlpha(170)
-            pen = QtGui.QPen(col, (3.2 if last else 2.0) if not self.compact else (2.2 if last else 1.4))
-            pen.setJoinStyle(QtCore.Qt.PenJoinStyle.RoundJoin)
-            p.setPen(pen)
-            p.drawPath(self._trace(w, X, Y, L, R))
+        # drawn once into a picture, kept until the data, size or colors change: wide antialiased
+        # pens are slow to stroke, and the quest's pulsing ring repaints this 20 times a second
+        dpr = self.devicePixelRatioF()
+        key = (self.width(), self.height(), self.compact, dpr, str(c))
+        if self._paths is None or self._paths[0] != key:
+            pm = QtGui.QPixmap(int(self.width() * dpr), int(self.height() * dpr))
+            pm.setDevicePixelRatio(dpr)
+            pm.fill(QtCore.Qt.GlobalColor.transparent)
+            q = QtGui.QPainter(pm)
+            q.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+            for j, w in enumerate(self.waves):
+                last = j == len(self.waves) - 1
+                tid = self.trial_ids[j] if j < len(self.trial_ids) else 0
+                col = trial_color(tid / (self.n_trials - 1)) if many else QtGui.QColor(c["wave"])
+                if many and not last:
+                    col.setAlpha(170)
+                pen = QtGui.QPen(col, (3.2 if last else 2.0) if not self.compact else (2.2 if last else 1.4))
+                pen.setJoinStyle(QtCore.Qt.PenJoinStyle.RoundJoin if last else QtCore.Qt.PenJoinStyle.BevelJoin)
+                q.setPen(pen)
+                q.drawPath(self._trace(w, L, R, T, B, n, lo, hi))
+            q.end()
+            self._paths = (key, pm)
+        p.drawPixmap(0, 0, self._paths[1])
         # the map's key: trial 1 → n
         if many and not self.compact:
             kw, kh = 110, 8

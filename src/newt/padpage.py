@@ -1,6 +1,6 @@
 """The DataPad tab: a table first, in the style of LabChart's DataPad.
 
-Beside the preview, a panel: Plot, the Recipe menu, Sort by, Filter, Combine by, and the
+Beside the preview, a panel: Plot, the Recipe menu, Sort by, Filter, Export, and the
 channels and x axis the preview shows. A column is added with +, the table's last column name;
 its settings window (its ▾) has its fx line: its recipe, written out and editable
 (``mean(Vm, B, last 50 ms)``, ``= dV / I_B * 1000``).
@@ -8,20 +8,23 @@ its settings window (its ▾) has its fx line: its recipe, written out and edita
 Under it, the preview: the row's trial, stimulus over response (pyqtgraph, so it zooms
 with the wheel and stays quick), the Complex Stimulus segments in a lettered strip under
 it, and the picked column's window shaded, with its value in orange. It only shows: a
-column's window changes from its editor, or with Set window (then click a segment, or drag).
+column's window changes while its settings are open: click a segment, or drag.
 Fold it to just the letter strip.
 
 Then the table: a row per trial (the trials ticked in the Trials list are measured; one
-unticked there shows struck through), a column per recipe; click a header to pick its column
-(its ▾ opens the column's editor), click a cell to preview its row. Combine by shows a row
-for each group or each value of a column (by I_B: the points of an I–V curve).
+unticked there shows struck through): its Trial, its Series (the name typed for its stimulus)
+and its Stimulus (its group in the Trials list, without that name), then a column per recipe;
+click a header to pick its column (its ▾ opens the column's editor), click a cell to preview
+its row. A sentence over it says what its rows are: each trial, each group's mean, or each
+trial and its group's mean, a group being each Stimulus of each Series, each Series, or every
+row at once.
 """
 from __future__ import annotations
 
 import copy
 import csv
-import html
 import json
+import zipfile
 import re
 from pathlib import Path
 
@@ -42,16 +45,6 @@ from .unitbox import symbol_field
 
 
 # ------------------------------------------------------------------------------- the trials
-def _part_text(v: float, kind: str) -> str:
-    """A breadboard part's value in words: 1 MΩ, 470 nF ("no resistor" when the trial has none)."""
-    if not np.isfinite(v):
-        return f"no {kind}"
-    from .units import best_prefix
-    x, u = best_prefix(v, "Ω" if kind == "resistor" else "F",
-                       ("", "k", "M") if kind == "resistor" else ("p", "n", "µ", "m", ""))
-    return f"{x:.3g} {u}"
-
-
 class PageSource(P.Source):
     """The Analysis page's trials, as the DataPad reads them."""
 
@@ -128,52 +121,18 @@ class PageSource(P.Source):
         return self.page.raw.channel.currentText()
 
     def groups(self) -> list[tuple[str, list[int]]]:
-        """The groups, [(name, trials)], from where the DataPad's Group comes from (Pad.group_from):
-        the Trials list's own, or the breadboard's resistor or capacitor, or those together, each
-        group named for what makes it (1 MΩ · Step 5 µA) and ordered by them."""
-        shown = self.page.shown
-        pv = getattr(self.page, "pad_view", None)
-        src = list(pv.pad.group_from) if pv is not None else ["list"]
-        if src == ["list"]:
-            return shown
-        key = (tuple((n, tuple(b)) for n, b in shown), tuple(src))
-        if getattr(self, "_groups_key", None) == key:
-            return self._groups
-        made: dict[tuple, list[int]] = {}
-        rank: dict[str, int] = {}                         # stimulus shapes in the order they first come
-        for name, blocks in shown:
-            for i in blocks:
-                rank.setdefault(self.stim_name(i), len(rank))
-        for g, (name, blocks) in enumerate(shown):
-            for i in blocks:
-                parts = []
-                for s in P.GROUP_FROM:                        # (in this order: the circuit, then the stimulus)
-                    if s not in src:
-                        continue
-                    if s == "list":
-                        parts.append((g, name))
-                    elif s == "shape":                # (the Trials list's name already starts with it)
-                        n = self.stim_name(i)
-                        parts.append((rank[n], "" if "list" in src else n or "unnamed"))
-                    else:
-                        v = self.board_value(i, s)
-                        parts.append((v if np.isfinite(v) else math.inf, _part_text(v, s)))
-                made.setdefault(tuple(parts), []).append(i)
-        self._groups = [(" · ".join(t for _, t in k if t), b) for k, b in sorted(made.items(), key=lambda kv: kv[0])]
-        self._groups_key = key
-        return self._groups
+        """The groups, [(name, trials)]: the Trials list's own. Each is one stimulus of one series,
+        named for both (10 kΩ 1 µF · Step 5 V): see series and stimulus."""
+        return self.page.shown
 
     def series(self, i) -> str:
-        """Trial i's series (Pad.series_from): its resistor's or capacitor's value, or its Trials list group; "" for none."""
-        pv = getattr(self.page, "pad_view", None)
-        s = pv.pad.series_from if pv is not None else ""
-        if not s:
-            return ""
-        if s == "list":
-            return next((name for name, blocks in self.page.shown if i in blocks), "")
-        if s == "shape":
-            return self.stim_name(i)
-        return _part_text(self.board_value(i, s), s)
+        """Trial i's Series: the name typed for its stimulus when it was entered (P.NO_SERIES: none)."""
+        return self.stim_name(i) or P.NO_SERIES
+
+    def stimulus(self, i) -> str:
+        """Trial i's Stimulus: its group in the Trials list, said without its series' name (Step 5 V)."""
+        name, lead = self.group(i)[0], self.stim_name(i)
+        return name[len(lead) + 3:] if lead and name.startswith(lead + " · ") else name
 
     def stim_name(self, i) -> str:
         """The name you gave trial i's stimulus when you entered it ("" for none)."""
@@ -207,6 +166,27 @@ class PageSource(P.Source):
         b = self.page.blocks[i]
         return float(b["duration_s"]) if b is not None else 0.0
 
+
+
+def recipe_of(path) -> dict:
+    """The DataPad recipe in a file: a .newt session's (saved with its analysis; one saved before
+    recipes were, its DataPad's columns), or an exported .newtpad recipe file."""
+    path = Path(path)
+    if path.suffix.lower() == ".newtpad":
+        return json.loads(path.read_text())
+    from . import analysisfile, newtfile
+    with zipfile.ZipFile(path) as z:
+        name = newtfile.FILES + analysisfile.FILE
+        if name not in z.namelist():
+            raise ValueError("it has no DataPad saved in it")
+        saved = json.loads(z.read(name))
+    if isinstance(saved.get("recipe"), dict):
+        return saved["recipe"]
+    pad = dict(saved.get("pad") or {})
+    if not pad.get("columns"):
+        raise ValueError("its DataPad has no columns")
+    pad.pop("manual", None)
+    return pad
 
 # ------------------------------------------------------------------------------- the preview
 class _View(pg.ViewBox):
@@ -922,7 +902,6 @@ class _Pop(QtWidgets.QFrame):
 
 
 # ------------------------------------------------------------------------------- what a column measures
-WHAT = {"measure": "Measure", "formula": "Formula", "python": "Python"}
 MEASURE_KINDS = ("measure", "level", "duration", "info")
 
 
@@ -938,8 +917,17 @@ def measure_tree() -> list[tuple[str, list[tuple[str, str, str, str]]]]:
     return out
 
 
+def split_deriv(key: str) -> tuple[int, str]:
+    """A Derivative menu key ("d1:max") as (1, "max"); any other as (0, key)."""
+    if key[:1] == "d" and key[2:3] == ":" and key[1:2] in "12":
+        return int(key[1]), key[3:]
+    return 0, key
+
+
 def measure_label(c: P.Column) -> str:
-    """Where a column sits in the tree: "Amplitude › Mean"."""
+    """Where a column sits in the tree: "Statistics › Mean", "Derivative › 1st derivative › Max"."""
+    if c.kind == "measure" and c.deriv in P.DERIV_NAMES and c.key in D.MEASUREMENTS:
+        return f"Derivative › {P.DERIV_NAMES[c.deriv]} › {D.MEASUREMENTS[c.key][0]}"
     if c.kind == "level":                             # an older table's: read from the stimulus's settings
         return "Stimulus level (from its settings)"
     for group, items in measure_tree():
@@ -948,6 +936,8 @@ def measure_label(c: P.Column) -> str:
                 return f"{group} › {label}"
     if c.kind == "info" and c.key in P.INFO:          # one the menu no longer offers (Row start)
         return f"Trial › {P.INFO[c.key][0]}"
+    if c.kind == "measure" and c.key in D.MEASUREMENTS:     # one the menu no longer offers (Slope): still measured
+        return D.MEASUREMENTS[c.key][0]
     return "Choose…"
 
 
@@ -962,6 +952,17 @@ def measure_menu(parent: QtWidgets.QWidget, pick, guide=None) -> QtWidgets.QMenu
         for kind, key, label, tip in items:
             a = sub.addAction(label, lambda kind=kind, key=key: pick(kind, key))
             a.setToolTip(tip)
+        if group == "Timing":                         # then the trace's rate of change, and its rate of change
+            der = menu.addMenu("Derivative")
+            der.setToolTipsVisible(True)
+            for n, name in P.DERIV_NAMES.items():
+                sub2 = der.addMenu(name)
+                sub2.setToolTipsVisible(True)
+                for k in P.DERIV_KEYS:
+                    a = sub2.addAction(D.MEASUREMENTS[k][0], lambda k=k, n=n: pick("measure", f"d{n}:{k}"))
+                    a.setToolTip(f"{D.MEASUREMENTS[k][2]}, of the trace's {name} ("
+                                 + ("its rate of change, per ms" if n == 1 else "how fast its rate of change changes, per ms²")
+                                 + "). Set Smoothing in its settings: each derivative makes noise bigger")
     if guide is not None:
         menu.addSeparator()
         menu.addAction("Guide: The measurements", lambda: guide("recipes.html#measures"))
@@ -1015,6 +1016,10 @@ class ColumnEditor(QtWidgets.QDialog):
     def c(self) -> P.Column:
         return self.view.pad.columns[self.k]
 
+    def hideEvent(self, e) -> None:
+        self.view.cue(None)
+        super().hideEvent(e)
+
     def _done(self) -> None:
         if self._timer.isActive():                        # a formula still waiting to apply
             self._timer.stop()
@@ -1064,6 +1069,7 @@ class ColumnEditor(QtWidgets.QDialog):
     def build(self) -> None:
         _clear(self.lay)
         c = self.c
+        self.view.cue(c)                          # the preview says a click or drag there sets this column
         # the column written out (fx), at the bottom: change it and press Enter; the settings above follow
         fx_row = QtWidgets.QHBoxLayout()
         fx = QtWidgets.QLabel("<i><b>fx</b></i>")
@@ -1071,18 +1077,13 @@ class ColumnEditor(QtWidgets.QDialog):
         self.fx = symbol_field(QtWidgets.QLineEdit())
         self.fx.setFont(QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.SystemFont.FixedFont))
         self.fx.setToolTip("This column, written out; change it and press Enter.\n"
-                           "mean(Vm, B)  ·  max(Vm, B, first 20 ms)  ·  slope(Vm, 100-200 ms)  ·  mean(Vm, row)\n"
+                           "mean(Vm, B)  ·  max(Vm, B, first 20 ms)  ·  mean(Vm, row)\n"
                            "by name too: mean(channel=Vm, window=B-D, part=last 50 ms)  ·  spikes(window=B, units=2)\n"
                            "duration(B)  ·  = dV / I_B * 1000")
         self.fx.returnPressed.connect(self._fx_entered)
         fx_row.addWidget(fx)
         fx_row.addWidget(self.fx, 1)
         fx_row.addWidget(guide_button(self, self._guide, "recipes.html#syntax", "Writing a recipe"))
-        self.fx_error = QtWidgets.QLabel()                # what went wrong, and where the guide says what to check
-        self.fx_error.setWordWrap(True)
-        self.fx_error.setTextFormat(QtCore.Qt.TextFormat.RichText)
-        self.fx_error.linkActivated.connect(self._guide)
-        self.fx_error.setStyleSheet("color: #c62828")
         self.show_fx()
         f = QtWidgets.QFormLayout()
         f.setHorizontalSpacing(8)
@@ -1094,18 +1095,10 @@ class ColumnEditor(QtWidgets.QDialog):
         name.setFont(QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.SystemFont.FixedFont))
         unit = symbol_field(QtWidgets.QLineEdit(c.unit), unit=True)
         unit.setPlaceholderText("automatic")
-        kind = QtWidgets.QComboBox()
-        for key, lab in WHAT.items():
-            kind.addItem(lab, key)
-        kind.setCurrentIndex(max(0, kind.findData("measure" if c.kind in MEASURE_KINDS else c.kind)))
         f.addRow("Name", title)
         f.addRow("Variable name", name)
         f.addRow("Unit", unit)
-        f.addRow("What", kind)
         self.lay.addLayout(f)
-        self.error = QtWidgets.QLabel()
-        self.error.setWordWrap(True)
-        self.error.setStyleSheet("color: #c62828")
         def titled():
             t = title.text().strip()
             if t != c.title:                      # typed: yours from now on (cleared: automatic again)
@@ -1119,12 +1112,10 @@ class ColumnEditor(QtWidgets.QDialog):
                 return
             why = P.check_name(new, [n for n in self.view.pad.names() if n != c.name])
             if why:
-                self.error.setText(why)
                 name.setText(c.name)
                 return
             self.view.rename(c, new)
         name.editingFinished.connect(renamed)
-        kind.currentIndexChanged.connect(lambda *_: self._kind(kind.currentData()))
         body = QtWidgets.QFormLayout()
         if c.kind in MEASURE_KINDS:                    # what it measures: a menu of groups that open
             fn = QtWidgets.QPushButton(measure_label(c))
@@ -1157,30 +1148,29 @@ class ColumnEditor(QtWidgets.QDialog):
             if c.key == "when":                       # the value it times the trace to
                 val = symbol_field(QtWidgets.QLineEdit(c.expr))
                 val.setFont(QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.SystemFont.FixedFont))
-                val.setPlaceholderText("0.63 * V_max")
                 val.setToolTip("The value to find, in the channel's unit: a number, or a formula of the "
                                "columns to its left. The time is counted from the window's start.")
                 val.textChanged.connect(lambda t: (setattr(c, "expr", t.strip()), self._timer.start()))
-                body.addRow("Value", val)
+                body.addRow("Formula", val)
                 body.addRow("", self._inserts(val))
-            over = QtWidgets.QComboBox()
-            over.addItem("A stretch of each trial", "window")
-            over.addItem("The whole trial", "row")
-            over.setCurrentIndex(max(0, over.findData(c.over)))
-            over.setToolTip("Measure a window of its own in each trial (segments, or a stretch of time), "
-                            "or the whole trial")
-            over.currentIndexChanged.connect(lambda *_: self._set(over=over.currentData(), rebuild=True))
-            body.addRow("Window", over)
-            if c.over == "window":
-                self._window_rows(body, with_part=True)
+            if c.deriv:                               # a derivative's smoothing, first: noise grows with each one
+                sm = QtWidgets.QDoubleSpinBox(decimals=2, minimum=0.0, maximum=1000.0, singleStep=0.1, suffix=" ms")
+                sm.setSpecialValueText("None")
+                sm.setKeyboardTracking(False)
+                sm.setValue(c.smooth_ms)
+                sm.setToolTip("Average the trace over this long before taking its derivative (a moving "
+                              "average). Each derivative makes noise bigger: a little smoothing keeps the "
+                              "rise of a spike from drowning in it; too much flattens fast changes.")
+                sm.valueChanged.connect(lambda v: self._set(smooth_ms=float(v)))
+                body.addRow("Smoothing", sm)
+            self._window_report(body, whole=True)
         elif c.kind == "level":
-            self._window_rows(body, with_part=False, single=True)
+            self._window_report(body, single=True)
         elif c.kind == "duration":
-            self._window_rows(body, with_part=True)
+            self._window_report(body)
         elif c.kind == "formula":
             e = symbol_field(QtWidgets.QLineEdit(c.expr))
             e.setFont(QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.SystemFont.FixedFont))
-            e.setPlaceholderText("dV / I_B * 1000")
             e.textChanged.connect(lambda t: (setattr(c, "expr", t.strip()), self._timer.start()))
             body.addRow("=", e)
             body.addRow("", self._inserts(e))
@@ -1211,21 +1201,16 @@ class ColumnEditor(QtWidgets.QDialog):
             how.addItem("significant figures", False)
             how.addItem("decimal places", True)
             how.setCurrentIndex(1 if c.places else 0)
-            how.setToolTip("How the column's numbers show in the table and in Combine by's rows. The numbers "
-                           "themselves keep every figure, and Copy table and Export CSV write them in full")
+            how.setToolTip("How the column's numbers show in the table and in its groups' rows. The numbers "
+                           "themselves keep every figure, and Export's Copy table and Save as CSV write them in full")
             digits.valueChanged.connect(lambda v: self._set(digits=int(v)))
             how.currentIndexChanged.connect(lambda *_: self._set(places=bool(how.currentData()), rebuild=True))
             fl.addWidget(digits)
             fl.addWidget(how, 1)
             body.addRow("Format", fmt_row)
         self.lay.addLayout(body)
-        self.lay.addWidget(self.error)
         self.lay.addSpacing(6)
         self.lay.addLayout(fx_row)
-        self.lay.addWidget(self.fx_error)
-        err = self.view.tab.errors.get(c.name)
-        if err:
-            self.error.setText(err)
         if self.isVisible():                      # grew or shrank: fit again, where you put it
             QtCore.QTimer.singleShot(0, lambda: self.place(self.pos()))
 
@@ -1257,78 +1242,38 @@ class ColumnEditor(QtWidgets.QDialog):
         g.addWidget(fn, 99, 0, 1, 4)
         return w
 
-    def _window_rows(self, body: QtWidgets.QFormLayout, with_part: bool, single: bool = False) -> None:
+    def _window_report(self, body: QtWidgets.QFormLayout, single: bool = False, whole: bool = False) -> None:
+        """Where the column measures, as highlighted on the preview: said here, set there. While
+        these settings are open, a click on a segment or a drag across the trace sets it."""
         c = self.c
-        segs = self.view.src.segments(self.view.preview_trial())
-        many = any(P.send_of(s[0])[0] > 1 for s in segs)
-        order = [s[0] for s in segs if P.send_of(s[0])[0] == 1]    # B: each row's own stimulus's B
-        picked = set(c.sel.letters(order))
-        w = QtWidgets.QWidget()
-        g = QtWidgets.QGridLayout(w)
-        g.setContentsMargins(0, 0, 0, 0)
-        g.setSpacing(3)
-        for n, letter in enumerate(order):
-            b = QtWidgets.QPushButton(letter)
-            b.setCheckable(True)
-            b.setChecked(letter in picked)
-            b.setMinimumWidth(34)
-            b.setToolTip(letter + (" of the stimulus each row is in" if many else "")
-                         + ("" if single else "; shift-click for a run of segments"))
-            b.clicked.connect(lambda _=False, L=letter: self._segment(L, single))
-            g.addWidget(b, n // 6, n % 6)
-        if c.sel.is_unset():
-            g.addWidget(QtWidgets.QLabel("<b>Not chosen yet</b>: click a segment" if order else
-                                         "<b>Not chosen yet</b>: use Set window and drag"), 9, 0, 1, 6)
-        elif c.sel.is_time():
-            g.addWidget(QtWidgets.QLabel(f"<b>{c.sel.label()}</b> (a stretch of time)"), 9, 0, 1, 6)
-        elif not order:
-            g.addWidget(QtWidgets.QLabel("This trial has no segments: use Set window and drag"), 9, 0, 1, 6)
-        elif not picked:                          # a later stimulus's segment, clicked on the strip (3B)
-            g.addWidget(QtWidgets.QLabel(f"<b>{c.sel.label()}</b> (in every row)"), 9, 0, 1, 6)
-        body.addRow("Segments", w)
-        if with_part and not c.sel.is_time():
-            part = QtWidgets.QWidget()
-            pl = QtWidgets.QHBoxLayout(part)
-            pl.setContentsMargins(0, 0, 0, 0)
-            mode = QtWidgets.QComboBox()
-            for key, text in (("all", "Whole"), ("first", "First"), ("last", "Last"), ("range", "Start +")):
-                mode.addItem(text, key)
-            mode.setCurrentIndex(max(0, mode.findData(c.sel.mode)))
-            a = QtWidgets.QDoubleSpinBox(decimals=1, minimum=0, maximum=1e6, value=c.sel.a_ms, suffix=" ms")
-            to = QtWidgets.QLabel("to +")
-            b = QtWidgets.QDoubleSpinBox(decimals=1, minimum=0, maximum=1e6, value=c.sel.b_ms, suffix=" ms")
-            for x in (a, b):
-                x.setKeyboardTracking(False)
-
-            def show():
-                m = mode.currentData()
-                a.setVisible(m != "all")
-                to.setVisible(m == "range")
-                b.setVisible(m == "range")
-
-            def edited(*_):
-                show()
-                s = P.Selection.from_dict(c.sel.to_dict())
-                s.mode, s.a_ms, s.b_ms = mode.currentData(), a.value(), b.value()
-                self._set(sel=s)
-            mode.currentIndexChanged.connect(edited)
-            a.valueChanged.connect(edited)
-            b.valueChanged.connect(edited)
-            for x in (mode, a, to, b):
-                pl.addWidget(x)
-            pl.addStretch(1)
-            show()
-            body.addRow("Part", part)
-        if not single:
-            go = QtWidgets.QPushButton("Set window on the preview…")
-            go.setToolTip("Then click a segment (shift-click for a run) or drag a stretch of time on the preview. "
-                          "Only then does a click or drag there change this column")
-            go.clicked.connect(lambda: (self.close(), self.view.start_setting(self.c)))
-            body.addRow("", go)
+        sel = c.sel
+        if whole and c.over == "row":
+            say = "<b>The whole trial</b>"
+        elif sel.is_unset():
+            say = "<b>Not chosen yet</b>"
+        elif sel.is_point():
+            say = f"<b>The moment {sel.label()}</b>"
+        elif sel.is_time():
+            say = f"<b>{sel.label()}</b> of each trial"
+        else:
+            say = f"<b>Segment{'s' if sel.first != sel.last else ''} {sel.label()}</b>"
+        how = ("Click a segment under the preview to change it." if single else
+               "Click a segment under the preview (shift-click for a run), or drag across the trace, to change it.")
+        lab = QtWidgets.QLabel(f"{say}<br><span style='color: gray'>{how}</span>")
+        lab.setWordWrap(True)
+        body.addRow("Segment" if single else "Window", lab)
 
     def _measure_chosen(self, kind: str, key: str) -> None:
-        """Picked from the Measure menu: a measurement, a stimulus value or trial info."""
+        """Picked from the Measure menu: a measurement (of the trace, or of a derivative), a stimulus
+        value or trial info."""
         c = self.c
+        if kind == "measure":
+            n, key = split_deriv(key)
+            if n != c.deriv:
+                c.deriv = n
+                if not n:
+                    c.smooth_ms = 0.0
+                QtCore.QTimer.singleShot(0, self.build)    # its Smoothing box comes or goes
         if kind != c.kind:
             if kind == "measure" and key:
                 c.key = key
@@ -1354,27 +1299,16 @@ class ColumnEditor(QtWidgets.QDialog):
             self.view.column_edited()
         self.build()
 
-    def _segment(self, letter: str, single: bool) -> None:
-        shift = bool(QtWidgets.QApplication.keyboardModifiers() & QtCore.Qt.KeyboardModifier.ShiftModifier)
-        self.view.set_segment(self.c, letter, shift and not single)
-        self.build()
-
     def show_fx(self) -> None:
         """The fx line: the column as it is now (not while you're typing in it)."""
         c = self.c
         if not self.fx.hasFocus():
             self.fx.setText(c.recipe())
         self.fx.setReadOnly(c.kind == "python")       # Python: its code, below
-        self._say(self.view.tab.errors.get(c.name, ""), "recipes.html#problems", "What to check")
 
     def _guide(self, page: str) -> None:
         """Open a guide's section in the drawer beside the window."""
         self.view.page.main.open_guide(page)
-
-    def _say(self, error: str, page: str, link: str) -> None:
-        """The red line under fx: what went wrong, then a link to the guide's section on it."""
-        self.fx_error.setText(f'{html.escape(error)} <a href="{page}">{link}</a>' if error else "")
-        self.fx_error.setVisible(bool(error))
 
     def _fx_entered(self) -> None:
         c = self.c
@@ -1382,8 +1316,7 @@ class ColumnEditor(QtWidgets.QDialog):
             return
         try:
             new = P.parse_recipe(self.fx.text(), c, self.view.page.names())
-        except ValueError as e:
-            self._say(str(e), "recipes.html#syntax", "How a recipe is written")
+        except ValueError:
             return
         self.view.pad.columns[self.k] = new
         self.fx.clearFocus()
@@ -1572,7 +1505,8 @@ class PadView(QtWidgets.QWidget):
         self.tab = P.Table([])                  # the rows as shown: _base filtered and sorted (_shown_table)
         self._base = self.tab                   # the table as worked out, rows in the order they're made
         self.sort_by: list[tuple[str, bool]] = []      # (column, descending), then the next for ties
-        self.filters: list[list[str]] = []      # [column, test, value]: only the rows that pass all show
+        self.filters: list[list[str]] = []      # [column, test, value]: only the rows that pass show
+        self.filter_join = "and"                # "and": rows that pass every test; "or": any of them
         self._filter_timer = QtCore.QTimer(self, singleShot=True, interval=250)   # a value typed: then filter
         self._filter_timer.timeout.connect(self._filters_edited)
         self.picked = -1
@@ -1580,13 +1514,12 @@ class PadView(QtWidgets.QWidget):
         self.cur_row = -1                       # the table row the preview shows
         self.sel_rows: set[int] = set()         # the table rows selected (⌘ / Shift-click), cur_row among them
         self._anchor = -1                       # where a Shift-click's range starts
-        self.setting = ""                       # a column whose window is being set on the preview
         self.quick_sel: P.Selection | None = None   # where the preview was last clicked or dragged: the next column's window
         self._quick_on = False                  # the preview shades quick_sel (just clicked), not the picked column's window
         self.view_sel: P.Selection | None = None    # what stimulus time and phase show: segments, or a stretch
         self._stale = True
         self._shown = None                      # what the preview last drew
-        self.first_col = 2                      # Trial, Group, then the columns
+        self.first_col = 3                      # Trial, Series, Stimulus, then the columns
         outer = QtWidgets.QVBoxLayout(self)
         outer.setContentsMargins(10, 6, 10, 6)
         outer.setSpacing(6)
@@ -1631,23 +1564,62 @@ class PadView(QtWidgets.QWidget):
         tv.setSpacing(3)
         tv.addSpacing(4)
         trow = QtWidgets.QHBoxLayout()
+        trow.setSpacing(5)
         trow.addWidget(QtWidgets.QLabel("<b>Table</b>"))
+        trow.addSpacing(8)
+        # the sentence over the table: what its rows are, and what makes a group (said here, nowhere else)
+        self.rows_show = QtWidgets.QComboBox()
+        for k, text in P.SHOWS.items():
+            self.rows_show.addItem(text, k)
+        self.rows_show.setToolTip("What each row of the table is: a trial, a group's mean (or median) ± its "
+                                  "spread, or each group's trials with its mean under them. Charts made from "
+                                  "the table plot what it shows")
+        self.rows_by = QtWidgets.QComboBox()
+        for k, text in P.GROUP_BY.items():
+            self.rows_by.addItem(text, k)
+        self.rows_by.setToolTip("What a group is. Series, then Stimulus: each stimulus of each series (a step "
+                                "size of one circuit). Series: every trial of a series together. All rows "
+                                "together: one group of everything shown")
+        self.rows_center = QtWidgets.QComboBox()
+        self.rows_center.addItem("mean", "mean")
+        self.rows_center.addItem("median", "median")
+        self.rows_center.setToolTip("The center of each group's rows. Mean: their average. Median: the middle "
+                                    "value, which one stray trial can't pull away.")
+        self.rows_spread = QtWidgets.QComboBox()
+        for k, text in (("sd", "SD"), ("sem", "SEM"), ("ci95", "95% CI"), ("mad", "MAD")):
+            self.rows_spread.addItem(text, k)
+            self.rows_spread.setItemData(self.rows_spread.count() - 1, self.SPREAD_TIPS[k],
+                                         QtCore.Qt.ItemDataRole.ToolTipRole)
+        self.rows_spread.setToolTip("The spread beside each center. SD: how much the rows vary. SEM: how well the "
+                                    "mean is known. 95% CI: mean ± this holds the true mean 95 times in 100. MAD: "
+                                    "with a median")
+        self._rows_words = {k: QtWidgets.QLabel(t) for k, t in (("rows", "Rows:"), ("by", "· groups:"),
+                                                                ("of", "·"), ("pm", "±"))}
+        for k, box in (("rows", self.rows_show), ("by", self.rows_by), ("of", self.rows_center),
+                       ("pm", self.rows_spread)):
+            box.setSizeAdjustPolicy(QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToContents)
+            box.activated.connect(lambda _i, key={"rows": "show", "by": "by", "of": "center", "pm": "spread"}[k],
+                                  box=box: self._rows_set(key, box.currentData()))
+            trow.addWidget(self._rows_words[k])
+            trow.addWidget(box)
+        trow.addWidget(guide_button(self, lambda page: self.page.main.open_guide(page), "recipes.html#rows",
+                                    "Rows, series and groups"))
+        trow.addStretch(1)
         self.table_hint = QtWidgets.QLabel(self.HINT)
         self.table_hint.setMinimumWidth(0)
         self.table_hint.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Preferred)
-        trow.addWidget(self.table_hint, 1)
-        self.btn_combine = _SideBtn("Combine by")
-        self.btn_combine.setToolTip("Combine the rows that share a value: of Group (the Trials list's groups) or of "
-                                    "a column (by I_B: an I–V curve's points). The table then shows each column's "
-                                    "center (mean or median) and spread (SD, SEM, 95% CI or MAD) there, and how "
-                                    "many trials")
-        self.combine_menu = QtWidgets.QMenu(self.btn_combine)
-        self.combine_menu.setToolTipsVisible(True)
-        self.btn_combine.drop_menu(self.combine_menu)
+        self.btn_export = _SideBtn("Export")
+        self.btn_export.setToolTip("The table as it shows (its groups' rows while they show), with every figure of "
+                                   "each number: to paste in a spreadsheet, or as a CSV file")
+        export_menu = QtWidgets.QMenu(self.btn_export)
+        export_menu.addAction("Copy table", self.copy_table)
+        export_menu.addAction("Save as CSV…", self.export_csv)
+        self.btn_export.drop_menu(export_menu)
         tv.addLayout(trow)
+        tv.addWidget(self.table_hint)
         # the side panel, right of the preview's plots: one family of buttons
         side = self.preview.side_lay
-        grid = ((self.btn_plot, self.btn_recipe), (self.btn_sort, self.btn_filter), (self.btn_combine,))
+        grid = ((self.btn_plot, self.btn_recipe), (self.btn_sort, self.btn_filter), (self.btn_export,))
         for r, ws in enumerate(grid):
             for j, w in enumerate(ws):
                 w.setObjectName("padBtn")
@@ -1685,6 +1657,7 @@ class PadView(QtWidgets.QWidget):
         self._comb_heads: list[str] = []
         self._comb_plain: list[str] = []
         self._comb_rows: list[tuple[str, list[int]]] = []
+        self._comb_lead = 1                     # the combined view's columns before the DataPad's (Trials, Series…)
         self.tables = QtWidgets.QStackedWidget()
         self.tables.addWidget(self.table)
         self.tables.addWidget(self.combined)
@@ -1725,7 +1698,7 @@ class PadView(QtWidgets.QWidget):
         self._timer.timeout.connect(self._when_ready)
         self._mode = style.LIGHT
         self.apply_theme(style.LIGHT)
-        self._fill_summary_choices()
+        self._fill_rows_bar()
         if self.page.main.settings.value("analysis/pad_folded", "false") == "true":
             self.preview.btn_fold.setChecked(True)
 
@@ -1944,7 +1917,10 @@ class PadView(QtWidgets.QWidget):
         self._retitle()
         if not self.pad.code_held:
             self._remember_code()
-        self._base = self.pad.compute(self.src, skip=self.excluded())
+        excl = self.excluded()
+        self._base = self.pad.compute(self.src, skip=excl)
+        if excl:                                       # unticked trials: no rows at all
+            self._base = self._base.without(excl)
         self.tab = self._shown_table(self._base)
         i = self.page.index()
         if not (0 <= self.cur_row < len(self.tab.rows)) or self.tab.rows[self.cur_row].trial != i:
@@ -1953,7 +1929,7 @@ class PadView(QtWidgets.QWidget):
         self.sel_rows = {k for k in self.sel_rows if k < n}
         if 0 <= self.cur_row < n and self.cur_row not in self.sel_rows:
             self.sel_rows, self._anchor = {self.cur_row}, self.cur_row
-        self._fill_summary_choices()
+        self._fill_rows_bar()
         self.fill_table()
         self.draw_preview()
         self._show_fx()
@@ -2156,9 +2132,9 @@ class PadView(QtWidgets.QWidget):
         c = self._target()
         if c is not None and c.kind == "measure":
             c.sel, c.over = P.Selection.from_dict(q.to_dict()), "window"
-            if c.key in D.SPIKE_KEYS or c.key not in ("value", "start", "end"):
-                c.key = "value"
-            self.stop_setting()
+            if c.key in D.SPIKE_KEYS or c.key not in ("mean", "start", "end"):
+                c.key = "mean"
+            self._window_set()
             self.column_edited()
         else:
             self._quick_on = c is None
@@ -2176,18 +2152,19 @@ class PadView(QtWidgets.QWidget):
             c.sel, c.over = P.Selection.from_dict(q.to_dict()), "window"
             if c.key == "value":
                 c.key = "mean"
-            self.stop_setting()
+            self._window_set()
             self.column_edited()
         else:
             self._quick_on = c is None
             self._preview_window()
 
     def _target(self) -> P.Column | None:
-        """The column a click or drag on the preview sets: the one whose window is being set (its
-        ▾, Set window on the preview…) and no other. A column that is only picked is shown, not
-        changed: a click meant to look at the trace can't change what it measures."""
-        c = self.pad.get(self.setting) if self.setting else None
-        return c if c is not None and c.kind in ("measure", "level", "duration") else None
+        """The column a click or drag on the preview sets: the one whose settings are open, and no
+        other. A column that is only picked is shown, not changed: a click meant to look at the
+        trace can't change what it measures."""
+        ed = getattr(self, "_editor", None)
+        c = ed.c if ed is not None and ed.isVisible() and 0 <= ed.k < len(self.pad.columns) else None
+        return c if c is not None and c.kind in ("measure", "level", "duration") else None if c is not None and c.kind in ("measure", "level", "duration") else None
 
     def _segment_clicked(self, letter: str, shift: bool) -> None:
         """Click a segment: the preview shades it, and the next column added measures over it
@@ -2204,7 +2181,7 @@ class PadView(QtWidgets.QWidget):
         self.view_sel = P.Selection.seg(self.quick_sel.first, self.quick_sel.last)
         c = self._target()
         if c is not None:
-            self.stop_setting()
+            self._window_set()
             self.set_segment(c, letter, shift)
         else:
             self._quick_on = True
@@ -2218,7 +2195,7 @@ class PadView(QtWidgets.QWidget):
         self.quick_sel = P.Selection.point(t)
         c = self._target()
         if c is not None and P.window_to_point(c, t):
-            self.stop_setting()
+            self._window_set()
             self.column_edited()
         else:
             self._quick_on = c is None
@@ -2237,23 +2214,26 @@ class PadView(QtWidgets.QWidget):
         elif c is None and t1 - t0 > 1e-4:
             self._quick_on = True
         self.preview.clear_drag()
-        self.stop_setting()
+        self._window_set()
         self._preview_window()
 
-    def start_setting(self, c: P.Column) -> None:
-        self.setting = c.name
-        self._quick_on = False
+    def cue(self, c: P.Column | None) -> None:
+        """Over the preview, while column c's settings are open: a click or drag there sets its window."""
+        if c is None or c.kind not in ("measure", "level", "duration"):
+            self.preview.setting.hide()
+            return
         point = ", or click the trace for its value at one moment" if c.kind == "measure" else ""
-        self.preview.setting.setText(f"Setting {c.shown()}'s window: click a segment (shift-click for a run) "
-                                     f"or drag a stretch{point} · Esc stops")
+        how = "click a segment" if c.kind == "level" else f"click a segment (shift-click for a run) or drag a stretch{point}"
+        self.preview.setting.setText(f"Setting {c.shown()}'s window: {how}")
         self.preview.setting.show()
-        if self.preview.btn_fold.isChecked():
+        if self.preview.btn_fold.isChecked() and c.kind != "level":
             self.preview.btn_fold.setChecked(False)
-        self.setFocus()
 
-    def stop_setting(self) -> None:
-        self.setting = ""
-        self.preview.setting.hide()
+    def _window_set(self) -> None:
+        """A click or drag just set the open column's window: its settings say so."""
+        ed = getattr(self, "_editor", None)
+        if ed is not None and ed.isVisible():
+            QtCore.QTimer.singleShot(0, lambda: ed.isVisible() and ed.build())
 
     def eventFilter(self, obj, ev) -> bool:
         E, K = QtCore.QEvent.Type, QtCore.Qt.Key
@@ -2294,8 +2274,7 @@ class PadView(QtWidgets.QWidget):
             self.table.scrollToItem(it)
 
     def cancel(self) -> None:
-        """Esc: drop the stretch dragged on the preview and stop setting a window."""
-        self.stop_setting()
+        """Esc: drop the stretch dragged on the preview."""
         self.preview.clear_drag()
 
     def set_segment(self, c: P.Column, letter: str, extend: bool) -> None:
@@ -2329,8 +2308,10 @@ class PadView(QtWidgets.QWidget):
         resp = self.resp_channel()
         # trials without Complex Stimulus segments: the whole trial at first, unless a stretch was dragged
         over = "window" if segs or (sel is not default and sel.is_time()) else "row"
+        n, key = split_deriv(key) if kind == "measure" else (0, key)
         c = P.new_column(kind, key, names, sel, over, resp, self.src.unit(resp), self.src.spike_channel(),
                          self.src.stim_units()[0])
+        c.deriv = n
         self.pad.columns.append(c)
         self.picked = len(self.pad.columns) - 1
         self._quick_on = False
@@ -2377,68 +2358,18 @@ class PadView(QtWidgets.QWidget):
     def _header_clicked(self, idx: int) -> None:
         """Pick a column (its settings window shows it) and fill Plot's X, then Y: the first number
         column clicked is X, the next Y. One clicked again is unpicked; with both filled,
-        another clicked becomes Y and X stays. Nothing is plotted until Plot… is asked for.
-        Group's name: where its groups come from."""
-        if idx == 1:
-            self._group_from_menu()
-            return
+        another clicked becomes Y and X stays. Nothing is plotted until Plot… is asked for."""
         if not self.first_col <= idx < self.first_col + len(self.pad.columns):
             return
         k = idx - self.first_col
         self._fill_xy(self.pad.columns[k].name)
         self.pick(k)
 
-    def _group_from_menu(self) -> None:
-        """Group's name clicked: where its groups come from, one or more ticked (at least one)."""
-        m = QtWidgets.QMenu(self)
-        m.setToolTipsVisible(True)
-        m.addSection("Groups come from")
-        now = self.pad.group_from
-        for key, text in P.GROUP_FROM.items():
-            a = m.addAction(text)
-            a.setCheckable(True)
-            a.setChecked(key in now)
-            a.setEnabled(not (key in now and len(now) == 1))      # (one is always ticked)
-            a.setToolTip({"list": "The groups of the Trials list: a group for each stimulus sent",
-                          "shape": "The name you gave the stimulus when you entered it: the sizes it was sent "
-                                   "at are in it",
-                          "resistor": "The resistor on the breadboard each trial was recorded from",
-                          "capacitor": "The capacitor on the breadboard each trial was recorded from"}[key])
-            a.toggled.connect(lambda on, k=key: self._set_group_from(k, on))
-        m.addSection("Series: groups within each")
-        grp = QtGui.QActionGroup(m)
-        for key, text in [("", "None")] + list(P.GROUP_FROM.items()):
-            a = m.addAction(text)
-            a.setCheckable(True)
-            a.setChecked(self.pad.series_from == key)
-            a.setToolTip("" if not key else f"A series for each {text.lower()}: charts give each its own color, "
-                         "line or set of bars, with its groups inside it")
-            grp.addAction(a)
-            a.triggered.connect(lambda _=False, k=key: self._set_series(k))
-        x = sum(self.header.sectionSize(j) for j in range(1))
-        m.exec(self.header.mapToGlobal(QtCore.QPoint(x, self.header.height())))
-
-    def _set_series(self, key: str) -> None:
-        """The series level: one of where groups come from (picked here, it's added to them)."""
-        self.pad.series_from = key
-        if key and key not in self.pad.group_from:
-            self.pad.group_from = [k for k in P.GROUP_FROM if k == key or k in self.pad.group_from]
-        self.refresh()
-        self.columns_changed.emit()
-
     def series_of(self, groups: list) -> list[str]:
         """Each of these Combine by Group keys (group numbers) as its series: the series of its trials."""
         gs = self.src.groups()
         return [self.src.series(gs[g - 1][1][0]) if isinstance(g, int) and 0 < g <= len(gs) and gs[g - 1][1] else ""
                 for g in groups]
-
-    def _set_group_from(self, key: str, on: bool) -> None:
-        now = [k for k in P.GROUP_FROM if (k == key and on) or (k != key and k in self.pad.group_from)]
-        self.pad.group_from = now or ["list"]
-        if self.pad.series_from not in self.pad.group_from:
-            self.pad.series_from = ""                 # (a series is one of where the groups come from)
-        self.refresh()
-        self.columns_changed.emit()               # (saved with the DataPad; charts of its groups follow)
 
     def _fill_xy(self, name: str) -> None:
         """A column's name clicked (in the table or Combine by's view): X, then Y, for Plot."""
@@ -2464,7 +2395,7 @@ class PadView(QtWidgets.QWidget):
         """Right-click a column's name or a cell: plot (the columns clicked), sort the rows by
         it, and for a column of the DataPad's own, edit, move or remove it."""
         k = idx - self.first_col
-        key = {0: self.SORT_TRIAL, 1: self.SORT_GROUP}.get(idx) or \
+        key = {0: self.SORT_TRIAL, 1: self.SORT_SERIES, 2: self.SORT_STIM}.get(idx) or \
             (self.pad.columns[k].name if 0 <= k < len(self.pad.columns) else None)
         menu = QtWidgets.QMenu(self)
         if 0 <= k < len(self.pad.columns):
@@ -2484,25 +2415,41 @@ class PadView(QtWidgets.QWidget):
         menu.exec(at)
 
     # -- sorting: only how the rows are shown ----------------------------------------------
-    SORT_TRIAL, SORT_GROUP = "\x00trial", "\x00group"   # the Trial and Group columns (no column's name)
+    SORT_TRIAL, SORT_SERIES, SORT_STIM = "\x00trial", "\x00series", "\x00stim"   # Trial, Series, Stimulus
 
     TESTS = ("=", "≠", ">", "≥", "<", "≤", "contains")
 
     def _sort_choices(self) -> list[tuple[str, str]]:
         """What the rows can be sorted or filtered by: (key, name shown)."""
-        return [(self.SORT_TRIAL, "Trial"), (self.SORT_GROUP, "Group")] + [(c.name, c.shown()) for c in self.pad.columns]
+        return [(self.SORT_TRIAL, "Trial"), (self.SORT_SERIES, "Series"), (self.SORT_STIM, "Stimulus")] + [
+            (c.name, c.shown()) for c in self.pad.columns]
 
     def _key_values(self, base: P.Table, key: str):
         """A key's value in each row of base: numbers (an array) or words (a list); None if it's gone."""
         if key == self.SORT_TRIAL:
             return np.array([r.trial + 1 for r in base.rows], float)      # as the Trial column shows it
-        if key == self.SORT_GROUP:
-            return np.array([self.src.group_number(r.trial) or np.nan for r in base.rows], float)
+        if key == self.SORT_SERIES:
+            return [self.src.series(r.trial) for r in base.rows]
+        if key == self.SORT_STIM:
+            return [self.src.stimulus(r.trial) for r in base.rows]
         if key in base.text:
             return base.text[key]
         if key in base.values:
             return np.asarray(base.values[key], float)
         return None
+
+    def _sort_values(self, base: P.Table, key: str):
+        """What a key sorts by: as _key_values, but Series and Stimulus in the Trials list's order
+        (Step −5 V before Step 1 V, as they were sent), not A to Z."""
+        if key not in (self.SORT_SERIES, self.SORT_STIM):
+            return self._key_values(base, key)
+        rank: dict[str, int] = {}
+        for _name, blocks in self.src.groups():
+            for i in blocks:
+                rank.setdefault(self.src.series(i), len(rank))
+        if key == self.SORT_SERIES:
+            return np.array([rank.get(self.src.series(r.trial), np.nan) for r in base.rows], float)
+        return np.array([self.src.group_number(r.trial) or np.nan for r in base.rows], float)
 
     def _passes(self, base: P.Table, key: str, test: str, value: str) -> np.ndarray | None:
         """Which rows of base pass one filter (None: not filled in yet, so it filters nothing).
@@ -2529,19 +2476,18 @@ class PadView(QtWidgets.QWidget):
                           "<": w < want, "≤": w <= want}[test] for w in words], bool)
 
     def _shown_table(self, base: P.Table) -> P.Table:
-        """base's rows that pass every filter, in the order sort_by asks for: numbers small to
+        """base's rows that pass the filters (every test, or with Or any), in the order sort_by asks for: numbers small to
         large or back, words A to Z or back, blanks last either way, ties in the order of the
         next key, then as made. The same rows and values: only fewer, or in another order."""
         if not (self.sort_by or self.filters) or not base.rows:
             return base
+        tests = [g for g in (self._passes(base, *f) for f in self.filters) if g is not None]
         keep = np.ones(len(base.rows), bool)
-        for key, test, value in self.filters:
-            got = self._passes(base, key, test, value)
-            if got is not None:
-                keep &= got
+        if tests:                                         # (none filled in yet: every row)
+            keep = np.logical_or.reduce(tests) if self.filter_join == "or" else np.logical_and.reduce(tests)
         idx = np.flatnonzero(keep)
         for key, desc in reversed(self.sort_by):          # the last key first: each sort keeps ties' order
-            v = self._key_values(base, key)
+            v = self._sort_values(base, key)
             if v is None:
                 continue
             if isinstance(v, np.ndarray):
@@ -2589,7 +2535,7 @@ class PadView(QtWidgets.QWidget):
             said.append("sorted by " + ", then ".join(f"{names.get(k, k)} {'↓' if d else '↑'}" for k, d in keys))
         if on:
             said.append(f"showing {len(self.tab.rows)} of {len(self._base.rows)} rows: "
-                        + " and ".join(f"{names.get(k, k)} {t} {v.strip()}" for k, t, v in on))
+                        + f" {self.filter_join} ".join(f"{names.get(k, k)} {t} {v.strip()}" for k, t, v in on))
         comb = self.tables.currentWidget() is self.combined
         self.table_hint.setText(" · ".join(said) if said else self.HINT)
         self.table_hint.setVisible(bool(said) or not comb)
@@ -2670,14 +2616,24 @@ class PadView(QtWidgets.QWidget):
         self.sort_rows(keys)
 
     def _open_filter(self) -> None:
-        """Filter: a row for each test (column, test, value, ✕), + And, Clear all."""
+        """Filter: a row for each test (column, test, value, ✕), joined by and or or (one word for
+        them all, so no question of which goes first), + And (or + Or), Clear all."""
         lay = self.filter_pop.lay
         _clear(lay)
         if not self.filters:
             self.filters.append(["", "=", ""])           # one to fill in
         for n, f in enumerate(self.filters):
             row = QtWidgets.QHBoxLayout()
-            row.addWidget(QtWidgets.QLabel("Show" if n == 0 else "and"))
+            if n == 0:
+                row.addWidget(QtWidgets.QLabel("Show"))
+            else:
+                join = QtWidgets.QComboBox()
+                join.addItems(["and", "or"])
+                join.setCurrentText(self.filter_join)
+                join.setToolTip("and: the rows that pass every test. or: the rows that pass any of them. "
+                                "The same for every test")
+                join.currentTextChanged.connect(self._filter_join_set)
+                row.addWidget(join)
             box = self._key_box(f[0])
             test = QtWidgets.QComboBox()
             test.addItems(self.TESTS)
@@ -2696,7 +2652,7 @@ class PadView(QtWidgets.QWidget):
                 row.addWidget(w)
             lay.addLayout(row)
         foot = QtWidgets.QHBoxLayout()
-        more = QtWidgets.QPushButton("+ And")
+        more = QtWidgets.QPushButton(f"+ {self.filter_join.capitalize()}")
         clear = QtWidgets.QPushButton("Clear all")
         for b in (more, clear):
             b.setObjectName("padBtn")
@@ -2719,6 +2675,12 @@ class PadView(QtWidgets.QWidget):
         else:
             self._filters_edited()
 
+    def _filter_join_set(self, join: str) -> None:
+        """and ↔ or, for every test: filter now, then the panel again (each row's word follows)."""
+        self.filter_join = join
+        self._filters_edited()
+        QtCore.QTimer.singleShot(0, self._open_filter)
+
     def _filters_edited(self) -> None:
         self._filter_timer.stop()
         self._reshow()
@@ -2730,7 +2692,7 @@ class PadView(QtWidgets.QWidget):
     def _filter_drop(self, n: int | None) -> None:
         """Take a test away (None: all of them)."""
         if n is None:
-            self.filters = []
+            self.filters, self.filter_join = [], "and"
         elif 0 <= n < len(self.filters):
             del self.filters[n]
         self._reshow()
@@ -2807,7 +2769,7 @@ class PadView(QtWidgets.QWidget):
 
     # -- the table --------------------------------------------------------------------------
     def header_html(self, idx: int) -> str:
-        fixed = {0: "<b>Trial</b>", 1: "<b>Group</b> ▾"}     # (Group's ▾: where its groups come from)
+        fixed = {0: "<b>Trial</b>", 1: "<b>Series</b>", 2: "<b>Stimulus</b>"}
         if idx in fixed:
             return fixed[idx]
         k = idx - self.first_col
@@ -2823,7 +2785,7 @@ class PadView(QtWidgets.QWidget):
     def fill_table(self) -> None:
         cols, tab = self.pad.columns, self.tab
         excl = self.excluded()
-        self._sum_rows = []                      # (no summary rows: Combine by has its own view)
+        self._sum_rows = []                      # (no summary rows: groups have their own view)
         t = self.table
         t.blockSignals(True)
         t.setUpdatesEnabled(False)
@@ -2842,9 +2804,12 @@ class PadView(QtWidgets.QWidget):
             ti.setToolTip("Left out: tick it in the Trials list to measure it" if out else
                           f"{name}, trial {k} of the group" if name else "")
             t.setItem(r, 0, ti)
-            gi = Item(str(self.src.group_number(row.trial) or ""))
-            gi.setToolTip(name)
-            t.setItem(r, 1, gi)
+            si = Item(self.src.series(row.trial))
+            si.setToolTip("The name typed for its stimulus when it was sent")
+            t.setItem(r, 1, si)
+            gi = Item(self.src.stimulus(row.trial))
+            gi.setToolTip(f"Its group in the Trials list: {name}" if name else "")
+            t.setItem(r, 2, gi)
             for j, c in enumerate(cols):
                 if out:
                     text = ""                          # not analyzed: ticked in the Trials list, it's measured
@@ -2879,73 +2844,71 @@ class PadView(QtWidgets.QWidget):
                    "ci95": "Mean ± this holds the true mean 95 times in 100 (t × SEM). It goes with a mean, not a median",
                    "mad": "The median distance from the median. It goes with a median"}
 
-    def _fill_summary_choices(self) -> None:
-        """Combine by's menu: by nothing, Group or a column; then mean or median, SD or MAD."""
-        cb, m = self.pad.combine, self.combine_menu
-        if cb["by"] not in (None, "group", P.ALL_ROWS) and self.pad.get(cb["by"]) is None:
-            cb["by"] = None                          # its column went
-        m.clear()
+    def _fill_rows_bar(self) -> None:
+        """The sentence over the table, as the DataPad has it: what a group is and how it's summed up
+        only while groups show."""
+        cb = self.pad.combine
+        for box, key in ((self.rows_show, "show"), (self.rows_by, "by"), (self.rows_center, "center"),
+                         (self.rows_spread, "spread")):
+            box.blockSignals(True)
+            box.setCurrentIndex(max(0, box.findData(cb[key])))
+            box.blockSignals(False)
+        grouped = cb["show"] != "trials"
+        for k in ("by", "of", "pm"):
+            self._rows_words[k].setVisible(grouped)
+        for box in (self.rows_by, self.rows_center, self.rows_spread):
+            box.setVisible(grouped)
 
-        def choose(key, value):
-            self.pad.combine[key] = value
-            self._fill_summary_choices()
-            self.fill_table()
-            self.columns_changed.emit()              # (saved with the DataPad)
-        for title, items, key in (("Combine by", [("Nothing (each row)", None), ("Group", "group"),
-                                                   (P.ALL_ROWS_NAME, P.ALL_ROWS)]
-                                   + [(c.shown(), c.name) for c in self.pad.columns], "by"),
-                                  ("Center", [("Mean", "mean"), ("Median", "median")], "center"),
-                                  ("Spread", [("Standard deviation (SD)", "sd"),
-                                              ("Standard error of the mean (SEM)", "sem"),
-                                              ("95% confidence interval of the mean (95% CI)", "ci95"),
-                                              ("Median absolute deviation (MAD)", "mad")], "spread")):
-            m.addSection(title)
-            grp = QtGui.QActionGroup(m)
-            for text, value in items:
-                a = m.addAction(text)
-                a.setToolTip(self.SPREAD_TIPS.get(value, "") if key == "spread" else "")
-                a.setCheckable(True)
-                a.setChecked(cb[key] == value)
-                grp.addAction(a)
-                a.triggered.connect(lambda _=False, k=key, v=value: choose(k, v))
-        m.addSeparator()
-        m.addAction("Guide: Sorting, filtering and combining rows",
-                    lambda: self.page.main.open_guide("recipes.html#rows"))
-        by = cb["by"]
-        what = self._by_name(by) if by else ""
-        self.btn_combine.setText(f"Combine by: {what} · {P.CENTERS[cb['center']]} ± {P.SPREADS[cb['spread']]}"
-                                 if by else "Combine by")
+    def _rows_set(self, key: str, value) -> None:
+        """A choice in the sentence over the table: the table (and charts made from it now) follow."""
+        if value is None or self.pad.combine.get(key) == value:
+            return
+        self.pad.combine[key] = value
+        self._fill_rows_bar()
+        self.fill_table()
+        self.columns_changed.emit()              # (saved with the DataPad)
 
     def _combined_html(self, idx: int) -> str:
         return self._comb_heads[idx] if 0 <= idx < len(self._comb_heads) else ""
 
     def _fill_combined(self) -> None:
-        """Combine by's view, in place of the table while it combines."""
+        """The table as groups, in place of a row per trial, while the sentence says so: each
+        group's center ± spread (each group's mean), or each group's trials with that under them
+        (each trial and its group's mean). First what makes the group (Series, Stimulus) and its
+        trials, then each column's center and spread."""
         cb = self.pad.combine
-        by = cb["by"]
-        on = by is not None and (by in ("group", P.ALL_ROWS) or self.pad.get(by) is not None)
+        show, by = cb["show"], cb["by"]
+        on = show != "trials"
         self.tables.setCurrentWidget(self.combined if on else self.table)
         self._show_status()
         if not on:
             return
+        both = show == "both"
         inc = self._included_table()
         keys = self._combine_keys(inc, by)
         rows = P.combine(inc, keys, cb["center"], cb["spread"])
-        cols = [c for c in self.pad.columns if c.name in inc.values and c.name != by]
+        cols = [c for c in self.pad.columns if c.name in inc.values]
         self._comb_cols = [c.name for c in cols]
-        sub = style.tokens(self.page._mode)["subtle"]
+        lead = ["Trial" if both else "Trials"] + (["Series"] if by in ("group", "series") else []) \
+            + (["Stimulus"] if by == "group" else [])
+        self._comb_lead = len(lead)
+        tok = style.tokens(self.page._mode)
+        sub = tok["subtle"]
         tag = lambda word: f" <span style='color:{sub}'>{word}</span>"
         centre, spread = P.CENTERS[cb["center"]], P.SPREADS[cb["spread"]]
-        heads = [f"<b>{P.html_name(self._by_name(by))}</b>", "<b>Trials</b>"]
+        heads = [f"<b>{h}</b>" for h in lead]
+        plain = list(lead)
         for c in cols:
             u = inc.units.get(c.name, "")
-            heads += [f"<b>{P.html_name(c.shown())}</b>{tag(centre + (' ' + u if u else ''))}",
-                      f"<b>{P.html_name(c.shown())}</b>{tag(spread + (' ' + u if u else ''))}"]
+            name = P.html_name(c.shown())
+            if both:                              # a trial's value, or its group's center, under one name
+                heads += [f"<b>{name}</b>{tag(u)}", f"<b>±</b>{tag(spread)}"]
+            else:
+                heads += [f"<b>{name}</b>{tag(centre + (' ' + u if u else ''))}",
+                          f"<b>{name}</b>{tag(spread + (' ' + u if u else ''))}"]
+            plain += [f"{c.shown()} {w}" + (f" ({u})" if u else "") for w in (("", spread) if both else (centre, spread))]
         self._comb_heads = heads
-        self._comb_plain = [self._by_name(by), "Trials"] + [
-            f"{c.shown()} {w}" + (f" ({inc.units[c.name]})" if inc.units.get(c.name) else "")
-            for c in cols for w in (centre, spread)]
-        names = {g + 1: name for g, (name, _) in enumerate(self.src.groups())}
+        self._comb_plain = [h.replace("  ", " ") for h in plain]
         t = self.combined
         sm = t.selectionModel()
         was = {self._comb_keys[i.row()] for i in sm.selectedRows() if i.row() < len(self._comb_keys)}
@@ -2954,33 +2917,57 @@ class PadView(QtWidgets.QWidget):
         sm.blockSignals(True)                     # the rows picked come back below, without drawing again
         t.clear()
         t.setColumnCount(len(heads))
-        t.setRowCount(len(rows))
         right = QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter
         Item = QtWidgets.QTableWidgetItem
+        band = QtGui.QColor(tok["focus"])
+        band.setAlpha(26)
         self._comb_rows, self._comb_keys, self._comb_short = [], [], []
-        for r, (g, n_trials, stats) in enumerate(rows):
-            label = Item(str(g) if g not in ("", None) else "(none)")
-            if by == "group":
-                label.setToolTip(names.get(g, ""))
-            t.setItem(r, 0, label)
-            n = Item(str(n_trials))
-            n.setTextAlignment(right)
-            t.setItem(r, 1, n)
-            for j, c in enumerate(cols):
+        out: list[tuple] = []                     # (cells, summary?, key, (title, trials), short)
+
+        def made_of(first: int) -> list[str]:     # what makes the group: its Series, Stimulus (as lead says)
+            return ([self.src.series(first)] if by in ("group", "series") else []) + \
+                ([self.src.stimulus(first)] if by == "group" else [])
+        for g, n_trials, stats in rows:
+            mine = [k for k, key in enumerate(keys) if key == g]
+            trials = list(dict.fromkeys(inc.rows[k].trial for k in mine))
+            if not trials:
+                continue
+            what = " · ".join(made_of(trials[0])) or P.ALL_ROWS_NAME.lower()
+            if both:
+                for k in mine:
+                    r = inc.rows[k]
+                    cells = [(f"{r.trial + 1}" + (f" {r.label}" if r.label else ""), None)] + \
+                        [(x, None) for x in made_of(r.trial)]
+                    for c in cols:
+                        v = float(np.asarray(inc.values[c.name])[k])
+                        cells += [(c.fmt(v) if np.isfinite(v) else "", v if np.isfinite(v) else None), ("", None)]
+                    out.append((cells, False, ("trial", k), (f"Trial {r.trial + 1}", [r.trial]), f"trial {r.trial + 1}"))
+            cells = [(f"{P.CENTERS[cb['center']]} of {n_trials}" if both else str(n_trials), None)] + \
+                [(x, None) for x in made_of(trials[0])]
+            for c in cols:
                 mid, sp, k = stats.get(c.name, (np.nan, np.nan, 0))
-                for off, v in ((0, mid), (1, sp)):
-                    it = Item(c.fmt(v) if k and np.isfinite(v) else "")
-                    it.setData(QtCore.Qt.ItemDataRole.UserRole, float(v) if k and np.isfinite(v) else None)   # in full, for Copy and Export
+                for v in (mid, sp):
+                    ok = bool(k) and np.isfinite(v)
+                    cells.append((c.fmt(v) if ok else "", float(v) if ok else None))
+            out.append((cells, True, g, (f"Average of {what} · {len(trials)} trial{'' if len(trials) == 1 else 's'}",
+                                         trials), what))
+        t.setRowCount(len(out))
+        for r, (cells, summary, key, row, short) in enumerate(out):
+            for j, (text, v) in enumerate(cells):
+                it = Item(text)
+                if v is not None:
+                    it.setData(QtCore.Qt.ItemDataRole.UserRole, v)       # in full, for Copy and Export
+                if j == 0 or j >= self._comb_lead:
                     it.setTextAlignment(right)
-                    it.setToolTip(f"n = {k}")
-                    t.setItem(r, 2 + 2 * j + off, it)
-            trials = list(dict.fromkeys(row.trial for row, key in zip(inc.rows, keys) if key == g))
-            what = (f"group {g}" + (f" ({names[g]})" if names.get(g) else "")) if by == "group" else \
-                "all rows" if by == P.ALL_ROWS else f"{self._shown_name(by)} = {g}"
-            self._comb_rows.append((f"Average of {what} · {len(trials)} trial{'' if len(trials) == 1 else 's'}",
-                                    trials))
-            self._comb_keys.append(g)
-            self._comb_short.append(what)
+                if summary and both:                  # a group's mean, under its trials
+                    f = it.font()
+                    f.setBold(True)
+                    it.setFont(f)
+                    it.setBackground(band)
+                t.setItem(r, j, it)
+            self._comb_rows.append(row)
+            self._comb_keys.append(key)
+            self._comb_short.append(short)
         Flag = QtCore.QItemSelectionModel.SelectionFlag
         for r, g in enumerate(self._comb_keys):
             if g in was:
@@ -3025,68 +3012,62 @@ class PadView(QtWidgets.QWidget):
     def _combined_mark(self, idx: int) -> str:
         """X or Y on a combined column whose column was clicked for Plot."""
         name = self._comb_name(idx)
-        if not name or (idx >= 2 and (idx - 2) % 2):     # (a spread column: a Scatter of the groups shows it)
+        if not name or (idx - self._comb_lead) % 2:      # (a spread column: a Scatter of the groups shows it)
             return ""
         return "XY"[self.plot_xy.index(name)] if name in self.plot_xy else ""
 
     def _combine_keys(self, inc: P.Table, by: str) -> list:
-        """Which combined row each row of inc counts in: its group's number, or its value of `by`
-        as the table shows it (the column's own Format): rows that read the same combine, and
-        the figures shown are how finely a measured column is told apart."""
+        """Which group each row of inc counts in: its Trials list group's number (Series, then
+        Stimulus), its Series, or the one group of every row."""
         if by == "group":
             return [self.src.group_number(r.trial) or "" for r in inc.rows]
-        if by == P.ALL_ROWS:
-            return ["all" for _ in inc.rows]
-        c = self.pad.get(by)
-        if c is not None and by in inc.values and by not in inc.text:
-            return [c.fmt(v) for v in inc.values[by]]
-        return P.summary_keys(inc, self.src, by)
+        if by == "series":
+            return [self.src.series(r.trial) for r in inc.rows]
+        return ["all" for _ in inc.rows]
 
     def combine_spec(self) -> str:
-        """Combine by as it is now, written down for a chart to keep ("": not combining)."""
+        """The groups as the table shows them now, written down for a chart to keep ("": a row per
+        trial). Each trial and its group's mean: a chart plots the groups."""
         cb = self.pad.combine
-        by = cb["by"]
-        if by is None or (by not in ("group", P.ALL_ROWS) and self.pad.get(by) is None):
+        if cb["show"] == "trials" or cb["by"] not in P.GROUP_BY:
             return ""
-        return json.dumps({"by": by, "center": cb["center"], "spread": cb["spread"]}, sort_keys=True)
+        return json.dumps({"by": cb["by"], "center": cb["center"], "spread": cb["spread"]}, sort_keys=True)
 
     def combine_label(self, spec: str) -> str:
-        """A combine_spec said in words: Each Group · mean."""
+        """A combine_spec said in words: Each Series, then Stimulus · mean."""
         sp = json.loads(spec)
         by = sp.get("by")
         center = P.CENTERS.get(sp.get('center'), 'mean')
         return f"{P.ALL_ROWS_NAME} · {center}" if by == P.ALL_ROWS else f"Each {self._by_name(by)} · {center}"
 
     def _by_name(self, by: str) -> str:
-        """What Combine by combines by, said: Group, All rows, or a column's name."""
-        return "Group" if by == "group" else P.ALL_ROWS_NAME if by == P.ALL_ROWS else self._shown_name(by)
+        """What makes a group, said: Series, then Stimulus; Series; All rows."""
+        return P.ALL_ROWS_NAME if by == P.ALL_ROWS else P.GROUP_BY.get(by, by)
 
     def combined_rows(self, spec: dict) -> list[tuple]:
-        """Combine by's rows for a chart that keeps its own grouping (by, center, spread), of
-        the rows shown (ticked and filtered): (value, trials, {column: (center, spread, n)})."""
+        """The groups' rows for a chart that keeps its own grouping (by, center, spread), of the
+        rows shown (ticked and filtered): (group, trials, {column: (center, spread, n)})."""
         by = spec.get("by")
-        if by is None or (by not in ("group", P.ALL_ROWS) and self.pad.get(by) is None):
+        if by not in P.GROUP_BY:
             return []
         inc = self._included_table()
         return P.combine(inc, self._combine_keys(inc, by), spec.get("center", "mean"), spec.get("spread", "sd"))
 
     def _comb_name(self, col: int) -> str:
-        """The DataPad column under a combined column ("" for Group and Trials)."""
-        by = self.pad.combine["by"]
-        if col >= 2 and (col - 2) // 2 < len(self._comb_cols):
-            return self._comb_cols[(col - 2) // 2]
-        return by if col == 0 and by not in (None, "group", P.ALL_ROWS) else ""
+        """The DataPad column under a grouped column ("" for Trials, Series and Stimulus)."""
+        k = col - self._comb_lead
+        return self._comb_cols[k // 2] if 0 <= k and k // 2 < len(self._comb_cols) else ""
 
     def _comb_header_clicked(self, col: int) -> None:
         """A combined column's name: the fx bar tells it, and its column fills Plot's X, then Y."""
         name = self._comb_name(col)
-        if name and not (col >= 2 and (col - 2) % 2):     # (a spread column isn't plotted on its own)
+        if name and not (col - self._comb_lead) % 2:      # (a spread column isn't plotted on its own)
             self._fill_xy(name)
         self._comb_pick(col)
 
     def _comb_pick(self, col: int) -> None:
         """A combined column clicked (its name or a cell): the column under it is the one picked."""
-        if self.pad.combine["by"] is None:
+        if self.pad.combine["show"] == "trials":
             return
         self._comb_col = col
         name = self._comb_name(col)
@@ -3176,21 +3157,99 @@ class PadView(QtWidgets.QWidget):
 
     # -- recipes ----------------------------------------------------------------------------
     PAD_CHARTS = ("Scatter", "Groups", "Bars", "Histogram")    # ("Bars": a recipe saved with the old chart)
+    recipes_saved = 0                                          # recipes saved this run (the quest watches)
 
     def _fill_recipe_menu(self) -> None:
         m = self.recipe_menu
         m.clear()
         m.setToolTipsVisible(True)
-        m.addAction("Save recipe…", self.save_recipe).setToolTip(
-            "Keep how this DataPad is made (its columns and charts) in a file: to make it again next "
-            "session, or to give a lab partner or a class")
+        save = m.addAction("Save recipe…", self.save_recipe)
+        save.setToolTip("Keep this DataPad's columns (their names and settings) and its charts as a recipe "
+                        "of your own, to make again on any session's trials")
+        save.setEnabled(bool(self.pad.columns))
+        mine = self.my_recipes()
+        use = m.addMenu("My recipes")            # (a submenu: a Mac menu shows no section titles)
+        use.setToolTipsVisible(True)
+        use.setEnabled(bool(mine))
+        for name in sorted(mine, key=str.casefold):
+            a = use.addAction(name, lambda n=name: self.use_my_recipe(n))
+            a.setToolTip(f"Make the columns and charts of {name} here, measured on the trials open now")
+        if mine:
+            use.addSeparator()
+            gone = use.addMenu("Delete a recipe")
+            for name in sorted(mine, key=str.casefold):
+                gone.addAction(name, lambda n=name: self.delete_my_recipe(n))
+        m.addSeparator()
         m.addAction("Open recipe…", self.apply_recipe).setToolTip(
-            "Make this DataPad's columns and charts again from a recipe file, from the trials open now")
-        for text, fn in ((None, None), ("Copy table", self.copy_table), ("Export CSV…", self.export_csv), (None, None),
-                         ("Clear columns", self.clear_columns), (None, None),
+            "Make this DataPad's columns and charts from a recipe file, or from another session's .newt file "
+            "(its recipe is saved with it), measured on the trials open now")
+        exp = m.addAction("Export recipe…", self.export_recipe)
+        exp.setToolTip("Write this DataPad's recipe to a file (.newtpad) to share: no trials, just the columns "
+                       "and charts")
+        exp.setEnabled(bool(self.pad.columns))
+        for text, fn in ((None, None), ("Clear columns", self.clear_columns), (None, None),
                          ("Guide: Saving and sharing recipes",
                           lambda: self.page.main.open_guide("recipes.html#saving"))):
             m.addSeparator() if text is None else m.addAction(text, fn)
+
+    # Your recipes: kept in Newt's settings by name, so any session can use them
+    def my_recipes(self) -> dict:
+        try:
+            d = json.loads(self.page.main.settings.value("pad_recipes", "") or "{}")
+        except (TypeError, ValueError):
+            return {}
+        return {k: v for k, v in d.items() if isinstance(v, dict)} if isinstance(d, dict) else {}
+
+    def _keep_recipes(self, d: dict) -> None:
+        self.page.main.settings.setValue("pad_recipes", json.dumps(d))
+
+    def save_recipe(self) -> None:
+        if not self.pad.columns:
+            return
+        from .units import symbols
+        mine = self.my_recipes()
+        name, ok = QtWidgets.QInputDialog.getText(self, "Save recipe", "Name this recipe:")
+        name = symbols(name.strip(), unit=True) if ok else ""
+        if not name:
+            return
+        if name in mine and QtWidgets.QMessageBox.question(
+                self, "Save recipe", f"Replace your recipe {name}?") != QtWidgets.QMessageBox.StandardButton.Yes:
+            return
+        mine[name] = self.recipe_state()
+        self._keep_recipes(mine)
+        type(self).recipes_saved += 1
+
+    def export_recipe(self) -> None:
+        if not self.pad.columns:
+            return
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Export recipe", "recipe.newtpad",
+                                                        "Newt recipe (*.newtpad)")
+        if not path:
+            return
+        if not path.endswith(".newtpad"):
+            path += ".newtpad"
+        try:
+            Path(path).write_text(json.dumps(self.recipe_state(), indent=1))
+        except OSError as e:
+            QtWidgets.QMessageBox.warning(self, "DataPad", f"Couldn't write {Path(path).name}: {e}")
+
+    def use_my_recipe(self, name: str) -> None:
+        state = self.my_recipes().get(name)
+        if state is None:
+            return
+        if self.pad.columns and QtWidgets.QMessageBox.question(
+                self, "DataPad", f"Replace this DataPad's columns with your recipe {name}?") \
+                != QtWidgets.QMessageBox.StandardButton.Yes:
+            return
+        self.apply_recipe_state(copy.deepcopy(state))
+
+    def delete_my_recipe(self, name: str) -> None:
+        if QtWidgets.QMessageBox.question(self, "DataPad", f"Delete your recipe {name}?") \
+                != QtWidgets.QMessageBox.StandardButton.Yes:
+            return
+        mine = self.my_recipes()
+        mine.pop(name, None)
+        self._keep_recipes(mine)
 
     def _pad_charts(self) -> list:
         """The DataPad's charts on the board showing."""
@@ -3243,20 +3302,35 @@ class PadView(QtWidgets.QWidget):
             canvas.changed()
             self.page.single_plot.focus(first)
 
-    def save_recipe(self) -> None:
-        path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Save the recipe", "recipe.newtpad",
-                                                        "DataPad recipe (*.newtpad)")
-        if path:
-            Path(path).write_text(json.dumps(self.recipe_state(), indent=1))
+    def undo_state(self) -> dict:
+        """The columns and the rows as set, for Undo. A column's automatic title is left out: it
+        follows what the column measures, filled in when the table is worked out."""
+        st = self.pad.state()
+        st["columns"] = [{**c, "title": ""} if c.get("title_auto") else c for c in st["columns"]]
+        return st
+
+    def undo_put(self, st: dict) -> None:
+        """The columns and the rows as `st` (an undo_state) has them. Values already worked out
+        are kept: each knows the settings it came from, so only changed columns are measured again."""
+        keep = dict(self.pad._cache)
+        self.pad.restore(copy.deepcopy(st))
+        self.pad._cache.update(keep)
+        self.picked = min(self.picked, len(self.pad.columns) - 1)
+        self.column_edited()
+        if not self.isVisible():
+            self.fresh()
 
     def apply_recipe(self) -> None:
-        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Open a recipe", "", "DataPad recipe (*.newtpad)")
+        """A recipe from a file: an exported .newtpad, or the DataPad saved in a session's .newt."""
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Open a recipe", "",
+                                                        "Recipes and sessions (*.newtpad *.newt *.argus);;"
+                                                        "Newt recipe (*.newtpad);;Newt session (*.newt *.argus)")
         if not path:
             return
         try:
-            state = json.loads(Path(path).read_text())
-        except (OSError, ValueError) as e:
-            QtWidgets.QMessageBox.warning(self, "DataPad", f"Couldn't read the recipe: {e}")
+            state = recipe_of(path)
+        except (OSError, ValueError, KeyError, zipfile.BadZipFile) as e:
+            QtWidgets.QMessageBox.warning(self, "DataPad", f"Couldn't read a recipe from {Path(path).name}: {e}")
             return
         if not isinstance(state, dict):
             QtWidgets.QMessageBox.warning(self, "DataPad", "That file isn't a DataPad recipe.")
@@ -3292,13 +3366,13 @@ class PadView(QtWidgets.QWidget):
     # -- plotting ---------------------------------------------------------------------------
     def snapshot(self, cols: list[str], spec: str = "") -> dict:
         """The numbers a figure plots: these columns of the ticked rows, their groups and the
-        groups' colors and opacity. spec (a combine_spec): the rows grouped as Combine by groups
-        them, all in one (All rows) or by a column's value, not by the Trials list's groups."""
+        groups' colors and opacity. spec (a combine_spec): the rows grouped as the table groups
+        them, by Series or all in one, not by Stimulus within each Series (the Trials list's groups)."""
         tab = self._included_table()
         by = json.loads(spec).get("by") if spec else None
-        if by == P.ALL_ROWS or (by not in (None, "group") and self.pad.get(by) is not None):
+        if by in ("series", P.ALL_ROWS):
             keys = ([P.ALL_ROWS_NAME] * len(tab.rows) if by == P.ALL_ROWS else
-                    [f"{self._shown_name(by)} = {k}" for k in self._combine_keys(tab, by)])
+                    [self.src.series(r.trial) for r in tab.rows])
             groups, colors = keys, {}
             for k in dict.fromkeys(keys):
                 colors[k] = PS.SERIES[len(colors) % len(PS.SERIES)]
@@ -3308,9 +3382,9 @@ class PadView(QtWidgets.QWidget):
             at = {n: g for g, (n, _) in enumerate(self.page.shown)}     # the Trials list's own groups, its colors
             colors = ({n: self.page.group_color(at[n]) for n in names} if all(n in at for n in names)
                       else {n: PS.SERIES[g % len(PS.SERIES)] for g, n in enumerate(names)})
-            ser = self.series_of(list(range(1, len(names) + 1))) if self.pad.series_from else []
+            ser = self.series_of(list(range(1, len(names) + 1)))
             order = list(dict.fromkeys(ser))
-            if any(order):                            # a color for each series, its groups all in it (none named: as before)
+            if len(order) > 1:                        # a color for each series, its groups all in it (one: the list's)
                 colors = {n: PS.SERIES[order.index(s) % len(PS.SERIES)] for n, s in zip(names, ser)}
         return {"rows": [r.trial + 1 for r in tab.rows], "groups": groups, "colors": colors,
                 "alpha": self.page.trial_opacity() or 1.0,       # the Groups' Opacity (Auto: solid)
@@ -3353,16 +3427,23 @@ class PadView(QtWidgets.QWidget):
         if px and py:
             kind.setCurrentIndex(kind.findData("xy"))
         ys.setMaximumHeight(160)
+        hist_y = QtWidgets.QComboBox()              # a histogram's Y: what each bar's height is
+        hist_y.addItem("Count (rows in each bin)", "count")
+        hist_y.addItem("Percent (of the rows)", "percent")
+        hist_y.addItem("Probability (share of the rows, 0 to 1)", "fraction")
+        hist_y.setPlaceholderText("Choose…")
+        hist_y.setCurrentIndex(-1)
         f.addRow("Kind", kind)
         f.addRow("X", x)
         f.addRow("Y", ys)
+        f.addRow("Y", hist_y)
         # a chart plots the rows as the table groups them: Combine by's groups (made there, not here)
         spec = self.combine_spec()
         if spec:
             spread = P.SPREADS.get(json.loads(spec)["spread"], "SD")
-            said = QtWidgets.QLabel(f"The table combines its rows: {self.combine_label(spec)} ± {spread}. A Scatter "
+            said = QtWidgets.QLabel(f"The table shows groups: {self.combine_label(spec)} ± {spread}. A Scatter "
                                     "plots a point for each, a Groups chart a bar, box or violin for each. For a "
-                                    "point per row, set Combine by to Nothing first.")
+                                    "point per trial, set Rows to each trial first.")
             said.setWordWrap(True)
             f.addRow(said)
         bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Ok
@@ -3374,21 +3455,24 @@ class PadView(QtWidgets.QWidget):
 
         def ready(*_) -> None:
             """Open only once the kind, the Y columns and (for Y against X) the X are chosen."""
-            hist = kind.currentData() == "hist"       # a histogram counts X's values: it has no Y
-            x.setEnabled(kind.currentData() != "bar")
-            ys.setEnabled(not hist)
+            hist = kind.currentData() == "hist"       # a histogram counts X's values: its Y is how
+            x.setEnabled(kind.currentData() != "bar")  # many fall in each bin (count, percent, probability)
+            f.setRowVisible(ys, not hist)
+            f.setRowVisible(hist_y, hist)
             ticked = any(ys.item(k).checkState() == QtCore.Qt.CheckState.Checked for k in range(ys.count()))
             left = (["Kind"] if kind.currentIndex() < 0 else []) \
                 + (["X"] if kind.currentData() != "bar" and x.currentIndex() < 0 else []) \
                 + (["X (a column: a histogram can't count the row order)"]
                    if hist and x.currentIndex() >= 0 and not x.currentData() else []) \
-                + ([] if ticked or hist else ["Y (tick one or more)"])
+                + ([] if ticked or hist else ["Y (tick one or more)"]) \
+                + (["Y"] if hist and hist_y.currentIndex() < 0 else [])
             todo.setText("Still to choose: " + ", ".join(left) if left else "")
             ok.setEnabled(not left)
 
         kind.currentIndexChanged.connect(ready)
         x.currentIndexChanged.connect(ready)
         ys.itemChanged.connect(ready)
+        hist_y.currentIndexChanged.connect(ready)
         ready()
         bb.accepted.connect(dlg.accept)
         bb.rejected.connect(dlg.reject)
@@ -3397,7 +3481,7 @@ class PadView(QtWidgets.QWidget):
         if not dlg.exec():
             return
         if kind.currentData() == "hist":
-            self._open_chart("Histogram", x.currentData())   # its bin width is typed in the chart's settings
+            self._open_chart("Histogram", x.currentData(), hist_y.currentData())   # bins: Auto, then its settings
             return
         picked = [ys.item(k).data(QtCore.Qt.ItemDataRole.UserRole) for k in range(ys.count())
                   if ys.item(k).checkState() == QtCore.Qt.CheckState.Checked]

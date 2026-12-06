@@ -3,7 +3,7 @@ simulated backend; editable and previewed with any): parts placed on a breadboar
 like any input. See breadboard.py for the board and how the circuit is solved.
 
 Drag a part from the strip onto the board, or pick it and click two holes (one for
-a probe or a ground). Less-used parts (LED, diode, push button, potentiometer,
+a probe or a ground). Less-used parts (LED, diode, switch, push button, potentiometer,
 inductor, battery) are under More parts. Click a part to select it and set its value; drag it, or one of its ends,
 to move it; double-click a hand switch to flip it. Delete removes it, Esc cancels a placement. Changes
 apply straight away, while recording too, and Setup › Save channel setup writes the
@@ -34,14 +34,13 @@ _TOOLS = (("select", "Select", "Click a part to select it and change its value; 
                                    "or click its + end, then its - end"),
           ("resistor", "Resistor", "Drag it onto the board, or click its two ends"),
           ("capacitor", "Capacitor", "Drag it onto the board, or click its two ends"),
-          ("switch", "Switch", "Flipped by hand, or by a gate voltage like a MOSFET (set it in Selected part): "
-                               "drag it onto the board, or click its two ends"),
           ("wire", "Wire", "Joins two holes: drag it onto the board, or click its two ends"),
           ("probe", "Probe", "A recording site: drag it onto a hole, or click one; then pick the input it records on"),
           ("ground", "⏚ Ground", "Ties a hole to 0 V, like a wire to a − rail: drag it onto a hole, or click one"))
 _MORE = (("led", "LED", "lights when current flows forward"),
          ("diode", "Diode", "current flows one way only"),
          None,
+         ("switch", "Switch", "flipped by hand, or by a gate voltage like a MOSFET"),
          ("button", "Push button", "closed only while you hold it"),
          ("pot", "Potentiometer", "three legs: an adjustable divider"),
          ("inductor", "Inductor", "henries"),
@@ -664,7 +663,8 @@ class BreadboardPage(QtWidgets.QWidget):
             self.tool_group.addButton(b)
             self.tool_buttons[key] = b
             b.clicked.connect(lambda _=False, k=key: self.view.set_tool(k))
-            tools.addWidget(b)
+            if key != "select":                          # Select sits with Delete part, below
+                tools.addWidget(b)
         self.more = QtWidgets.QToolButton()
         self.more.setText("More parts")
         self.more.setCheckable(True)
@@ -701,7 +701,7 @@ class BreadboardPage(QtWidgets.QWidget):
         for b in (self.btn_save, self.btn_open):
             actions.addWidget(b)
         actions.addStretch(1)
-        for b in (self.btn_delete, self.btn_reset, self.btn_clear):
+        for b in (self.tool_buttons["select"], self.btn_delete, self.btn_reset, self.btn_clear):
             actions.addWidget(b)
         left.addLayout(actions)
         self.view = BoardView(self)
@@ -712,6 +712,7 @@ class BreadboardPage(QtWidgets.QWidget):
         self.preview = pg.PlotWidget()
         self.preview.setMinimumHeight(170)
         self.preview.setMouseEnabled(False, False)
+        self.preview.setMenuEnabled(False)        # pyqtgraph's own menu: nothing in it applies here
         self.preview.hideButtons()
         pi = self.preview.getPlotItem()
         pi.setLabel("bottom", "time", units="s")

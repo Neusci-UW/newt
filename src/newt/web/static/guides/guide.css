@@ -117,3 +117,94 @@ table.count input{width:64px;font:inherit;font-family:var(--font-mono);text-alig
   padding:2px 4px;background:var(--surface);color:var(--ink)}
 table.count td small{display:block;color:var(--muted);font-size:12px}
 table.ref td.yes{color:var(--accent);font-weight:600}
+/* the quiz that ends a guide (quiz.js): the Lessons' question cards; Suggest is purple */
+:root{--sug:#7a4fd0}
+:root[data-theme="dark"]{--sug:#b69cff}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--sug:#b69cff}}
+.qz-status{color:var(--muted)}
+.qz-status b{color:var(--accent)}
+.qz-status.bad{color:var(--bad)}
+.qz{display:flex;flex-direction:column;gap:12px;margin:0 0 16px;max-width:72ch}
+.qz-card{border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:0 8px 8px 0;
+  background:color-mix(in srgb,var(--accent) 4%,var(--surface));padding:12px 14px}
+.qz-card.bad{border-left-color:var(--bad)}
+.qz-card.qz-new{border-left-color:var(--sug);background:var(--surface)}
+.gmain .qz-h{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);margin:0 0 4px;
+  display:flex;align-items:center;gap:6px}
+.qz-editing.s .qz-h,.qz-new .qz-h{color:var(--sug)}
+.gmain .qz-q{margin:0 0 10px;font-size:14.5px}
+.qz-opts{display:flex;flex-direction:column;gap:6px}
+.qz-opts button{text-align:left;font-size:13.5px}
+.qz-opts button.ok,.qz-opts span.ok{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,var(--surface))}
+.qz-opts button.no{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,var(--surface))}
+.qz-opts span{border:1px solid var(--line);border-radius:7px;background:var(--surface);padding:6px 12px;font-size:13.5px}
+.qz-opts span.qz-num{font-family:var(--font-mono);width:max-content}
+.qz-card.done button:disabled{opacity:.5}
+.qz-card.done button.ok:disabled{opacity:1}
+.qz-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13.5px;color:var(--muted)}
+.qz-row input{width:120px;font:inherit;font-family:var(--font-mono);font-size:13px;padding:6px 8px;border:1px solid var(--line);
+  border-radius:6px;background:var(--bg);color:var(--ink);text-align:right}
+.gmain .qz-fb{font-size:13.5px;margin:10px 0 0;padding:8px 10px;border-radius:6px;background:var(--surface);border:1px solid var(--line)}
+.gmain .qz-fb:empty{display:none}
+.qz-fb b.ok{color:var(--accent)}
+.qz-fb b.no{color:var(--bad)}
+/* Suggest and Edit: the bar over the page, cards to click, the form */
+.qz-bar{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:-30px -40px 18px;
+  padding:8px 40px;font-size:13px;border-bottom:1px solid var(--line);background:var(--surface)}
+@media (max-width:820px){.qz-bar{margin:-22px -18px 14px;padding:8px 18px}}
+.qz-bar.edit{background:color-mix(in srgb,var(--accent) 10%,var(--surface));border-bottom-color:color-mix(in srgb,var(--accent) 35%,var(--line))}
+.qz-bar.suggest{background:color-mix(in srgb,var(--sug) 9%,var(--surface));border-bottom-color:color-mix(in srgb,var(--sug) 35%,var(--line))}
+.qz-bar .sp{flex:1}
+.qz-bar button{font-size:13px;padding:4px 11px}
+.qz-note{color:var(--accent)}
+.qz-note.bad{color:var(--bad)}
+.qz-token{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--muted)}
+.qz-token input{font:inherit;font-size:13px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;min-width:240px;
+  background:var(--bg);color:var(--ink)}
+.qz-pick{cursor:pointer}
+.qz-pick:hover{outline:2px solid color-mix(in srgb,var(--accent) 45%,transparent);outline-offset:2px}
+.qz-bar.suggest ~ .qz .qz-pick:hover,.gmain:has(.qz-bar.suggest) .qz-pick:hover{outline-color:color-mix(in srgb,var(--sug) 50%,transparent)}
+.qz-tools{margin-left:auto;display:flex;gap:2px;text-transform:none;letter-spacing:0;font-weight:400}
+.qz-mine{margin-left:auto;color:var(--sug);text-transform:none;letter-spacing:0}
+.qz-x{border:0;background:none;color:var(--muted);padding:2px 6px;font-size:15px}
+.qz-x:hover{color:var(--ink)}
+.qz-link{border:0;background:none;color:var(--accent);padding:2px 0;font-size:13px}
+.qz-add{border:1.5px dashed var(--line);background:transparent;color:var(--accent);padding:9px}
+.gmain:has(.qz-bar.suggest) .qz-add{color:var(--sug)}
+.gmain .qz-prob{font-size:12.5px;color:var(--bad);margin:6px 0 0}
+.gmain .qz-prob:empty{display:none}
+.qz-editing{background:var(--surface);box-shadow:0 2px 12px rgba(0,0,0,.07)}
+.qz-editing.s{border-left-color:var(--sug)}
+.qz-form{display:flex;flex-direction:column;gap:10px}
+.qz-f{display:block;font-size:12px;font-weight:600;color:var(--muted);margin:0 0 3px}
+.qz-form textarea,.qz-form input[type=text],.qz-form select{width:100%;font:inherit;font-size:13.5px;padding:6px 8px;
+  border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink)}
+.qz-form textarea{resize:vertical}
+.gmain .qz-hint{font-size:12px;color:var(--muted);margin:3px 0 0}
+.qz-seg{display:inline-flex;width:max-content;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+.qz-seg button{border:0;border-radius:0;padding:4px 11px;font-size:13px}
+.qz-seg button.on{background:var(--accent);color:var(--surface)}
+.qz-editing.s .qz-seg button.on{background:var(--sug)}
+.qz-orow{display:flex;align-items:center;gap:6px;margin:0 0 5px}
+.qz-orow input[type=radio]{accent-color:var(--accent);margin:0}
+.qz-orow input[type=text]{flex:1}
+.qz-orow.right input[type=text]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 6%,var(--surface))}
+.qz-nrow{display:flex;gap:8px}
+.qz-nrow>div{flex:1}
+.qz-foot{display:flex;align-items:center;gap:6px}
+.qz-foot .sp{flex:1}
+button.qz-sugb{background:var(--sug);border-color:var(--sug);color:#fff;font-weight:500}
+/* a suggestion: tracked changes, then who and why */
+.qz del{color:var(--bad);text-decoration:line-through;text-decoration-thickness:1.5px}
+.qz ins{color:var(--sug);text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:2px}
+.qz-sugg{margin:10px 0 0;padding:8px 10px;border:1px solid color-mix(in srgb,var(--sug) 35%,var(--line));border-left:3px solid var(--sug);
+  border-radius:0 7px 7px 0;background:color-mix(in srgb,var(--sug) 5%,var(--surface));font-size:13.5px;cursor:default}
+.gmain .qz-by{font-size:12px;font-weight:600;color:var(--sug);margin:0 0 3px}
+.qz-by span{font-weight:400;color:var(--muted)}
+.qz-dopt{font-size:13px;color:var(--muted)}
+.gmain .qz-why{color:var(--muted);margin:4px 0 0;font-style:italic}
+.qz-act{display:flex;gap:6px;margin-top:8px}
+.qz-act button{font-size:13px;padding:4px 11px}
+.qz-sugg .qz-how{display:block;width:100%;box-sizing:border-box;margin:8px 0 0;padding:5px 8px;font:inherit;font-size:13px;
+  color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:6px}
+.qz-sugg .qz-how:focus{outline:none;border-color:var(--sug)}

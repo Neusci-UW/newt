@@ -29,7 +29,7 @@
 </ul>
 <p>The last two combine into the <b>standard error of the mean</b>, SEM = SD ÷ √n. The SD describes the cells; the
   SEM describes how well you know their mean. Quadruple n and the SEM halves. In Newt, the DataPad's
-  <span class="ui">Combine by</span> shows each group's mean with its SD, SEM or 95% confidence interval, and the Groups chart, shown as bars, draws the
+  table, with Rows set to <span class="ui">each group's mean</span>, shows each group's mean with its SD, SEM or 95% confidence interval, and the Groups chart, shown as bars, draws the
   mean with its SEM, its SD or its 95% confidence interval: you choose which.</p>
 
 <h2 id="question">The question a test asks</h2>
@@ -192,8 +192,8 @@
   test you chose; with three or more, one test of them all at once (one-way ANOVA for a t-test, Kruskal–Wallis for
   Mann–Whitney U). A bracket over the groups carries p, and the result in words (the statistic, its degrees of
   freedom, p, each n, and the difference with its 95% confidence interval) is under the setting. The groups are the
-  DataPad's: <span class="ui">Group ▾</span> says where they come from (the Trials list, the breadboard's resistor,
-  or both), and Combine by a column splits by that column's values.</p>
+  DataPad's: the sentence over its table says what a group is, each Stimulus of each Series, or each Series
+  (each circuit or condition you named), or every row at once.</p>
 <p>Build the table in the <a href="recipes.html">DataPad</a> with one row per cell or trial, then press
   <span class="ui">Compare…</span>, just above the table. Nothing is chosen for you: you say what is being
   compared, and with which test.</p>
@@ -223,8 +223,8 @@
   <li><b>Chi-square needs every expected count to be 5 or more.</b> Newt shows the expected counts in brackets and
     says when one falls short.</li>
 </ul>
-<p>For anything else: <span class="ui">Recipe ▾ › Copy table</span> (to paste into a spreadsheet) or
-  <span class="ui">Export CSV…</span> (for R, Python, JASP or Prism).</p>
+<p>For anything else: <span class="ui">Export ▾ › Copy table</span> (to paste into a spreadsheet) or
+  <span class="ui">Save as CSV…</span> (for R, Python, JASP or Prism).</p>
 
 <h2 id="which">Which test?</h2>
 <table class="ref">
@@ -238,6 +238,7 @@
 <p><a href="stats-tests.html">Parametric or non-parametric?</a> explains how to choose between the two columns.</p>
 </main>
 </div>
+<script src="quiz.js"></script>
 <script src="guide.js"></script>
 <script src="stats.js"></script>
 <script>

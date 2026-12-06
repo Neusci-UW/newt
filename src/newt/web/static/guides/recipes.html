@@ -80,8 +80,8 @@
       so a column <code>= dV / I_B</code> would give each step's resistance.</p></li>
   <li><b>Average the repeats</b>
     <p>If each current was sent more than once, set <span class="ui">Combine by</span> (beside the preview) to
-      I<sub>B</sub>: the table then shows one row for each current, with every column's mean and SD there and how many
-      trials went into it. Those rows are the points of the I–V curve. <a href="#rows">More on Combine by</a>.</p></li>
+      I<sub>B</sub>: the table then shows one row for each current, with every column's mean and spread there and how
+      many trials went into it. Those rows are the points of the I–V curve. <a href="#rows">More on Combine by</a>.</p></li>
   <li><b>Save the recipe</b>
     <p><span class="ui">Recipe ▾ › Save recipe…</span> and give the file a name ("I–V, steps in B"). Next session:
       <span class="ui">Recipe ▾ › Open recipe…</span>, pick it, and the whole table is rebuilt from the new trials. Then
@@ -135,7 +135,8 @@
 <p>Choose where to measure on the preview above the table first. Click a segment in the strip under the trace for
   all of that segment, <b>drag across a stretch</b> of time, or click the trace for one moment. What you chose is
   shaded, and the next column you add with <span class="ui">+</span> is measured there, at the same place in every
-  trial.</p>
+  trial. A column added before you have chosen anywhere stays blank and says so: where to measure is yours to
+  decide.</p>
 <p>To move a column's window afterwards, open its settings (its ▾): tick its segments there, or press
   <span class="ui">Set window on the preview…</span> and then click or drag. Only then does a click on the preview
   change a column. A column you have just picked is shown there, never changed.</p>
@@ -152,10 +153,10 @@
   <tr><td><code>value</code></td><td>Value</td><td>The value at one moment</td></tr>
   <tr><td><code>start</code>, <code>end</code></td><td>Value at start, end</td><td>The window's first, last sample</td></tr>
   <tr><td><code>sd</code>, <code>rms</code></td><td>SD, RMS</td><td>How much it varies; root mean square</td></tr>
-  <tr><td><code>area</code>, <code>absarea</code></td><td>Area, absolute area</td><td>The integral over the window (units × s)</td></tr>
-  <tr><td><code>slope</code></td><td>Slope</td><td>A straight line fitted to the window (units/s)</td></tr>
+  <tr><td><code>area</code>, <code>absarea</code></td><td>Area, absolute area</td><td>The integral over the window, with time in ms (mV·ms on a mV channel). Divided by the window's duration in ms, it comes close to the mean</td></tr>
+  <tr><td><code>slope</code></td><td>Slope</td><td>A straight line fitted to the window: the change per ms (mV/ms, which is the same number in V/s)</td></tr>
   <tr><td><code>rise</code>, <code>fall</code></td><td>Max rate of rise, fall</td><td>The largest and most negative rate of
-    change (dV/dt on a voltage channel), from one sample to the next (units/s)</td></tr>
+    change (dV/dt on a voltage channel), from one sample to the next (units/ms; mV/ms is V/s)</td></tr>
   <tr><td><code>tmax</code>, <code>tmin</code></td><td>Time of max, min</td><td>When the largest/smallest value comes, in ms from the trial's start</td></tr>
   <tr><td><code>when</code></td><td>Time to reach value</td><td>The ms from the window's start until the trace reaches the value
     you give. Noise can't set it off early: it waits until the trace is well past the value</td></tr>
@@ -198,25 +199,29 @@ return fit_exp(v).tau</code></pre>
     Nothing is deleted: clear it to see them all. <code>=</code> matches to the figures you type, so
     <code>= 12.5</code> takes 12.46.</td></tr>
   <tr><td>Combine by</td><td>Combines the rows that share a value, of <span class="ui">Group</span> (the Trials
-    panel's groups) or of a column. The table then shows a row for each value: every column's mean and SD (or median
-    and MAD) there, and how many trials. Click a combined row to see its trials' average in the preview.</td></tr>
+    panel's groups) or of a column. The table then shows a row for each value: every column's center (mean or median)
+    and spread (SD, SEM, 95% CI or MAD) there, and how many trials. Click a combined row to see its trials' average in the preview.</td></tr>
 </table>
 <p>Combine by and the charts use the rows that show: a row filtered out, or a trial unticked, is in neither.</p>
 <div class="note"><p>Rows combine when their value <b>reads the same in the table</b>. A current you sent is exact, so
   every repeat of it combines. A value you measured varies a little from trial to trial (0.1001, 0.0999), so how many
   figures its column shows decides which rows count as the same: set them with <span class="ui">Format</span> in the
   column's settings.</p></div>
-<p>To plot the combined rows, <span class="ui">Plot…</span> › <span class="ui">Points</span>: one per group. Its
-  <span class="ui">Error bars</span> are each Y column's own SD (or MAD) in the group.
-  <a href="plots.html#sure">SD, SEM and the 95% confidence interval</a> says what each one tells a reader.</p>
+<p>To plot the combined rows, press <span class="ui">Plot…</span> while the table combines them: a Scatter plots
+  what the table shows, one point per group, ± each Y column's own spread in the group, the one Combine by shows.
+  For a point per row, set Combine by to Nothing first. The chart keeps what it was made from: a Scatter of the rows
+  and one of the groups can sit side by side.
+  <a href="plots.html#sure">SD, SEM and the 95% confidence interval</a> says what each one tells a reader: the SD
+  is how much the trials vary, the SEM and the 95% CI how well their mean is known. Those two go with a mean, the
+  MAD with a median.</p>
 
 <h2 id="saving">Saving and sharing recipes</h2>
 <table class="ref">
   <tr><th>Recipe ▾</th><th>Does</th></tr>
   <tr><td>Save recipe…</td><td>A <code>.newtpad</code> file: to use again next session, or to give a lab partner or a class</td></tr>
   <tr><td>Open recipe…</td><td>Rebuilds this DataPad from a <code>.newtpad</code> file</td></tr>
-  <tr><td>Copy table, Export CSV…</td><td>The table as it shows (Combine by's rows while it is on), with each number to
-    the figures its column shows</td></tr>
+  <tr><td>Copy table, Export CSV…</td><td>The table as it shows (Combine by's rows while it is on), with each group's
+    name and every figure of each number, not only the figures its column shows: work it out further from these</td></tr>
 </table>
 <p>A recipe carries the columns and the charts made from them, never the numbers: it is worked out again
   from whatever trials you apply it to. A recipe file's Python columns wait for your OK before they run.</p>
@@ -225,6 +230,8 @@ return fit_exp(v).tau</code></pre>
 <table class="ref">
   <tr><th>You see</th><th>Check</th></tr>
   <tr><td>A red message under the fx line</td><td>It says what it couldn't read, and gives an example that works.</td></tr>
+  <tr><td>A blank column whose fx line ends in <code>?</code></td><td>It has nowhere to measure yet: in its ▾, click
+    its segments, or press Set window on the preview and click or drag there.</td></tr>
   <tr><td>A blank column</td><td>The trials don't have that channel, or that segment letter. Click a row and look at the
     preview: is the shaded window where you meant?</td></tr>
   <tr><td>Spike columns are empty</td><td>No spikes found yet: the Spikes panel.</td></tr>

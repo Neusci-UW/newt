@@ -31,6 +31,7 @@ from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 from . import datapad as D
 from . import padmodel as P
+from . import padscene as PS
 from . import style
 from .helpview import guide_button
 from .simplestim import DIM
@@ -378,6 +379,9 @@ class Preview(QtWidgets.QWidget):
         self.xmode = QtWidgets.QComboBox(self)
         for key, lab in self.XMODES:
             self.xmode.addItem(lab, key)
+        self.stim_ch.setToolTip("The channel the preview's top plot shows: the stimulus")
+        self.resp_ch.setToolTip("The channel the preview's bottom plot shows: the response, or the picked column's channel")
+        self.xmode.setToolTip("What the preview's time axis counts from")
         for w in (self.stim_ch, self.resp_ch, self.xmode):
             w.hide()
         lay.addLayout(head)
@@ -1135,8 +1139,8 @@ class ColumnEditor(QtWidgets.QDialog):
             how.addItem("significant figures", False)
             how.addItem("decimal places", True)
             how.setCurrentIndex(1 if c.places else 0)
-            how.setToolTip("How the column's numbers show in the table, its summary rows and the CSV. "
-                           "The numbers themselves keep full precision")
+            how.setToolTip("How the column's numbers show in the table and in Combine by's rows. The numbers "
+                           "themselves keep every figure, and Copy table and Export CSV write them in full")
             digits.valueChanged.connect(lambda v: self._set(digits=int(v)))
             how.currentIndexChanged.connect(lambda *_: self._set(places=bool(how.currentData()), rebuild=True))
             fl.addWidget(digits)
@@ -1197,7 +1201,10 @@ class ColumnEditor(QtWidgets.QDialog):
                          + ("" if single else "; shift-click for a run of segments"))
             b.clicked.connect(lambda _=False, L=letter: self._segment(L, single))
             g.addWidget(b, n // 6, n % 6)
-        if c.sel.is_time():
+        if c.sel.is_unset():
+            g.addWidget(QtWidgets.QLabel("<b>Not chosen yet</b>: click a segment" if order else
+                                         "<b>Not chosen yet</b>: use Set window and drag"), 9, 0, 1, 6)
+        elif c.sel.is_time():
             g.addWidget(QtWidgets.QLabel(f"<b>{c.sel.label()}</b> (a stretch of time)"), 9, 0, 1, 6)
         elif not order:
             g.addWidget(QtWidgets.QLabel("This trial has no segments: use Set window and drag"), 9, 0, 1, 6)
@@ -1320,9 +1327,6 @@ class ColumnEditor(QtWidgets.QDialog):
         c.kind = kind
         if kind == "measure" and not c.channel:
             c.channel = self.view.preview.resp_ch.currentText()
-        if kind in ("measure", "level", "duration") and c.sel.is_time() and c.sel.t1 <= c.sel.t0:
-            segs = self.view.src.segments(self.view.preview_trial())
-            c.sel = P.Selection.seg(segs[1][0] if len(segs) > 1 else (segs[0][0] if segs else "A"))
         if kind == "info" and c.key not in P.INFO:
             c.key = "trial"
         if kind == "measure" and c.key not in D.MEASUREMENTS:
@@ -1498,7 +1502,6 @@ class PadView(QtWidgets.QWidget):
         self._filter_timer.timeout.connect(self._filters_edited)
         self.picked = -1
         self.plot_xy = ["", ""]                 # the columns clicked for Plot: X, then Y ("": not yet)
-        self.plot_err = ""                      # a spread column clicked in Combine by's view: error bars wanted (Y's own spread)
         self.cur_row = -1                       # the table row the preview shows
         self.sel_rows: set[int] = set()         # the table rows selected (⌘ / Shift-click), cur_row among them
         self._anchor = -1                       # where a Shift-click's range starts
@@ -1561,8 +1564,10 @@ class PadView(QtWidgets.QWidget):
         self.btn_combine = _SideBtn("Combine by")
         self.btn_combine.setToolTip("Combine the rows that share a value: of Group (the Trials list's groups) or of "
                                     "a column (by I_B: an I–V curve's points). The table then shows each column's "
-                                    "mean and SD (or median and MAD) there, and how many trials")
+                                    "center (mean or median) and spread (SD, SEM, 95% CI or MAD) there, and how "
+                                    "many trials")
         self.combine_menu = QtWidgets.QMenu(self.btn_combine)
+        self.combine_menu.setToolTipsVisible(True)
         self.btn_combine.drop_menu(self.combine_menu)
         tv.addLayout(trow)
         # the side panel, right of the preview's plots: one family of buttons
@@ -2039,7 +2044,7 @@ class PadView(QtWidgets.QWidget):
             label += f" · {P.html_name(c.shown())}: {c.recipe()}"
         self.preview.info.setText(label)
         if self.quick_sel is None and c is not None and c.kind in ("measure", "duration") and \
-                not (c.kind == "measure" and c.over == "row"):
+                not (c.kind == "measure" and c.over == "row") and not c.sel.is_unset():
             self.quick_sel = P.Selection.from_dict(c.sel.to_dict())
         if c is None or not letters:                  # nothing of a column's: show the quick row's own
             q = self.quick_sel
@@ -2238,7 +2243,7 @@ class PadView(QtWidgets.QWidget):
         names = self.pad.names()
         c0 = self.current()
         segs = self.src.segments(self.preview_trial())
-        default = P.Selection.seg(segs[1][0] if len(segs) > 1 else (segs[0][0] if segs else "A"))
+        default = P.Selection()                  # nowhere yet: where to measure is the student's to choose
         q = self.quick_sel
         if q is not None and (not q.is_time() or q.is_point() or q.t1 > q.t0):
             sel = P.Selection.from_dict(q.to_dict())   # where you last clicked or dragged
@@ -2612,7 +2617,6 @@ class PadView(QtWidgets.QWidget):
         old = c.name
         self.pad.rename(c, new)
         self.plot_xy = [new if n == old else n for n in self.plot_xy]
-        self.plot_err = new if self.plot_err == old else self.plot_err
         canvas = getattr(self.page, "canvas", None)
         for chart in (canvas.every() if canvas is not None else []):   # charts keep plotting it, under its new name
             if hasattr(chart, "column_renamed"):
@@ -2739,10 +2743,15 @@ class PadView(QtWidgets.QWidget):
         c = self.pad.get(name)
         return c.shown() if c else name
 
+    SPREAD_TIPS = {"sd": "How much the rows vary",
+                   "sem": "How well the mean is known: SD ÷ √n. It goes with a mean, not a median",
+                   "ci95": "Mean ± this holds the true mean 95 times in 100 (t × SEM). It goes with a mean, not a median",
+                   "mad": "The median distance from the median. It goes with a median"}
+
     def _fill_summary_choices(self) -> None:
         """Combine by's menu: by nothing, Group or a column; then mean or median, SD or MAD."""
         cb, m = self.pad.combine, self.combine_menu
-        if cb["by"] not in (None, "group") and self.pad.get(cb["by"]) is None:
+        if cb["by"] not in (None, "group", P.ALL_ROWS) and self.pad.get(cb["by"]) is None:
             cb["by"] = None                          # its column went
         m.clear()
 
@@ -2751,15 +2760,19 @@ class PadView(QtWidgets.QWidget):
             self._fill_summary_choices()
             self.fill_table()
             self.columns_changed.emit()              # (saved with the DataPad)
-        for title, items, key in (("Combine by", [("Nothing (each row)", None), ("Group", "group")]
+        for title, items, key in (("Combine by", [("Nothing (each row)", None), ("Group", "group"),
+                                                   (P.ALL_ROWS_NAME, P.ALL_ROWS)]
                                    + [(c.shown(), c.name) for c in self.pad.columns], "by"),
                                   ("Center", [("Mean", "mean"), ("Median", "median")], "center"),
                                   ("Spread", [("Standard deviation (SD)", "sd"),
+                                              ("Standard error of the mean (SEM)", "sem"),
+                                              ("95% confidence interval of the mean (95% CI)", "ci95"),
                                               ("Median absolute deviation (MAD)", "mad")], "spread")):
             m.addSection(title)
             grp = QtGui.QActionGroup(m)
             for text, value in items:
                 a = m.addAction(text)
+                a.setToolTip(self.SPREAD_TIPS.get(value, "") if key == "spread" else "")
                 a.setCheckable(True)
                 a.setChecked(cb[key] == value)
                 grp.addAction(a)
@@ -2768,7 +2781,7 @@ class PadView(QtWidgets.QWidget):
         m.addAction("Guide: Sorting, filtering and combining rows",
                     lambda: self.page.main.open_guide("recipes.html#rows"))
         by = cb["by"]
-        what = "Group" if by == "group" else self._shown_name(by) if by else ""
+        what = self._by_name(by) if by else ""
         self.btn_combine.setText(f"Combine by: {what} · {P.CENTERS[cb['center']]} ± {P.SPREADS[cb['spread']]}"
                                  if by else "Combine by")
 
@@ -2779,7 +2792,7 @@ class PadView(QtWidgets.QWidget):
         """Combine by's view, in place of the table while it combines."""
         cb = self.pad.combine
         by = cb["by"]
-        on = by is not None and (by == "group" or self.pad.get(by) is not None)
+        on = by is not None and (by in ("group", P.ALL_ROWS) or self.pad.get(by) is not None)
         self.tables.setCurrentWidget(self.combined if on else self.table)
         self._show_status()
         if not on:
@@ -2792,13 +2805,13 @@ class PadView(QtWidgets.QWidget):
         sub = style.tokens(self.page._mode)["subtle"]
         tag = lambda word: f" <span style='color:{sub}'>{word}</span>"
         centre, spread = P.CENTERS[cb["center"]], P.SPREADS[cb["spread"]]
-        heads = [f"<b>{'Group' if by == 'group' else P.html_name(self._shown_name(by))}</b>", "<b>Trials</b>"]
+        heads = [f"<b>{P.html_name(self._by_name(by))}</b>", "<b>Trials</b>"]
         for c in cols:
             u = inc.units.get(c.name, "")
             heads += [f"<b>{P.html_name(c.shown())}</b>{tag(centre + (' ' + u if u else ''))}",
                       f"<b>{P.html_name(c.shown())}</b>{tag(spread + (' ' + u if u else ''))}"]
         self._comb_heads = heads
-        self._comb_plain = ["Group" if by == "group" else self._shown_name(by), "Trials"] + [
+        self._comb_plain = [self._by_name(by), "Trials"] + [
             f"{c.shown()} {w}" + (f" ({inc.units[c.name]})" if inc.units.get(c.name) else "")
             for c in cols for w in (centre, spread)]
         names = {g + 1: name for g, (name, _) in enumerate(self.page.shown)}
@@ -2826,12 +2839,13 @@ class PadView(QtWidgets.QWidget):
                 mid, sp, k = stats.get(c.name, (np.nan, np.nan, 0))
                 for off, v in ((0, mid), (1, sp)):
                     it = Item(c.fmt(v) if k and np.isfinite(v) else "")
+                    it.setData(QtCore.Qt.ItemDataRole.UserRole, float(v) if k and np.isfinite(v) else None)   # in full, for Copy and Export
                     it.setTextAlignment(right)
                     it.setToolTip(f"n = {k}")
                     t.setItem(r, 2 + 2 * j + off, it)
             trials = list(dict.fromkeys(row.trial for row, key in zip(inc.rows, keys) if key == g))
             what = (f"group {g}" + (f" ({names[g]})" if names.get(g) else "")) if by == "group" else \
-                f"{self._shown_name(by)} = {g}"
+                "all rows" if by == P.ALL_ROWS else f"{self._shown_name(by)} = {g}"
             self._comb_rows.append((f"Average of {what} · {len(trials)} trial{'' if len(trials) == 1 else 's'}",
                                     trials))
             self._comb_keys.append(g)
@@ -2878,13 +2892,10 @@ class PadView(QtWidgets.QWidget):
         self.preview.show_averages(sets, title)
 
     def _combined_mark(self, idx: int) -> str:
-        """X or Y on a combined column whose column was clicked for Plot; E on the spread
-        column clicked for its error bars."""
+        """X or Y on a combined column whose column was clicked for Plot."""
         name = self._comb_name(idx)
-        if not name:
+        if not name or (idx >= 2 and (idx - 2) % 2):     # (a spread column: a Scatter of the groups shows it)
             return ""
-        if idx >= 2 and (idx - 2) % 2:            # a spread column (SD or MAD)
-            return "E" if self.plot_err and name == (self.plot_xy[1] or self.plot_err) else ""   # Y's own spread
         return "XY"[self.plot_xy.index(name)] if name in self.plot_xy else ""
 
     def _combine_keys(self, inc: P.Table, by: str) -> list:
@@ -2893,6 +2904,8 @@ class PadView(QtWidgets.QWidget):
         the figures shown are how finely a measured column is told apart."""
         if by == "group":
             return [self.src.group_number(r.trial) or "" for r in inc.rows]
+        if by == P.ALL_ROWS:
+            return ["all" for _ in inc.rows]
         c = self.pad.get(by)
         if c is not None and by in inc.values and by not in inc.text:
             return [c.fmt(v) for v in inc.values[by]]
@@ -2902,7 +2915,7 @@ class PadView(QtWidgets.QWidget):
         """Combine by as it is now, written down for a chart to keep ("": not combining)."""
         cb = self.pad.combine
         by = cb["by"]
-        if by is None or (by != "group" and self.pad.get(by) is None):
+        if by is None or (by not in ("group", P.ALL_ROWS) and self.pad.get(by) is None):
             return ""
         return json.dumps({"by": by, "center": cb["center"], "spread": cb["spread"]}, sort_keys=True)
 
@@ -2910,13 +2923,18 @@ class PadView(QtWidgets.QWidget):
         """A combine_spec said in words: Each Group · mean."""
         sp = json.loads(spec)
         by = sp.get("by")
-        return f"Each {'Group' if by == 'group' else self._shown_name(by)} · {P.CENTERS.get(sp.get('center'), 'mean')}"
+        center = P.CENTERS.get(sp.get('center'), 'mean')
+        return f"{P.ALL_ROWS_NAME} · {center}" if by == P.ALL_ROWS else f"Each {self._by_name(by)} · {center}"
+
+    def _by_name(self, by: str) -> str:
+        """What Combine by combines by, said: Group, All rows, or a column's name."""
+        return "Group" if by == "group" else P.ALL_ROWS_NAME if by == P.ALL_ROWS else self._shown_name(by)
 
     def combined_rows(self, spec: dict) -> list[tuple]:
         """Combine by's rows for a chart that keeps its own grouping (by, center, spread), of
         the rows shown (ticked and filtered): (value, trials, {column: (center, spread, n)})."""
         by = spec.get("by")
-        if by is None or (by != "group" and self.pad.get(by) is None):
+        if by is None or (by not in ("group", P.ALL_ROWS) and self.pad.get(by) is None):
             return []
         inc = self._included_table()
         return P.combine(inc, self._combine_keys(inc, by), spec.get("center", "mean"), spec.get("spread", "sd"))
@@ -2926,15 +2944,12 @@ class PadView(QtWidgets.QWidget):
         by = self.pad.combine["by"]
         if col >= 2 and (col - 2) // 2 < len(self._comb_cols):
             return self._comb_cols[(col - 2) // 2]
-        return by if col == 0 and by not in (None, "group") else ""
+        return by if col == 0 and by not in (None, "group", P.ALL_ROWS) else ""
 
     def _comb_header_clicked(self, col: int) -> None:
         """A combined column's name: the fx bar tells it, and its column fills Plot's X, then Y."""
         name = self._comb_name(col)
-        if name and col >= 2 and (col - 2) % 2:   # a spread column: E, the error bars (again: none)
-            self.plot_err = "" if self.plot_err else name     # error bars: on, or (clicked again) off
-            self.combined.horizontalHeader().viewport().update()
-        elif name:
+        if name and not (col >= 2 and (col - 2) % 2):     # (a spread column isn't plotted on its own)
             self._fill_xy(name)
         self._comb_pick(col)
 
@@ -3122,11 +3137,15 @@ class PadView(QtWidgets.QWidget):
         self.apply_recipe_state(state)
 
     def _out_rows(self) -> list[list[str]]:
-        """What Copy and Export give: the combined view while it shows, else the table."""
+        """What Copy and Export give: the combined view while it shows, else the table. Numbers
+        in full (P.full), not to the figures shown."""
         t = self.combined
         if self.tables.currentWidget() is t:
-            return [self._comb_plain] + [[t.item(r, c).text() if t.item(r, c) else ""
-                                          for c in range(t.columnCount())] for r in range(t.rowCount())]
+            def cell(r: int, c: int) -> str:
+                it = t.item(r, c)
+                v = it.data(QtCore.Qt.ItemDataRole.UserRole) if it is not None else None
+                return P.full(v) if v is not None else it.text() if it is not None else ""
+            return [self._comb_plain] + [[cell(r, c) for c in range(t.columnCount())] for r in range(t.rowCount())]
         return P.to_csv(self.tab, self.pad.columns, self.src)
 
     def copy_table(self) -> None:
@@ -3140,13 +3159,22 @@ class PadView(QtWidgets.QWidget):
                 csv.writer(f).writerows(self._out_rows())
 
     # -- plotting ---------------------------------------------------------------------------
-    def snapshot(self, cols: list[str]) -> dict:
+    def snapshot(self, cols: list[str], spec: str = "") -> dict:
         """The numbers a figure plots: these columns of the ticked rows, their groups and the
-        groups' colors and opacity."""
+        groups' colors and opacity. spec (a combine_spec): the rows grouped as Combine by groups
+        them, all in one (All rows) or by a column's value, not by the Trials list's groups."""
         tab = self._included_table()
-        groups = [self.src.group(r.trial)[0] for r in tab.rows]
-        names = [n for n, _ in self.page.shown]
-        colors = {n: self.page.group_color(g) for g, n in enumerate(names)}
+        by = json.loads(spec).get("by") if spec else None
+        if by == P.ALL_ROWS or (by not in (None, "group") and self.pad.get(by) is not None):
+            keys = ([P.ALL_ROWS_NAME] * len(tab.rows) if by == P.ALL_ROWS else
+                    [f"{self._shown_name(by)} = {k}" for k in self._combine_keys(tab, by)])
+            groups, colors = keys, {}
+            for k in dict.fromkeys(keys):
+                colors[k] = PS.SERIES[len(colors) % len(PS.SERIES)]
+        else:
+            groups = [self.src.group(r.trial)[0] for r in tab.rows]
+            names = [n for n, _ in self.page.shown]
+            colors = {n: self.page.group_color(g) for g, n in enumerate(names)}
         return {"rows": [r.trial + 1 for r in tab.rows], "groups": groups, "colors": colors,
                 "alpha": self.page.trial_opacity() or 1.0,       # the Groups' Opacity (Auto: solid)
                 "cols": {c: [float(v) for v in tab.column(c)] for c in cols if c in tab.values},
@@ -3191,23 +3219,15 @@ class PadView(QtWidgets.QWidget):
         f.addRow("Kind", kind)
         f.addRow("X", x)
         f.addRow("Y", ys)
-        spec = self.combine_spec()                  # combining: a point per group, ± a column's spread
-        points = QtWidgets.QComboBox()
-        points.addItem("Each row", "")
-        errs = QtWidgets.QComboBox()
-        errs.addItem("None", "")
+        # a chart plots the rows as the table groups them: Combine by's groups (made there, not here)
+        spec = self.combine_spec()
         if spec:
-            points.addItem(self.combine_label(spec), spec)
             spread = P.SPREADS.get(json.loads(spec)["spread"], "SD")
-            errs.addItem(f"± {spread} (each Y's own)", "own")
-            if self.tables.currentWidget() is self.combined:
-                points.setCurrentIndex(1)           # looking at the groups: their points
-                errs.setCurrentIndex(1 if self.plot_err else 0)
-            points.setToolTip("One point per row, or one per group of Combine by: its mean (or median)")
-            errs.setToolTip("Error bars on each group's point: that Y column's own spread in the group "
-                            "(or click an SD column's name in Combine by's view)")
-            f.addRow("Points", points)
-            f.addRow("Error bars", errs)
+            said = QtWidgets.QLabel(f"The table combines its rows: {self.combine_label(spec)} ± {spread}. A Scatter "
+                                    "plots a point for each, a Groups chart a bar, box or violin for each. For a "
+                                    "point per row, set Combine by to Nothing first.")
+            said.setWordWrap(True)
+            f.addRow(said)
         bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Ok
                                         | QtWidgets.QDialogButtonBox.StandardButton.Cancel)
         ok = bb.button(QtWidgets.QDialogButtonBox.StandardButton.Ok)
@@ -3219,8 +3239,6 @@ class PadView(QtWidgets.QWidget):
             """Open only once the kind, the Y columns and (for Y against X) the X are chosen."""
             hist = kind.currentData() == "hist"       # a histogram counts X's values: it has no Y
             x.setEnabled(kind.currentData() != "bar")
-            points.setEnabled(kind.currentData() == "xy")
-            errs.setEnabled(kind.currentData() == "xy" and bool(points.currentData()))
             ys.setEnabled(not hist)
             ticked = any(ys.item(k).checkState() == QtCore.Qt.CheckState.Checked for k in range(ys.count()))
             left = (["Kind"] if kind.currentIndex() < 0 else []) \
@@ -3232,7 +3250,6 @@ class PadView(QtWidgets.QWidget):
             ok.setEnabled(not left)
 
         kind.currentIndexChanged.connect(ready)
-        points.currentIndexChanged.connect(ready)
         x.currentIndexChanged.connect(ready)
         ys.itemChanged.connect(ready)
         ready()
@@ -3250,10 +3267,9 @@ class PadView(QtWidgets.QWidget):
         if not picked:
             return
         if kind.currentData() == "bar":
-            self._open_chart("Groups", picked)     # how to show them is chosen in its settings
+            self._open_chart("Groups", picked, "", spec)     # how to show them is chosen in its settings
         else:
-            group = points.currentData() or ""
-            self._open_chart("Scatter", x.currentData(), picked, group, errs.currentData() if group else "")
+            self._open_chart("Scatter", x.currentData(), picked, spec)
 
 
 

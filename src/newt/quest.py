@@ -25,6 +25,7 @@ flags; while Acquisition runs, the window is not dimmed and the ring stays still
 
 from __future__ import annotations
 
+import json
 import math
 import random
 import re
@@ -44,6 +45,7 @@ from . import style
 from .breadlayout import hole_xy
 from .mainparts import LIVE
 from .padcharts import GroupsChart, HistogramChart, ScatterChart
+from .padscene import SHOWS as PS_SHOWS
 from .stim import Stimulus
 from .ranks import QUEST_XP, RANKS, done_levels, save_done, guides_read, rank_of, xp_of
 
@@ -129,6 +131,9 @@ FIRST_HELP = {
     34: (("Idea", "plots.html#sure", "SD, SEM and the 95% confidence interval"), _PLOT),
     35: (("Idea", "plots.html#spread", "Seeing a spread: histograms, boxes and violins"),
          ("Idea", "plots.html#sure", "SD, SEM and the 95% confidence interval")),
+    36: (("Idea", "plots.html#spread", "Seeing a spread: histograms, boxes and violins"),
+         ("Idea", "plots.html#kinds", "Which chart for which question")),
+    37: (("How to", "recipes.html#rows", "Sorting, filtering and combining rows"), _SCATTER, _PLOT),
 }
 
 
@@ -499,9 +504,11 @@ class Quest(QtCore.QObject):
 
         def flat_why(sel, over: str = "window") -> str:
             """Why a stretch of the preview's trial isn't the flat top of the pulse, where the capacitor
-            has charged (4 τ on, 98%): "all" (the charging too), "early", "late" (past the pulse's end),
-            "off" (not on the pulse); "" when it is, or when it can't be told."""
+            has charged (4 τ on, 98%): "none" (no stretch chosen yet), "all" (the charging too), "early",
+            "late" (past the pulse's end), "off" (not on the pulse); "" when it is, or when it can't be told."""
             try:
+                if over != "row" and sel is not None and sel.is_unset():
+                    return "none"                # a new column, before its window is chosen: it measures nothing
                 segs, t = pv.src.segments(pv.preview_trial()), tau()
                 pulses = [(a, b) for _, a, b, part in segs if abs(float((part or {}).get("level") or 0)) > 0]
                 if not pulses or t <= 0:
@@ -528,13 +535,14 @@ class Quest(QtCore.QObject):
 
         def flat_text() -> str:
             bad = next((flat_why(c.sel, c.over) for c in reversed(v_cols()) if flat_why(c.sel, c.over)), "")
-            why = {"all": "Your column measures from where the pulse starts, the charging too, so it comes out "
+            why = {"none": "Your column has nowhere to measure yet. ",
+                   "all": "Your column measures from where the pulse starts, the charging too, so it comes out "
                           "below V<sub>max</sub>. ",
                    "early": "Your column’s stretch starts while the capacitor is still charging. ",
                    "late": "Your column’s stretch runs past the pulse’s end, where the capacitor discharges. ",
                    "off": "Your column’s stretch is not on the pulse. "}.get(bad, "")
             return (why + "On the trace above, drag across the flat top: after the capacitor has finished "
-                    "charging, before the pulse ends." + (" To move your column’s stretch instead, open its ▾ and press Set window on the preview first."
+                    "charging, before the pulse ends." + (" To give your column that stretch, open its ▾ and press Set window on the preview first."
                                                           if bad else ""))
 
         def flat_target() -> tuple:
@@ -601,6 +609,13 @@ class Quest(QtCore.QObject):
                     + (f" {c.unit.strip()}" if (c.unit or "").strip() else "")
                     + f"; the part on your board is {si(x.value, unit)}. Mind the units.")
 
+        def unit_of(name: str, base: str) -> str:   # a column's unit as the table shows it
+            try:
+                return pv._included_table().units.get(name, "") or base
+            except Exception:
+                return base
+
+        r_unit = lambda: ((solved(res(), 0.1).unit or "").strip() if solved(res(), 0.1) is not None else "") or "Ω"
         i_col = lambda: next((c for c in pv.pad.columns if c.name == "I" and nums(c)), None)
         uses_i = lambda c: re.search(r"\bI\b", c.expr or "") is not None
 
@@ -662,8 +677,8 @@ class Quest(QtCore.QObject):
                     "<code>I</code>, the current you measured." if c is not None and not uses_i(c)
                     else off(res(), "Ω", 0.1))
             return ("+ (the table’s last column name) ▸ Formula. Once the capacitor has charged, all of I flows through the resistor, so "
-                    "V<sub>max</sub> = I R. Solve for R, in Ω, with <code>V_max</code> and <code>I</code>."
-                    + hint + " Press Done when it’s set.")
+                    "V<sub>max</sub> = I R. Solve for R with <code>V_max</code> and <code>I</code>, and give the column "
+                    f"its Unit: {unit_of('V_max', 'V')} over {unit_of('I', 'A')} makes what?" + hint + " Press Done when it’s set.")
 
         # trials to tick: from `since()` on, those still unticked (new trials start unticked)
         def unticked(since) -> list[int]:
@@ -699,6 +714,8 @@ class Quest(QtCore.QObject):
         def tick_step(o, since, why: str):
             def text() -> str:
                 n = len(unticked(since))
+                if not n:
+                    return "All of them are ticked. " + why
                 return f"New trials start unticked: {n} of them {'is' if n == 1 else 'are'} not yet. " + why
             return S(o, lambda: not unticked(since), "analysis", lambda: tick_target(since),
                      lambda: tick_title(since), text)
@@ -728,8 +745,10 @@ class Quest(QtCore.QObject):
               "Add a Formula column for R", r_text),
             S(20, lambda: solved(cap(), 0.2) is not None and not editing(), "analysis", lambda: plus(),
               "Add a Formula column for C",
-              lambda: "+ (the table’s last column name) ▸ Formula. τ is R times C. Solve for C, in F, with <code>τ</code> and your R "
-                      "column’s Variable name." + off(cap(), "F", 0.2, solved(res(), 0.1)) + " Press Done when it’s set."),
+              lambda: "+ (the table’s last column name) ▸ Formula. τ is R times C. Solve for C with <code>τ</code> and your R "
+                      "column’s Variable name, and give the column its Unit: "
+                      f"{unit_of(getattr(tau_col(), 'name', 'τ'), 's')} over {r_unit()} makes what?"
+                      + off(cap(), "F", 0.2, solved(res(), 0.1)) + " Press Done when it’s set."),
         ]
 
         # -- a family of steps from Complex Stimulus: −5 V to +5 V, 11 trials (1 V apart), 3 of each ---------------
@@ -775,11 +794,12 @@ class Quest(QtCore.QObject):
         r_col = lambda: r_all() or solved(res(), 0.1)
         c_col = lambda: c_all() or solved(cap(), 0.2)
 
-        def scatter_of(y):                      # the Scatter of column y against I, on the whiteboard, or None
-            col = y()
+        def scatter_of(y, by: str = ""):        # the Scatter of column y against I, on the whiteboard, or None:
+            col = y()                           # a point per trial, or (by "group") per group of Combine by
             name = col if isinstance(col, str) else getattr(col, "name", None)
             return next((ch for ch in ap.canvas.every() if name is not None and isinstance(ch, ScatterChart)
-                         and ch.xs.currentData() == "I" and name in ch.columns.ticked()), None)
+                         and ch.xs.currentData() == "I" and name in ch.columns.ticked()
+                         and (json.loads(ch.group).get("by") if ch.group else "") == by), None)
 
         plotted = lambda y: scatter_of(y) is not None
 
@@ -802,6 +822,55 @@ class Quest(QtCore.QObject):
                 and ch.show_as.currentData() in ("bars", "dots") and ch.error.currentData() in ("sem", "ci95")
                 for ch in ap.canvas.every())
 
+        # -- a Groups chart of R or C shown as bars, a box, a violin and dots: the ways seen, kept
+        def groups_of_rc() -> list:
+            names = {name_of(r_col), name_of(c_col)} - {None}
+            return [ch for ch in ap.canvas.every() if isinstance(ch, GroupsChart) and names & set(ch.columns.ticked())]
+
+        def shows_seen() -> set[str]:           # the ways one chart was shown, since this step began (asked only then)
+            seen: dict[int, set] = {}
+            for ch in groups_of_rc():
+                if ch.show_as.currentData():
+                    self._flags.add(f"show:{id(ch)}:{ch.show_as.currentData()}")
+            for f in self._flags:
+                if f.startswith("show:"):
+                    _, cid, how = f.split(":")
+                    seen.setdefault(int(cid), set()).add(how)
+            ch = show_chart()                   # the one in focus, else the one changed most
+            return seen.get(id(ch), set()) if ch is not None else max(seen.values(), key=len, default=set())
+
+        def show_chart():                       # the Groups chart of R or C in focus, or None
+            ch = one.focus_chart
+            return ch if ch in groups_of_rc() else None
+
+        def show_target() -> tuple:
+            ch = show_chart()
+            if ch is None:
+                return w(one)
+            if not ch.show_as.isVisible():
+                k = next((i for i in range(one.right.count()) if one.right.tabText(i) == "Chart"), 0)
+                return one.right.tabBar(), one.right.tabBar().tabRect(k), False
+            return w(ch.show_as)
+
+        def show_title() -> str:
+            ch = show_chart()
+            if ch is None:
+                return "Bring back a Groups chart of R or C"
+            return "Change its Show as" if ch.show_as.isVisible() else "Open its Chart tab"
+
+        def show_text() -> str:
+            seen = [PS_SHOWS[k] for k in PS_SHOWS if k in shows_seen()]
+            say = ("The same estimates, drawn other ways: on one chart, try three of Bars, Box, Violin and Dots. "
+                   + (f"Seen so far: {', '.join(seen)}. " if seen else "")
+                   + "Which shows where most of them fall? Which shows every trial? Which hides how many there are?")
+            if show_chart() is None:
+                say = "Pick your Groups chart of R or C to show it here. " + say
+            return say
+
+        hist_of = lambda y: name_of(y) is not None and any(
+            isinstance(ch, HistogramChart) and ch.xs.currentData() == name_of(y) and (ch.bin.value() or 0) > 0
+            for ch in ap.canvas.every())
+
         # -- the V_max figure made readable: its Figure tab, labels, a look, no key, lines at zero ------
         one = ap.single_plot
         vfig = lambda: scatter_of(lambda: "V_max")
@@ -821,7 +890,8 @@ class Quest(QtCore.QObject):
             S(22, lambda: kinds() == ["base", "step", "base"], "stim", lambda: w(spg.btn_add),
               "Add a Baseline after the step", build_text),
             S(23, lambda: off_simple() == "", "stim", lambda: w(spg.picture), "Time it as Simple Stimulus’s pulse",
-              lambda: f"Not yet: {off_simple()}. Give each segment the timing of the pulse you sent from Simple "
+              lambda: "A, B and C are timed as Simple Stimulus’s pulse: every trial lines up with the ones you "
+                      "measured." if off_simple() == "" else f"Not yet: {off_simple()}. Give each segment the timing of the pulse you sent from Simple "
                       "Stimulus (B, the step, as long as the pulse), so every trial lines up with the ones you "
                       "measured: your V<sub>max</sub> and I stretches then fit them too. Click a segment on the "
                       "picture to set it."),
@@ -847,18 +917,19 @@ class Quest(QtCore.QObject):
             S(28, lambda: tabs.is_visible("analysis"), "analysis"),
             tick_step(28, fam, "Tick the family’s: the DataPad’s columns then cover every trial."),
             S(29, lambda: plotted(lambda: "V_max"), "analysis", lambda: w(pv.btn_plot),
-              "Plot V<sub>max</sub> against I", "Plot… What should it look like, if the resistor obeys Ohm’s law?"),
-            S(30, on_fig, "analysis", lambda: w(one.right), "Open its Figure tab",
-              "Beside the chart: how it looks in a report. (Click the chart on the whiteboard to bring it back here.)"),
-            S(30, labelled, "analysis", lambda: w(one.t_y), "Say what each axis shows",
+              "Plot V<sub>max</sub> against I", "Plot…, a point for each trial. What should it look like, if the "
+              "resistor obeys Ohm’s law?"),
+            S(30, on_fig, "singleplot", lambda: w(one.right), "Open its Figure tab",
+              "Beside the chart: how it looks in a report."),
+            S(30, labelled, "singleplot", lambda: w(one.t_y), "Say what each axis shows",
               "Type a Y label and an X label, each with its units in brackets. A reader shouldn’t need the "
               "DataPad to read it; V_max gets a true subscript."),
-            S(30, lambda: labelled() and sized(), "analysis", lambda: w(one.preset_box), "Size it for where it goes",
+            S(30, lambda: labelled() and sized(), "singleplot", lambda: w(one.preset_box), "Size it for where it goes",
               "Paper, Poster, Slide or Notebook sets its text, lines and points together."),
-            S(30, lambda: labelled() and sized() and vlook().get("legend") == "off", "analysis",
+            S(30, lambda: labelled() and sized() and vlook().get("legend") == "off", "singleplot",
               lambda: w(one.legend), "Take away the legend", "One series needs no legend: set its Position to None."),
             S(30, lambda: labelled() and sized() and vlook().get("legend") == "off" and bool(vlook().get("zero")),
-              "analysis", lambda: w(one.zero), "Add zero lines",
+              "singleplot", lambda: w(one.zero), "Add zero lines",
               "Does the line pass through 0 V at 0 A, as Ohm’s law says it should?"),
             S(31, lambda: plotted(r_col), "analysis", lambda: w(pv.btn_plot), "Plot R against I",
               "Does the resistance depend on the current?"),
@@ -877,6 +948,19 @@ class Quest(QtCore.QObject):
             S(35, lambda: sure_shown(c_col), "analysis", lambda: w(pv.btn_plot),
               "Show your best C, and how sure of it you are",
               "Your best C, with the error bar that says how sure of it you can be."),
+            # -- the same numbers, other charts: a chart's type changed, a histogram, a point per group --------
+            S(36, lambda: len(shows_seen()) >= 3, "singleplot", show_target, show_title, show_text),
+            S(36, lambda: hist_of(r_col) or hist_of(c_col), "analysis", lambda: w(pv.btn_plot),
+              "Count them in bins", "Plot… ▸ Histogram of R (or C), then type a bin width in its settings. "
+              "How does it show the spread that a box doesn’t?"),
+            S(37, lambda: pv.pad.combine.get("by") == "group", "analysis", lambda: w(pv.btn_combine),
+              "Combine the rows by group",
+              "Combine by ▸ Group: the table then shows each group’s mean and spread, one row per step size, where "
+              "it showed one row per trial."),
+            S(37, lambda: scatter_of(lambda: "V_max", "group") is not None, "analysis", lambda: w(pv.btn_plot),
+              "Plot V<sub>max</sub> against I, a point per group",
+              "Plot… from the combined table: one point per step size, ± its spread. Put it beside your plot of a "
+              "point per trial: what does each show that the other hides?"),
         ]
 
         def one_pulse() -> None:
@@ -902,7 +986,8 @@ class Quest(QtCore.QObject):
                   "Build a resistor and a capacitor side by side on the breadboard, fed a near-constant current,<br>"
                   "probe them, record what a pulse does, and work out R and C.",
                   "You built a circuit, probed it, recorded it, worked out R and C from V<sub>max</sub>, the current you "
-                  "measured and τ, and showed how your estimates spread and how sure of them you can be.",
+                  "measured and τ, showed how your estimates spread and how sure of them you can be, drew them in other kinds "
+                  "of chart, and plotted a point per trial and a point per group.",
                   ("Switch to Simulated cells", "Open the Breadboard simulator", "Clear the board",
                    "Place an input voltage", "Give it a series resistance", "Add a resistor",
                    "Add a capacitor beside it", "Probe them", "Show the stimulus as a current", "Set the pulse", "Pick the Simple stimulus", "Record the stimulus too",
@@ -912,7 +997,8 @@ class Quest(QtCore.QObject):
                    "Time it as Simple Stimulus’s", "Make a family of 11", "Repeat each 3 times",
                    "Pick the Complex stimulus", "Record the family", "Tick the family", "Plot V<sub>max</sub> against I",
                    "Make the figure readable", "Plot R against I", "Plot C against I",
-                   "Show how R spreads", "Show your best R, and how sure", "The same for C"), first,
+                   "Show how R spreads", "Show your best R, and how sure", "The same for C",
+                   "Show it other ways", "A point per trial, a point per group"), first,
                   start=one_pulse, xp=QUEST_XP["circuit"], help=FIRST_HELP, key="circuit"),
         ]
 
@@ -1243,8 +1329,9 @@ class Quest(QtCore.QObject):
             self.pill.adjustSize()
             held = back or (self._ends_objective(self.step) and st.done())
             self.foot.set(self.lv.help.get(o, ()), held, back)
-            self._place()                       # the list first: the callout keeps clear of it
-            self.overlay.show_step(self._ring(target) if target else None, bool(target and target[2]),
+            ring = self._ring(target) if target else None
+            self._place(ring)                   # the list first, clear of the ring: the callout keeps clear of both
+            self.overlay.show_step(ring, bool(target and target[2]),
                                    (f"Quest · {o + 1} of {n}", title, text), dim=not running and not ask,
                                    pulse=not running and not held, avoid=(self.pill if self.hidden else self.log).geometry(),
                                    foot=self.foot.key)
@@ -1255,7 +1342,7 @@ class Quest(QtCore.QObject):
             self.overlay.beat.stop()
         if not on:
             self._track(None)
-        self._place()
+            self._place()
         self.overlay.setVisible(on or card)
         self.foot.setVisible(on and self.overlay.box is not None)
         self.log.setVisible(on and not self.hidden)
@@ -1269,13 +1356,17 @@ class Quest(QtCore.QObject):
         else:
             self.party.stop()
 
-    def _place(self) -> None:
-        """The list (or its pill) in the bottom right corner, the card in the middle."""
+    def _place(self, ring: QtCore.QRect | None = None) -> None:
+        """The list (or its pill) in the bottom right corner, or the bottom left when the ring is under
+        it there; the card in the middle."""
         m = self.main
         bar = m.findChild(QtWidgets.QStatusBar)
         bottom = m.height() - 14 - (bar.height() if bar is not None and bar.isVisible() else 0)
-        self.log.move(m.width() - self.log.width() - 14, bottom - self.log.height())
-        self.pill.move(m.width() - self.pill.width() - 14, bottom - self.pill.height())
+        for x in (self.log, self.pill):
+            right = QtCore.QRect(m.width() - x.width() - 14, bottom - x.height(), x.width(), x.height())
+            left = right.translated(14 - right.x(), 0)
+            x.move((left if ring is not None and right.intersects(ring) and not left.intersects(ring)
+                    else right).topLeft())
         self.card.move((m.width() - self.card.width()) // 2, (m.height() - self.card.height()) // 2)
 
 
@@ -1813,7 +1904,14 @@ class _Log(QtWidgets.QFrame):
         self.box.setContentsMargins(12, 9, 12, 2)
         self.box.setSpacing(5)
         self.rows: list[QtWidgets.QLabel] = []
+        self._all = False                       # every objective listed, or a few round the one under way
+        self.more = [QtWidgets.QLabel(), QtWidgets.QLabel()]   # the objectives above and below those shown
+        for lab in self.more:
+            lab.linkActivated.connect(self._show_all)
+        self.box.addWidget(self.more[0])
         v.addLayout(self.box)
+        v.addWidget(self.more[1])
+        self.more[1].setContentsMargins(12, 2, 12, 0)
         self.ask = QtWidgets.QPushButton()      # for a step that asks for a thought (Step.ask)
         self.ask.setObjectName("questAsk")
         self.ask.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
@@ -1837,9 +1935,9 @@ class _Log(QtWidgets.QFrame):
     def show_progress(self, level: Level, o: int, mode: str, ask: str = "", review: int | None = None) -> None:
         """o: the objective under way; review: an earlier one shown again. Those done, and the one under
         way, are links: clicked, the callout goes to them."""
-        if (level.title, o, mode, ask, review) == self._shown:
+        if (level.title, o, mode, ask, review, self._all) == self._shown:
             return
-        self._shown = (level.title, o, mode, ask, review)
+        self._shown = (level.title, o, mode, ask, review, self._all)
         self.ask.setText(ask)
         self.ask.setVisible(bool(ask))
         t, objectives = style.tokens(mode), level.objectives
@@ -1848,8 +1946,20 @@ class _Log(QtWidgets.QFrame):
             lab.linkActivated.connect(lambda href: self.quest.review(int(href)))
             self.rows.append(lab)
             self.box.addWidget(lab)
+        n = len(objectives)                     # a long quest lists a few round the one under way (or shown again)
+        at = o if review is None else review
+        lo = 0 if self._all or n <= self.FEW else max(0, min(at - 4, n - self.FEW))
+        hi = n if self._all or n <= self.FEW else lo + self.FEW
         for i, lab in enumerate(self.rows):
-            lab.setVisible(i < len(objectives))
+            lab.setVisible(lo <= i < hi)
+        more = lambda k, what: (f"<a href='all' style='color:{t['muted']}; text-decoration:none'>⋯ {k} {what}</a>"
+                                if k else "")
+        fewer = (f"<a href='few' style='color:{t['muted']}; text-decoration:none'>Show fewer</a>"
+                 if self._all and n > self.FEW else "")
+        self.more[0].setText(more(lo, "done above"))
+        self.more[1].setText(more(n - hi, "more below") or fewer)
+        for lab in self.more:
+            lab.setVisible(bool(lab.text()))
         self.title.setText(f"<span style='color:{AMBER}'>◆</span>&nbsp; <b>Quest: {level.title}</b>")
         self.bar.setRange(0, len(objectives))
         self.setStyleSheet(
@@ -1879,6 +1989,12 @@ class _Log(QtWidgets.QFrame):
         self.bar.setValue(o)
         self.count.setText(f"<span style='color:{t['muted']}'>{o} of {len(objectives)} done</span>")
         self.adjustSize()
+
+    FEW = 12                                    # objectives listed at once, unless all are asked for
+
+    def _show_all(self, href: str) -> None:
+        self._all = href == "all"
+        self.quest.refresh()
 
 
 class _Card(QtWidgets.QFrame):

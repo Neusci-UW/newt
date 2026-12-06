@@ -18,10 +18,11 @@ MEASUREMENTS = {
                                                          "(signed). The start is one sample, so noise is in it"),
     "sd": ("SD", "{u}", "Standard deviation of the samples"),
     "rms": ("RMS", "{u}", "Root mean square"),
-    "area": ("Area", "{u}·s", "Integral of the trace over the window (from zero)"),
-    "absarea": ("Absolute area", "{u}·s", "Integral of |trace|"),
-    "slope": ("Slope", "{u}/s", "Straight-line fit"),
-    # times are in ms, as a row's start and a segment's length are: one subtracts from the other
+    "area": ("Area", "{u}·ms", "Integral of the trace over the window (from zero), with time in ms"),
+    "absarea": ("Absolute area", "{u}·ms", "Integral of |trace|, with time in ms"),
+    "slope": ("Slope", "{u}/ms", "Straight-line fit: the change per ms (mV/ms is V/s)"),
+    # times are in ms, as a row's start and a segment's length are: one subtracts from the other. Areas, slopes
+    # and rates are per ms too, so a slope times a duration is a change and an area over a duration is a mean
     "tmax": ("Time of maximum", "ms", "Time of the largest value, from the trial's start (measured by phase: "
                                       "from each cycle's start)"),
     "tmin": ("Time of minimum", "ms", "Time of the smallest value, from the trial's start (measured by phase: "
@@ -30,8 +31,8 @@ MEASUREMENTS = {
                                      "(a number, or a formula of the columns to its left: 0.63 * V_max). Noise "
                                      "can't set it off early: like a Schmitt trigger, it waits until the trace "
                                      "is well past the value"),
-    "rise": ("Max rate of rise", "{u}/s", "Largest rate of change (dV/dt on a voltage channel), sample to sample"),
-    "fall": ("Max rate of fall", "{u}/s", "Most negative rate of change (dV/dt on a voltage channel), sample to sample"),
+    "rise": ("Max rate of rise", "{u}/ms", "Largest rate of change (dV/dt on a voltage channel), sample to sample, per ms"),
+    "fall": ("Max rate of fall", "{u}/ms", "Most negative rate of change (dV/dt on a voltage channel), sample to sample, per ms"),
     "freq": ("Dominant frequency", "Hz", "Frequency of the largest peak in the spectrum"),
     "value": ("Value", "{u}", "The value at a point (a window of one moment: its sample)"),
     "start": ("Value at start", "{u}", "The first sample in the window"),
@@ -79,11 +80,11 @@ def measure(key: str, t: np.ndarray, y: np.ndarray, fs: float, spike_times=None,
     if key == "rms":
         return float(np.sqrt(np.mean(y ** 2)))
     if key == "area":
-        return float(np.trapezoid(y, t)) if len(y) > 1 else 0.0
+        return float(np.trapezoid(y, t)) * 1000 if len(y) > 1 else 0.0          # t is in s; the area is per ms
     if key == "absarea":
-        return float(np.trapezoid(np.abs(y), t)) if len(y) > 1 else 0.0
+        return float(np.trapezoid(np.abs(y), t)) * 1000 if len(y) > 1 else 0.0
     if key == "slope":
-        return float(np.polyfit(t, y, 1)[0]) if len(y) > 1 else float("nan")
+        return float(np.polyfit(t, y, 1)[0]) / 1000 if len(y) > 1 else float("nan")
     if key == "tmax":
         return float(t[np.argmax(y)]) * 1000
     if key == "tmin":
@@ -93,7 +94,7 @@ def measure(key: str, t: np.ndarray, y: np.ndarray, fs: float, spike_times=None,
     if key in ("rise", "fall"):
         if len(y) < 2:
             return float("nan")
-        d = np.gradient(y, 1 / fs)
+        d = np.gradient(y, 1000 / fs)                                         # per ms
         return float(d.max() if key == "rise" else d.min())
     if key == "freq":
         if len(y) < 4:

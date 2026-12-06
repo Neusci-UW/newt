@@ -180,6 +180,10 @@ class Selection:
     def is_time(self) -> bool:
         return not self.first
 
+    def is_unset(self) -> bool:
+        """Nowhere yet: a new column's window, until its segments are ticked or it's set on the preview."""
+        return self.is_time() and not self.is_point() and self.t1 <= self.t0
+
     def letters(self, order: list[str]) -> list[str]:
         if self.is_time() or self.first not in order or self.last not in order:
             return []
@@ -187,6 +191,8 @@ class Selection:
         return order[a:b + 1]
 
     def label(self) -> str:
+        if self.is_unset():
+            return "?"
         if self.is_point():
             return f"at {_ms(self.t0 * 1000)} ms"
         if self.is_time():
@@ -579,7 +585,7 @@ def retitle(columns: list[Column], src: "Source") -> None:
                     and auto_title(o, src.unit(o.channel) if o.channel else "") == t]
             if same:
                 t += f" ({c.sel.label()})"
-        if t in used:
+        if t and t in used:                   # (none at all, a Formula's: it shows its Variable name)
             used[t] += 1
             t += f" {used[t]}"
         else:
@@ -1070,7 +1076,7 @@ class Pad:
         self.rows_span: list[float] | None = None    # time-bin rows over a dragged stretch (rows_seg SPAN): [t0, t1], s
         self.rows_note = ""                      # why the rows are missing or cut short (set by rows())
         self.manual: list[dict] = []             # by-hand rows: {"trial", "t0", "t1"}
-        # Combine by: the rows that share a value of `by` ("group": the Trials list's groups, by
+        # Combine by: the rows that share a value of `by` (ALL_ROWS: every row, one combined row; "group": the Trials list's groups, by
         # number; or a column's name; None: not combined), as their center and spread
         self.combine: dict = {"by": None, "center": "mean", "spread": "sd"}
         self.version = 0                         # bumped when the recordings change (gain, fit, baseline)
@@ -1135,7 +1141,7 @@ class Pad:
         cb = state.get("combine") or {}
         self.combine = {"by": cb.get("by") if isinstance(cb.get("by"), str) else None,
                         "center": "median" if cb.get("center") == "median" else "mean",
-                        "spread": "mad" if cb.get("spread") == "mad" else "sd"}
+                        "spread": cb.get("spread") if cb.get("spread") in SPREADS else "sd"}
         self._cache.clear()
         self._cells.clear()
 
@@ -1514,6 +1520,9 @@ def _function(c: Column):
 
 
 def _no_window(c: Column) -> str:
+    if c.sel.is_unset():
+        return ("Nowhere to measure yet. In this column's ▾, click its segments, or press Set window on the "
+                "preview and click or drag there.")
     if c.sel.is_time():
         return "The window is past the end of the trial. Set it again on the preview."
     return (f"Segment {c.sel.first} isn't in these trials (they weren't sent from Complex Stimulus). "
@@ -1529,6 +1538,10 @@ def _why(e: Exception) -> str:
     if isinstance(e, ValueError):               # NEWT's own messages say what to do
         return str(e)
     return f"{type(e).__name__}: {e}"
+
+
+ALL_ROWS = "(all)"               # Combine by every row at once: one combined row (never a column's name)
+ALL_ROWS_NAME = "All rows"
 
 
 # ------------------------------------------------------------------------------- summaries
@@ -1567,14 +1580,16 @@ def summarize(tab: Table, src: Source, by: str) -> list[tuple[str, dict[str, tup
 
 
 CENTERS = {"mean": "mean", "median": "median"}
-SPREADS = {"sd": "SD", "mad": "MAD"}
+SPREADS = {"sd": "SD", "sem": "SEM", "ci95": "95% CI", "mad": "MAD"}
 
 
 def combine(tab: Table, keys: list, center: str = "mean", spread: str = "sd") -> list[tuple]:
     """Combine by: for each value of `keys` (one per row; numbers in order, smallest first, else
     as they first come; blank last), (value, how many trials, {column: (center, spread, n)}): the
-    mean or median of each number column's rows there, and their SD or median absolute
-    deviation (the median of each row's distance from the median)."""
+    mean or median of each number column's rows there, and their spread: the SD, the standard
+    error of the mean (SD ÷ √n), the half-width of the mean's 95% confidence interval (t × SEM,
+    as the Groups chart draws it), or the median absolute deviation (the median of each row's
+    distance from the median)."""
     def num(k):
         try:
             return float(k)
@@ -1603,6 +1618,11 @@ def combine(tab: Table, keys: list, center: str = "mean", spread: str = "sd") ->
                 sp = float(np.median(np.abs(x - np.median(x))))
             else:
                 sp = float(x.std(ddof=1)) if n > 1 else np.nan
+                if spread in ("sem", "ci95") and n > 1:
+                    sp /= math.sqrt(n)
+                    if spread == "ci95":
+                        from scipy.stats import t as student_t     # (not "stats": that is this group's)
+                        sp *= float(student_t.ppf(0.975, n - 1))
             stats[c] = (mid, sp, n)
         out.append((g, trials, stats))
     return out
@@ -1632,16 +1652,24 @@ def fmt(v: float, digits: int = 4, places: bool = False) -> str:
 
 
 def to_csv(tab: Table, cols: list[Column], src: Source | None = None) -> list[list[str]]:
-    """The table as rows of text. Row (which segment, pulse or bin of its trial a row is) is a
-    column only when some row has one: a table with a row per trial has none."""
+    """The table as rows of text, for Copy and Export: each number in full (full), whatever its
+    column's Format shows. Row (which segment, pulse or bin of its trial a row is) is a column
+    only when some row has one: a table with a row per trial has none."""
     labelled = any(r.label for r in tab.rows)
-    head = ["Trial", "Group"] + (["Row"] if labelled else []) + [
+    head = ["Trial", "Group", "Group name"] + (["Row"] if labelled else []) + [
         f"{c.shown()} ({tab.units.get(c.name, '')})" if tab.units.get(c.name) else c.shown() for c in cols]
     out = [head]
     number = getattr(src, "group_number", None)      # the Trials list's group, numbered (Qt's PageSource)
     for k, r in enumerate(tab.rows):
-        line = [str(r.trial + 1), str(number(r.trial) or "") if number else ""] + ([r.label] if labelled else [])
+        line = [str(r.trial + 1), str(number(r.trial) or "") if number else "",
+                (src.group(r.trial)[0] or "") if src is not None else ""] + ([r.label] if labelled else [])
         for c in cols:
-            line.append(tab.text[c.name][k] if c.name in tab.text else c.fmt(tab.column(c.name)[k]))
+            line.append(tab.text[c.name][k] if c.name in tab.text else full(tab.column(c.name)[k]))
         out.append(line)
     return out
+
+
+def full(v) -> str:
+    """A number as an export writes it: every figure that means anything (10), not the few its
+    column shows. What is worked out from an exported table mustn't start from rounded numbers."""
+    return "" if v is None or not np.isfinite(v) else f"{float(v):.10g}"

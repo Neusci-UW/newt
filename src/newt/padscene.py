@@ -348,7 +348,7 @@ def groups_scene(snap: dict, *, cols: list[str], show: str, error: str, each: bo
     G = max(1, len(order))
     units = {snap["units"].get(c, "") for c in cols}
     yname = ", ".join(shown.get(c, c) for c in cols)
-    S = {"kind": "groups", "title": yname if order == [""] else f"{yname} by group", "xlabel": "", "aspect": None, "grid": "y", "xcat": True,
+    S = {"kind": "groups", "title": yname if len(order) <= 1 else f"{yname} by group", "xlabel": "", "aspect": None, "grid": "y", "xcat": True,
          "ylabel": with_unit(yname, units.pop() if len(units) == 1 else ""), "rects": [], "polys": [],
          "curves": [], "legend": [], "hits": [], "xticks": [], "xticks_text": []}
     dots = _marks(size)

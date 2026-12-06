@@ -166,7 +166,7 @@ def test_dragging_the_threshold_sets_a_fixed_level(app, win):
     base = page.baseline()
     R(page).thr_line.setValue(base - 0.3)
     R(page)._thr_dragged()
-    assert page.method.currentData() is False and page.threshold.text() == "300 mV"
+    assert page.method.currentData() is False and page.threshold.text() == "0.3 V"   # the channel's unit
     assert page._threshold() == ("level", pytest.approx(0.3))
     assert page.polarity.currentData() == "negative"
 
@@ -223,7 +223,7 @@ def test_threshold_field_takes_a_level_with_units(app, win):
     page.threshold.setText("500 mV")
     page.threshold.editingFinished.emit()
     ev = page.find()
-    assert ev.level == pytest.approx(0.5) and "500 mV" in page.message.text()
+    assert ev.level == pytest.approx(0.5) and "0.5 V" in page.message.text()        # typed in mV, said in V
     assert all(abs(a) >= 0.5 for a in ev.amplitude)
     page.threshold.setText("lots")
     page.threshold.editingFinished.emit()
@@ -756,13 +756,13 @@ def test_measurements():
     m = {k: D.measure(k, t, y, fs, [0.1, 0.5, 0.9, 1.5]) for k in D.MEASUREMENTS}
     assert m["mean"] == pytest.approx(1, abs=1e-3) and m["p2p"] == pytest.approx(4, abs=1e-3)
     assert m["rms"] == pytest.approx(np.sqrt(3), abs=1e-3) and m["freq"] == pytest.approx(7, abs=0.01)
-    assert m["area"] == pytest.approx(1, abs=1e-3)
+    assert m["area"] == pytest.approx(1000, abs=1)                    # V·ms: 1 V for 1 s
     bump = np.exp(-((t - 0.3) / 0.01) ** 2)
     assert D.measure("tmax", t, bump, fs) == pytest.approx(300) and D.measure("tmin", t, -bump, fs) == pytest.approx(300)   # ms
-    assert m["rise"] == pytest.approx(4 * np.pi * 7, rel=1e-3) and m["spikes"] == 3
+    assert m["rise"] == pytest.approx(4 * np.pi * 7 / 1000, rel=1e-3) and m["spikes"] == 3      # per ms
     w = D.window(t, 0.2, 0.3)
     assert t[w][0] == pytest.approx(0.2) and t[w][-1] == pytest.approx(0.3)
-    assert D.measure("slope", t[w], 3 * t[w] + 1, fs) == pytest.approx(3)
+    assert D.measure("slope", t[w], 3 * t[w] + 1, fs) == pytest.approx(0.003)                 # 3 V/s is 0.003 V/ms
     assert np.isnan(D.measure("spikes", t, y, fs)) and np.isnan(D.measure("mean", t, np.full(len(t), np.nan), fs))
 
 
@@ -1026,10 +1026,18 @@ def bands(chart):
             if isinstance(i, TraceCurve) and not isinstance(i, OverlayCurve) and i.zValue() == 4][::2]
 
 
+def see_board(ap):
+    """The whiteboard is held unseen (each chart opens in Single Plot). Shown here, as the DataPad's
+    quick charts were, so every chart on it draws: a chart draws only while it can be seen."""
+    held = ap.canvas.parentWidget()
+    if not held.isVisible():
+        held.resize(1400, 900)
+        held.show()
+
+
 def C(raw, kind):
-    """The first chart of this kind on the board, put there first if it isn't yet. The
-    board's quick charts are shown: a chart draws only while it can be seen."""
-    raw.page.set_quick(True)
+    """The first chart of this kind on the board, put there first if it isn't yet; the board seen."""
+    see_board(raw.page)
     chart = raw.page.chart(kind)
     if chart is None:
         chart = raw.page.canvas.add(kind)
@@ -1047,9 +1055,8 @@ SETS = {
 
 
 def put(ap, name):
-    """Put these charts on the board (those not on it yet), as a student would; the board's
-    quick charts shown, so they draw."""
-    ap.set_quick(True)
+    """Put these charts on the board (those not on it yet), as a student would; the board seen."""
+    see_board(ap)
     for kind in SETS[name]:
         if ap.canvas.first(kind) is None:
             ap.canvas.add(kind)
@@ -1421,7 +1428,7 @@ def test_any_chart_can_be_open_twice_with_its_own_settings(app, win):
     for kind in KINDS:                                               # every kind can be opened again
         chart = canvas.add(kind)
         pump(app, 0.02)
-        assert canvas.copy(chart).kind == kind
+        assert canvas.copy(chart).kind == KINDS[kind].kind == chart.kind   # ("Bars", an old name, opens as Groups)
     assert ap.canvas.first("Raster") is first
 
 
@@ -1613,7 +1620,8 @@ def test_the_left_strip_folds_out_one_panel_at_a_time(app, win):
     pump(app, 0.05)
     assert ap.panel() == "" and not ap.stim_channel.isVisible()
     ap.open_panel("groups")
-    assert ap.spread_box.isVisibleTo(ap) and ap.group_colors.isVisibleTo(ap)
+    assert ap.spread_box.isVisibleTo(ap)
+    assert ap.single_plot.isAncestorOf(ap.group_colors) and not ap.panels["groups"].isAncestorOf(ap.group_colors)
 
 
 def two_stimulus_charts(app, win):
@@ -1873,13 +1881,15 @@ def test_a_pulse_recording_has_no_cycles_to_overlay_when_it_is_one_pulse():
 
 def test_every_analysis_chart_zooms_by_the_same_rules(app, win):
     from newt.canvas import KINDS
+    from newt.padcharts import PadChart
     from newt.plotzoom import WheelViewBox
     for kind in KINDS:
         win.analysis_page.canvas.add(kind)
+    drawn = [k for k, c in KINDS.items() if not issubclass(c, PadChart)]   # the DataPad's charts: uPlot, not here
     zooms = lambda pw: any(pw.getPlotItem().vb.state["mouseEnabled"])
     assert not zooms(win.analysis_page.alike.plot)                   # the alike map is a still picture: left out
     plots = [pw for pw in win.analysis_page.findChildren(__import__("pyqtgraph").PlotWidget) if zooms(pw)]
-    assert len(plots) >= len(KINDS) and all(isinstance(pw.getPlotItem().vb, WheelViewBox) for pw in plots)
+    assert len(plots) >= len(drawn) and all(isinstance(pw.getPlotItem().vb, WheelViewBox) for pw in plots)
     assert all(isinstance(pw.getPlotItem().vb, WheelViewBox) for pw in win.findChildren(__import__("pyqtgraph").PlotWidget)
                if zooms(pw) and pw is not getattr(win.sim_page, "diagram", None))
 
@@ -2141,7 +2151,8 @@ def test_channels_and_groups_settings_fold_out_on_the_left(app, win):
     assert not ap.spread_box.isVisible()
     ap.blocks_panel.btn_groups.click()
     pump(app, 0.05)
-    assert ap.spread_box.isVisible() and ap.page_map.isVisible() and ap.blocks_panel.btn_reset.isVisible()
+    assert ap.spread_box.isVisible() and ap.blocks_panel.btn_reset.isVisible()
+    assert ap.single_plot.isAncestorOf(ap.page_map) and not ap.panels["groups"].isAncestorOf(ap.page_map)   # colors: Single Plot
 
 
 def test_a_units_opacity_reaches_the_charts(app, win):

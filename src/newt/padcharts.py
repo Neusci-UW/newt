@@ -94,7 +94,7 @@ class ColumnList(QtWidgets.QListWidget):
         self.blockSignals(False)
 
 
-OWN_SPREAD = "own"                # Scatter's Error bars: each Y column's own SD (or MAD) in each group
+OWN_SPREAD = "own"                # a Scatter of Combine by's groups: each Y column's own spread in each group
 
 
 class PadChart(Chart):
@@ -482,7 +482,7 @@ class PadChart(Chart):
 class ScatterChart(PadChart):
     kind = "Scatter"
     y = "DataPad columns"
-    tip = "Plot DataPad columns against another, one point per row"
+    tip = "Plot DataPad columns against another: one point per row, or per group when the DataPad combines them"
     scene_kind = "scatter"
     help, help_what = "plots.html#kinds", "Which chart for which question"
 
@@ -495,14 +495,9 @@ class ScatterChart(PadChart):
         self.xs.setToolTip("The DataPad column that runs across (or the rows in order)")
         self.xs.setPlaceholderText("Choose…")            # nothing picked for you
         self.field("x", "X", self.xs)
-        self.points = QtWidgets.QComboBox()             # a point per row, or per group of Combine by
-        self.points.setToolTip("One point per DataPad row, or one per group of Combine by (as it was when "
-                               "chosen): each group's mean (or median)")
-        self.field("points", "Points", self.points)
-        self.errs = QtWidgets.QComboBox()
-        self.errs.setToolTip("Error bars on each group's point: that Y column's own SD (or MAD) in the group")
-        self.field("err", guide_label("Error bars", self._guide, "plots.html#sure",
-                                      "SD, SEM and the 95% confidence interval"), self.errs)
+        # a point per row, or (plotted while the DataPad combined its rows) per group of Combine by as it
+        # was then, ± each Y's own spread there: made in the DataPad, never a setting of the chart
+        self.group = ""
         swap = QtWidgets.QPushButton("Swap X and Y")
         swap.setToolTip("With one Y ticked: it runs across, X runs up")
         swap.clicked.connect(self._swap)
@@ -535,42 +530,26 @@ class ScatterChart(PadChart):
             self.xs.addItem(s, n)
         self.xs.setCurrentIndex(self.xs.findData(keep) if keep is not None else -1)
         self.xs.blockSignals(False)
-        self._fill_points(names)
         super()._fill_columns()
 
-    def _fill_points(self, names: list[str]) -> None:
-        """Points: each row, or each group as Combine by is (or as this chart keeps it); Error
-        bars: none, or each Y column's own spread in each group ("own"; a chart saved with a
-        column's name there, when one column's spread went on every Y, shows each Y's own)."""
-        pad = getattr(self.page, "pad_view", None)
-        keep_p = self._wanted.get("points", self.points.currentData()) or ""
-        keep_e = OWN_SPREAD if (self._wanted.get("err", self.errs.currentData()) or "") else ""
-        specs = list(dict.fromkeys(s for s in (keep_p, pad.combine_spec() if pad is not None else "") if s))
-        for b in (self.points, self.errs):
-            b.blockSignals(True)
-            b.clear()
-        self.points.addItem("Each row", "")
-        for sp in specs:
-            self.points.addItem(pad.combine_label(sp) if pad is not None else sp, sp)
-        self.points.setCurrentIndex(max(0, self.points.findData(keep_p)))
-        group = self.points.currentData() or ""
-        spread = P.SPREADS.get(json.loads(group).get("spread"), "SD") if group else "SD"
-        self.errs.addItem("None", "")
-        self.errs.addItem(f"± {spread} (each Y's own)", OWN_SPREAD)
-        self.errs.setCurrentIndex(max(0, self.errs.findData(keep_e)))
-        self.errs.setEnabled(bool(group))
-        for b in (self.points, self.errs):
-            b.blockSignals(False)
+    def state(self) -> dict:
+        s = super().state()
+        s["fields"]["points"] = self.group
+        return s
+
+    def restore(self, state: dict) -> None:
+        self.group = (state.get("fields") or {}).get("points") or ""
+        super().restore(state)
 
     def column_renamed(self, old: str, new: str) -> None:
         super().column_renamed(old, new)
         if self._wanted.get("x", self.xs.currentData()) == old:
             self._wanted["x"] = new                      # picked again once the X list holds the new name
 
-    def choose(self, x: str, ys, group: str = "", err: str = "") -> None:
+    def choose(self, x: str, ys, group: str = "") -> None:
         """Plot these columns (the ones the student chose in the DataPad): a point per row, or
-        per group of Combine by (group: its combine_spec), with (err) each Y's own spread as error bars."""
-        self._wanted.update({"points": group, "err": err})
+        per group of Combine by (group: its combine_spec), each ± its own spread there."""
+        self.group = group
         self._fill_columns()
         self.xs.blockSignals(True)
         self.xs.setCurrentIndex(self.xs.findData(x or ROW_ORDER))
@@ -584,7 +563,7 @@ class ScatterChart(PadChart):
         if x in (None, ROW_ORDER) or len(ys) != 1:
             return                                       # the row order can't run up
         self.look["xlog"], self.look["ylog"] = self.look["ylog"], self.look["xlog"]
-        self.choose(ys[0], [x])
+        self.choose(ys[0], [x], self.group)
 
     def _removed_entry(self, row: int, col: str, x: float, y: float) -> dict:
         return {"trial": row - 1, "col": col, "y": float(y), "x": float(x), "xcol": self.xs.currentData()}
@@ -614,7 +593,6 @@ class ScatterChart(PadChart):
             b.blockSignals(False)
 
     def draw(self) -> None:
-        self.errs.setEnabled(bool(self.points.currentData()))
         xk, ys = self.xs.currentData(), self.columns.ticked()
         if xk is not None and ys and not self._pad_ready():
             return
@@ -624,11 +602,11 @@ class ScatterChart(PadChart):
             return
         pad = self.page.pad_view
         size = float(self.point_size.value())
-        if self.points.currentData():
-            spec = json.loads(self.points.currentData())
+        if self.group:
+            spec = json.loads(self.group)
             names = list(dict.fromkeys(ys + [xk, spec.get("by", "")]))
             self._set_scene(PS.scatter_groups_scene(pad.combined_rows(spec), spec=spec, x=xk, ys=ys,
-                                                    err=self.errs.currentData() or "", shown=self._shown(names),
+                                                    err=OWN_SPREAD, shown=self._shown(names),
                                                     units=pad.tab.units, look=self.look, size=size))
             return
         snap = pad.snapshot([c for c in ys + [xk] if c != ROW_ORDER])
@@ -646,6 +624,7 @@ class GroupsChart(PadChart):
 
     def __init__(self, page, cid: str = ""):
         super().__init__(page, cid)
+        self.group = ""            # Combine by as it was when plotted (a combine_spec): All rows or a column groups
         self.columns = ColumnList("Tick the DataPad columns to show for each group")
         self.columns.changed.connect(lambda: (self.refresh(), self.saved()))
         self.form.addRow("Columns", self.columns)
@@ -677,8 +656,14 @@ class GroupsChart(PadChart):
         self._hook_pad()
         self.apply_theme(self._mode)
 
+    def state(self) -> dict:
+        s = super().state()
+        s["fields"]["points"] = self.group
+        return s
+
     def restore(self, state: dict) -> None:
         fields = state.get("fields") or {}
+        self.group = fields.get("points") or ""
         if "show" not in fields:                         # saved by the old Bars chart: its bars
             state = {**state, "fields": {**fields, "show": "bars"}}
         super().restore(state)
@@ -691,8 +676,10 @@ class GroupsChart(PadChart):
         if draw:
             self.refresh()
 
-    def choose(self, cols, show: str = "") -> None:
-        """Show these columns (the ones the student chose in the DataPad), and how, if chosen there."""
+    def choose(self, cols, show: str = "", group: str = "") -> None:
+        """Show these columns (the ones the student chose in the DataPad), and how, if chosen there;
+        grouped as Combine by grouped the rows then (group: its combine_spec; "": the Trials list's groups)."""
+        self.group = group
         self._fill_columns()
         if show:
             self.show_as.blockSignals(True)
@@ -704,10 +691,12 @@ class GroupsChart(PadChart):
         self.saved()
 
     def _removed_entry(self, row: int, col: str, x: float, y: float) -> dict:
-        return {"trial": row - 1, "col": col, "y": float(y), "group": self.page.pad_view.src.group(row - 1)[0]}
+        snap = self.page.pad_view.snapshot([], self.group)
+        g = next((g for r, g in zip(snap["rows"], snap["groups"]) if r == row), "")
+        return {"trial": row - 1, "col": col, "y": float(y), "group": g}
 
     def _groups(self) -> list[str]:
-        return PS.group_order(self.page.pad_view.snapshot([]))
+        return PS.group_order(self.page.pad_view.snapshot([], self.group))
 
     def add_point(self) -> None:
         """Type in a value: its column and group (it counts in that group)."""
@@ -736,7 +725,7 @@ class GroupsChart(PadChart):
                          "Click this chart, then choose Show as in its settings beside it" if not how else
                          "Click this chart, then tick the columns to show in its settings beside it")
             return
-        snap = self.page.pad_view.snapshot(cols)
+        snap = self.page.pad_view.snapshot(cols, self.group)
         self._set_scene(PS.groups_scene(snap, cols=cols, show=how, error=self.error.currentData() or "",
                                         each=self.each.isChecked(), shown=self._shown(cols), look=self.look,
                                         size=float(self.point_size.value()), typed=self.typed,

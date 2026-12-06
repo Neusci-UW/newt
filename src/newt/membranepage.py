@@ -19,7 +19,7 @@ from pathlib import Path
 
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
-from . import style
+from . import codeview, style
 
 # The lesson pages: the Neusci-UW/lessons submodule
 LESSON_PAGES = Path(__file__).with_name("lessons")
@@ -407,7 +407,7 @@ class MembranePage(QtWidgets.QWidget):
 
     def _make_view(self) -> None:
         self.view = QWebEngineView(self)
-        self.view.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.NoContextMenu)   # not Chromium's Back, Reload, View source
+        codeview.web_view(self.view)              # Leave a suggestion / Show the Code, not Chromium's Back, Reload
         self.view.setPage(_LinkPage(self.on_link, self.view, _profile(self.main)))
         s = self.view.settings()
         # The page is a local file; let it fetch fonts and MathJax online when it has to.

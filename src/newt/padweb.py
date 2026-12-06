@@ -14,7 +14,7 @@ from pathlib import Path
 
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
-from . import style, theme
+from . import codeview, style, theme
 from .membranepage import QWebChannel, QWebEnginePage, QWebEngineProfile, QWebEngineScript, QWebEngineView
 
 PAGE = Path(__file__).with_name("web") / "static" / "padplot.html"
@@ -102,7 +102,7 @@ class PadPlotView(QWebEngineView):
         super().__init__(parent)
         self._picked = picked                        # its chart is picked on the board (or not on one)
         self.setPage(QWebEnginePage(_profile(), self))
-        self.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.NoContextMenu)
+        codeview.web_view(self)                   # Leave a suggestion / Show the Code, not Chromium's menu
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Expanding)
         self.setMinimumSize(80, 60)
         self.bridge = _Bridge(self)

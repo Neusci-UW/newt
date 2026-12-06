@@ -294,62 +294,112 @@ class CodeViewer(QtWidgets.QDialog):
         self.source.go_to(line)
 
 
+WAIT_MS = 80             # after a right-click is let go, how long its own menu has to open
+OWN = "ownRightClick"    # a widget with this property True offers the menu itself (web views: offer())
+
+
+def offer(widget: QtWidgets.QWidget | None, point: QtCore.QPoint) -> None:
+    """Pop the menu of just these entries at `point` (on the screen), for `widget`."""
+    if ShowTheCode.the is not None:
+        ShowTheCode.the.offer(widget, point)
+
+
+def web_view(view: QtWidgets.QWidget) -> None:
+    """A web view's right-click gets the menu of just these entries (not Chromium's Back, Reload,
+    View source), unless the page shows a menu of its own (it cancels the contextmenu event)."""
+    view.setProperty(OWN, True)
+    view.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.CustomContextMenu)
+    view.customContextMenuRequested.connect(lambda pos: offer(view, view.mapToGlobal(pos)))
+
+
 class ShowTheCode(QtCore.QObject):
     """Adds Show the Code… (and the entries add_menu_entry asks for) to every right-click menu,
-    and gives a menu of its own to a right-click that has none. Install once, on the application."""
+    and gives a menu of its own to a right-click that opens none. Install once, on the application.
+
+    A right-click is open from its press until WAIT_MS after it's let go: the first menu shown in
+    that time gets the entries. If none was, the menu of just the entries pops up where it was
+    clicked (not after a right-drag, and not over a web view: it offers its own, web_view())."""
+    the: "ShowTheCode | None" = None
 
     def __init__(self, app: QtWidgets.QApplication):
         super().__init__(app)
         self.app = app
         self._widget: QtWidgets.QWidget | None = None
         self._point = QtCore.QPoint()                     # where it was right-clicked, on the screen
-        self._pending = False
         self._turn = 0
+        self._open = False                                # a right-click is being handled
+        self._stamp = None                                # its press (one press reaches several objects)
+        self._let_go = False
+        self._served = False                              # a menu for it has the entries
         self._viewers: list[CodeViewer] = []
+        ShowTheCode.the = self
         app.installEventFilter(self)
 
     def eventFilter(self, obj, ev):
         kind = ev.type()
-        if kind == _E.ContextMenu:
-            self._note(fallback=True)
-        elif kind in (_E.MouseButtonPress, _E.MouseButtonRelease) and ev.button() == QtCore.Qt.MouseButton.RightButton:
-            self._note()                                 # pyqtgraph's menus come from the mouse, not ContextMenu
-        elif kind == _E.Show and self._pending and isinstance(obj, QtWidgets.QMenu) \
-                and not obj.property("codeShown") and obj.isWindow():
-            self._add_to(obj)
+        if kind == _E.MouseButtonPress and ev.button() == QtCore.Qt.MouseButton.RightButton:
+            if not self._open or ev.timestamp() != self._stamp:
+                self._begin(ev.globalPosition().toPoint(), ev.timestamp())
+        elif kind == _E.MouseButtonRelease and ev.button() == QtCore.Qt.MouseButton.RightButton:
+            if self._open and not self._let_go:
+                self._let_go = True
+                dragged = (ev.globalPosition().toPoint() - self._point).manhattanLength() > self.app.startDragDistance()
+                self._end_in(WAIT_MS, not dragged)
+        elif kind == _E.ContextMenu and not self._open:  # from the keyboard (the menu key)
+            self._begin(ev.globalPos(), None)
+            self._end_in(WAIT_MS, True)
+        elif kind == _E.Show and self._open and not self._served and isinstance(obj, QtWidgets.QMenu) \
+                and obj.isWindow() and not obj.property("codeShown") \
+                and not isinstance(obj.parentWidget(), QtWidgets.QMenu):
+            self._served = True
+            self._add_to(obj, self._widget, self._point)
         return False
 
-    def _note(self, fallback: bool = False) -> None:
-        """A right-click is being handled: the menus that open until it's done get the entry."""
-        if not self._pending:
-            self._pending = True
-            self._point = QtGui.QCursor.pos()
-            self._widget = self.app.widgetAt(self._point)
-            self._turn += 1
-            turn = self._turn
-            QtCore.QTimer.singleShot(0, lambda: self._done(turn, fallback))
-        elif fallback:
-            QtCore.QTimer.singleShot(0, self._lonely)
+    def _begin(self, point: QtCore.QPoint, stamp) -> None:
+        self._turn += 1
+        self._open, self._stamp, self._let_go, self._served = True, stamp, False, False
+        self._point = QtCore.QPoint(point)
+        self._widget = self.app.widgetAt(point)
+        self._end_in(5000, False)                         # in case it's never let go (seen)
 
-    def _done(self, turn: int, fallback: bool) -> None:
-        if turn == self._turn:
-            self._pending = False
-        if fallback:
-            self._lonely()
+    def _end_in(self, ms: int, offer: bool) -> None:
+        turn = self._turn
+        QtCore.QTimer.singleShot(ms, lambda: self._end(turn, offer))
 
-    def _lonely(self) -> None:
-        """No menu opened for this right-click: offer just Show the Code…"""
-        if self.app.activePopupWidget() is None and self._widget is not None:
-            menu = QtWidgets.QMenu()
-            menu.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose)
-            self._add_to(menu, force=True)
-            menu.popup(QtGui.QCursor.pos())
-
-    def _add_to(self, menu: QtWidgets.QMenu, force: bool = False) -> None:
-        if self._widget is None and not force:
+    def _end(self, turn: int, offer: bool) -> None:
+        if turn != self._turn or not self._open:
             return
+        self._open = False
+        if offer and not self._served and not self._owns(self._widget):
+            self.offer(self._widget, self._point)
+
+    @staticmethod
+    def _owns(widget) -> bool:
+        """Is `widget` in one that offers its own menu (OWN)?"""
+        try:
+            while widget is not None:
+                if widget.property(OWN):
+                    return True
+                widget = widget.parentWidget()
+        except RuntimeError:                              # gone since
+            return True
+        return False
+
+    def offer(self, widget, point: QtCore.QPoint) -> None:
+        """The menu of just the entries, where it was right-clicked: one at a time."""
+        if widget is None or self.app.activePopupWidget() is not None:
+            return
+        try:
+            menu = QtWidgets.QMenu(widget.window())       # held by the window: Python would delete it at once
+        except RuntimeError:
+            return
+        menu.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose)
+        self._add_to(menu, widget, point)
+        menu.popup(point)
+
+    def _add_to(self, menu: QtWidgets.QMenu, widget, point: QtCore.QPoint) -> None:
         menu.setProperty("codeShown", True)
-        widget, point = self._widget, QtCore.QPoint(self._point)
+        point = QtCore.QPoint(point)
         if menu.actions() and not menu.actions()[-1].isSeparator():
             menu.addSeparator()
         for text, act in _EXTRAS:

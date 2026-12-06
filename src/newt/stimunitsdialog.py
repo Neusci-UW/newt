@@ -48,7 +48,7 @@ class StimUnitsDialog(QtWidgets.QDialog):
                                 "(10k, 1 MΩ), + − × ÷ and brackets")
         self.unit = QtWidgets.QComboBox()
         self.unit.setEditable(True)
-        symbol_field(self.unit.lineEdit())
+        symbol_field(self.unit.lineEdit(), unit=True)
         self.unit.addItems(SU.SUGGESTED)
         self.unit.setMinimumWidth(80)
         self.unit.setToolTip("Pick or type any units. V is volts and Ω is ohms: an answer that is a voltage, or a "
@@ -99,6 +99,7 @@ class StimUnitsDialog(QtWidgets.QDialog):
                                 "DataPad show them in these units."))
         self.buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Ok
                                                   | QtWidgets.QDialogButtonBox.StandardButton.Cancel)
+        self.buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Ok).setText("Done")
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
         v.addWidget(self.buttons)

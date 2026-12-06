@@ -377,9 +377,10 @@ class ProtocolsPage(QtWidgets.QWidget):
                                 "Blocked: all repeats of one value, then the next. Interleaved: every value "
                                 "once per repeat. Random: every value once per repeat, shuffled.")
         form2.addRow("Order", self.order)
-        self.gap = UnitSpinBox(0.05, 3600, "s", decimals=3, step=0.5)
+        self.gap = UnitSpinBox(0, 3600, "s", decimals=3, step=0.5)
         self.gap.setMinimumWidth(78)
-        self.gap.setToolTip("From the start of one stimulus to the start of the next")
+        self.gap.setToolTip("From the end of one stimulus to the start of the next. 0: the next starts as "
+                            "soon as the After window is recorded")
         form2.addRow("Between", self.gap)
         win_row = QtWidgets.QHBoxLayout()
         win_row.setSpacing(ROW_GAP)
@@ -639,8 +640,8 @@ class ProtocolsPage(QtWidgets.QWidget):
             self.row_b.set_var(p.b)
         self._show_b(p.b is not None)
         self.repeats.setValue(p.repeats)
-        self.order.set(p.order)
-        self.gap.setValue(p.gap_s)
+        self.order.set(p.order if p.rest_s is not None else "blocked")   # saved before Between was a rest: the new defaults
+        self.gap.setValue(p.rest_s or 0.0)            # saved before Between was a rest: 0
         self.before.setValue(p.before_ms)
         self.after.setValue(p.after_ms)
         self.m_kind.setCurrentIndex(max(0, self.m_kind.findData(p.measure)))
@@ -661,7 +662,7 @@ class ProtocolsPage(QtWidgets.QWidget):
     def protocol_from_widgets(self) -> T.Protocol:
         return T.Protocol(name=self.name.text().strip() or "Protocol", a=self.row_a.var(),
                           b=self.row_b.var() if self._has_b else None, repeats=self.repeats.value(),
-                          order=self.order.value(), gap_s=self.gap.value(),
+                          order=self.order.value(), rest_s=self.gap.value(),
                           before_ms=self.before.value(), after_ms=self.after.value(),
                           measure=self.m_kind.currentData(), measure_from_ms=self.m_from.value(),
                           measure_to_ms=self.m_to.value(), measure_channel=self.m_channel.currentText())
@@ -1009,7 +1010,7 @@ class ProtocolsPage(QtWidgets.QWidget):
         full = np.zeros((len(chans), n)) if len(chans) > 1 else np.zeros(n)
         for j, t in enumerate(waves):
             full[..., j * step:j * step + t.wave.shape[-1]] = t.wave
-        if not main.send_wave(full, f"{p.name}: stimuli {first + 1}–{len(self.trials)}, every {p.gap_s:g} s",
+        if not main.send_wave(full, f"{p.name}: stimuli {first + 1}–{len(self.trials)}, {p.rest_s or 0:g} s between",
                               None, channels=chans):
             self.stop_protocol(f"Stopped at stimulus {first + 1}")
             return False

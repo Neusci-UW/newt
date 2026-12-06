@@ -187,6 +187,54 @@ def format_per_trial(got: tuple[str, float | list[float]] | None, k: float = 1.0
     return ", ".join(f"{x * k:g}" for x in v)
 
 
+# A From–to or Log span (the Stimulator's "How it changes"): part["m_<key>"] is "span" or "log"
+# and part["e_<key>"] the last trial's value; the segment's own value is the first trial's.
+# respread() writes the per-trial box from them (an added step, or a list) for How many trials.
+SPANS = ("span", "log")
+
+
+def span_values(a: float, b: float, n: int, mode: str) -> list[float]:
+    """n values (2 at least) from a to b: evenly spaced ("span"), or each the last × the same
+    ("log"). Raises ValueError."""
+    n = max(int(n), 2)
+    if mode == "log":
+        if a == 0 or b == 0 or (a > 0) != (b > 0):
+            raise ValueError("a log span needs its first and last values on the same side of 0, neither 0.")
+        r = (b / a) ** (1 / (n - 1))
+        return [a * r ** t for t in range(n)]
+    return [a + (b - a) * t / (n - 1) for t in range(n)]
+
+
+def span_spec(a: float, b: float, n: int, mode: str) -> str:
+    """The per-trial box for a span from a to b over n trials. Raises ValueError."""
+    if mode == "log":
+        return ", ".join(f"{x:.10g}" for x in span_values(a, b, n, mode))
+    return f"{(b - a) / (max(int(n), 2) - 1):+.10g}"
+
+
+def respread(s: "Stimulus", n: int) -> "Stimulus":
+    """s with each From–to and Log span spread over n trials (a Log that can't be: the same
+    every trial)."""
+    if s.shape != "segments":
+        return s
+    parts, changed = [], False
+    for p in s.parts:
+        q = dict(p)
+        for key in PER_TRIAL:
+            mode = p.get("m_" + key)
+            if mode not in SPANS:
+                continue
+            a = float(p.get(key, p.get("level", 0.0) if key == "level2" else 0.0) or 0.0)
+            try:
+                text = span_spec(a, float(p.get("e_" + key, a)), n, mode)
+            except ValueError:
+                text = ""
+            if q.get("d_" + key, "") != text:
+                q["d_" + key], changed = text, True
+        parts.append(q)
+    return replace(s, parts=parts) if changed else s
+
+
 def _default_segments():
     return [{"duration_ms": 10.0, "start_v": 0.0, "end_v": 1.0},
             {"duration_ms": 10.0, "start_v": 1.0, "end_v": 1.0},
@@ -349,6 +397,8 @@ class Stimulus:
         for i, p in enumerate(self.parts):
             q = dict(p)
             for key in PER_TRIAL:
+                q.pop("m_" + key, None)
+                q.pop("e_" + key, None)
                 dk = "d_" + key
                 if key not in ("level", "dur") and not p.get(dk):
                     continue
@@ -621,8 +671,16 @@ def _describe_part(p: dict, units: str, scale: float) -> str:
     return s + (f" ({' and '.join(changes)} change per trial)" if changes else "")
 
 
+def _sig3(v: float) -> str:
+    """v to 3 significant figures, never in e-notation: −0.556, 12.5, 1250."""
+    if not v or not math.isfinite(v):
+        return f"{v:g}"
+    d = max(0, 2 - int(math.floor(math.log10(abs(v)))))
+    return f"{round(v, d):.{d}f}".rstrip("0").rstrip(".") if d else str(int(round(v)))
+
+
 def _short_part(p: dict, units: str, scale: float) -> str:
-    lv = lambda v: f"{round(float(v) * scale, 6):g} {units}"
+    lv = lambda v: f"{_sig3(float(v) * scale)} {units}"
     hz = lambda f: f"{round(float(f), 6):g} Hz"
     kind = p.get("kind")
     if kind == "pulse":

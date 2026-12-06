@@ -65,11 +65,18 @@ _OHM = r"(?<![A-Za-z])([pnuµμmkMG]?)[Oo][Hh][Mm][Ss]?"
 _TAU = r"(?<![A-Za-z0-9_])[Tt]au"
 
 
-def symbols(text: str, typing: bool = False) -> str:
-    """text with Ohm(s) as Ω and tau as τ. typing: only a word already ended (something typed
-    after it), so "Ohms" and "taut" can still be typed out."""
+# a u written for µ: before a unit, at the start of a unit's word (uA, uF, us, uV/s, 10 uA)
+_MICRO = r"(?<![A-Za-z])u(?=(?:V|A|F|s|S|Ω|Hz|m|g|L|l|W|C|T|N|Pa|mol|[Oo]hm))"
+
+
+def symbols(text: str, typing: bool = False, unit: bool = False) -> str:
+    """text with Ohm(s) as Ω and tau as τ; unit (a field that holds a unit): u as µ too, uA as
+    µA. typing: only a word already ended (something typed after it), so "Ohms" and "taut"
+    can still be typed out."""
     end_ohm, end_tau = (r"(?=[^A-Za-z])", r"(?=[^A-Za-z0-9])") if typing else (r"(?![A-Za-z])", r"(?![A-Za-z0-9])")
     text = re.sub(_OHM + end_ohm, r"\1Ω", text)
+    if unit:
+        text = re.sub(_MICRO, "µ", text)
     return re.sub(_TAU + end_tau, "τ", text)
 
 

@@ -31,7 +31,9 @@
 .pp-plot.hot .u-over{cursor:pointer}
 .pp-plot.grab .u-over{cursor:grab}
 .pp-plot.grabbing .u-over{cursor:grabbing}
-.pp-plot.boxing .u-over{cursor:crosshair}
+.pp-plot.boxing .u-over, .pp-plot.zoomtool .u-over{cursor:crosshair}
+.pp-plot.selecting .pp-fit{cursor:move; pointer-events:auto}
+.pp-plot.selecting .pp-fit:hover{box-shadow:inset 0 0 0 1px var(--card-line)}
 
 /* editable text (in chart focus) */
 .pp.typing [data-key]{cursor:text; border-radius:3px}

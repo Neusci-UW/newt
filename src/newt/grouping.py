@@ -7,7 +7,7 @@ import json
 import numpy as np
 
 from . import analysis as A
-from .stim import Stimulus, stimulus_name, to_segments
+from .stim import PER_TRIAL, Stimulus, stimulus_name, to_segments
 
 
 def group(blocks: list[dict | None], how: str, sig=None, units: str = "V",
@@ -50,7 +50,58 @@ def group(blocks: list[dict | None], how: str, sig=None, units: str = "V",
         labels = A.unique_names({k: A.describe_signature(k, unit) for k in dict.fromkeys(keys.values())
                                  if k is not None and not (isinstance(k, tuple) and k[0] == "sent")})
         labels.update(sent_names(keys, units, scale))
-    return A.group_blocks(keys, labels)
+    out = A.group_blocks(keys, labels)
+    # one stimulus sent at several sizes (a Complex Stimulus family): its groups smallest first,
+    # where the first of them was (the other groups keep their places)
+    fam = family_values(out, lambda i: keys.get(i) if _is_sent(keys.get(i)) else None)
+    if fam:
+        members = iter(sorted((g for g in out if g[0] in fam), key=lambda g: fam[g[0]]))
+        out = [next(members) if g[0] in fam else g for g in out]
+    return out
+
+
+def _is_sent(k) -> bool:
+    return isinstance(k, tuple) and bool(k) and k[0] == "sent"
+
+
+def sent_size(k: tuple) -> tuple[tuple, tuple]:
+    """(its segments' kinds, each of their per-trial numbers in order) for a ("sent", …) key:
+    what the sizes of one stimulus share, and the numbers that tell them apart."""
+    kinds, nums = [], []
+    for s, s2 in sent_stimuli(k):
+        for st in (s, s2):
+            if st is None:
+                continue
+            for p in to_segments(st).parts:
+                kinds.append(str(p.get("kind")))
+                for f in PER_TRIAL:
+                    try:
+                        nums.append(float(p.get(f, 0.0) or 0.0))
+                    except (TypeError, ValueError):
+                        nums.append(0.0)
+    return tuple(kinds), tuple(nums)
+
+
+def family_values(groups: list[tuple[str, list[int]]], key_of) -> dict[str, float]:
+    """{group: its size} for the groups that are one stimulus Newt sent at different sizes: 3 or
+    more groups of the same segments, apart in a number (the first that differs; a level is
+    signed, so −5 comes before +5). key_of(i): block i's ("sent", …) key, or None. {} if none."""
+    sizes = {}
+    for name, blocks in groups:
+        ks = {key_of(i) for i in blocks}
+        if len(ks) == 1 and _is_sent(k := next(iter(ks))):
+            try:
+                sizes[name] = sent_size(k)
+            except (ValueError, KeyError, TypeError):
+                continue
+    alike: dict[tuple, list] = {}
+    for name, (kinds, nums) in sizes.items():
+        alike.setdefault((kinds, len(nums)), []).append((name, nums))
+    best = max(alike.values(), key=len, default=[])
+    if len(best) < 3:
+        return {}
+    at = next((j for j in range(len(best[0][1])) if len({nums[j] for _, nums in best}) > 1), None)
+    return {} if at is None else {name: nums[at] for name, nums in best}
 
 def sent_key(b: dict | None):
     """("sent", what was sent) for a trial that saved the stimuli it sent (Simple or

@@ -1,7 +1,7 @@
-"""The Plot Canvas's page, in plain Python: the papers, where a new figure goes, the panel
+"""The Figure Canvas's page, in plain Python: the papers, where a new figure goes, the panel
 letters' order, a figure drawn as a picture, pictures added to the page, and saving the whole
 page (figures, letters and drawings) with matplotlib as PDF, SVG or PNG, every line and label
-its own object. The Qt Plot Canvas (plotcanvas.py) and the HTML front end's (web/figures.py)
+its own object. The Qt Figure Canvas (plotcanvas.py) and the HTML front end's (web/figures.py)
 both use it, so a page saves the same from either.
 
 A page is in mm, from its top left corner; a figure's spec and data are figspec's.

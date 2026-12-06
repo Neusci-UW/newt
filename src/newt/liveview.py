@@ -794,8 +794,8 @@ class LiveMixin:
             protocol = (self.settings.value("record_stim", "none") == "complex" and tp is not None
                         and tp.varying and self.stim_out is not None)   # it saves each stimulus's window
             self._run_window = self._known_run_s()      # Window: this run's length, when it's known
-            if not self.resume_acquiring(record=getattr(self, "_start_records", True)
-                                         and not windows and not protocol, keep_trace=True, new_run=True):
+            if not self.resume_acquiring(record=getattr(self, "_start_records", True)   # the plot starts empty at 0 s
+                                         and not windows and not protocol):
                 self._run_window = None
                 return
             if windows:                          # each stimulus saved as a trial of its own

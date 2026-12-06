@@ -14,7 +14,8 @@ MEASUREMENTS = {
     "max": ("Maximum", "{u}", "Largest value"),
     "min": ("Minimum", "{u}", "Smallest value"),
     "p2p": ("Peak-to-peak", "{u}", "Maximum − minimum"),
-    "amp": ("Amplitude from start", "{u}", "Largest departure from the value at the window's start (signed)"),
+    "amp": ("Peak amplitude (from window start)", "{u}", "Largest departure from the value at the window's start "
+                                                         "(signed). The start is one sample, so noise is in it"),
     "sd": ("SD", "{u}", "Standard deviation of the samples"),
     "rms": ("RMS", "{u}", "Root mean square"),
     "area": ("Area", "{u}·s", "Integral of the trace over the window (from zero)"),
@@ -25,18 +26,18 @@ MEASUREMENTS = {
                                       "from each cycle's start)"),
     "tmin": ("Time of minimum", "ms", "Time of the smallest value, from the trial's start (measured by phase: "
                                       "from each cycle's start)"),
-    "when": ("Find time when", "ms", "Time from the window's start until the trace reaches the value you give "
+    "when": ("Time to reach value", "ms", "Time from the window's start until the trace reaches the value you give "
                                      "(a number, or a formula of the columns to its left: 0.63 * V_max). Noise "
                                      "can't set it off early: like a Schmitt trigger, it waits until the trace "
                                      "is well past the value"),
-    "rise": ("Max rate of rise", "{u}/s", "Largest dV/dt"),
-    "fall": ("Max rate of fall", "{u}/s", "Most negative dV/dt"),
-    "freq": ("Main frequency", "Hz", "Frequency of the largest peak in the spectrum"),
+    "rise": ("Max rate of rise", "{u}/s", "Largest rate of change (dV/dt on a voltage channel), sample to sample"),
+    "fall": ("Max rate of fall", "{u}/s", "Most negative rate of change (dV/dt on a voltage channel), sample to sample"),
+    "freq": ("Dominant frequency", "Hz", "Frequency of the largest peak in the spectrum"),
     "value": ("Value", "{u}", "The value at a point (a window of one moment: its sample)"),
     "start": ("Value at start", "{u}", "The first sample in the window"),
     "end": ("Value at end", "{u}", "The last sample in the window"),
     "spikes": ("Spike count", "", "The action potentials found, in the window"),
-    "rate": ("Spike rate", "/s", "Spike count ÷ window length"),
+    "rate": ("Spike rate", "spikes/s", "The firing rate: spike count ÷ window length"),
 }
 SPIKE_KEYS = ("spikes", "rate")
 TIME_KEYS = ("tmax", "tmin")           # measurements that are a moment in the trial (ms)

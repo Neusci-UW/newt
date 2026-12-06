@@ -57,7 +57,7 @@ def elements(pw: pg.PlotWidget, index: int) -> list[Element]:
         label._drawn = getattr(label, "_drawn", label.text)
 
         def apply(v, sample=sample, label=label):
-            label.setText(label._drawn if v is None else v)
+            label.setText(label._drawn if v is None else _sub(v) if v else v)
             for w in (sample, label):
                 w.setVisible(v != "")
         found.append(Element(f"{index}:legend:{label._drawn}", label.text, label.sceneBoundingRect, apply))
@@ -71,6 +71,12 @@ def elements(pw: pg.PlotWidget, index: int) -> list[Element]:
                 note.setVisible(v != "")
             found.append(Element(f"{index}:note:{k}", note.toPlainText(), note.sceneBoundingRect, apply))
     return found
+
+
+def _sub(text: str) -> str:
+    """Typed text for a legend entry: V_max with a true subscript."""
+    from .chartstyle import html_sub
+    return html_sub(text)
 
 
 def apply_texts(chart) -> None:
@@ -176,7 +182,10 @@ class TextEditor(QtCore.QObject):
             return False
         if self.direct:
             return True                                   # (its first click opened it already)
-        self.edit(hit)
+        if ":legend:" in hit.key:                         # a legend entry: renamed where it is
+            self.edit_here(pw, hit)
+        else:
+            self.edit(hit)
         return True
 
     def _hit(self, obj, ev):
@@ -228,8 +237,15 @@ class TextEditor(QtCore.QObject):
         else:
             texts[key] = value
             apply(value)
+        self._legend(key)
         self.chart.saved()
         self.chart.texts_changed()
+
+    def _legend(self, key: str) -> None:
+        """A legend entry's text changed: the legend fitted round it again."""
+        fit = getattr(self.chart, "legend_changed", None)
+        if fit is not None and ":legend:" in key:
+            fit()
 
     def edit(self, e: Element) -> None:
         texts = self.chart.look.setdefault("texts", {})
@@ -242,5 +258,6 @@ class TextEditor(QtCore.QObject):
         else:
             texts[e.key] = dlg.result_value
             e.apply(dlg.result_value)
+            self._legend(e.key)
         self.chart.saved()
         self.chart.texts_changed()

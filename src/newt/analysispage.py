@@ -114,6 +114,7 @@ class AnalysisPage(QtWidgets.QWidget):
         self._kinds: dict[str, str] = {}               # groups holding several stimuli: "alike" or "combined"
         self._map: dict | None = None                  # Group alike stimuli's map (stimmeasures.alike_map)
         self._page_values: dict[str, float] = {}       # what each group is colored along (Color groups by)
+        self._family: dict[str, float] = {}            # a sent family's groups: their size (grouping.family_values)
         self._shape_cache: tuple = (None, None)        # (the stimuli compared, how alike in shape)
         self.blocks_panel.rename_requested.connect(self.main._rename_dialog)
         self.blocks_panel.move_requested.connect(
@@ -213,33 +214,28 @@ class AnalysisPage(QtWidgets.QWidget):
                                  "the DataPad, figures, and how NEWT looks now, so it all comes back when it's opened")
         self.btn_save.clicked.connect(self.main.save)
         self.canvas.layouts.hide()                # the layout picker: kept, unseen
-        # The DataPad in the middle; the whiteboard's charts are its quick charts, folded away
-        # until opened. Single Plot and Plot Canvas are tabs of their own beside it.
+        # The DataPad in the middle. The whiteboard holds the charts, unseen: each opens in
+        # Single Plot, and Figure Canvas is a tab of its own beside it.
         self.pad_view = PadView(self)
-        self.pad_view.hold_quick(self.canvas.toolbar, self.canvas)
+        held = QtWidgets.QWidget(self)
+        hl = QtWidgets.QVBoxLayout(held)
+        hl.setContentsMargins(0, 0, 0, 0)
+        hl.addWidget(self.canvas.toolbar)
+        hl.addWidget(self.canvas, 1)
+        held.hide()
         self.single_plot = SinglePlotPage(self)
-        self._only_boxes = []
-        self.single_plot._fbar2.insertWidget(0, self.only_selection_box())
         self._baseline_boxes: list = []
         self.baseline_on, self.baseline_sel = False, None
-        self.single_plot._fbar2.insertWidget(1, self.baseline_box())
+        self.single_plot._fbar2.insertWidget(0, self.baseline_box())
         gains2 = QtWidgets.QPushButton("Amplifier gain…")          # beside the Baseline here too
         gains2.setToolTip("The gain of the amplifier on each channel: every analysis divides the channel by it")
         gains2.clicked.connect(lambda: self.gains_dialog())
-        self.single_plot._fbar2.insertWidget(2, gains2)
+        self.single_plot._fbar2.insertWidget(1, gains2)
         self.plot_canvas = PlotCanvasPage(self)
         self.pad_view.table_changed.connect(self.single_plot.data_changed)
         self.pad_view.table_changed.connect(self.plot_canvas.data_changed)
-        self.btn_quick = QtWidgets.QPushButton("Quick charts")
-        self.btn_quick.setCheckable(True)
-        self.btn_quick.setToolTip("Show the quick charts (responses, spikes, rates…) between the traces and the "
-                                  "table, with their settings on the right")
-        self.btn_quick.toggled.connect(self.set_quick)
         self.canvas.focus_requested.connect(lambda c: self.single_plot.focus(c))
         top.addWidget(self.btn_save)
-        top.addWidget(self.btn_quick)
-        self.btn_quick.hide()                     # the whiteboard is skipped: quick charts open in Single Plot
-        top.addWidget(self.only_selection_box())
         top.addWidget(self.baseline_box())
         self.btn_gains = QtWidgets.QPushButton("Amplifier gain…")
         self.btn_gains.setToolTip("The gain of the amplifier on each channel: every analysis divides the channel by "
@@ -251,9 +247,6 @@ class AnalysisPage(QtWidgets.QWidget):
         top.addWidget(self.source, 1)
         self.blocks_panel.add_setting("Analyze", self.raw.channel)
         self.blocks_panel.add_group_setting("Spread", self.spread_box)
-        self.blocks_panel.add_group_setting("Groups", self.page_map)
-        self.blocks_panel.add_group_setting("", self.color_btns)
-        self.blocks_panel.add_group_setting("Trials", self.trial_map)
         # how solid trials are drawn: Auto (by the Trials style) or a level you set
         op = QtWidgets.QWidget()
         opl = QtWidgets.QHBoxLayout(op)
@@ -267,16 +260,14 @@ class AnalysisPage(QtWidgets.QWidget):
         opl.addWidget(self.opacity_slider, 1)
         opl.addWidget(self.opacity_label)
         self._opacity_timer = QtCore.QTimer(self, singleShot=True, interval=150)    # redraw once you stop
-        self._opacity_timer.timeout.connect(lambda: self._set_look("trial_opacity", self.opacity_slider.value()))
+        self._opacity_timer.timeout.connect(self._opacity_set)
         self.opacity_slider.valueChanged.connect(self._opacity_moved)
-        self.blocks_panel.add_group_setting("Opacity", op)
         self.blocks_panel.add_setting("Amplifier Gain", self.gain_row)
         self.blocks_panel.add_setting("Stim fit", self.fit_box)
         self.blocks_panel.color_requested.connect(self.pick_color)
         self.blocks_panel.color_cleared.connect(lambda name: self.set_page_color(name, None))
         # left: the tabs and the panel they show (or its strip, minimized); right: the DataPad
         self.group_colors = GroupColors(self)
-        self.blocks_panel.group_extras.layout().insertWidget(0, self.group_colors)
         self.alike = AlikePanel()
         extras = self.blocks_panel.group_extras.layout()
         extras.insertWidget(extras.indexOf(self.blocks_panel.btn_reset), self.alike)
@@ -284,6 +275,10 @@ class AnalysisPage(QtWidgets.QWidget):
         self.alike.keep_requested.connect(self.keep_alike)
         self.alike.color_by_picked.connect(lambda v: self._set_look("color_by", v))
         self.alike.avg_each_picked.connect(lambda v: self._set_look("avg_each", v))
+        # every way of coloring the groups: in Single Plot's Colors tab (one place)
+        self.single_plot.add_colors_tab([("Groups", self.page_map), ("", self.color_btns),
+                                         ("Color groups by", self.alike.color_by), ("Trials", self.trial_map),
+                                         ("Opacity", op)], self.group_colors)
         self.blocks_panel.btn_groups.clicked.connect(lambda: self.open_panel("groups"))
         self.rail = Rail()
         self.drawer = QtWidgets.QWidget()            # one panel shows at a time; the hidden ones take no room
@@ -328,14 +323,6 @@ class AnalysisPage(QtWidgets.QWidget):
         self.slider.valueChanged.connect(self.current.setValue)
         self.current.valueChanged.connect(self._current_changed)
         self.canvas.start()
-        self.btn_quick.setChecked(False)
-        self.set_quick(False)
-
-    def set_quick(self, on: bool) -> None:
-        """Show or hide the quick charts (their settings are in Single Plot's chart focus)."""
-        self.pad_view.set_quick(on)
-        self.btn_quick.setText("Hide quick charts" if on else "Show quick charts")
-        self.main.settings.setValue("analysis/quick", "true" if on else "false")
 
     def show_sub(self, pid: str) -> None:
         self.main.tabs.show_tab(pid)
@@ -343,6 +330,10 @@ class AnalysisPage(QtWidgets.QWidget):
     # -- the highlighted block -----------------------------------------------------------
     def index(self) -> int:
         return self.current.value() - 1
+
+    def highlighted(self) -> list[int]:
+        """The trials highlighted in the Trials list."""
+        return list(self._highlighted[0])
 
     def step(self, d: int) -> None:
         self.current.setValue(self.current.value() + d)          # the spin box keeps it in range
@@ -363,14 +354,23 @@ class AnalysisPage(QtWidgets.QWidget):
         new = stops[max(0, min(len(stops) - 1, pos + d))]
         if extend:
             picked = sorted(set(self._highlighted[0]) | ({here[1]} if here[0] == "block" else set()) | {new[1]})
-            self._show_entry(new)
-            self._highlighted = (picked, [])
-            self.blocks_panel.select(picked)
-            self.blocks_panel.mark(new, picked)
+            self.highlight_trials(picked, new[1])
             return
-        self._show_entry(new)
         self._highlighted = ([new[1]], []) if new[0] == "block" else ([], [new[1]])
+        self._show_entry(new)
+        self.pad_view.highlight_changed()
         self.blocks_panel.reveal(new, here if here != new else None)
+
+    def highlight_trials(self, picked: list[int], current: int) -> None:
+        """Highlight these trials in the Trials list, looking at `current` (Shift ↑ ↓ there, or
+        rows selected in the DataPad): the DataPad's preview draws them all, under current."""
+        moved = self.index() != current
+        self._highlighted = (picked, [])               # before the move: the DataPad's preview draws them all
+        self._show_entry(("block", current))
+        if not moved:                                  # a move redrew it already (current_changed)
+            self.pad_view.highlight_changed()
+        self.blocks_panel.select(picked)
+        self.blocks_panel.mark(("block", current), picked)
 
     def _show_entry(self, entry) -> None:
         """Look at a Trials list entry: a trial, or ("avg", group) the group's average."""
@@ -732,7 +732,6 @@ class AnalysisPage(QtWidgets.QWidget):
         ys = self.main.store.memo(self._paths[i], key, lambda: self._chain.offline(env, b["sample_rate"]))
         return ys[[c.name for c in self._chain.calcs].index(name)]
 
-    # -- quick charts on just the selection ------------------------------------------------------
     # -- a baseline taken off every chart -----------------------------------------------------
     def baseline_box(self) -> QtWidgets.QWidget:
         """Baseline: off ▾ — one menu: subtract each trial's mean over a segment, over the stretch
@@ -843,62 +842,13 @@ class AnalysisPage(QtWidgets.QWidget):
             return y
         return y - float(np.nanmean(part))
 
-    def only_selection_box(self) -> QtWidgets.QCheckBox:
-        """A tick: quick charts on only the DataPad's selection (there's one wherever charts are)."""
-        box = QtWidgets.QCheckBox("Charts: only the selection")
-        box.setToolTip("Quick charts show just the selected segments (or stretch) of each trial, from its "
-                       "start, and only the spikes in it. Select on the DataPad's preview")
-        box.setChecked(bool(getattr(self, "chart_only", False)))
-        box.toggled.connect(self.set_chart_only)
-        self._only_boxes.append(box)
-        return box
-
-    def set_chart_only(self, on: bool) -> None:
-        self.chart_only = on
-        for b in self._only_boxes:
-            b.blockSignals(True)
-            b.setChecked(on)
-            b.blockSignals(False)
-        self.selection_for_charts()
-
-    def selection_for_charts(self) -> None:
-        """The DataPad's selection changed (or the tick): the quick charts follow it."""
-        sel = self.pad_view._view_base() if getattr(self, "chart_only", False) else None
-        label = sel.label() if sel is not None else ""
-        for b in self._only_boxes:
-            b.setText(f"Charts: only {label}" if label else "Charts: only the selection")
-        self.set_chart_selection(sel)
-
-    def set_chart_selection(self, sel) -> None:
-        """Quick charts show only this stretch of each trial (a padmodel Selection: segments, found
-        in every trial, or a stretch of time), from its start; None: whole trials."""
-        if repr(sel) == repr(getattr(self, "chart_sel", None)):
-            return
-        self.chart_sel = sel
-        self.canvas.refresh()
-
-    def chart_window(self, i: int) -> tuple[float, float] | None:
-        sel = getattr(self, "chart_sel", None)
-        if sel is None:
-            return None
-        segs = self.pad_view.src.segments(i)
-        w = sel.window({s[0]: (s[1], s[2]) for s in segs}, [s[0] for s in segs])
-        return w if w is not None and w[1] > w[0] else None
-
-    def _crop(self, i: int, y):
-        w = self.chart_window(i)
-        if y is None or w is None:
-            return y
-        fs = self.blocks[i]["sample_rate"]
-        return y[max(0, int(round(w[0] * fs))):int(round(w[1] * fs))]
-
     def chart_trace(self, i: int, name: str) -> np.ndarray | None:
-        """trace(), as the quick charts see it: just the selection, with only the selection on, and
-        the stimulus's channel in the stimulus's units (shown_k; label it with shown_unit)."""
-        return self._in_shown(name, self._crop(i, self._less_baseline(i, name, self.trace(i, name))))
+        """trace(), as the charts see it: less the baseline, and the stimulus's channel in the
+        stimulus's units (shown_k; label it with shown_unit)."""
+        return self._in_shown(name, self._less_baseline(i, name, self.trace(i, name)))
 
     def chart_recorded(self, i: int, name: str) -> np.ndarray | None:
-        return self._in_shown(name, self._crop(i, self.recorded(i, name)))
+        return self._in_shown(name, self.recorded(i, name))
 
     def _in_shown(self, name: str, y: np.ndarray | None) -> np.ndarray | None:
         k = self.shown_k(name)
@@ -908,23 +858,6 @@ class AnalysisPage(QtWidgets.QWidget):
         """The unit the charts show channel `name` in: the stimulus's units for the channel that
         recorded it (converts), else its own."""
         return (self.main.cfg.stim_units or "V") if self.converts(name) else self.unit_of(name)
-
-    def chart_events(self, ev):
-        """The spikes, as the quick charts see them: those in the selection, timed from its start."""
-        if ev is None or getattr(self, "chart_sel", None) is None or not len(ev.t):
-            return ev
-        from dataclasses import replace
-        from .chartbase import replace_events
-        start = np.full(len(ev.t), np.nan)
-        end = np.full(len(ev.t), np.nan)
-        for b in np.unique(ev.block):
-            w = self.chart_window(int(b))
-            if w is not None:
-                m = ev.block == b
-                start[m], end[m] = w
-        keep = (ev.t >= start) & (ev.t < end)
-        got = replace_events(ev, keep)
-        return replace(got, t=got.t - start[keep])
 
     def trace(self, i: int, name: str) -> np.ndarray | None:
         """A channel of block i as every analysis sees it: with its gain and, on the
@@ -1165,6 +1098,7 @@ class AnalysisPage(QtWidgets.QWidget):
         self.groups = shown if auto or changed else []
         self.shown = shown
         self._page_values = self._values_of(shown, how)
+        self._family = self.family_of(shown, self.blocks)
         labels = {i: (stem, f"{b['duration_s']:.1f} s" if b is not None else "?", *self._stimuli_note(b),
                       *self._label_note(i))
                   for i, (stem, b) in enumerate(zip(stems, self.blocks))}
@@ -1465,12 +1399,24 @@ class AnalysisPage(QtWidgets.QWidget):
         if c.isValid():
             self.set_page_color(name, c.name())
 
-    def group_color(self, g: int, names: list[str] | None = None, looks: dict | None = None) -> str:
+    def group_color(self, g: int, names: list[str] | None = None, looks: dict | None = None,
+                    family: dict | None = None) -> str:
         """Page g's color (of `names`; default the pages here): see colors.page_color, which the
         HTML front end colors groups with too."""
         names = [n for n, _ in self.shown] if names is None else names
         looks = self._looks if looks is None else looks
-        return colors.page_color(g, names, looks, self._page_values if looks.get("color_by") else {})
+        if looks.get("color_by"):                   # Color groups by: along that measure
+            values = self._page_values
+        elif looks.get("page_map"):                 # a Groups setting you picked
+            values = {}
+        else:                                       # neither: a sent family along its size
+            values = self._family if family is None else family
+        return colors.page_color(g, names, looks, values)
+
+    def family_of(self, groups: list, blocks: list) -> dict[str, float]:
+        """{group: its size} when groups hold one stimulus sent at several sizes (grouping.family_values):
+        until a Groups setting is picked, they're colored along it, smallest to largest."""
+        return grouping.family_values(groups, lambda i: self._sent_key(blocks[i]) if i < len(blocks) else None)
 
     def plan(self, chosen: list[int], picked: list[int] | None = None, pages_picked: list[str] | None = None
              ) -> tuple[list[tuple[int, str, list[int]]], list[int]]:
@@ -1520,6 +1466,15 @@ class AnalysisPage(QtWidgets.QWidget):
         self.opacity_label.setText("Auto" if v == 0 else f"{v}%")
         self._opacity_timer.start()
 
+    def _opacity_set(self) -> None:
+        """Keep the Opacity and recolor the charts in place: the groups don't change, so nothing
+        is sorted again and no chart is rebuilt (that made the view jump and lag)."""
+        self._looks = {**self._looks, "trial_opacity": self.opacity_slider.value()}
+        folder = self._folder()
+        if folder is not None:
+            groupsfile.save(folder, {**groupsfile.load(folder), "trial_opacity": self._looks["trial_opacity"]})
+        self.canvas.recolor()
+
     def trial_colors(self, blocks: list[int]) -> dict[int, QtGui.QColor]:
         """How each of these trials is drawn: in order within its page, by the Trials setting."""
         return chartplan.trial_colors(self.shown, blocks, self.group_color, self._looks["trial_map"] or colors.SOLID,
@@ -1562,6 +1517,7 @@ class AnalysisPage(QtWidgets.QWidget):
         self._highlighted = (picked, self.blocks_panel.selected_pages())
         if picked and self.index() not in picked:
             self.current.setValue(picked[0] + 1)
+        self.pad_view.highlight_changed()
         if self.blocks_panel.chk_show_hl.isChecked() and self._highlighted != before:
             self.groups_changed()
 
@@ -1601,8 +1557,9 @@ class AnalysisPage(QtWidgets.QWidget):
     def show_trial(self, i: int) -> None:
         """Look at block i, highlighted in the Trials list, as Up and Down do (a chart's dot clicked)."""
         here = ("avg", self._avg_shown) if self._avg_shown else ("block", self.index())
-        self._show_entry(("block", i))
         self._highlighted = ([i], [])
+        self._show_entry(("block", i))
+        self.pad_view.highlight_changed()
         self.blocks_panel.reveal(("block", i), here if here != ("block", i) else None)
 
     def select_pages(self, names: list[str]) -> None:

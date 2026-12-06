@@ -1,4 +1,4 @@
-/* Single Plot and the Plot Canvas (singleplot.js, plotcanvas.js): their bars, menus and forms. */
+/* Single Plot and the Figure Canvas (singleplot.js, plotcanvas.js): their bars, menus and forms. */
 .fbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 8px}
 .fbar h2{font-size:18px;font-weight:600;margin:0}
 .fbar label{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}

@@ -124,7 +124,7 @@ class StimulusPage(QtWidgets.QWidget):
         col("How many", self.n_trials)
         col("Repeat each", trials.repeats)
         col("Order", trials.order)
-        col("Every", trials.gap)
+        col("Between", trials.gap)
         tr_row.addStretch(1)
         tr_row.addWidget(trials.btn_add_b, 0, QtCore.Qt.AlignmentFlag.AlignBottom)
         lv.addLayout(tr_row)
@@ -330,6 +330,7 @@ class StimulusPage(QtWidgets.QWidget):
         self._push_stimulus(replace(self._stimulus(), parts=parts), editor)
 
     def _push_stimulus(self, s: stimmod.Stimulus, editor: bool = False) -> None:
+        s = stimmod.respread(s, self.n_trials.value())
         self._pushing = True
         try:
             if self.which == 1 and self.main.stimulus2 is not None:
@@ -457,9 +458,9 @@ class StimulusPage(QtWidgets.QWidget):
             self.offset.setValue(float(s.offset_v) * k)
             self.offset.blockSignals(False)
         if editor:
-            self.panel.show_part(self.sel, parts[self.sel], units, k, len(parts))
+            self.panel.show_part(self.sel, parts[self.sel], units, k, len(parts), n)
         else:
-            self.panel.part = dict(parts[self.sel])
+            self.panel.set_part(parts[self.sel], n)
         self.picture.set_data(waves, spans, names, self.sel, self.panel.dims(), rate, units, k,
                               trial_ids=ids, n_trials=n)
         total = spans[-1][1] / rate * 1000 if spans else 0
@@ -481,6 +482,14 @@ class StimulusPage(QtWidgets.QWidget):
 
     # -- trials ------------------------------------------------------------------------
     def _n_changed(self, n: int) -> None:
+        main = self.main
+        self._pushing = True
+        try:                                            # From–to and Log spans: over the new count
+            for s, put in ((main.stimulus, main.set_stimulus), (main.stimulus2, main.set_stimulus2)):
+                if s is not None and (got := stimmod.respread(s, n)) is not s:
+                    put(got)
+        finally:
+            self._pushing = False
         tr = self.trials
         tr.row_a.set_var(T.trials_variable(n))
         tr._settings_changed()

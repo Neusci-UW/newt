@@ -44,7 +44,7 @@ POST /fig/png         JSON {"which": "single" | "panel", "id", "dpi", "w", "h"}:
                       PNG, and where its plot sits (see Figures.picture)
 POST /fig/export      JSON {"what": "single" | "page", "fmt", "dpi"}: the file itself; with "dialog", saved
                       where a window's Save dialog says (see Figures.export, save_as)
-GET /canvas/state     JSON: the Plot Canvas's page, figures and drawings (see Figures.canvas)
+GET /canvas/state     JSON: the Figure Canvas's page, figures and drawings (see Figures.canvas)
 POST /canvas/cmd      JSON {"cmd": ...}: paper, letters, text, move, resize, freeze, duplicate, remove,
                       image, ann_add, ann_set (see Figures.canvas_command)
 GET /breadboard/state JSON: the Breadboard simulator's board, preview, timing (see breadboard.py)

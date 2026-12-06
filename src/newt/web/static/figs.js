@@ -1,4 +1,4 @@
-// What Single Plot and the Plot Canvas share (window.Figs): talking to web/figures.py, names
+// What Single Plot and the Figure Canvas share (window.Figs): talking to web/figures.py, names
 // with subscripts in lists, and saving a file (the window's own Save dialog in the app, a
 // download in a browser).
 'use strict';

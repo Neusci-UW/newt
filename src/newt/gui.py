@@ -293,7 +293,8 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         QtGui.QShortcut(QtGui.QKeySequence("Ctrl+F"), self, activated=lambda: self.fire_stimulus())
         QtGui.QShortcut(QtGui.QKeySequence("Esc"), self, activated=self._escape)
         # Text boxes keep their own arrow keys (Qt lets them claim the key first).
-        # ← → step Analysis's block; ↑ ↓ step through the Acquisition Blocks panel.
+        # ← → step Analysis's block; ↑ ↓ step through the Acquisition Blocks panel
+        # (the DataPad's table claims ↑ ↓ for its rows while it has focus: PadView.eventFilter).
         QtGui.QShortcut(QtGui.QKeySequence("Left"), self, activated=lambda: self.analysis_step(-1))
         QtGui.QShortcut(QtGui.QKeySequence("Right"), self, activated=lambda: self.analysis_step(1))
         QtGui.QShortcut(QtGui.QKeySequence("Up"), self, activated=lambda: self.step_block(-1))
@@ -551,7 +552,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
             ("stim", "Complex Stimulus", self.stimulus_page),
             ("analysis", "DataPad", self.analysis_page),
             ("singleplot", "Single Plot", self.analysis_page.single_plot),
-            ("plotcanvas", "Plot Canvas", self.analysis_page.plot_canvas),
+            ("plotcanvas", "Figure Canvas", self.analysis_page.plot_canvas),
             ("sim", "Neural network simulator", with_banner(self, self.sim_page)),
             ("board", "Breadboard simulator", with_banner(self, self.board_page)),
             ("bristle", "Bristle simulator", with_banner(self, self.bristle_page)),

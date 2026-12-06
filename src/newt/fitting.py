@@ -14,7 +14,7 @@ import numpy as np
 from scipy.optimize import curve_fit
 
 MODELS = {
-    "line": "Straight line",
+    "line": "Linear",
     "poly": "Polynomial",
     "exp": "Exponential decay/rise",
     "boltzmann": "Boltzmann (sigmoid)",

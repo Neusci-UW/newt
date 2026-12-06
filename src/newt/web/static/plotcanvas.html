@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Plot Canvas</title>
+<title>Figure Canvas</title>
 <link rel="stylesheet" href="/static/newt.css">
 <link rel="stylesheet" href="/static/figs.css">
 <style>
@@ -43,14 +43,14 @@ svg.anns .sel{fill:none;stroke:#1a5fd0;stroke-dasharray:4 3;stroke-width:1;vecto
 </head>
 <body>
 <div class="wrap">
-  <section class="card cvcard" aria-label="Plot Canvas">
+  <section class="card cvcard" aria-label="Figure Canvas">
     <div class="fbar">
       <label>Page <select id="paper" title="The page's size: a paper, or Custom for a size of your own"></select></label>
       <label class="pagemm" title="The page's width and height, in mm">
         <input type="number" id="pagew" step="1" aria-label="Page width, mm"> × <input type="number" id="pageh" step="1" aria-label="Page height, mm"> mm</label>
-      <label title="A, B, C… on each figure, in the order they sit: top to bottom, left to right"><input type="checkbox" id="letters"> Panel letters</label>
+      <label title="A, B, C… on each figure, in the order they sit: top to bottom, left to right"><input type="checkbox" id="letters"> Panel labels</label>
       <span class="sep"></span>
-      <label class="textpt" title="The axis labels of every figure on the page, in pt as they print; each figure's numbers and title keep their size against them">Text
+      <label class="textpt" title="The axis labels of every figure on the page, in pt as they print; each figure's numbers and title keep their size against them">Axis labels
         <input type="range" id="textr" min="4" max="36" step="0.5"><input type="number" id="textn" min="4" max="36" step="0.5"> pt</label>
       <span class="sep"></span>
       <button class="ib" id="edit" title="Change the figure picked in Single Plot (or double-click it)">Edit in Single Plot</button>
@@ -75,12 +75,12 @@ svg.anns .sel{fill:none;stroke:#1a5fd0;stroke-dasharray:4 3;stroke-width:1;vecto
         <button data-t="text" title="Click to type a label; double-click a label to change it">Text</button>
         <button data-t="line" title="Drag to draw a line">Line</button>
         <button data-t="arrow" title="Drag to draw an arrow, pointing where you let go">Arrow</button>
-        <button data-t="rect" title="Drag to draw a box">Box</button>
+        <button data-t="rect" title="Drag to draw a rectangle">Rectangle</button>
         <button data-t="ellipse" title="Drag to draw an ellipse or circle">Ellipse</button>
       </span>
       <label title="The color of new drawings, and of the ones picked">Color <input type="color" id="acolor" value="#000000"></label>
-      <label title="Line width of new lines and shapes, and of the ones picked">Width <input type="number" id="awidth" min="0.25" max="12" step="0.25" value="1"> pt</label>
-      <label title="Text size of new labels, and of the ones picked">Text <input type="number" id="asize" min="4" max="72" step="1" value="10"> pt</label>
+      <label title="Line width of new lines and shapes, and of the ones picked">Line width <input type="number" id="awidth" min="0.25" max="12" step="0.25" value="1"> pt</label>
+      <label title="Font size of new labels, and of the ones picked">Font size <input type="number" id="asize" min="4" max="72" step="1" value="10"> pt</label>
       <button class="ib bold" id="abold" aria-pressed="false" title="Bold labels">B</button>
       <span class="spacer"></span>
       <span class="problem" id="cproblem" hidden></span>

@@ -295,6 +295,14 @@ class StimPicture(QtWidgets.QWidget):
 
 
 # ---------------------------------------------------------------------------- the editor
+# How a setting changes from trial to trial: (mode, menu text, tooltip).
+HOW = (("same", "Same", "The same {it} every trial"),
+       ("add", "Add each", "Add this much to the {it} each trial"),
+       ("span", "From–to", "Evenly spaced from the {it} above (trial 1) to this (the last trial)"),
+       ("log", "Log", "Each trial × the same from the {it} above (trial 1) to this (the last trial): 1, 10, 100"),
+       ("list", "List", "One {it} per trial, typed: 0.5, 1, 2"))
+
+
 class SegmentPanel(QtWidgets.QFrame):
     """The picked segment's settings. `edited` gives the changed segment back; `list_typed`
     the length of a per-trial list that was typed (so there can be that many trials)."""
@@ -312,6 +320,8 @@ class SegmentPanel(QtWidgets.QFrame):
         self._mode = style.LIGHT
         self.part: dict = {}
         self.index = -1
+        self.n_trials = 1
+        self._hows: list[dict] = []                 # each setting's How it changes controls
         self.units, self.k = "V", 1.0
         v = QtWidgets.QVBoxLayout(self)
         v.setContentsMargins(12, 10, 12, 12)
@@ -343,9 +353,10 @@ class SegmentPanel(QtWidgets.QFrame):
         self.btn_remove.clicked.connect(self.removed.emit)
 
     # -- building ------------------------------------------------------------------------
-    def show_part(self, i: int, part: dict, units: str, k: float, n_parts: int) -> None:
+    def show_part(self, i: int, part: dict, units: str, k: float, n_parts: int, n_trials: int = 1) -> None:
         self.index, self.part, self.units, self.k = i, dict(part), units, k
-        self.n_parts = n_parts
+        self.n_parts, self.n_trials = n_parts, max(1, int(n_trials))
+        self._hows = []
         kind = part.get("kind", "step")
         name = "Train" if kind == "pulse" and int(part.get("count", 1)) > 1 else stimmod.SEG_KINDS.get(kind, kind)
         self.title.setText(f"<b>{stimmod.letter(i)} · {name}</b>")
@@ -382,32 +393,175 @@ class SegmentPanel(QtWidgets.QFrame):
             box.valueChanged.connect(lambda v, key=key: self._set(key, int(v)))
         else:
             k = self.k if what == "level" else 1.0
-            tip = f"{label} of {stimmod.letter(self.index)}"
-            box = (level_spin(self.units, k, tip, top=1000) if what == "level" else
-                   _time_spin(0, 600000, 3, "ms", tip) if what == "ms" else
-                   unit_spin(0.001, 100000, 3, "Hz", tip) if what == "Hz" else
-                   _spin(-1000, 1000, 3, "×", tip))
+            box = self._num_box(what, k, f"{label} of {stimmod.letter(self.index)}")
             box.setValue(float(val) * k)
             box.valueChanged.connect(lambda v, key=key, k=k: self._set(key, float(v) / k))
         lay.addWidget(box)
         if dkey:
-            pt = QtWidgets.QLineEdit()
-            pt.setObjectName("perTrial")
-            k = self.k if what == "level" else 1.0
-            convert = _converter(level_families(self.units, k) if what == "level" else [(
-                {"ms": "ms", "Hz": "Hz"}.get(what, "×"), 1.0)])
-            try:
-                pt.setText(stimmod.format_per_trial(stimmod.parse_per_trial(self.part.get(dkey, "")), k))
-            except ValueError:
-                pt.setText(self.part.get(dkey, ""))
-            pt.setPlaceholderText("same every trial")
-            pt.setToolTip("How it changes each trial: blank = the same, +0.5 = added each trial, "
-                          "0.5, 1, 2 = one value per trial. A unit may be typed: +500 mV, 1, 2, 5 ms")
-            pt.setProperty("set", bool(pt.text()))
-            pt.editingFinished.connect(lambda pt=pt, dkey=dkey, k=k, c=convert: self._per_trial(pt, dkey, k, c))
-            lay.addWidget(pt)
+            lay.addWidget(self._how(key, label, what, dkey))
         lay.addStretch(1)
         return w
+
+    def _num_box(self, what: str, k: float, tip: str, signed: bool = False) -> QtWidgets.QAbstractSpinBox:
+        """A number box for a setting measured as `what` (level: the page's units, k to a volt)."""
+        return (level_spin(self.units, k, tip, top=1000) if what == "level" else
+                _time_spin(-600000 if signed else 0, 600000, 3, "ms", tip) if what == "ms" else
+                unit_spin(-100000 if signed else 0.001, 100000, 3, "Hz", tip) if what == "Hz" else
+                _spin(-1000, 1000, 3, "×", tip))
+
+    # -- How it changes from trial to trial ------------------------------------------------
+    def _how(self, key: str, label: str, what: str, dkey: str) -> QtWidgets.QWidget:
+        """How a setting changes from trial to trial: the same; an amount added each trial;
+        an even (From–to) or Log span from the box above (the first trial) to a last value;
+        or a list, one value per trial. Under it, the trials' values."""
+        k = self.k if what == "level" else 1.0
+        w = QtWidgets.QWidget()
+        v = QtWidgets.QVBoxLayout(w)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(3)
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(6)
+        combo = QtWidgets.QComboBox()
+        for mode, text, tip in HOW:
+            combo.addItem(text, mode)
+            combo.setItemData(combo.count() - 1, tip.format(it=label.lower()), QtCore.Qt.ItemDataRole.ToolTipRole)
+        combo.setToolTip(f"How {label.lower()} changes from one trial to the next")
+        to = QtWidgets.QLabel("to")
+        to.setToolTip(f"The last trial's {label.lower()}; the box above is the first trial's")
+        num = self._num_box(what, k, f"{label} of {stimmod.letter(self.index)}", signed=True)
+        lst = QtWidgets.QLineEdit()
+        lst.setObjectName("perTrial")
+        lst.setPlaceholderText("0.5, 1, 2")
+        lst.setToolTip("One value per trial. A unit may be typed: 1, 2, 5 ms")
+        for x in (combo, to, num, lst):
+            row.addWidget(x, 1 if x in (num, lst) else 0)
+        v.addLayout(row)
+        prev = QtWidgets.QLabel()
+        prev.setObjectName("trialValues")
+        prev.setWordWrap(True)
+        v.addWidget(prev)
+        c = {"key": key, "dkey": dkey, "what": what, "k": k, "combo": combo, "to": to, "num": num,
+             "lst": lst, "prev": prev}
+        combo.setCurrentIndex(max(0, combo.findData(self._how_mode(key, dkey))))
+        self._how_fill(c)
+        convert = _converter(level_families(self.units, k) if what == "level" else [(
+            {"ms": "ms", "Hz": "Hz"}.get(what, "×"), 1.0)])
+        combo.currentIndexChanged.connect(lambda _i, c=c: self._how_picked(c))
+        num.valueChanged.connect(lambda x, c=c: self._how_number(c, x))
+        lst.editingFinished.connect(lambda lst=lst, dkey=dkey, k=k, cv=convert: self._per_trial(lst, dkey, k, cv))
+        self._hows.append(c)
+        return w
+
+    def _how_mode(self, key: str, dkey: str) -> str:
+        p = self.part
+        if p.get("m_" + key) in stimmod.SPANS:
+            return p["m_" + key]
+        try:
+            got = stimmod.parse_per_trial(p.get(dkey, ""))
+        except ValueError:
+            return "list"
+        return "same" if got is None else "add" if got[0] == "step" else "list"
+
+    def _how_values(self, c: dict) -> list[float]:
+        """Each trial's value now, in the part's own units (as far as a short list goes)."""
+        base, out = float(self.part.get(c["key"], 0) or 0), []
+        for t in range(self.n_trials):
+            try:
+                out.append(stimmod.per_trial(base, self.part.get(c["dkey"], ""), t))
+            except ValueError:
+                break
+        return out
+
+    def _how_fill(self, c: dict) -> None:
+        """Show the controls of the picked way, holding the part's values."""
+        mode, p, key, k = c["combo"].currentData(), self.part, c["key"], c["k"]
+        try:
+            got = stimmod.parse_per_trial(p.get(c["dkey"], ""))
+        except ValueError:
+            got = None
+        num = c["num"]
+        num.blockSignals(True)
+        if mode == "add":
+            num.setValue((got[1] if got and got[0] == "step" else 0.0) * k)
+        elif mode in stimmod.SPANS:
+            num.setValue(float(p.get("e_" + key, p.get(key, 0)) or 0) * k)
+        num.blockSignals(False)
+        lst = c["lst"]
+        if mode == "list":
+            lst.setText(stimmod.format_per_trial(got, k) if got and got[0] == "list" else p.get(c["dkey"], ""))
+            lst.setProperty("set", bool(lst.text()))
+            lst.style().unpolish(lst)
+            lst.style().polish(lst)
+        c["to"].setVisible(mode in stimmod.SPANS)
+        num.setVisible(mode == "add" or mode in stimmod.SPANS)
+        lst.setVisible(mode == "list")
+        self._how_preview(c)
+
+    def _how_preview(self, c: dict) -> None:
+        """The trials' values under the controls (not for Same, nor for a typed List)."""
+        mode, lab, p, key = c["combo"].currentData(), c["prev"], self.part, c["key"]
+        lab.setVisible(mode not in ("same", "list"))
+        if mode in ("same", "list"):
+            return
+        base = float(p.get(key, 0) or 0)
+        if mode == "log":
+            try:
+                stimmod.span_values(base, float(p.get("e_" + key, base) or 0), 2, "log")
+            except ValueError:
+                lab.setText("Log needs the first and last trials on the same side of 0, neither 0.")
+                return
+        unit = self.units if c["what"] == "level" else {"ms": "ms", "Hz": "Hz"}.get(c["what"], "×")
+        nums = [f"{x * c['k']:.3g}".replace("-", "−") for x in self._how_values(c)]
+        text = ", ".join(nums) if len(nums) <= 6 else ", ".join(nums[:3]) + " … " + ", ".join(nums[-2:])
+        lab.setText(f"Trials: {text} {unit}")
+
+    def _how_picked(self, c: dict) -> None:
+        """A new way picked: start it from the values the trials have now."""
+        mode, p, key, dkey, n = c["combo"].currentData(), self.part, c["key"], c["dkey"], self.n_trials
+        base = float(p.get(key, 0) or 0)
+        one = 1.0 / c["k"]                              # one of the box's units
+        vals = self._how_values(c) or [base]
+        last = vals[-1]
+        p.pop("m_" + key, None)
+        p.pop("e_" + key, None)
+        if mode == "same":
+            p[dkey] = ""
+        elif mode == "add":
+            p[dkey] = f"{(last - base) / (len(vals) - 1) if last != base else one:+.10g}"
+        elif mode in stimmod.SPANS:
+            end = last if last != base else base + one * (max(n, 2) - 1)
+            p["m_" + key], p["e_" + key] = mode, end
+            try:
+                p[dkey] = stimmod.span_spec(base, end, n, mode)
+            except ValueError:
+                p[dkey] = ""
+        else:
+            vals = vals if len(vals) > 1 else vals * 2      # one number alone would be a step
+            p[dkey] = ", ".join(f"{x:.10g}" for x in vals)
+        self._how_fill(c)
+        self.edited.emit(dict(p))
+
+    def _how_number(self, c: dict, x: float) -> None:
+        """The amount added each trial, or the last trial's value, typed."""
+        mode, p, key = c["combo"].currentData(), self.part, c["key"]
+        if mode == "add":
+            p[c["dkey"]] = f"{x / c['k']:+.10g}"
+        elif mode in stimmod.SPANS:
+            p["e_" + key] = x / c["k"]
+            try:
+                p[c["dkey"]] = stimmod.span_spec(float(p.get(key, 0) or 0), x / c["k"], self.n_trials, mode)
+            except ValueError:
+                p[c["dkey"]] = ""
+        else:
+            return
+        self._how_preview(c)
+        self.edited.emit(dict(p))
+
+    def set_part(self, part: dict, n_trials: int) -> None:
+        """The segment as the page has it now (its spans spread over n_trials)."""
+        self.part, self.n_trials = dict(part), max(1, int(n_trials))
+        for c in self._hows:
+            self._how_preview(c)
 
     def _extras(self, kind: str) -> QtWidgets.QWidget | None:
         p = self.part
@@ -564,6 +718,7 @@ class SegmentPanel(QtWidgets.QFrame):
         self._mode = mode
         t = style.tokens(mode)
         self.setStyleSheet(f"QFrame#segPanel {{ border: 1px solid {t['line']}; border-radius: 8px; }}"
+                           f"QLabel#trialValues {{ color: {t['subtle']}; }}"
                            f"QLineEdit#perTrial {{ border: 1px dashed {t['field_border']}; }}"
                            f"QLineEdit#perTrial[set=\"true\"] {{ border: 1px solid {t['focus']};"
                            f" background: {t['selection']}; }}")

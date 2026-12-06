@@ -1,4 +1,4 @@
-"""Single Plot and the Plot Canvas, the HTML front end's Python half: the figures for a lab
+"""Single Plot and the Figure Canvas, the HTML front end's Python half: the figures for a lab
 report, drawn by the Qt app's own code (figspec.py, with matplotlib), so a figure looks
 the same in either front end and saves as PDF or SVG with every line and label its own
 object, or PNG. The pages show pictures drawn here, off any screen's thread, one at a time
@@ -8,7 +8,7 @@ Single Plot: one figure made to look right. It starts from DataPad columns (Y ag
 bars by group), from a DataPad chart, or from a chart on Analysis (its lines as they are),
 and figures of DataPad columns stay linked to it: change the table and the figure follows.
 
-The Plot Canvas: a page (A4, Letter, a slide) to lay figures out on, with panel letters,
+The Figure Canvas: a page (A4, Letter, a slide) to lay figures out on, with panel labels,
 text, lines, arrows, boxes, ellipses and pictures, exported whole.
 
 Saved with the session in analysis.json as the Qt app saves them: "figure" (Single Plot's
@@ -152,7 +152,7 @@ class Figures:
                 self.anns.append({**d, "id": self._id()})
 
     def canvas_state(self) -> dict:
-        """The Plot Canvas as the Qt app saves it (PlotCanvasPage.state)."""
+        """The Figure Canvas as the Qt app saves it (PlotCanvasPage.state)."""
         p = self.page
         return {"paper": p["paper"], "size": list(p["size"]), "letters": p["letters"], "text_pt": p["text_pt"], "links": dict(p["links"]),
                 "look": dict(p["look"]),
@@ -254,7 +254,7 @@ class Figures:
         s = self.spec
         if s is None or s.get("kind") in ("bar", "image"):
             return None
-        out = {"lines": [n for n, _, _ in F.fit_lines(s, self.data)]}
+        out = {"lines": F.fit_names(s, self.data)}
         if s.get("fit"):
             try:
                 got = F._fit_now(s, self.data)
@@ -263,7 +263,7 @@ class Figures:
             if got is not None:
                 name, f, _ = got
                 out.update(name=name, equation=f.equation, table=[list(r) for r in f.table()], r2=f.r2,
-                           R=F.fit_R(f), n=f.n)
+                           R=F.fit_R(f), R_name=F.fit_R_name(f), n=f.n)
         return out
 
     def canvas(self) -> dict:
@@ -358,7 +358,7 @@ class Figures:
             elif cmd == "clear":
                 self.spec, self.data, self.editing = None, {}, None
             elif cmd == "group_look":                 # the Groups setting or a color it's made from, set from
-                keys = {"page_map", *PICK_NAMES}      # the Color map: the Trials pane's, the one record
+                keys = {"page_map", *PICK_NAMES}      # the Color bar: the Trials pane's, the one record
                 self.trials.command({"cmd": "looks", **{k: str(v) for k, v in (d.get("values") or {}).items()
                                                         if k in keys}})
                 src = self.data.get("src")
@@ -535,7 +535,7 @@ class Figures:
                 "pt_px": PT_PX, "lw0": 1.2, "points": fit}
         return spec, data
 
-    # -- the Plot Canvas ------------------------------------------------------------------------------
+    # -- the Figure Canvas ------------------------------------------------------------------------------
     def _panel(self, pid) -> dict:
         p = self._panel_or_none(pid)
         if p is None:
@@ -715,7 +715,7 @@ class Figures:
 
 
 CONSTS = {"colorbars": F.COLORBARS, "colorbar_labels": F.COLORBAR_LABELS,
-          "styles": F.STYLES, "averages": F.AVERAGES, "legends": F.LEGENDS, "families": F.FAMILIES,
+          "styles": F.STYLES, "averages": F.AVERAGES, "legends": F.LEGENDS, "legend_names": F.LEGEND_NAMES, "families": F.FAMILIES,
           "fits": F.FITS, "fit_styles": F.FIT_STYLES, "fit_spans": F.FIT_SPANS, "fit_show": F.FIT_SHOW,
           "fit_where": F.FIT_WHERE, "fit_look": F.FIT_LOOK, "palette": F.PALETTE, "presets": F.PRESETS,
           "look_defaults": F.LOOK_DEFAULTS, "sections": {k: list(v) for k, v in F.SECTIONS.items()},

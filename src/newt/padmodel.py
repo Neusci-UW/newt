@@ -21,7 +21,7 @@ A column (Column) is one recipe:
 Every column has the name formulas use (an identifier: Vrest, I_B) and, if you like, a
 name to show (V rest). Text written in the fx bar is read back by parse_recipe:
 ``mean(Vm, B, last 50 ms)``, ``max(Vm, row)``, ``slope(Im, 100-200 ms)``, ``level(B)``,
-``length(B)``, else a formula (``= dV / I_B``).
+``duration(B)`` (``length(B)``, as it was once written, too), else a formula (``= dV / I_B``).
 
 Measurement columns are cached, so changing one column works out only it and the formulas.
 """
@@ -44,7 +44,7 @@ from . import fitting
 from . import stim as stimmod
 from . import stimmeasures as SM
 
-KINDS = {"measure": "Measure a channel", "level": "Stimulus level", "duration": "Segment length",
+KINDS = {"measure": "Measure a channel", "level": "Stimulus level", "duration": "Segment duration",
          "info": "Trial info", "formula": "Formula", "python": "Python"}
 SENT = "Stimulus sent"             # the channel made from what each trial saved it sent (sent_trace)
 INFO = {"trial": ("Trial", ""), "group": ("Group", ""), "n_in_group": ("Trial in group", ""),
@@ -134,6 +134,13 @@ def code_digests(columns) -> list[str]:
 
 
 # ------------------------------------------------------------------------------- windows
+def _ms(x: float, figures: int = 4) -> str:
+    """A time in ms as a window's label writes it: to so many figures, and never in scientific
+    notation, which parse_selection can't read back (12345 ms, in a trial past 10 s, not 1.234e+04)."""
+    s = f"{x:.{figures}g}"
+    return s if "e" not in s else f"{x:.0f}"
+
+
 @dataclass
 class Selection:
     first: str = ""            # a segment's letter; "" for a stretch of time
@@ -181,16 +188,16 @@ class Selection:
 
     def label(self) -> str:
         if self.is_point():
-            return f"at {self.t0 * 1000:.4g} ms"
+            return f"at {_ms(self.t0 * 1000)} ms"
         if self.is_time():
-            return f"{self.t0 * 1000:.4g}-{self.t1 * 1000:.4g} ms"
+            return f"{_ms(self.t0 * 1000)}-{_ms(self.t1 * 1000)} ms"
         s = self.first if self.first == self.last else f"{self.first}-{self.last}"
         if self.mode == "first":
-            s += f", first {self.a_ms:g} ms"
+            s += f", first {_ms(self.a_ms, 6)} ms"
         elif self.mode == "last":
-            s += f", last {self.a_ms:g} ms"
+            s += f", last {_ms(self.a_ms, 6)} ms"
         elif self.mode == "range":
-            s += f", +{self.a_ms:g} to +{self.b_ms:g} ms"
+            s += f", +{_ms(self.a_ms, 6)} to +{_ms(self.b_ms, 6)} ms"
         elif self.mode == "phase":
             s += f", at {self.ph0:.4g}°" if self.ph0 == self.ph1 else f", {self.ph0:.4g}-{self.ph1:.4g}°"
         return s
@@ -278,7 +285,7 @@ class Column:
         if self.kind == "level":
             return f"level({self.sel.first or '?'})"
         if self.kind == "duration":
-            return f"length({self.sel.label()})"
+            return f"duration({self.sel.label()})"
         if self.kind == "info":
             return f"info({self.key})"
         if self.kind == "formula":
@@ -421,8 +428,8 @@ def parse_recipe(text: str, c: Column, channels: list[str]) -> Column:
     if m is None or t.startswith("="):            # = …: a formula of the columns, mean(dV) included
         out.kind, out.expr = "formula", t.lstrip("=").strip()
         return out
-    fn = m[1]
-    if fn in D.MEASUREMENTS or fn in ("level", "length", "info"):
+    fn = "duration" if m[1] == "length" else m[1]         # (a segment's duration was once written length(B))
+    if fn in D.MEASUREMENTS or fn in ("level", "duration", "info"):
         pos, named = _args(m[2])
         if fn in FUNCS and len(pos) == 1 and not named and pos[0] not in channels:
             out.kind, out.expr = "formula", t     # mean(dV): the column's mean, not a measurement
@@ -461,10 +468,10 @@ def parse_recipe(text: str, c: Column, channels: list[str]) -> Column:
             raise ValueError("level needs a segment: level(B) or level(window=B)")
         out.kind, out.sel = "level", Selection.seg(got["window"])
         return out
-    if fn == "length":
+    if fn == "duration":
         got = _bind(fn, pos, named, ("window", "part"))
         if "window" not in got:
-            raise ValueError("length needs where: length(B) or length(window=B, part=first 20 ms)")
+            raise ValueError("duration needs where: duration(B) or duration(window=B, part=first 20 ms)")
         out.kind = "duration"
         out.sel = parse_selection(got["window"] + (f", {got['part']}" if got.get("part") else ""))
         return out
@@ -482,7 +489,7 @@ def check_name(name: str, taken: list[str]) -> str:
     if not NAME_RE.match(name or ""):
         return "Formula names start with a letter and have only letters, digits and _ (I_B, dV, R2)."
     if keyword.iskeyword(name) or name in FUNCS or name in D.MEASUREMENTS or \
-            name in ("row", "col", "trace", "seg", "time", "np", "level", "length", "info", "prev"):
+            name in ("row", "col", "trace", "seg", "time", "np", "level", "length", "duration", "info", "prev"):
         return f"“{name}” is taken by NEWT; try another."
     if name in taken:
         return f"There's already a column called {name}."
@@ -501,10 +508,10 @@ def free_name(base: str, taken: list[str]) -> str:
     return f"{base}{k}"
 
 
-WORDS = {"value": "", "mean": "Mean", "max": "Max", "min": "Min", "p2p": "Peak-to-Peak", "amp": "Amplitude of",
+WORDS = {"value": "", "mean": "Mean", "max": "Max", "min": "Min", "p2p": "Peak-to-Peak", "amp": "Peak Amplitude of",
          "start": "Starting", "end": "Ending", "sd": "SD of", "rms": "RMS", "area": "Area of",
          "absarea": "Absolute Area of", "slope": "Slope of", "rise": "Max Rise of", "fall": "Max Fall of",
-         "tmax": "Time of Max", "tmin": "Time of Min", "freq": "Frequency of"}
+         "tmax": "Time of Max", "tmin": "Time of Min", "freq": "Dominant Frequency of"}
 
 
 def quantity(channel: str, unit: str) -> str:
@@ -526,7 +533,7 @@ def auto_title(c: Column, unit: str) -> str:
         if c.key == "rate":
             return "Spike Rate"
         if c.key == "when":
-            return f"Time to {c.expr}" if c.expr else "Time When"
+            return f"Time to {c.expr}" if c.expr else "Time to Value"
         q = quantity(c.channel, unit)
         if c.key == "value":
             return f"{q} {c.sel.label()}" if c.over == "window" and c.sel.is_point() else q
@@ -534,7 +541,7 @@ def auto_title(c: Column, unit: str) -> str:
     if c.kind == "level":
         return "Stimulus Level"
     if c.kind == "duration":
-        return "Segment Length"
+        return "Segment Duration"
     if c.kind == "info":
         return {"trial": "Trial", "group": "Group", "n_in_group": "Trial in Group",
                 "start": "Row Start"}.get(c.key, c.key)
@@ -1016,11 +1023,19 @@ class Table:
 
     def without(self, trials: set[int]) -> "Table":
         """The table without the rows of these trials (the unticked ones)."""
-        keep = [k for k, r in enumerate(self.rows) if r.trial not in trials]
+        return self.take([k for k, r in enumerate(self.rows) if r.trial not in trials])
+
+    def take(self, keep: list[int]) -> "Table":
+        """These rows, in this order (the unticked left out, or the rows sorted): the same
+        values, just fewer or in another order."""
         out = Table([self.rows[k] for k in keep])
-        out.values = {n: v[keep] for n, v in self.values.items()}
+        idx = np.asarray(keep, dtype=int)
+        out.values = {n: v[idx] for n, v in self.values.items()}
         out.text = {n: [v[k] for k in keep] for n, v in self.text.items()}
         out.units = dict(self.units)
+        out.errors = dict(self.errors)
+        out.windows = {n: [v[k] for k in keep] for n, v in self.windows.items() if len(v) == len(self.rows)}
+        out.skipped = [self.skipped[k] for k in keep] if len(self.skipped) == len(self.rows) else [False] * len(keep)
         return out
 
 
@@ -1055,6 +1070,9 @@ class Pad:
         self.rows_span: list[float] | None = None    # time-bin rows over a dragged stretch (rows_seg SPAN): [t0, t1], s
         self.rows_note = ""                      # why the rows are missing or cut short (set by rows())
         self.manual: list[dict] = []             # by-hand rows: {"trial", "t0", "t1"}
+        # Combine by: the rows that share a value of `by` ("group": the Trials list's groups, by
+        # number; or a column's name; None: not combined), as their center and spread
+        self.combine: dict = {"by": None, "center": "mean", "spread": "sd"}
         self.version = 0                         # bumped when the recordings change (gain, fit, baseline)
         self.spike_version = 0                   # bumped when the spikes found, or the units ticked, change
         self.code_held = False                   # Python columns that came with a file wait for a yes (CODE_HELD)
@@ -1092,7 +1110,7 @@ class Pad:
     def state(self) -> dict:
         return {"columns": [c.to_dict() for c in self.columns], "rows": self.rows_mode,
                 "rows_seg": self.rows_seg, "rows_bin": self.rows_bin, "rows_span": self.rows_span,
-                "manual": list(self.manual)}
+                "manual": list(self.manual), "combine": dict(self.combine)}
 
     def restore(self, state: dict | None) -> None:
         state = state or {}
@@ -1114,6 +1132,10 @@ class Pad:
         except (TypeError, ValueError):
             self.rows_span = None
         self.manual = list(state.get("manual", []))
+        cb = state.get("combine") or {}
+        self.combine = {"by": cb.get("by") if isinstance(cb.get("by"), str) else None,
+                        "center": "median" if cb.get("center") == "median" else "mean",
+                        "spread": "mad" if cb.get("spread") == "mad" else "sd"}
         self._cache.clear()
         self._cells.clear()
 
@@ -1314,7 +1336,7 @@ class Pad:
         tab.values[c.name] = out
 
     def _when_values(self, c: Column, tab: Table) -> np.ndarray:
-        """Find time when's value in each row: a number, or a formula of the columns to its left."""
+        """Time to reach value's value in each row: a number, or a formula of the columns to its left."""
         if not c.expr.strip():
             raise ValueError("Give the value to find: a number, or a formula of the columns to its left (0.63 * V_max)")
         rows = tab.rows
@@ -1548,6 +1570,44 @@ CENTERS = {"mean": "mean", "median": "median"}
 SPREADS = {"sd": "SD", "mad": "MAD"}
 
 
+def combine(tab: Table, keys: list, center: str = "mean", spread: str = "sd") -> list[tuple]:
+    """Combine by: for each value of `keys` (one per row; numbers in order, smallest first, else
+    as they first come; blank last), (value, how many trials, {column: (center, spread, n)}): the
+    mean or median of each number column's rows there, and their SD or median absolute
+    deviation (the median of each row's distance from the median)."""
+    def num(k):
+        try:
+            return float(k)
+        except (TypeError, ValueError):
+            return None
+    names = list(dict.fromkeys(keys))
+    filled = [k for k in names if k not in ("", None)]
+    if filled and all(num(k) is not None for k in filled):
+        names.sort(key=lambda k: math.inf if num(k) is None else num(k))
+    else:
+        names.sort(key=lambda k: k in ("", None))
+    out = []
+    for g in names:
+        m = np.array([k == g for k in keys], bool)
+        trials = len({r.trial for r, keep in zip(tab.rows, m) if keep})
+        stats = {}
+        for c, v in tab.values.items():
+            x = np.asarray(v)[m]
+            x = x[np.isfinite(x)]
+            n = int(x.size)
+            if not n:
+                stats[c] = (np.nan, np.nan, 0)
+                continue
+            mid = float(np.median(x)) if center == "median" else float(x.mean())
+            if spread == "mad":
+                sp = float(np.median(np.abs(x - np.median(x))))
+            else:
+                sp = float(x.std(ddof=1)) if n > 1 else np.nan
+            stats[c] = (mid, sp, n)
+        out.append((g, trials, stats))
+    return out
+
+
 def fmt(v: float, digits: int = 4, places: bool = False) -> str:
     """A number for the table: `digits` significant figures (written out in full, so 0.0500
     keeps its zeros), or with places, `digits` decimal places. Very big or small numbers
@@ -1572,11 +1632,15 @@ def fmt(v: float, digits: int = 4, places: bool = False) -> str:
 
 
 def to_csv(tab: Table, cols: list[Column], src: Source | None = None) -> list[list[str]]:
-    head = ["Trial", "Row"] + [f"{c.shown()} ({tab.units.get(c.name, '')})" if tab.units.get(c.name)
-                               else c.shown() for c in cols]
+    """The table as rows of text. Row (which segment, pulse or bin of its trial a row is) is a
+    column only when some row has one: a table with a row per trial has none."""
+    labelled = any(r.label for r in tab.rows)
+    head = ["Trial", "Group"] + (["Row"] if labelled else []) + [
+        f"{c.shown()} ({tab.units.get(c.name, '')})" if tab.units.get(c.name) else c.shown() for c in cols]
     out = [head]
+    number = getattr(src, "group_number", None)      # the Trials list's group, numbered (Qt's PageSource)
     for k, r in enumerate(tab.rows):
-        line = [str(r.trial + 1), r.label]
+        line = [str(r.trial + 1), str(number(r.trial) or "") if number else ""] + ([r.label] if labelled else [])
         for c in cols:
             line.append(tab.text[c.name][k] if c.name in tab.text else c.fmt(tab.column(c.name)[k]))
         out.append(line)

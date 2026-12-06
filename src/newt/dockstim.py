@@ -202,10 +202,12 @@ class DockedStimulator(QtWidgets.QFrame):
 
 def complex_plan(tr) -> str:
     """What Start runs with Complex Stimulus (`tr`: the protocols page, its check passed):
-    6 stimuli × 3 repeats = 18 trials, one every 2 s."""
-    total, reps, gap = tr.chk.n_trials, max(1, tr.protocol.repeats), tr.protocol.gap_s
+    6 stimuli × 3 repeats = 18 trials, 0 s between, 1 min in all."""
+    total, reps, rest = tr.chk.n_trials, max(1, tr.protocol.repeats), tr.protocol.rest_s or 0.0
     many = f"{total // reps} stimuli × {reps} repeats = {total} trials" if reps > 1 else f"{total} stimuli"
-    return f"{many}, one every {gap:g} s"
+    secs = tr.chk.duration_s
+    took = f"{secs:.0f} s" if secs < 90 else f"{secs / 60:.0f} min" if secs < 5400 else f"{secs / 3600:.1f} h"
+    return f"{many}, {rest:g} s between, {took} in all"
 
 
 class DockedDesign(QtWidgets.QFrame):
@@ -244,7 +246,7 @@ class DockedDesign(QtWidgets.QFrame):
         self.what = QtWidgets.QLabel()
         self.what.setWordWrap(True)
         v.addWidget(self.what)
-        self.plan = QtWidgets.QLabel()               # 6 stimuli × 3 repeats = 18 trials, one every 2 s
+        self.plan = QtWidgets.QLabel()               # 6 stimuli × 3 repeats = 18 trials, 0 s between, 1 min in all
         self.plan.setWordWrap(True)
         v.addWidget(self.plan)
         self.progress = QtWidgets.QProgressBar()

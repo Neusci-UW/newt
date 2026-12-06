@@ -226,6 +226,7 @@ class Design:
             raise ValueError(f"{stim.letter(i)}: {e}") from None
         k = self.k if what == "level" else 1.0
         parts[i][key] = stim.format_per_trial(got, 1.0 / k)
+        parts[i].pop("m_" + key[2:], None)                         # no longer a From–to or Log span
         if got and got[0] == "list" and self.n < len(got[1]):      # one trial per value, if there were fewer
             self.n = min(T.MAX_VALUES, len(got[1]))
         self._push(parts)

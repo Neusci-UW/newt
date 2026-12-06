@@ -17,12 +17,12 @@
 
 <h2 id="idea">The path a figure takes</h2>
 <div class="flow"><span>DataPad columns</span><em>→</em><span class="on">Plot…</span><em>→</em><span>Single Plot</span>
-  <em>→</em><span class="on">Send to Canvas</span><em>→</em><span>Plot Canvas</span><em>→</em><span>Export</span></div>
+  <em>→</em><span class="on">Send to Canvas</span><em>→</em><span>Figure Canvas</span><em>→</em><span>Export</span></div>
 <ul>
   <li><b>DataPad</b> (<a href="recipes.html">recipes</a>): the numbers. Every chart is made from its columns, so a
     chart is only as good as its recipe.</li>
   <li><b>Single Plot</b>: one chart, big, with its settings beside it: what it shows, how it looks, and a fitted curve.</li>
-  <li><b>Plot Canvas</b>: a page to lay figures out on, lettered A, B, C…, and saved as PDF, SVG or PNG.</li>
+  <li><b>Figure Canvas</b>: a page to lay figures out on, lettered A, B, C…, and saved as PDF, SVG or PNG.</li>
 </ul>
 <p>A chart stays linked to the DataPad: change a column, untick a row, and the chart follows. A figure on the Canvas
   follows too, until you <span class="ui">Freeze</span> it.</p>
@@ -32,12 +32,12 @@
   I<sub>B</sub> (the current step) and a column ΔV (the voltage change it caused).</p>
 <ol class="steps">
   <li><b>Open a chart from the DataPad</b>
-    <p>Click <span class="ui">Plot…</span> (beside <span class="ui">+ Column</span>). Choose the <span class="ui">Kind</span>,
-      <span class="ui">Y against X</span>; <span class="ui">X</span>, I<sub>B</sub>; and tick ΔV under
+    <p>Click <span class="ui">Plot…</span> (beside the preview). Choose the <span class="ui">Kind</span>,
+      <span class="ui">Scatter (Y against X)</span>; <span class="ui">X</span>, I<sub>B</sub>; and tick ΔV under
       <span class="ui">Y</span>. Until all three are chosen, the window says what's still to choose. Then
       <span class="ui">Open chart</span>.</p>
-    <p>Faster: click the I<sub>B</sub> column's header, then <kbd>⌘</kbd>/<kbd>Ctrl</kbd>-click ΔV's, and press
-      <span class="ui">Scatter</span>.</p></li>
+    <p>Faster: click the I<sub>B</sub> column's name (it is marked X), then ΔV's (marked Y), and press
+      <span class="ui">Plot…</span>: both are filled in.</p></li>
   <li><b>Decide what each point is</b>
     <p>The chart opens in <span class="path">Analysis › Single Plot</span>. Under <span class="ui">Data</span>, each
       series is a Y column against an X column. Its average is either <span class="ui">Every trial</span> (a point per
@@ -54,20 +54,20 @@
       Its slope is the input resistance, in MΩ when V is in mV and I in nA. The fit shows its coefficients ± their
       standard errors and, for a line, r; <span class="ui">Copy the results</span> takes them for your notes.</p>
     <p>To fit only part of the curve (the linear part, before rectification), set the fit's range, or zoom the x axis
-      to it and press <span class="ui">Use the x axis's range</span>.</p></li>
+      to it and press <span class="ui">Use the x-axis range</span>.</p></li>
   <li><b>Make it look like a figure</b>
-    <p>Under <span class="ui">Look</span>, <span class="ui">Paper</span>, <span class="ui">Poster</span>,
-      <span class="ui">Slide</span> and <span class="ui">Notebook</span> set the text, lines, points and size at once,
+    <p>Under <span class="ui">Style</span>, <span class="ui">Paper</span>, <span class="ui">Poster</span>,
+      <span class="ui">Slide</span> and <span class="ui">Notebook</span> set the text, lines, markers and size at once,
       for where the figure is going. Each section after them (text, lines, ticks, legend, box, grid) changes one part.</p></li>
   <li><b>Send it to the Canvas</b>
-    <p><span class="ui">Send to Canvas</span> puts the chart on the <span class="path">Plot Canvas</span> as it looks
+    <p><span class="ui">Send to Canvas</span> puts the chart on the <span class="path">Figure Canvas</span> as it looks
       now.</p></li>
 </ol>
 
 <h2 id="kinds">Which chart for which question</h2>
 <table class="ref">
   <tr><th>Kind</th><th>Shows</th><th>Asks</th></tr>
-  <tr><td>Y against X</td><td>One point per row (or per x, averaged)</td><td>How does one thing depend on another?
+  <tr><td>Scatter (Y against X)</td><td>One point per row (or per group of Combine by)</td><td>How does one thing depend on another?
     I–V curves, f–I curves, recruitment, latency against distance.</td></tr>
   <tr><td>Groups</td><td>Each group's values side by side, shown as bars (the mean ± an error bar), boxes,
     violins or the dots alone</td><td>Do conditions differ? Control and drug, before and after. With no groups, how
@@ -83,7 +83,9 @@
 <p>Measure one thing many times and you get many slightly different numbers. Before you sum them up with one
   number, look at them: are most of them close together? Do a few stray far off? Is the pile lopsided?</p>
 <ul>
-  <li><b>Histogram.</b> Splits the values into bins of equal width and counts the rows in each. Tall bars are where
+  <li><b>Histogram.</b> Splits the values into bins of equal width and counts the rows in each
+    (<span class="ui">Count</span>), or divides each count by how many rows its group has
+    (<span class="ui">Relative frequency</span>, for comparing groups of different sizes). Tall bars are where
     most of the values fall. The bin width changes the picture: too wide hides the shape, too narrow makes every
     bar one or two rows.</li>
   <li><b>Box</b> (a Groups chart shown as Box). The line in the box is the median: half the values are above it,
@@ -113,8 +115,8 @@
   ± 95% CI, and its legend or caption should name it.</p>
 
 <h2 id="points">Leaving points out, and adding them</h2>
-<p>Tick <span class="ui">Edit points</span> in a chart's settings, then click a point to leave its row out. It stays
-  as a hollow circle (click again to put it back), and its tick in the DataPad goes too, so it leaves every chart and
+<p>Tick <span class="ui">Exclude points</span> in a chart's settings, then click a point to leave its row out. It stays
+  as a hollow circle (click again to put it back), and its trial is unticked in the Trials panel too, so it leaves every chart and
   summary. <span class="ui">Add a point…</span> types in a point by hand, drawn as a ◆ so it's never mistaken for a
   measurement.</p>
 <div class="warn"><p>Leave a point out only for a reason you could write in your methods (the electrode slipped, the
@@ -133,17 +135,17 @@
 <p>A fit's numbers mean something only if the model fits the reason the data look that way. Look at where the points
   fall off the curve: a pattern in the misses means the wrong model.</p>
 
-<h2 id="canvas">Laying out figures on the Plot Canvas</h2>
+<h2 id="canvas">Laying out figures on the Figure Canvas</h2>
 <ul>
   <li><b>The page</b>: choose a paper (A4, Letter, a 16:9 slide, square) or a size of your own.</li>
   <li><b>Moving and sizing</b>: drag a figure to move it, a corner to resize it (<kbd>Shift</kbd> keeps its shape).
     It snaps where its edges or its plot's edges line up with another figure's, and a line shows which; hold
     <kbd>Alt</kbd> to move freely. The arrow keys move what's picked 1 mm (<kbd>Shift</kbd> 10 mm, <kbd>Alt</kbd>
     0.1 mm). <span class="ui">Align</span> lines up or evenly spaces the figures picked.</li>
-  <li><b>Panel letters</b> come by themselves, A, B, C… in reading order: top to bottom, left to right.</li>
-  <li><b>Changing a figure</b>: pick it, and its look and fit settings show beside the page. <span class="ui">Open
-    its chart</span> goes back to Single Plot to change what it shows. <span class="ui">Copy look</span> and
-    <span class="ui">Paste look</span> make two figures match; <span class="ui">Apply to every figure</span> matches
+  <li><b>Panel labels</b> come by themselves, A, B, C… in reading order: top to bottom, left to right.</li>
+  <li><b>Changing a figure</b>: pick it, and its Figure and Fit settings show beside the page. <span class="ui">Open
+    its chart</span> goes back to Single Plot to change what it shows. <span class="ui">Copy style</span> and
+    <span class="ui">Paste style</span> make two figures match; <span class="ui">Apply to every figure</span> matches
     them all.</li>
   <li><b>Drawings and pictures</b>: lines, shapes and labels; <span class="ui">Add image…</span> puts in a
     diagram of the setup or a photo (PNG, JPEG, TIFF, SVG or PDF).</li>
@@ -158,8 +160,8 @@
   <li>Every axis has a label and a unit.</li>
   <li>Points for measurements; a line only for a fit or a continuous trace.</li>
   <li>Say what the error bars are (SEM or SD) and what n is, in the legend or the caption.</li>
-  <li>Text you can read at the size it will be printed: the Paper look is set for a single column.</li>
-  <li>Figures that sit together share their look: Copy look, Paste look.</li>
+  <li>Text you can read at the size it will be printed: the Paper style is set for a single column.</li>
+  <li>Figures that sit together share their style: Copy style, Paste style.</li>
 </ul>
 </main>
 </div>

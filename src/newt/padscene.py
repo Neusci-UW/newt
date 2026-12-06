@@ -259,8 +259,9 @@ def scatter_scene(snap: dict, *, x: str, ys: list[str], shown: dict, look: dict,
 def scatter_groups_scene(got: list[tuple], *, spec: dict, x: str, ys: list[str], err: str, shown: dict,
                          units: dict, look: dict, size: float) -> dict:
     """One point per group of Combine by (as it was when chosen): each Y column's mean (or
-    median) there, against X's (or the group's own value, X being what it combines by), with
-    the error bars' column's SD (or MAD) above and below. got: pad_view.combined_rows(spec)."""
+    median) there, against X's (X being what it combines by: its own value in the group), with
+    err, that Y column's own SD (or MAD) in the group above and below it (never another
+    column's: an error bar says how its own point varies). got: pad_view.combined_rows(spec)."""
     from . import padmodel as P
     by = spec.get("by")
     center = P.CENTERS.get(spec.get("center"), "mean")
@@ -274,15 +275,16 @@ def scatter_groups_scene(got: list[tuple], *, spec: dict, x: str, ys: list[str],
             return float(g)
         except (TypeError, ValueError):
             return np.nan
-    xv = np.arange(1, len(got) + 1, dtype=float) if x == ROW_ORDER else \
-        np.array([value(g) for g, _n, _s in got]) if x == by else of(x)
-    e = of(err, 1) if err else None
+    xv = np.arange(1, len(got) + 1, dtype=float) if x == ROW_ORDER else of(x)
+    if x == by:                                       # (a group named by words has no center: its name, if a number)
+        named = np.array([value(g) for g, _n, _s in got])
+        xv = np.where(np.isfinite(xv), xv, named)
     xname = "group" if x == ROW_ORDER else shown.get(x, x) if x == by else f"{shown.get(x, x)} {center}"
     yname = ", ".join(f"{shown.get(c, c)} {center}" for c in ys)
     yu = {units.get(c, "") for c in ys}
     what = "Group" if by == "group" else shown.get(by, by)
     S = {"kind": "scatter", "aspect": 1.0, "grid": "both",
-         "title": f"{yname} against {xname}, each {what}" + (f" ± {shown.get(err, err)} {spread}" if err else ""),
+         "title": f"{yname} against {xname}, each {what}" + (f" ± {spread}" if err else ""),
          "xlabel": with_unit(xname, "" if x == ROW_ORDER else units.get(x, "")),
          "ylabel": with_unit(yname, yu.pop() if len(yu) == 1 else ""),
          "rects": [], "polys": [], "curves": [], "legend": [], "points": [], "hits": []}
@@ -295,6 +297,7 @@ def scatter_groups_scene(got: list[tuple], *, spec: dict, x: str, ys: list[str],
         name = f"{shown.get(c, c)} {center}"
         mark = _mark_of(look, name)
         y = of(c)
+        e = of(c, 1) if err else None                 # its own spread in each group
         keep = np.isfinite(xv) & np.isfinite(y)
         if xlog:
             keep &= xv > 0
@@ -307,7 +310,7 @@ def scatter_groups_scene(got: list[tuple], *, spec: dict, x: str, ys: list[str],
             g = got[i][0]
             tip = f"{what} {g}\n{name} {_num(y[i], units.get(c, ''))}"
             if e is not None and np.isfinite(e[i]):
-                tip += f" ± {_num(e[i])}"
+                tip += f" ± {_num(e[i])} ({spread})"
             _add(dots, xv[i], y[i], color, symbol=mark, tip=tip)
         S["legend"].append({"key": name, "name": name, "marker": mark, "color": color, "filled": True})
         if e is not None:
@@ -481,7 +484,7 @@ def histogram_scene(snap: dict, *, col: str, width: float, frac: bool, shown: di
     groups = snap["groups"]
     order = group_order(snap)
     S = {"kind": "histogram", "title": f"{name} in bins of {width:g}{' ' + unit if unit else ''}",
-         "xlabel": with_unit(name, unit), "ylabel": "fraction of rows" if frac else "rows", "aspect": None,
+         "xlabel": with_unit(name, unit), "ylabel": "relative frequency" if frac else "count", "aspect": None,
          "grid": "y", "rects": [], "polys": [], "curves": [], "legend": [], "marks": [], "ymin0": True}
     several = len([g for g in order if any(gg == g for gg in groups)]) > 1
     for g in order:

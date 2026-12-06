@@ -362,7 +362,14 @@ class ReviewMixin:
                 labels[i] = (p.stem, "?")
         top = LIVE_ITEM                              # always there: clicking it goes live
         names_of = [name for name, _ in pages]
-        colors = [self.analysis_page.group_color(g, names_of, d) for g in range(max(1, len(pages)))]
+        ap = self.analysis_page
+        def block(p):
+            try:
+                return ap._read(p)
+            except Exception:
+                return None
+        family = ap.family_of(pages, [block(p) for p in paths]) if pages else {}
+        colors = [ap.group_color(g, names_of, d, family) for g in range(max(1, len(pages)))]
         self.blocks_panel.populate(top, pages, colors, labels, lambda i: groupsfile.auto_page(auto, i, d),
                                    bool(d["renamed"] or d["moved"]), self.recorder.recording)
         self._mark_block_list()

@@ -1,10 +1,11 @@
-"""The Plot Canvas: a page to lay figures out on, as for a lab report or a poster. Figures
+"""The Figure Canvas: a page to lay figures out on, as for a lab report or a poster. Figures
 come from Single Plot (Send to Canvas). Drag a figure to move it, its corner to resize it;
 each gets a panel letter (A, B, C…) in the order they sit, top to bottom and left to right.
 
 A figure dragged catches where its sides, its middle or its plot's sides line up with another
 figure's or the page's margins, a line showing which (Alt: free). Picked, it resizes by any
-corner (Shift keeps its shape). Align lines up the figures picked or spaces them evenly; the
+corner, keeping its shape, its text and lines growing with it as a picture would (its look
+is changed in the settings beside the page). Align lines up the figures picked or spaces them evenly; the
 arrow keys move what's picked 1 mm (Shift 10, Alt 0.1). Drawings are caught by their lines and
 reshaped by their ends or corners (Shift: level, upright, square). Every change can be undone
 (Undo, ⌘/Ctrl Z), DataPad numbers apart: linked figures always show the table as it is.
@@ -12,7 +13,8 @@ reshaped by their ends or corners (Shift: level, upright, square). Every change 
 The figures are drawn one at a time between what the mouse and keys ask for (draw_soon), only
 when they changed or a zoom needs more pixels of them, so the window never waits on them.
 
-A figure stays linked to the DataPad (its numbers follow the table) until you freeze it.
+A chart's figure keeps the lines it was sent with (the chart's own "Keep its Canvas figures up
+to date" makes it again as the chart changes); a figure of DataPad columns follows the table.
 Pick one to change it: its Figure and Fit settings are beside the page (Single Plot's own
 boxes, shown here), and it's drawn again in its place. Export saves the whole page as PDF or SVG
 (every line and label its own object) or PNG.
@@ -32,7 +34,6 @@ from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 from . import figpage
 from . import figspec as F
 from .figpage import CUSTOM, LINKS, MARGIN, PAPERS, SIDE_MM     # the page's papers, margin and links
-from .viewkit import with_slider
 
 PX = 4.0                          # scene units per mm
 MAX_PX = 3000                     # the most pixels along a figure's longer side, however far the zoom
@@ -40,9 +41,9 @@ HANDLE = 8.0                      # a handle's side, in pixels on the screen
 SNAP = 6.0                        # how near (pixels on the screen) an edge catches on another
 STEPS = 50                        # changes kept, to undo
 BLUE, GUIDE = "#1a5fd0", "#e0338a"                      # what's picked; the lines where edges line up
-ALIGN = (("left", "Left sides"), ("center", "Centers"), ("right", "Right sides"), None,
-         ("top", "Tops"), ("middle", "Middles"), ("bottom", "Bottoms"), None,
-         ("across", "Even gaps across"), ("down", "Even gaps down"))
+ALIGN = (("left", "Align left edges"), ("center", "Align horizontal centers"), ("right", "Align right edges"), None,
+         ("top", "Align top edges"), ("middle", "Align vertical centers"), ("bottom", "Align bottom edges"), None,
+         ("across", "Distribute horizontally"), ("down", "Distribute vertically"))
 
 
 def render(spec: dict, data: dict, dpi: float) -> QtGui.QImage:
@@ -62,8 +63,6 @@ def constrained(kind: str, p0: QtCore.QPointF, p1: QtCore.QPointF) -> QtCore.QPo
 
 class Panel(QtWidgets.QGraphicsObject):
     """One figure on the page."""
-
-    moved = QtCore.Signal()
 
     def __init__(self, canvas: "PlotCanvasPage", spec: dict, data: dict, linked: bool = True):
         super().__init__()
@@ -207,11 +206,10 @@ class Panel(QtWidgets.QGraphicsObject):
         if self._resizing:
             at, p0, pos, w0, h0 = self._resizing
             dx, dy = (ev.scenePos().x() - p0.x()) / PX, (ev.scenePos().y() - p0.y()) / PX      # mm
-            w = max(15.0, round(w0 + (dx if "e" in at else -dx)))
-            if self.spec.get("kind") == "image" or ev.modifiers() & QtCore.Qt.KeyboardModifier.ShiftModifier:
-                h = round(w * h0 / w0, 1)               # a picture keeps its shape (any figure does, with Shift)
-            else:
-                h = max(15.0, round(h0 + (dy if "s" in at else -dy)))
+            # it keeps its shape, scaled as a picture: the larger pull of the two says how much
+            k = max((w0 + (dx if "e" in at else -dx)) / w0, (h0 + (dy if "s" in at else -dy)) / h0)
+            k = max(k, 15.0 / min(w0, h0))
+            w, h = round(w0 * k, 1), round(h0 * k, 1)
             self.prepareGeometryChange()
             self.spec["w_mm"], self.spec["h_mm"] = w, h
             self.setPos(pos.x() + ((w0 - w) * PX if "w" in at else 0.0),      # the corner across from it stays put
@@ -222,7 +220,12 @@ class Panel(QtWidgets.QGraphicsObject):
 
     def mouseReleaseEvent(self, ev):
         if self._resizing:
+            w0 = self._resizing[3]
             self._resizing = None
+            if self.spec.get("kind") != "image" and w0:            # its text and lines grow with it
+                w, h = self.spec["w_mm"], self.spec["h_mm"]
+                self.spec = F.scaled_by(dict(self.spec, w_mm=w0), w / w0)
+                self.spec["w_mm"], self.spec["h_mm"] = w, h
             self.rerender()
             self.canvas.relabel()
             self.canvas.sync_figure(again=True)       # its Width and Height, in the settings beside the page
@@ -255,7 +258,7 @@ TOOLS = (("select", "Select", "Pick, move and resize things (Delete removes what
          ("text", "Text", "Click to type a label; double-click a label to change it"),
          ("line", "Line", "Drag to draw a line"),
          ("arrow", "Arrow", "Drag to draw an arrow, pointing where you let go"),
-         ("rect", "Box", "Drag to draw a box"),
+         ("rect", "Rectangle", "Drag to draw a rectangle (Shift: a square)"),
          ("ellipse", "Ellipse", "Drag to draw an ellipse or circle"))
 
 
@@ -551,17 +554,13 @@ class PlotCanvasPage(QtWidgets.QWidget):
             box.setSuffix(" mm")
             box.setKeyboardTracking(False)                # once it's typed, not at every digit
             box.setToolTip(f"The page's {what}")
-        self.letters = QtWidgets.QCheckBox("Panel letters")
+        self.letters = QtWidgets.QCheckBox("Panel labels")
+        self.letters.setToolTip("A, B, C… at each figure's top left corner, in reading order")
         self.letters.setChecked(True)
         self.btn_edit = QtWidgets.QPushButton("Open its chart")
         self.btn_edit.setToolTip("The chart this figure was sent from, in Single Plot, to change what it shows "
                                  "(or double-click the figure). Its fonts, ticks and fits are set here, on the right")
         self.figure_panel = None                          # the picked figure's settings (sync_figure), made when first shown
-        self.btn_freeze = QtWidgets.QPushButton("Freeze")
-        self.btn_freeze.setToolTip("Stop following the DataPad: keep the numbers the figure shows now. "
-                                   "Again to follow it again")
-        self.btn_dup = QtWidgets.QPushButton("Duplicate")
-        self.btn_del = QtWidgets.QPushButton("Remove")
         self.btn_image = QtWidgets.QPushButton("Add image…")
         self.btn_image.setToolTip("Put a picture on the page: PNG, JPEG, TIFF, SVG or PDF")
         self.btn_out = QtWidgets.QToolButton(text="−")
@@ -573,33 +572,19 @@ class PlotCanvasPage(QtWidgets.QWidget):
         self.btn_in.setToolTip("Zoom in (⌘/Ctrl and scroll, or pinch)")
         self.btn_fit = QtWidgets.QPushButton("Fit page")
         self.btn_export = QtWidgets.QPushButton("Export…")
-        # one text size for every figure on the page: the same number prints the same everywhere
-        self.text_pt = QtWidgets.QDoubleSpinBox(decimals=1, minimum=4, maximum=36, value=9, singleStep=0.5,
-                                                suffix=" pt")
-        self.text_pt.setToolTip("The axis labels of every figure on the page, in pt as they print; each "
-                                "figure's numbers and title keep their size against them. Changing one "
-                                "figure's labels (Figure, on the right) changes them all")
-        self._text_timer = QtCore.QTimer(self, singleShot=True, interval=200)     # redraw once you stop
-        self._text_timer.timeout.connect(lambda: self.set_text(self.text_pt.value()))
-        self._quiet = False                               # the box set from here: don't redraw again
         self.links = dict(LINKS)                          # sections the same on every figure
         self.page_look: dict = {}                         # their settings
         self._restoring = False                           # figures put back as they were saved
-        self.text_pt.valueChanged.connect(lambda *_: None if self._quiet else self._text_timer.start())
-        text_row = with_slider(self.text_pt)
-        text_row.setMinimumWidth(170)
         bar.addWidget(QtWidgets.QLabel("Page"))
         bar.addWidget(self.paper)
         bar.addWidget(self.page_w)
         bar.addWidget(QtWidgets.QLabel("×"))
         bar.addWidget(self.page_h)
         bar.addWidget(self.letters)
-        bar.addSpacing(8)
-        bar.addWidget(QtWidgets.QLabel("Text"))
-        bar.addWidget(text_row)
-        bar.addSpacing(12)
-        bar.addWidget(self.btn_edit)              # (Freeze, Duplicate and Remove are off the bar: a chart's own
-        #                                           "Keep its Canvas figures up to date", and the Delete key)
+        bar.addSpacing(12)                        # (no text size here: it's each figure's Labels, the same on
+        #                                           every figure while Text's 🔗 is ticked: one place)
+        bar.addWidget(self.btn_edit)              # (no Freeze or Remove here: a chart's own "Keep its Canvas
+        #                                           figures up to date", and the Delete key)
         bar.addStretch(1)
         bar.addWidget(self.btn_image)
         for w in (self.btn_out, self.zoom_label, self.btn_in):
@@ -633,14 +618,14 @@ class PlotCanvasPage(QtWidgets.QWidget):
         self.ann_bold = QtWidgets.QToolButton(text="B")
         self.ann_bold.setCheckable(True)
         self.ann_bold.setToolTip("Bold labels")
-        for lab, w in (("Color", self.btn_color), ("Width", self.ann_width), ("Text", self.ann_size)):
+        for lab, w in (("Color", self.btn_color), ("Line width", self.ann_width), ("Font size", self.ann_size)):
             draw.addSpacing(6)
             draw.addWidget(QtWidgets.QLabel(lab))
             draw.addWidget(w)
         draw.addWidget(self.ann_bold)
         draw.addStretch(1)
         self.btn_align = QtWidgets.QToolButton(text="Align")
-        self.btn_align.setToolTip("Line up the figures picked, or space them out evenly (pick two or more)")
+        self.btn_align.setToolTip("Align the figures picked, or distribute them with even gaps (pick two or more)")
         self.btn_align.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup)
         menu = QtWidgets.QMenu(self.btn_align)
         self._align_acts = {}
@@ -651,7 +636,7 @@ class PlotCanvasPage(QtWidgets.QWidget):
             self._align_acts[row[0]] = menu.addAction(row[1])
             self._align_acts[row[0]].triggered.connect(lambda _=False, how=row[0]: self.align(how))
         menu.addSeparator()
-        self.act_plots = menu.addAction("Line up the plots, not the figures' edges")
+        self.act_plots = menu.addAction("Align by plot area, not the figures' edges")
         self.act_plots.setCheckable(True)
         self.act_plots.setChecked(True)
         self.btn_align.setMenu(menu)
@@ -706,9 +691,6 @@ class PlotCanvasPage(QtWidgets.QWidget):
         self.btn_undo.clicked.connect(self.undo)
         self.btn_redo.clicked.connect(self.redo)
         self.btn_edit.clicked.connect(lambda: self.edit(self._one()))
-        self.btn_freeze.clicked.connect(self._freeze)
-        self.btn_dup.clicked.connect(self._duplicate)
-        self.btn_del.clicked.connect(self.remove_picked)
         self.btn_fit.clicked.connect(self.fit)
         self.btn_in.clicked.connect(lambda: self._zoom_center(1.25))
         self.btn_out.clicked.connect(lambda: self._zoom_center(0.8))
@@ -919,7 +901,7 @@ class PlotCanvasPage(QtWidgets.QWidget):
         """The page as it is, to come back to: its figures and drawings themselves, each with
         what it has now (a figure's numbers aren't copied: they're replaced, never changed)."""
         return {"paper": self.paper.currentText(), "size": self.paper_mm(), "letters": self.letters.isChecked(),
-                "text_pt": self.text_pt.value(), "links": dict(self.links), "look": dict(self.page_look),
+                "links": dict(self.links), "look": dict(self.page_look),
                 "panels": [(p, F.clone(p.spec), p.data, p.linked, p.pos().x(), p.pos().y()) for p in self.panels],
                 "anns": [(a, a.state()) for a in self.annotations]}
 
@@ -966,7 +948,6 @@ class PlotCanvasPage(QtWidgets.QWidget):
             if s["paper"] != self.paper.currentText() or tuple(s["size"]) != self.paper_mm():
                 self.set_page(s["paper"], s["size"])
             self.letters.setChecked(s["letters"])
-            self._show_text(s["text_pt"])
             self.links, self.page_look = dict(s["links"]), dict(s["look"])
             for old, new in ((self.panels, [r[0] for r in s["panels"]]), (self.annotations, [r[0] for r in s["anns"]])):
                 for it in old:
@@ -1097,34 +1078,9 @@ class PlotCanvasPage(QtWidgets.QWidget):
         one = self._one()
         self.btn_edit.setEnabled(one is not None and self.page.single_plot.chart_of(one) is not None)
         self.sync_figure()
-        for b in (self.btn_freeze, self.btn_dup):
-            b.setEnabled(n > 0)
-        self.btn_del.setEnabled(n > 0 or any(a.isSelected() for a in self.annotations))
         self.btn_align.setEnabled(n > 1)
         for how in ("across", "down"):                    # even gaps: between three or more
             self._align_acts[how].setEnabled(n > 2)
-
-    def _show_text(self, pt: float) -> None:
-        """The page's text size in its box (and slider), without redrawing for it."""
-        self._quiet = True
-        self.text_pt.setValue(pt)
-        self._quiet = False
-
-    def set_text(self, pt: float, but: "Panel | None" = None) -> None:
-        """Every figure's labels at `pt` on the page (their numbers and titles keeping their size
-        against them), but `but`, which already has them."""
-        self._show_text(pt)
-        for p in self.panels:
-            if p is not but and p.spec.get("kind") != "image" and abs(float(p.spec.get("font") or 9) - pt) > 1e-6:
-                p.spec = F.with_text(p.spec, pt)
-                p.rerender()
-        charts = [p for p in self.panels if p.spec.get("kind") != "image"]
-        if charts and self.links.get("text"):
-            self.page_look.update(F.look_of(charts[0].spec, ("text",)))
-        self.scene.update()                               # the panel letters follow
-        self.changed("text")
-        if but is None:
-            self.sync_figure(again=True)
 
     # -- the look the figures share: sections linked across the page (figspec.SECTIONS) ----------
     def linked_keys(self) -> list[str]:
@@ -1133,16 +1089,12 @@ class PlotCanvasPage(QtWidgets.QWidget):
     def _take_look(self, spec: dict) -> None:
         """The page's shared look from this figure (the first on the page)."""
         self.page_look = F.look_of(spec, [sec for sec, on in self.links.items() if on and sec in F.SECTIONS])
-        if spec.get("font"):
-            self._show_text(float(spec["font"]))
 
     def set_look(self, look: dict, but: "Panel | None" = None) -> None:
         """These look settings on every figure (but `but`, which has them already); those of
         linked sections become the page's, for figures added later."""
         keys = set(self.linked_keys())
         self.page_look.update({k: v for k, v in look.items() if k in keys})
-        if look.get("font"):
-            self._show_text(float(look["font"]))
         for p in self.panels:
             if p is but or p.spec.get("kind") == "image":
                 continue
@@ -1211,19 +1163,6 @@ class PlotCanvasPage(QtWidgets.QWidget):
         ed.data = p.data if p.spec.get("kind") == "curves" else dict(p.data)
         ed.show_spec(F.clone(p.spec))
         ed._redraw.stop()                                 # only shown: nothing to draw again
-
-    def _freeze(self) -> None:
-        got = self.picked()
-        on = not all(not p.linked for p in got)
-        for p in got:
-            p.linked = not on
-            p.update()
-        self.changed()
-        self.data_changed()
-
-    def _duplicate(self) -> None:
-        for p in self.picked():
-            self.add_panel(F.clone(p.spec), dict(p.data), linked=p.linked)
 
     def remove_picked(self) -> None:
         for p in self.picked():
@@ -1326,10 +1265,6 @@ class PlotCanvasPage(QtWidgets.QWidget):
             self.scene.addItem(a)
             self.annotations.append(a)
 
-    def _export_annotations(self, fig, W: float, H: float) -> None:
-        """The drawings in the saved page: text as text, lines and shapes as vector objects."""
-        figpage.draw_annotations(fig, [a.state() for a in self.annotations], W, H)
-
     def data_changed(self) -> None:
         """The DataPad changed: the linked figures follow."""
         pad = self.page.pad_view
@@ -1363,9 +1298,15 @@ class PlotCanvasPage(QtWidgets.QWidget):
                           self.letters.isChecked(), dpi)
 
     # -- saving with the session ---------------------------------------------------------------
+    def _text_pt(self) -> float:
+        """The page's label size in pt, kept in the saved page for the HTML front end (its own
+        Text box reads it): the shared look's, else the first figure's."""
+        fonts = [p.spec.get("font") for p in self.panels if p.spec.get("kind") != "image"]
+        return float(self.page_look.get("font") or next((f for f in fonts if f), 9.0))
+
     def state(self) -> dict:
         return {"paper": self.paper.currentText(), "size": list(self.paper_mm()), "letters": self.letters.isChecked(),
-                "text_pt": self.text_pt.value(), "links": dict(self.links), "look": dict(self.page_look),
+                "text_pt": self._text_pt(), "links": dict(self.links), "look": dict(self.page_look),
                 "panels": [p.state() for p in self.panels], "annotations": [a.state() for a in self.annotations]}
 
     def restore(self, s: dict | None) -> None:
@@ -1381,8 +1322,6 @@ class PlotCanvasPage(QtWidgets.QWidget):
             return
         self.set_page(s.get("paper"), s.get("size"))
         self.letters.setChecked(s.get("letters", True))
-        if s.get("text_pt"):
-            self._show_text(float(s["text_pt"]))
         self.links = {**LINKS, **{k: bool(v) for k, v in (s.get("links") or {}).items() if k in LINKS}}
         self.page_look = dict(s.get("look") or {})
         self._restoring = True                            # each as it was saved, not made alike again

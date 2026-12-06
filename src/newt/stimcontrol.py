@@ -319,9 +319,11 @@ class StimulatorMixin:
             self.stimulus_page.refresh()
         if hasattr(self, "trials_page"):
             self.trials_page.stimulus_changed()
-        if hasattr(self, "dock_stim"):
-            self.dock_stim.redraw()
-            self.dock_stim.refresh()
+        if hasattr(self, "dock_stim"):             # the docked Simple and Complex Stimulus, in the new units
+            self.dock_stim.sync()
+        if hasattr(self, "dock_design"):
+            self.dock_design.redraw()
+            self.dock_design.refresh()
         if hasattr(self, "analysis_page"):         # Stimulus sent (and the DataPad's columns on it) in the new units
             self.analysis_page.source_changed()
         if hasattr(self, "_build_live_plots"):     # the channel recording the stimulus, live, too

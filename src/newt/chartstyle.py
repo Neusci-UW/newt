@@ -1,5 +1,5 @@
 """A chart's look: one record, kept on the chart (chart.look) and saved with it, that both the
-live chart (pyqtgraph, on screen) and its figure (matplotlib, on the Plot Canvas and in saved
+live chart (pyqtgraph, on screen) and its figure (matplotlib, on the Figure Canvas and in saved
 files) are drawn from. Every setting is stored once, here; the two drawings only read it.
 
 Units are converted in this file and nowhere else:

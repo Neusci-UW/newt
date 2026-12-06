@@ -35,6 +35,7 @@ class WheelViewBox(pg.ViewBox):
     y_room: float | None = None
     drag_pans_time = False      # a plain left-drag on the plot grabs and pans time (the channels' plots)
     drag_pans = False           # a plain left-drag grabs the plot and moves it, both ways (Single Plot's chart)
+    drag_zooms = False          # a plain left-drag draws a box to zoom to (Single Plot's Zoom tool)
     pan_room = 0.25             # how far past the data it can then be moved: this much of the data's span, each side
     # Auto-scaled y that holds still (the channels' live plots): the range stays while the data
     # on screen fits in it and fills STEADY_FILL of it or more. Past an edge, that edge moves out
@@ -207,6 +208,9 @@ class WheelViewBox(pg.ViewBox):
                 return
             # Option-drag: grab and pan, time only (every channel's plot is linked to it)
             super().mouseDragEvent(ev, axis=0)
+            return
+        if axis is None and self.drag_zooms and ev.button() == QtCore.Qt.MouseButton.LeftButton:
+            self._box_drag(ev)
             return
         if axis is None and self.drag_pans and ev.button() == QtCore.Qt.MouseButton.LeftButton:
             super().mouseDragEvent(ev)          # grab and pan (it stops at the data's edges, as zooming does)

@@ -9,19 +9,19 @@ from pyqtgraph.Qt import QtGui, QtWidgets
 from .units import _PREFIX, _converter, _tidy_unit, parse_quantity, symbols, unit_factor
 
 
-def symbol_field(edit: QtWidgets.QLineEdit) -> QtWidgets.QLineEdit:
-    """Ohm(s) becomes Ω and tau τ in `edit` (units.symbols): each word once something is typed
-    after it, the rest when you leave the field. Wrap a field when it's made, so this runs
-    before its own editingFinished handlers."""
+def symbol_field(edit: QtWidgets.QLineEdit, unit: bool = False) -> QtWidgets.QLineEdit:
+    """Ohm(s) becomes Ω and tau τ in `edit` (units.symbols), and with unit (a field for a unit)
+    a u prefix µ: each word once something is typed after it, the rest when you leave the
+    field. Wrap a field when it's made, so this runs before its own editingFinished handlers."""
     def typed(text: str) -> None:
-        new = symbols(text, typing=True)
+        new = symbols(text, typing=True, unit=unit)
         if new != text:
-            at = len(symbols(text[:edit.cursorPosition()], typing=True))
+            at = len(symbols(text[:edit.cursorPosition()], typing=True, unit=unit))
             edit.setText(new)
             edit.setCursorPosition(at)
 
     def left() -> None:
-        new = symbols(edit.text())
+        new = symbols(edit.text(), unit=unit)
         if new != edit.text():
             edit.setText(new)
     edit.textEdited.connect(typed)

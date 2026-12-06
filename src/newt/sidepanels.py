@@ -253,7 +253,7 @@ class ChartLook(QtWidgets.QGroupBox):
         self.thick = QtWidgets.QDoubleSpinBox(minimum=0.25, maximum=20.0, singleStep=0.25, decimals=2, suffix=" ×")
         self.thick.setToolTip("How thick the lines are: × 1 as drawn, × 2 twice as thick")
         self.thick.setKeyboardTracking(False)
-        form.addRow("Line thickness", with_slider(self.thick))
+        form.addRow("Line width", with_slider(self.thick))
         self.grid = QtWidgets.QCheckBox("Grid lines")
         self.grid.setToolTip("Show the chart's grid lines. Off for a cleaner figure")
         form.addRow(self.grid)

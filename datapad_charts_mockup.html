@@ -34,7 +34,9 @@
 .pp-plot.hot .u-over{cursor:pointer}
 .pp-plot.grab .u-over{cursor:grab}
 .pp-plot.grabbing .u-over{cursor:grabbing}
-.pp-plot.boxing .u-over{cursor:crosshair}
+.pp-plot.boxing .u-over, .pp-plot.zoomtool .u-over{cursor:crosshair}
+.pp-plot.selecting .pp-fit{cursor:move; pointer-events:auto}
+.pp-plot.selecting .pp-fit:hover{box-shadow:inset 0 0 0 1px var(--card-line)}
 
 /* editable text (in chart focus) */
 .pp.typing [data-key]{cursor:text; border-radius:3px}
@@ -238,7 +240,7 @@ class PadPlot {
     this.scene = null;
     this.look = {};
     this.px = {};
-    this.state = {theme: 'light', picked: true, grab: false, editing: false, aspect: null, legend: null, fit: null};
+    this.state = {theme: 'light', picked: true, grab: false, tool: 'pan', editing: false, aspect: null, legend: null, fit: null};
     this.view = null;                                  // {x, y} zoomed by hand; null: the look's ranges, else the data's
     this.back = [];                                    // earlier views, for Ctrl/Cmd+click
     this.hits = [];
@@ -268,7 +270,8 @@ class PadPlot {
 
   // -- from Python ----------------------------------------------------------------------
   // scene: padscene's; look: chartstyle.LOOK; px: its sizes on screen (chartstyle.screen_px);
-  // state: theme, picked, grab (chart focus), editing (Edit points), aspect, legend (arranged), fit
+  // state: theme, picked, grab (chart focus), tool (in chart focus: select, pan or zoom: what a plain
+  // drag on the plot does), editing (Edit points), aspect, legend (arranged), fit
   draw(scene, look, px, state) {
     const was = this.look || {};
     this.scene = scene;
@@ -367,10 +370,16 @@ class PadPlot {
   }
 
   _chrome() {
-    this.root.classList.toggle('typing', !!this.state.grab);
+    const t = this._tool();
+    this.root.classList.toggle('typing', t === 'select');
     this.el('.pp-btns').classList.toggle('on', !!this.state.picked && !(this.scene || {}).empty);
-    this.plotEl.classList.toggle('grab', !!this.state.grab);
+    this.plotEl.classList.toggle('grab', t === 'pan');
+    this.plotEl.classList.toggle('zoomtool', t === 'zoom');
+    this.plotEl.classList.toggle('selecting', t === 'select');
   }
+
+  // what a plain drag on the plot does: in chart focus, the tool picked; on the board, nothing
+  _tool() { return this.state.grab ? (this.state.tool || 'pan') : ''; }
 
   _extent(axis) {
     const S = this.scene, out = [];
@@ -771,13 +780,14 @@ class PadPlot {
       if (z === 'home') { this.view = null; this._applyView(true); return; }
       this._zoomBy(z === 'in' ? 0.8 : 1.25, null, 'xy');
     });
-    root.addEventListener('click', (e) => {         // in chart focus, a click on text types over it
-      if (!this.state.grab) return;
+    root.addEventListener('click', (e) => {         // in chart focus (Select), a click on text types over it
+      if (this._tool() !== 'select' || this._legendDragged || this._fitDragged) return;
       const t = e.target.closest('[data-key]');
       if (!t || t.isContentEditable) return;
       this._edit(t);
     });
     this.legendEl.addEventListener('mousedown', (e) => this._legendDown(e));
+    this.plotEl.addEventListener('mousedown', (e) => { if (e.target.closest('.pp-fit')) this._fitDown(e); });
     this.legendEl.addEventListener('click', (e) => this._legendClick(e));
   }
 
@@ -857,13 +867,15 @@ class PadPlot {
   }
 
   _down(e) {
-    if (!this.u || e.button !== 0 || e.target.closest('.pp-legend, .pp-btns')) return;
+    if (!this.u || e.button !== 0 || e.target.closest('.pp-legend, .pp-btns, .pp-fit')) return;
     const [x, y, o] = this._plotXY(e);
     if (x < 0 || y < 0 || x > o.width || y > o.height) return;
-    const zoomKey = e.ctrlKey || e.metaKey;
-    this._press = {x, y, cx: e.clientX, cy: e.clientY, zoomKey, moved: false, start: this._current()};
+    const tool = this._tool();
+    const zoomKey = e.ctrlKey || e.metaKey || tool === 'zoom';
+    this._press = {x, y, cx: e.clientX, cy: e.clientY, zoomKey, pan: !zoomKey && tool === 'pan',
+                   moved: false, start: this._current()};
     if (zoomKey) this.plotEl.classList.add('boxing');
-    else if (this.state.grab) this.plotEl.classList.add('grabbing');
+    else if (this._press.pan) this.plotEl.classList.add('grabbing');
   }
 
   _drag(e) {
@@ -880,7 +892,7 @@ class PadPlot {
       Object.assign(b.style, {display: 'block', left: bb.left + (this.scene.xcat ? 0 : l) + 'px', top: bb.top + Math.min(p.y, y1) + 'px',
                               width: (this.scene.xcat ? o.width : Math.abs(x1 - p.x)) + 'px', height: Math.abs(y1 - p.y) + 'px'});
       p.box = [l, t, x1, y1];
-    } else if (this.state.grab) {                      // held in chart focus: grab and move it
+    } else if (p.pan) {                                // chart focus, Pan: grab and move it
       const v = {x: p.start.x.slice(), y: p.start.y.slice()};
       const shift = (axis, d, len) => {
         const log = axis === 'x' ? this.look.xlog : this.look.ylog;
@@ -916,7 +928,7 @@ class PadPlot {
       return;
     }
     if (p.moved) return;
-    if (p.zoomKey) {                                   // Ctrl/Cmd+click: back a zoom
+    if (p.zoomKey && (e.ctrlKey || e.metaKey)) {      // Ctrl/Cmd+click: back a zoom
       if (this.back.length) { this.view = this.back.pop(); this._byHand = true; this._applyView(false); }
       return;
     }
@@ -1017,8 +1029,40 @@ class PadPlot {
     }
   }
 
+  // the fit's numbers, dragged (Select): they go to the plot's nearest corner
+  _fitDown(e) {
+    if (e.button !== 0 || this._tool() !== 'select') return;
+    e.stopPropagation();
+    e.preventDefault();
+    const t = this.plotEl.querySelector('.pp-fit'), box = this.plotEl.getBoundingClientRect();
+    const r = t.getBoundingClientRect(), start = {x: e.clientX, y: e.clientY, l: r.left - box.left, t: r.top - box.top};
+    this._fitDragged = false;
+    const move = (ev) => {
+      const dx = ev.clientX - start.x, dy = ev.clientY - start.y;
+      if (!this._fitDragged && Math.hypot(dx, dy) < 4) return;
+      this._fitDragged = true;
+      Object.assign(t.style, {left: start.l + dx + 'px', top: start.t + dy + 'px', right: '', bottom: ''});
+    };
+    const up = () => {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+      if (this._fitDragged) {
+        const b = this._bbox(), q = t.getBoundingClientRect();
+        const cx = q.left - box.left + q.width / 2, cy = q.top - box.top + q.height / 2;
+        const where = (cy > b.top + b.height / 2 ? 'b' : 't') + (cx > b.left + b.width / 2 ? 'r' : 'l');
+        if (this.state.fit) this.state.fit.where = where;
+        this._fitText();
+        this.call('legend', JSON.stringify({op: 'fit', where}));
+      }
+      setTimeout(() => { this._fitDragged = false; }, 0);
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  }
+
   _legendDown(e) {
     if (e.button !== 0 || e.target.closest('.x') || e.target.closest('[contenteditable=true]')) return;
+    if (this.state.grab && this._tool() !== 'select') return;     // chart focus: the legend moves with Select
     e.stopPropagation();
     const el = this.legendEl, entry = e.target.closest('.e');
     const grip = e.target.closest('.grip');

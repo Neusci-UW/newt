@@ -108,7 +108,7 @@ class AlikePanel(QtWidgets.QWidget):
         self.color_by.setToolTip("Color the groups along a measure (or the map), lowest to highest, in the Groups "
                                  "color map (Viridis for Palette). A color you give a group stays")
         self.color_by.activated.connect(lambda *_: self.color_by_picked.emit(self.color_by.currentData() or ""))
-        form.addRow("Color groups by", self.color_by)
+        # (Color groups by is shown in Single Plot's Colors tab, with the groups' other colors)
         self.avg = QtWidgets.QComboBox()
         self.avg.addItem("All its trials", False)
         self.avg.addItem("Each stimulus", True)

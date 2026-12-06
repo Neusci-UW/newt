@@ -265,3 +265,24 @@ def add_help(box: QtWidgets.QWidget, key: str) -> QtWidgets.QToolButton:
     button.clicked.connect(lambda: HelpDialog(key, box.window()).exec())
     _Corner(box, button)
     return button
+
+
+def guide_button(parent: QtWidgets.QWidget, opener, page: str, what: str, corner: bool = False) -> QtWidgets.QToolButton:
+    """A ? button that opens a guide at one of its sections ("recipes.html#syntax") in the drawer
+    beside the window. opener: MainWindow.open_guide (or what calls it); what: the section's
+    name, for the tip; corner: kept in parent's top right corner, as add_help's is."""
+    button = QtWidgets.QToolButton(parent, text="?", autoRaise=True)
+    button.setToolTip(f"Guide: {what}")
+    button.setFixedSize(20, 20)
+    button.clicked.connect(lambda: opener(page))
+    if corner:
+        _Corner(parent, button)
+    return button
+
+
+def guide_label(text: str, opener, page: str, what: str) -> QtWidgets.QLabel:
+    """A settings row's label with a small ? after it, which opens a guide's section."""
+    label = QtWidgets.QLabel(f'{text} <a href="{page}" style="text-decoration: none">?</a>')
+    label.setToolTip(f"?: the guide, {what}")
+    label.linkActivated.connect(opener)
+    return label

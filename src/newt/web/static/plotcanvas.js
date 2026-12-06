@@ -1,4 +1,4 @@
-// The Plot Canvas: a page to lay figures out on, for a lab report or a poster. Figures come
+// The Figure Canvas: a page to lay figures out on, for a lab report or a poster. Figures come
 // from Single Plot (Send to Canvas), drawn by Python (web/figures.py) as pictures at the
 // page's zoom, sharp again once a zoom settles. Drag a figure to move it (whole mm), its
 // corner to resize it; each gets a panel letter in the order they sit. Text, lines, arrows,

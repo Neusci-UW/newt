@@ -15,10 +15,10 @@ web view (padweb.py); its figure on the Figure Canvas is drawn from the same sce
 They start empty: the student chooses what to plot (nothing is picked for them). The
 DataPad's Plot… opens these, on the columns chosen there, big in chart focus.
 
-Edit points: with it on, a click on a row's dot leaves that row out (its tick in the
+Exclude points: with it on, a click on a row's dot leaves that row out (its tick in the
 DataPad, so its trial leaves Analysis too); it stays as a hollow circle, and a click puts it
 back. Add a point… types in a point by hand (a ◆, kept with the chart; Groups count it in its
-group); with Edit points on, a click deletes it.
+group); with Exclude points on, a click deletes it.
 """
 from __future__ import annotations
 
@@ -33,6 +33,7 @@ from . import padscene as PS
 from . import style
 from .chartbase import Chart, dot_size
 from .padscene import MAX_BINS, NO_GROUP, ROW_ORDER, plain_name  # noqa: F401  (kept here for older imports)
+from .helpview import guide_button, guide_label
 from .padweb import PadPlotView
 
 
@@ -93,6 +94,9 @@ class ColumnList(QtWidgets.QListWidget):
         self.blockSignals(False)
 
 
+OWN_SPREAD = "own"                # Scatter's Error bars: each Y column's own SD (or MAD) in each group
+
+
 class PadChart(Chart):
     """What the DataPad charts share: following the DataPad, a ticked list of its columns
     (saved as the field `list_key`), its drawing in a web view, hover and click on a row's dot."""
@@ -116,7 +120,8 @@ class PadChart(Chart):
         self.typed: list[dict] = []                      # points typed in by hand, kept with the chart
         self.removed: list[dict] = []                    # rows left out from here: hollow, a click puts them back
         self._aspect = None                              # the plot's shape picked in chart focus (None: its own)
-        self._grabbed = False                            # held in chart focus: a drag pans, its text can be typed over
+        self._grabbed = False                            # held in chart focus: a drag does what _tool says
+        self._tool = "pan"                               # Single Plot's tool: select, pan or zoom
         self._fit = None                                 # Single Plot's fitted curve over it
         self._hooked = False
 
@@ -143,7 +148,7 @@ class PadChart(Chart):
     def _send(self) -> None:
         v, L = self.plotview, self.look
         state = {"theme": "dark" if self._mode == style.DARK else "light", "editing": self.editing(),
-                 "grab": self._grabbed, "aspect": self._aspect, "picked": True, "fit": self._fit,   # (the view holds the wheel back)
+                 "grab": self._grabbed, "tool": self._tool, "aspect": self._aspect, "picked": True, "fit": self._fit,   # (the view holds the wheel back)
                  "legend": PS.legend_entries(self.scene, L)}
         v.draw(self.scene, L, CS.screen_px(L, v.width(), v.logicalDpiX()), state)
 
@@ -186,10 +191,11 @@ class PadChart(Chart):
             self._aspect = aspect
             self.plotview.set_state(aspect=aspect)
 
-    def set_grab(self, on: bool) -> None:
-        if on != self._grabbed:
-            self._grabbed = on
-            self.plotview.set_state(grab=on)
+    def set_grab(self, on: bool, tool: str = "pan") -> None:
+        """In chart focus (on) a plain drag does what Single Plot's tool says: select, pan or zoom."""
+        if (on, tool) != (self._grabbed, self._tool):
+            self._grabbed, self._tool = on, tool
+            self.plotview.set_state(grab=on, tool=tool)
 
     def show_fit(self, fit: dict | None) -> None:
         """Single Plot's fitted curve over it: {x, y, color, width_px, dash, html, where}, or None."""
@@ -356,12 +362,17 @@ class PadChart(Chart):
             L["legend_order"] = [str(k) for k in d.get("keys") or []]
         elif op == "cols":
             L["legend_cols"] = max(1, min(3, int(d.get("n") or 1)))
+        elif op == "fit":                                # the fit's numbers, dragged to another corner
+            sp = getattr(self.page, "single_plot", None)
+            if sp is not None and getattr(sp, "focus_chart", None) is self and d.get("where"):
+                sp.fit_moved(str(d["where"]))
+            return
         elif op == "move":
             L["legend"] = d.get("where") or "best"
             L["legend_pos"] = list(d.get("pos") or []) if L["legend"] == "custom" else []
             sp = getattr(self.page, "single_plot", None)
             if sp is not None and getattr(sp, "focus_chart", None) is self:
-                sp.legend_moved()                        # the Figure tab's Where
+                sp.legend_moved()                        # the Figure tab's legend Position
         else:
             return
         self.saved()
@@ -376,10 +387,14 @@ class PadChart(Chart):
         self.saved()
         self.refresh()
 
+    def _guide(self, page: str) -> None:
+        """Open a guide's section in the drawer beside the window."""
+        self.page.main.open_guide(page)
+
     # -- editing the points ----------------------------------------------------------------------
     def add_edit_controls(self) -> None:
-        """Edit points and Add a point…, last in its settings."""
-        self.edit_box = QtWidgets.QCheckBox("Edit points")
+        """Exclude points and Add a point…, last in its settings."""
+        self.edit_box = QtWidgets.QCheckBox("Exclude points")
         self.edit_box.setToolTip("Click a dot to leave its row out (unticked in the DataPad, so its trial leaves "
                                  "Analysis too); click a hollow one to put it back; click a ◆ you typed to delete it")
         self.edit_box.toggled.connect(lambda on: self.plotview.set_state(editing=on))
@@ -389,6 +404,7 @@ class PadChart(Chart):
         row = QtWidgets.QHBoxLayout()
         row.addWidget(self.edit_box)
         row.addWidget(add)
+        row.addWidget(guide_button(self, self._guide, "plots.html#points", "Leaving points out, and adding them"))
         row.addStretch(1)
         self.form.addRow(row)
 
@@ -420,7 +436,7 @@ class PadChart(Chart):
 
     def _clicked(self, kind: str, k: int) -> None:
         """A point clicked (padscene's ids): a row's dot shows its trial, or leaves it out (Edit
-        points); a hollow one is put back; a ◆ typed in is deleted (Edit points)."""
+        points); a hollow one is put back; a ◆ typed in is deleted (Exclude points)."""
         if kind == "row" and 0 <= k < len(self._hits):
             row = int(self._hits[k][0])
             if self.editing():
@@ -468,6 +484,7 @@ class ScatterChart(PadChart):
     y = "DataPad columns"
     tip = "Plot DataPad columns against another, one point per row"
     scene_kind = "scatter"
+    help, help_what = "plots.html#kinds", "Which chart for which question"
 
     def __init__(self, page, cid: str = ""):
         super().__init__(page, cid)
@@ -483,8 +500,9 @@ class ScatterChart(PadChart):
                                "chosen): each group's mean (or median)")
         self.field("points", "Points", self.points)
         self.errs = QtWidgets.QComboBox()
-        self.errs.setToolTip("Error bars on each group's point: a column's SD (or MAD) in that group")
-        self.field("err", "Error bars", self.errs)
+        self.errs.setToolTip("Error bars on each group's point: that Y column's own SD (or MAD) in the group")
+        self.field("err", guide_label("Error bars", self._guide, "plots.html#sure",
+                                      "SD, SEM and the 95% confidence interval"), self.errs)
         swap = QtWidgets.QPushButton("Swap X and Y")
         swap.setToolTip("With one Y ticked: it runs across, X runs up")
         swap.clicked.connect(self._swap)
@@ -522,11 +540,12 @@ class ScatterChart(PadChart):
 
     def _fill_points(self, names: list[str]) -> None:
         """Points: each row, or each group as Combine by is (or as this chart keeps it); Error
-        bars: none, or a column's spread in each group."""
+        bars: none, or each Y column's own spread in each group ("own"; a chart saved with a
+        column's name there, when one column's spread went on every Y, shows each Y's own)."""
         pad = getattr(self.page, "pad_view", None)
         keep_p = self._wanted.get("points", self.points.currentData()) or ""
-        keep_e = self._wanted.get("err", self.errs.currentData()) or ""
-        specs = list(dict.fromkeys(s for s in (keep_p, pad.combine_spec() if hasattr(pad, "combine_spec") else "") if s))
+        keep_e = OWN_SPREAD if (self._wanted.get("err", self.errs.currentData()) or "") else ""
+        specs = list(dict.fromkeys(s for s in (keep_p, pad.combine_spec() if pad is not None else "") if s))
         for b in (self.points, self.errs):
             b.blockSignals(True)
             b.clear()
@@ -537,8 +556,7 @@ class ScatterChart(PadChart):
         group = self.points.currentData() or ""
         spread = P.SPREADS.get(json.loads(group).get("spread"), "SD") if group else "SD"
         self.errs.addItem("None", "")
-        for n, shown in self._shown(names).items():
-            self.errs.addItem(f"{shown} {spread}", n)
+        self.errs.addItem(f"± {spread} (each Y's own)", OWN_SPREAD)
         self.errs.setCurrentIndex(max(0, self.errs.findData(keep_e)))
         self.errs.setEnabled(bool(group))
         for b in (self.points, self.errs):
@@ -548,12 +566,10 @@ class ScatterChart(PadChart):
         super().column_renamed(old, new)
         if self._wanted.get("x", self.xs.currentData()) == old:
             self._wanted["x"] = new                      # picked again once the X list holds the new name
-        if self._wanted.get("err", self.errs.currentData()) == old:
-            self._wanted["err"] = new
 
     def choose(self, x: str, ys, group: str = "", err: str = "") -> None:
         """Plot these columns (the ones the student chose in the DataPad): a point per row, or
-        per group of Combine by (group: its combine_spec), with a column's spread as error bars."""
+        per group of Combine by (group: its combine_spec), with (err) each Y's own spread as error bars."""
         self._wanted.update({"points": group, "err": err})
         self._fill_columns()
         self.xs.blockSignals(True)
@@ -610,7 +626,7 @@ class ScatterChart(PadChart):
         size = float(self.point_size.value())
         if self.points.currentData():
             spec = json.loads(self.points.currentData())
-            names = list(dict.fromkeys(ys + [xk, spec.get("by", ""), self.errs.currentData() or ""]))
+            names = list(dict.fromkeys(ys + [xk, spec.get("by", "")]))
             self._set_scene(PS.scatter_groups_scene(pad.combined_rows(spec), spec=spec, x=xk, ys=ys,
                                                     err=self.errs.currentData() or "", shown=self._shown(names),
                                                     units=pad.tab.units, look=self.look, size=size))
@@ -626,6 +642,7 @@ class GroupsChart(PadChart):
     tip = "Compare the groups, or show how one column's values spread: as bars, boxes, violins or dots"
     list_key = "cols"
     scene_kind = "groups"
+    help, help_what = "plots.html#spread", "Seeing a spread: histograms, boxes and violins"
 
     def __init__(self, page, cid: str = ""):
         super().__init__(page, cid)
@@ -637,16 +654,18 @@ class GroupsChart(PadChart):
             self.show_as.addItem(text, key)
         self.show_as.setPlaceholderText("Choose…")       # nothing picked for you
         self.show_as.setCurrentIndex(-1)
-        self.show_as.setToolTip("Bars: each group's mean, with an error bar. Box: its median, quartiles and "
-                                "whiskers. Violin: the shape of its spread. Dots: every row, with its mean "
-                                "and error bar beside them")
+        self.show_as.setToolTip("Bars: each group's mean, with an error bar. Box: its median and quartiles, with "
+                                "whiskers to the furthest value within 1.5 × the box's height (the interquartile "
+                                "range). Violin: the shape of its spread. Dots: every row, with its mean and "
+                                "error bar beside them")
         self.field("show", "Show as", self.show_as, self._show_changed)
         self.error = QtWidgets.QComboBox()
         for key, text in PS.ERRORS.items():
             self.error.addItem(text, key)
         self.error.setToolTip("The error bar round each mean (Bars and Dots): the standard error of the mean, "
                               "the standard deviation, the 95% confidence interval, or none")
-        self.field("error", "Error bars", self.error)
+        self.field("error", guide_label("Error bars", self._guide, "plots.html#sure",
+                                        "SD, SEM and the 95% confidence interval"), self.error)
         self.each = QtWidgets.QCheckBox("Show each row")
         self.each.setChecked(True)
         self.each.setToolTip("Each row's value as a dot over its group's bar, box or violin")
@@ -729,6 +748,7 @@ class HistogramChart(PadChart):
     y = "A DataPad column"
     tip = "How one DataPad column's values are spread: how many rows fall in each bin, group by group"
     scene_kind = "histogram"
+    help, help_what = "plots.html#spread", "Seeing a spread: histograms, boxes and violins"
 
     def __init__(self, page, cid: str = ""):
         super().__init__(page, cid)
@@ -740,10 +760,10 @@ class HistogramChart(PadChart):
                                                "whole multiples of it (0, 1 width, 2 widths…)")
         self.field("bin", "Bin width", self.bin)
         self.show_as = QtWidgets.QComboBox()
-        self.show_as.addItem("Rows in each bin", "count")
-        self.show_as.addItem("Fraction of the group's rows", "fraction")
-        self.show_as.setToolTip("Count the rows in each bin, or divide by how many rows the group has (to compare "
-                                "groups of different sizes)")
+        self.show_as.addItem("Count", "count")
+        self.show_as.addItem("Relative frequency", "fraction")
+        self.show_as.setToolTip("Count: how many rows fall in each bin. Relative frequency: that count divided by "
+                                "how many rows the group has (to compare groups of different sizes)")
         self.field("show", "Show", self.show_as)
         self._hook_pad()
         self.apply_theme(self._mode)

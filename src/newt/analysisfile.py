@@ -17,7 +17,7 @@ import numpy as np
 from . import analysis as A
 
 FILE, SPIKES, FIGURES = "analysis.json", "analysis_spikes.npz", "analysis_figures.npz"
-HEAVY = ("figure", "plot_canvas")   # Single Plot's figure and the Plot Canvas: their long lists go in FIGURES
+HEAVY = ("figure", "plot_canvas")   # Single Plot's figure and the Figure Canvas: their long lists go in FIGURES
 LONG = 64               # numbers in a list before it's kept there
 REF = "$npz"            # in the JSON, where such a list was: {"$npz": its name in FIGURES}
 BOARD = "board"         # the HTML front end's charts (web/charts.py): kept when the Qt app saves

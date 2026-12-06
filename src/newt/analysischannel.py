@@ -59,7 +59,7 @@ class AnalysisChannelDialog(QtWidgets.QDialog):
         lay.addWidget(self.settings_box)
         form2 = QtWidgets.QFormLayout()
         self.name = QtWidgets.QLineEdit()
-        self.unit = symbol_field(QtWidgets.QLineEdit())
+        self.unit = symbol_field(QtWidgets.QLineEdit(), unit=True)
         self.formula = QtWidgets.QLabel()
         self.formula.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
         self.formula.setStyleSheet("color: gray")

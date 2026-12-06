@@ -282,6 +282,7 @@ class SegmentEditor(QtWidgets.QWidget):
         self._style_per_trial(box)
         if text != self._parts[i].get(key, ""):
             self._parts[i][key] = text
+            self._parts[i].pop("m_" + key[2:], None)          # no longer a From–to or Log span
             self.edited.emit()
             if got is not None and got[0] == "list":
                 self.list_typed.emit(len(got[1]))

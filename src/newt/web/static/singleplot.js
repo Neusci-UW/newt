@@ -67,7 +67,7 @@ function opts(sel, items, keep) {           // items: [[value, label]]
 }
 function built(C) {
   opts(side.querySelector('[data-k=family]'), C.families.map((f) => [f, f]));
-  opts(side.querySelector('[data-k=legend]'), C.legends.map((f) => [f, f]));
+  opts(side.querySelector('[data-k=legend]'), C.legends.map((f) => [f, C.legend_names[f] || f]));
   opts(side.querySelector('[data-k=colorbar]'), Object.entries(C.colorbars));
   opts(side.querySelector('[data-k=colorbar_labels]'), Object.entries(C.colorbar_labels));
   opts(side.querySelector('[data-k=fit]'), Object.entries(C.fits));
@@ -75,9 +75,9 @@ function built(C) {
   opts(side.querySelector('[data-k=fit_span]'), Object.entries(C.fit_spans));
   opts(side.querySelector('[data-k=fit_where]'), Object.entries(C.fit_where));
   E('fitshow').innerHTML = Object.entries(C.fit_show).map(([k, l]) =>
-    `<label title="${k === 'r' ? 'For a straight line, the correlation coefficient (signed like the slope); for other curves, √R²' : k === 'coef' ? 'Each coefficient ± its standard error' : ''}"><input type="checkbox" data-fs="${k}"> ${esc(l)}</label>`).join('');
+    `<label title="${k === 'r' ? 'For a straight line, the correlation coefficient (signed like the slope); for other curves, √R²' : k === 'coef' ? 'Each parameter ± its standard error' : ''}"><input type="checkbox" data-fs="${k}"> ${esc(l)}</label>`).join('');
   E('presets').innerHTML = Object.keys(C.presets).map((n) =>
-    `<button data-preset="${esc(n)}" title="${esc(n)}: its text, lines, points, ticks and size, all at once">${esc(n)}</button>`).join('');
+    `<button data-preset="${esc(n)}" title="${esc(n)}: its text, lines, markers, ticks and size, all at once">${esc(n)}</button>`).join('');
 }
 
 const setv = (k, v) => fcmd({cmd: 'set', values: {[k]: v}});
@@ -113,10 +113,10 @@ side.addEventListener('click', (e) => {
   }
 });
 for (const l of side.querySelectorAll('summary label')) l.addEventListener('click', (e) => e.stopPropagation());
-E('copylook').onclick = () => fcmd({cmd: 'copy_look'}).then((st) => st && !st.problem && problem('Look copied: open another figure and Paste look', true));
+E('copylook').onclick = () => fcmd({cmd: 'copy_look'}).then((st) => st && !st.problem && problem('Style copied: open another figure and Paste style', true));
 E('pastelook').onclick = () => fcmd({cmd: 'look'});
 E('every').onclick = () => fcmd({cmd: 'every'}).then((st) => st && !st.problem &&
-  problem(st.panels ? 'Every figure on the Plot Canvas has this look now (each keeps its size)' : 'No figures on the Plot Canvas yet', true));
+  problem(st.panels ? 'Every figure on the Figure Canvas has this style now (each keeps its size)' : 'No figures on the Figure Canvas yet', true));
 E('fitview').onclick = () => {
   const s = P.st && P.st.spec;
   if (!s) return;
@@ -150,7 +150,7 @@ function show(st) {
 }
 const shown = (name) => { const c = (P.st.names || []).find((n) => n.name === name); return c ? c.shown : name; };
 
-function groupColors(g) {          // the Color map's Colors: the Trials pane's Groups setting and its colors
+function groupColors(g) {          // the Color bar's Colors: the Trials pane's Groups setting and its colors
   if (!g || E('gpicks').contains(document.activeElement)) return;
   if (E('gstyle') !== document.activeElement) opts(E('gstyle'), g.styles.map((x) => [x, x]), g.style);
   E('gpicks').innerHTML = g.picks.map(([k, t, c]) =>
@@ -202,8 +202,8 @@ function series(s) {
   E('serieslist').innerHTML = s.series.map((x, i) => `<div class="series" data-i="${i}">
     <div class="top"><select class="t" data-s="y" title="What runs up (Y)">${colOpts(x.y)}</select><button class="x" data-s="rm" title="Take this series off">✕</button></div>
     <div class="form">
-      ${bar ? '' : `<span>Against</span><select class="t" data-s="x" title="What runs across (X)">${colOpts(x.x, 'Trial order')}</select>
-      <span>Draw</span><select class="t" data-s="style">${Object.entries(C.styles).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select>`}
+      ${bar ? '' : `<span>X</span><select class="t" data-s="x" title="What runs across (X)">${colOpts(x.x, 'Trial order')}</select>
+      <span>Plot as</span><select class="t" data-s="style">${Object.entries(C.styles).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select>`}
       <span>${bar ? 'Bars' : 'Trials'}</span><select class="t" data-s="average" title="${bar ? 'Each bar: its group’s mean, with ± SEM or ± SD' : 'Every trial its own point, or the trials with the same x averaged (an I–V curve from repeated steps), with error bars'}">${Object.entries(C.averages).filter(([k]) => !bar || k).map(([k, l]) => `<option value="${k}">${esc(bar ? l.replace(' at each x', '') : l)}</option>`).join('')}</select>
       ${bar ? '' : '<label class="full"><input type="checkbox" data-s="by_group"> Split into groups</label>'}
       <span>Color</span><span class="dd"><button class="swatch${x.color ? '' : ' auto'}" data-s="color" style="${x.color ? 'background:' + esc(x.color) : ''}" title="The series' color; Groups' colors uses each group's">${x.color ? '' : 'Groups’ colors'}</button></span>
@@ -276,7 +276,7 @@ function fit(s, f) {
   const num = (v, d) => (+v).toPrecision(d).replace(/^(-?)/, (m, a) => a ? '−' : '');
   r.innerHTML = `<b>${sub(f.name)}</b><span class="eq">${esc(f.equation)}</span>
     <table>${f.table.map(([n, v, e]) => `<tr><td><b>${esc(n)}</b></td><td align="right">${num(v, 5)}</td><td>± ${num(e, 3)}</td></tr>`).join('')}</table>
-    <span>R² = ${(+f.r2).toFixed(4)} &nbsp; R = ${(+f.R).toFixed(4)} &nbsp; n = ${f.n}</span>`;
+    <span>R² = ${(+f.r2).toFixed(4)} &nbsp; ${esc(f.R_name || 'R')} = ${(+f.R).toFixed(4)} &nbsp; n = ${f.n}</span>`;
 }
 
 // ---------------------------------------------------------------- a new figure

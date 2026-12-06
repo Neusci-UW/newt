@@ -2,7 +2,7 @@
 'use strict';
 (function () {
   const TABS = [['Record', 'live.html'], ['Stimulator', 'stimulator.html'], ['Analysis', 'analysis.html'],
-                ['DataPad', 'datapad.html'], ['Single Plot', 'singleplot.html'], ['Plot Canvas', 'plotcanvas.html'],
+                ['DataPad', 'datapad.html'], ['Single Plot', 'singleplot.html'], ['Figure Canvas', 'plotcanvas.html'],
                 ['Simulators', 'simulators.html'], ['Lessons', 'lessons.html']];
   const here = location.pathname.split('/').pop();
   const nav = document.createElement('nav');

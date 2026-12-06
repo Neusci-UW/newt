@@ -645,6 +645,10 @@ class ChartCanvas(QtWidgets.QWidget):
         for c in self.every():
             c.refresh()
 
+    def recolor(self) -> None:
+        for c in self.every():
+            c.recolor()
+
     def refresh_cycles(self) -> None:
         for c in self.every():
             if c.help == "cycles":

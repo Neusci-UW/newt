@@ -262,7 +262,7 @@ class TrialsBrowser(QtWidgets.QWidget):
     rename_requested = QtCore.Signal(str)        # a page's name
     move_requested = QtCore.Signal(int, str)     # block, page ("" asks for a new page's name)
     stim_channel_picked = QtCore.Signal(str)     # "" for None
-    organize_picked = QtCore.Signal(str)         # "" by stimulus shape, "time" by start time
+    organize_picked = QtCore.Signal(str)         # "" by what was sent, "time" by start time
     delete_requested = QtCore.Signal(list)       # block indices: the trials highlighted (a group: all of it)
     split_requested = QtCore.Signal(list)        # block indices: make a trial of each stimulus they sent
     split_rest_requested = QtCore.Signal(list)   # block indices: cut where the stimulus goes back to 0 (asks how)
@@ -302,10 +302,12 @@ class TrialsBrowser(QtWidgets.QWidget):
         group_top = QtWidgets.QVBoxLayout(self.group_extras) if for_analysis else lay
         top.addWidget(QtWidgets.QLabel("Organize by"))
         self.organize = QtWidgets.QComboBox()
-        self.organize.addItem("Stimulus shape", "")
+        self.organize.addItem("Stimulus generated", "")
         self.organize.addItem("Start time", "time")
-        self.organize.setToolTip("Stimulus shape: a group for each different stimulus. Start time: every "
-                                 "trial in one group, in the order it was recorded. Remembered for this session")
+        self.organize.setToolTip("Stimulus generated: a group for each different stimulus; one sent at several sizes "
+                                 "(a Complex Stimulus family) smallest first. Trials Newt didn't send are sorted by "
+                                 "the Stimulus channel. Start time: every trial in one group, in the order it was "
+                                 "recorded. Remembered for this session")
         self.organize.activated.connect(lambda *_: self.organize_picked.emit(self.organize.currentData() or ""))
         self.btn_regroup = QtWidgets.QPushButton("Regroup")
         self.btn_regroup.setToolTip("Sort every trial into groups again from scratch (e.g. after a recording "
@@ -534,7 +536,8 @@ class TrialsBrowser(QtWidgets.QWidget):
                                                    + (f"  · {kind}" if kind else "")
                                                    + (f"  · {len(ticked)} ticked" if some else "")]))
             head.setData(0, ROLE, ("page", name))
-            if name not in hidden_pages or some:
+            # no color dot on Analysis: beside the DataPad no plot has drawn the groups in color yet
+            if (name not in hidden_pages or some) and not self.for_analysis:
                 head.setIcon(0, style.dot_icon(colors[g % len(colors)]))
             # unticked when none of its trials is (new trials start so): ticking it ticks them all
             self._tick(head, not ticked and (name in hidden_pages or bool(blocks)), True)

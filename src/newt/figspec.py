@@ -1,4 +1,4 @@
-"""A figure, as Single Plot designs it and the Plot Canvas lays it out: a plain dict (the
+"""A figure, as Single Plot designs it and the Figure Canvas lays it out: a plain dict (the
 spec) and the numbers it plots (a snapshot of DataPad columns), drawn with matplotlib so it
 saves as PDF/SVG with every line and label its own object.
 
@@ -7,7 +7,7 @@ spec = {"kind": "xy" | "bar", "series": [{"x", "y", "by_group", "style", "averag
 "grid", "legend", "despine", "zero", "fit", "w_mm", "h_mm"}, and how it looks (LOOK_DEFAULTS, by
 section in SECTIONS; a figure from before they existed draws as it did): "family", "font_legend",
 "bold", "axw", "marker", "cap", "err_style", "box", "nticks", "palette", "legend_frame"; and its
-color map, a bar of the groups' colors as a key (COLORBARS): "colorbar" (where), "colorbar_labels"
+color bar, a bar of the groups' colors as a key (COLORBARS): "colorbar" (where), "colorbar_labels"
 (COLORBAR_LABELS), "colorbar_text" (your own labels, commas between), "colorbar_title"
 
 data = {"rows": [trial, …], "groups": [name, …], "colors": {group: "#hex"}, "cols": {name:
@@ -29,14 +29,17 @@ import numpy as np
 from . import fitting
 
 PALETTE = ["#1f5fbf", "#d1495b", "#2a9d8f", "#e9a03b", "#6a4c93", "#8a8a8a", "#3d348b", "#00798c"]
-STYLES = {"markers": "Points", "line": "Line", "both": "Line and points"}
+STYLES = {"markers": "Markers", "line": "Line", "both": "Line and markers"}
 AVERAGES = {"": "Every trial", "sem": "Mean ± SEM at each x", "sd": "Mean ± SD at each x", "mean": "Mean at each x"}
 LEGENDS = ["best", "upper left", "upper right", "lower left", "lower right", "outside", "custom", "off"]   # custom: dragged
-# the color map: a bar of the groups' colors, first group to last, with labels along it
-COLORBARS = {"off": "Off", "right": "Right of the plot", "upper left": "Inside, upper left",
+LEGEND_NAMES = {"best": "Automatic", "upper left": "Upper left", "upper right": "Upper right",
+                "lower left": "Lower left", "lower right": "Lower right", "outside": "Outside, right",
+                "custom": "Custom (dragged)", "off": "None"}        # as each is shown
+# the color bar: a bar of the groups' colors, first group to last, with labels along it
+COLORBARS = {"off": "None", "right": "Right of the plot", "upper left": "Inside, upper left",
              "upper right": "Inside, upper right", "lower left": "Inside, lower left",
              "lower right": "Inside, lower right"}
-COLORBAR_LABELS = {"auto": "Automatic", "ends": "First and last", "own": "My own", "none": "None"}
+COLORBAR_LABELS = {"auto": "Automatic", "ends": "First and last", "own": "Custom", "none": "None"}
 FAMILIES = ["Arial", "Helvetica", "Times New Roman", "Courier New"]
 MIN_MARK_PT = 1.0                 # the smallest a chart's marks (a raster's dots) print, across, in pt
 MARKERS = {"circle": "o", "square": "s", "triangle": "^", "diamond": "D", "open": "o", "none": None}
@@ -118,16 +121,16 @@ def _series_color(spec: dict, given: str, group_color, k: int) -> str:
     if pal:
         return pal[k % len(pal)]
     return group_color or PALETTE[k % len(PALETTE)]
+
+
 FITS = {"": "None", **fitting.MODELS}
-
-
 FIT_LOOK = {"fit_color": "#c62828", "fit_width": 1.5,    # the fitted curve: its color, width (pt), line
             "fit_style": "dash", "fit_show": [], "fit_where": "tl",   # and what's written beside it, where
             "fit_span": "plot"}                       # drawn across the whole plot, or just the fitted points
-FIT_SPANS = {"plot": "Whole plot", "data": "Fitted points"}
+FIT_SPANS = {"plot": "Full axis range", "data": "Fitted range"}
 FIT_STYLES = {"dash": "Dashed", "solid": "Solid", "dot": "Dotted"}
-FIT_SHOW = {"eq": "Function", "coef": "Coefficients", "p": "p-values", "r2": "R²", "r": "R"}
-FIT_WHERE = {"tl": "Top left", "tr": "Top right", "bl": "Bottom left", "br": "Bottom right"}
+FIT_SHOW = {"eq": "Equation", "coef": "Parameters", "p": "p-values", "r2": "R²", "r": "r"}
+FIT_WHERE = {"tl": "Upper left", "tr": "Upper right", "bl": "Lower left", "br": "Lower right"}
 _MPL_STYLE = {"dash": "--", "solid": "-", "dot": ":"}
 
 
@@ -138,6 +141,11 @@ def fit_R(f) -> float:
     if f.model in ("line", "poly") and len(f.params) == 2:
         r *= 1.0 if f.params[1] >= 0 else -1.0
     return r
+
+
+def fit_R_name(f) -> str:
+    """How it's written: r (Pearson's correlation coefficient) for a straight line, R for any other model."""
+    return "r" if f.model in ("line", "poly") and len(f.params) == 2 else "R"
 
 
 def fit_text(spec: dict, f) -> list[str]:
@@ -153,7 +161,7 @@ def fit_text(spec: dict, f) -> list[str]:
     if "r2" in show:
         out.append(f"R² = {f.r2:.4f}")
     if "r" in show:
-        out.append(f"R = {fit_R(f):.4f}")
+        out.append(f"{fit_R_name(f)} = {fit_R(f):.4f}")
     return out
 
 
@@ -304,7 +312,7 @@ def _base_px(data: dict | None) -> float:
 
 def on_page(spec: dict, data: dict | None = None) -> dict:
     """The figure with its text, lines and tick marks in pt on the page, whatever size it's
-    drawn: made from a live chart they scaled with its width (see _scaled); on the Plot Canvas
+    drawn: made from a live chart they scaled with its width (see _scaled); on the Figure Canvas
     they stay put, so the same size prints the same on every figure and resizing one doesn't
     change them. Lines (lw) is then what a plain line prints at; lines the chart drew thicker
     keep their ratio to it. Converted once, at the size it has now (so it looks the same),
@@ -322,6 +330,21 @@ def on_page(spec: dict, data: dict | None = None) -> dict:
         lw = _base_px(data) * float(data.get("pt_px", 0.35)) * lw / float(data.get("lw0", lw) or lw)
     spec["lw"] = round(lw * k, 2)
     spec["on_page"] = True
+    return spec
+
+
+def scaled_by(spec: dict, k: float) -> dict:
+    """The figure made k times bigger on the page, as a picture would be: its text, lines,
+    tick marks and error caps in pt all × k (markers follow w_mm by themselves, see _scaled).
+    Resizing a figure on the Figure Canvas does this, so it looks the same at any size; its
+    look is changed in the settings beside the page."""
+    spec = on_page(spec)
+    if abs(k - 1.0) < 1e-6:
+        return spec
+    spec = dict(spec)
+    for key in TEXT_KEYS + ("font_legend", "tick_len", "lw", "axw", "cap"):
+        if spec.get(key):
+            spec[key] = round(float(spec[key]) * k, 2)
     return spec
 
 
@@ -654,7 +677,7 @@ def short_names(names: list[str]) -> list[str]:
 
 
 def key_labels(spec: dict, names: list[str], room: int) -> list[tuple[float, str]]:
-    """The color map's labels: [(place along the groups, 0 the first to len(names) - 1 the last,
+    """The color bar's labels: [(place along the groups, 0 the first to len(names) - 1 the last,
     text)]. Automatic: the groups' names (short_names), as many as there's room for, spread
     evenly; your own (colorbar_text, commas between): one for each group when there are as many,
     else spread evenly from the first group to the last (two: the ends)."""
@@ -673,7 +696,7 @@ def key_labels(spec: dict, names: list[str], room: int) -> list[tuple[float, str
 
 
 def _color_bar(ax, spec: dict, data: dict) -> None:
-    """The color map: the groups' colors as a bar (a block each, first group to last) with labels,
+    """The color bar: the groups' colors as a bar (a block each, first group to last) with labels,
     right of the plot (first group on top) or inside it in a corner (first group on the left)."""
     where = spec.get("colorbar") or "off"
     key = color_key(spec, data)
@@ -860,9 +883,13 @@ def _marks_and_lines(ax, spec, data, lw):
         size = float(e.get("size", 12.0)) * float(data.get("pt_px", 0.75))   # front end's measure charts)
         ex = [float(v) for v in e["ex"]] if any(e.get("ex") or []) else None
         ey = [float(v) for v in e["ey"]] if any(e.get("ey") or []) else None
-        ax.errorbar(e["x"], e["y"], xerr=ex, yerr=ey, fmt="o", color=e.get("color") or "#333333",
-                    markersize=size, markeredgewidth=0, elinewidth=lw * 0.8,
-                    capsize=float(spec.get("cap") or size * 0.4), zorder=6, label=mathify(e.get("name", "")) or None)
+        # the bars and their caps, then the points over them: drawn as one, the points' edge width
+        # (none) was the caps' too, so no cap ever showed
+        color = e.get("color") or "#333333"
+        ax.errorbar(e["x"], e["y"], xerr=ex, yerr=ey, fmt="none", ecolor=color, elinewidth=lw * 0.8,
+                    capsize=float(spec.get("cap") or size * 0.4), capthick=lw * 0.8, zorder=6)
+        ax.plot(e["x"], e["y"], linestyle="none", marker="o", color=color, markersize=size, markeredgewidth=0,
+                zorder=6, label=mathify(e.get("name", "")) or None)
     lo, hi = spec.get("ylim") or [None, None]
     if lo is not None and hi is not None and lo > hi:     # an axis drawn top down (a raster's)
         lo, hi = hi, lo
@@ -883,7 +910,7 @@ def _marks_and_lines(ax, spec, data, lw):
 
 
 def _image(ax, data):
-    """An image put on the Plot Canvas (kept as PNG bytes, base64)."""
+    """An image put on the Figure Canvas (kept as PNG bytes, base64)."""
     import base64
     import io as _io
     from matplotlib import image as mimg
@@ -1200,7 +1227,7 @@ def from_chart(chart, max_points: int = 4000, view: bool = True, plot: int | Non
             "pt_px": pt_px, "lw0": float(spec.get("lw", 1.2))}
     key = _chart_key(chart)
     if key:
-        data["key"] = key                              # what its colors stand for (the color map)
+        data["key"] = key                              # what its colors stand for (the color bar)
     sets = getattr(chart, "fit_sets", None)            # a chart of points: its series and groups, to fit
     if callable(sets):
         data["points"] = [{"name": n, "x": [float(v) * kx for v in x], "y": [float(v) * ky for v in y]}
@@ -1241,35 +1268,47 @@ def image_spec(png: bytes, w_px: int, h_px: int, width_mm: float = 80.0) -> tupl
     return spec, {"png": base64.b64encode(png).decode()}
 
 
-def fit_lines(spec: dict, data: dict) -> list[tuple[str, np.ndarray, np.ndarray]]:
-    """What a fit can go through: [(name, x, y)], each line or series of the figure (each group
-    of a series split by group; a chart's every line, its averages first)."""
-    out = []
+def _fit_sources(spec: dict, data: dict) -> list[tuple[str, object]]:
+    """What a fit can go through: [(name, f)], f() giving that line's (x, y). The numbers are
+    read only for the line asked for: a chart of 250 trials has 250 lines, and reading them all
+    for their names alone took 0.1 s at every change of the figure's look."""
+    def xy(d):
+        return lambda: (np.asarray(d["x"], float), np.asarray(d["y"], float))
     if spec.get("kind") == "curves" and "points" in data:     # a chart of points names what can be fitted
-        return [(p["name"], np.asarray(p["x"], float), np.asarray(p["y"], float)) for p in data["points"]]
+        return [(p["name"], xy(p)) for p in data["points"]]
     if spec.get("kind") == "curves":
         curves = data.get("curves", [])
-        bold = [k for k, c in enumerate(curves) if c.get("width", 1) >= max((d.get("width", 1) for d in curves),
-                                                                          default=1)]
-        order = bold + [k for k in range(len(curves)) if k not in bold]
-        for n, k in enumerate(order):
-            c = curves[k]
-            name = c.get("name") or ("bold line" if k in bold else "line")
-            out.append((f"{name} {n + 1}", np.asarray(c["x"], float), np.asarray(c["y"], float)))
-        return out
+        widths = [float(c.get("width_px", c.get("width", 1)) or 1) for c in curves]
+        bold = [k for k, w in enumerate(widths) if w >= max(widths)] if len(set(widths)) > 1 else []
+        order = bold + [k for k in range(len(curves)) if k not in bold]      # the averages (drawn thicker) first
+        return [(f"{curves[k].get('name') or ('bold line' if k in bold else 'line')} {n + 1}", xy(curves[k]))
+                for n, k in enumerate(order)]
+    out = []
     for s in spec.get("series", []):
         x, y = _xy(data, s)
         groups = _groups(data, len(y), s.get("by_group", True))
         if len(groups) > 1:                           # every point together first: an I–V line, say
             xs, ys = (_average(x, y, s["average"])[:2] if s.get("average") else (x, y))
-            out.append((f"{s['y']} · all points" + (f" against {s['x']}" if s.get("x") else ""), xs, ys))
+            out.append((f"{s['y']} · all points" + (f" against {s['x']}" if s.get("x") else ""),
+                        lambda xs=xs, ys=ys: (xs, ys)))
         for gname, m in groups:
             xs, ys = x[m], y[m]
             if s.get("average"):
                 xs, ys, _ = _average(xs, ys, s["average"])
             out.append((f"{s['y']}" + (f" · {gname}" if gname else "") + (f" against {s['x']}" if s.get("x") else ""),
-                        xs, ys))
+                        lambda xs=xs, ys=ys: (xs, ys)))
     return out
+
+
+def fit_names(spec: dict, data: dict) -> list[str]:
+    """The lines or series a fit can go through, by name (each group of a series split by
+    group; a chart's every line, its averages first)."""
+    return [name for name, _ in _fit_sources(spec, data)]
+
+
+def fit_lines(spec: dict, data: dict) -> list[tuple[str, np.ndarray, np.ndarray]]:
+    """[(name, x, y)] for each of them (fit_names when only the names are wanted)."""
+    return [(name, *get()) for name, get in _fit_sources(spec, data)]
 
 
 def do_fit(spec: dict, data: dict):
@@ -1289,11 +1328,11 @@ def _fit_kept(model: str, degree: int, x: bytes, y: bytes):
 
 
 def _fit_now(spec: dict, data: dict):
-    lines = fit_lines(spec, data)
-    if not spec.get("fit") or not lines:
+    lines = _fit_sources(spec, data) if spec.get("fit") else []
+    if not lines:
         return None
     k = min(max(0, int(spec.get("fit_line", 0))), len(lines) - 1)
-    name, x, y = lines[k]
+    name, (x, y) = lines[k][0], lines[k][1]()
     lo, hi = (list(spec.get("fit_x") or []) + [None, None])[:2]
     m = np.isfinite(x) & np.isfinite(y)
     if lo is not None:
@@ -1307,8 +1346,20 @@ def _fit_now(spec: dict, data: dict):
     return name, f, x[m]
 
 
+def _pm(v: float, e: float) -> tuple[str, str]:
+    """A value and its standard error, the value rounded to the error's second figure:
+    9.8818 ± 0.0118 → ("9.882", "0.012")."""
+    if not (np.isfinite(e) and e > 0) or not np.isfinite(v):
+        return f"{v:.4g}", "–"
+    d = 1 - int(np.floor(np.log10(e)))              # decimals that keep two figures of the error
+    if not -6 <= d <= 7:                             # too big or too small for plain decimals
+        return f"{v:.3g}", f"{e:.2g}"
+    return (f"{round(v, d):.{max(d, 0)}f}", f"{round(e, d):.{max(d, 0)}f}")
+
+
 def fit_report(spec: dict, data: dict) -> str:
-    """The fit's result as rich text: the equation, each parameter ± its standard error, R², n."""
+    """The fit's result as rich text: the equation, a table of each parameter with its standard
+    error and p, then R, R² and n."""
     try:
         got = _fit_now(spec, data)
     except ValueError as e:
@@ -1316,38 +1367,31 @@ def fit_report(spec: dict, data: dict) -> str:
     if got is None:
         return "Pick a model to fit."
     name, f, _ = got
-    from .stats import p_text
-    rows = "".join(f"<tr><td><b>{n}</b></td><td align=right>{v:.5g}</td><td>± {e:.3g}</td>"
-                   f"<td style='color:#777'>{p_text(p)}</td></tr>"
-                   for (n, v, e), p in zip(f.table(), f.pvalues()))
     import html
+    from .stats import p_text
     from .chartstyle import html_sub
-    axes = [f"{a} is {html_sub(html.escape(str(spec.get(k) or data.get(k))))}"      # a label you typed, else the chart's
+    grey, cell = "color:#888", "padding:1px 10px 1px 0"
+    head = (f"<tr style='{grey}; font-size:small'><td style='{cell}'></td>"
+            f"<td align=right style='{cell}'>value</td><td align=right style='{cell}'>± SE</td>"
+            f"<td align=right style='{cell}'>p</td></tr>")
+    rows = ""
+    for (n, v, e), p in zip(f.table(), f.pvalues()):
+        val, err = _pm(v, e)
+        pt = p_text(p).removeprefix("p = ").removeprefix("p ")
+        rows += (f"<tr><td style='{cell}'>{html.escape(n)}</td>"
+                 f"<td align=right style='{cell}'><b>{val}</b></td>"
+                 f"<td align=right style='{cell}; {grey}'>{err}</td>"
+                 f"<td align=right style='{cell}; {grey}'>{html.escape(pt)}</td></tr>")
+    stat = lambda k, v: f"<span style='{grey}'>{k}</span>&nbsp;{v}"
+    fit_line = " &nbsp;&nbsp; ".join([stat("R²", f"{f.r2:.3f}"), stat(fit_R_name(f), f"{fit_R(f):.3f}"),
+                                      stat("n", f.n)])
+    axes = [f"{a} = {html_sub(html.escape(str(spec.get(k) or data.get(k))))}"      # a label you typed, else the chart's
             for a, k in (("x", "xlabel"), ("y", "ylabel")) if spec.get(k) or data.get(k)]
     # a slope is in y's unit per x's: say which those are
-    units = f"<br><span style='color:#777'>In the axes' units: {', '.join(axes)}.</span>" if axes else ""
-    return (f"<b>{name}</b><br>{f.equation}<br><table cellspacing=4>{rows}</table>"
-            f"R² = {f.r2:.4f} &nbsp; R = {fit_R(f):.4f} &nbsp; n = {f.n}"
-            f"<br><span style='color:#777'>± is each value's standard error; p is against 0.</span>{units}")
-
-
-def _fit(ax, model, x, y, color, lw):
-    ok = np.isfinite(x) & np.isfinite(y)
-    if ok.sum() < 3:
-        return
-    try:
-        f = fitting.fit(model, x[ok], y[ok], 1)
-    except Exception:
-        return
-    xs = np.linspace(np.nanmin(x[ok]), np.nanmax(x[ok]), 200)
-    ax.plot(xs, f.predict(xs), "-", color=color, linewidth=lw * 0.9, alpha=0.8,
-            label=f"fit: R² = {f.r2:.3f}")
-
-
-def save(spec: dict, data: dict, path: str, dpi: int = 300) -> None:
-    from matplotlib.figure import Figure
-    fig = Figure(figsize=(spec.get("w_mm", 80) / 25.4, spec.get("h_mm", 60) / 25.4))
-    with DRAW:
-        draw(fig, spec, data)
-        fig.tight_layout()
-        fig.savefig(path, dpi=dpi, transparent=False, facecolor="white")
+    notes = ["SE is each value's standard error; p tests it against 0."]
+    if axes:
+        notes.append(f"Units are the axes': {'; '.join(axes)}.")
+    return (f"<b>{name}</b><br><span style='{grey}'>{f.equation}</span>"
+            f"<table cellspacing=0 style='margin-top:6px; margin-bottom:6px'>{head}{rows}</table>"
+            f"{fit_line}"
+            f"<p style='{grey}; font-size:small; margin-top:6px'>{'<br>'.join(notes)}</p>")

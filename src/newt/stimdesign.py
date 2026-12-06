@@ -164,7 +164,11 @@ def dims(p: dict, units: str, k: float, every: bool = False) -> list[str]:
             out.append(f"×{int(p.get(key, 1))}")
         else:
             continue
-        if dkey and p.get(dkey):
+        if dkey and p.get(dkey) and p.get("m_" + key) in stimmod.SPANS:     # From–to, Log: first → last
+            kk = k if what == "level" else 1.0
+            end = f"{float(p.get('e_' + key, 0) or 0) * kk:g}"
+            out[-1] = out[-1].replace(" ", f" → {end} ", 1) + (" log" if p["m_" + key] == "log" else "")
+        elif dkey and p.get(dkey):
             got = stimmod.parse_per_trial(p[dkey])
             kk = k if what == "level" else 1.0
             out[-1] += f" ({stimmod.format_per_trial(got, kk)}{' / trial' if got[0] == 'step' else ''})"

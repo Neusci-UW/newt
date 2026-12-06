@@ -206,6 +206,7 @@ class ResponseChart(Chart):
         self._plot_units = []
         self._plot_keys = []
         self._faded = None
+        self._recolors = []
         self.marks = self.event_hl = self.thr_line = self.thr_label = None
 
     def _draw_series(self, p: pg.PlotItem, ys: dict[int, np.ndarray], fs: float) -> list:
@@ -219,31 +220,30 @@ class ResponseChart(Chart):
             Y[rows[b], :len(y)] = y
         by_color: dict[str, tuple[QtGui.QColor, list[int]]] = {}
         for b, c in page.trial_colors(trials).items():
-            by_color.setdefault(c.name(QtGui.QColor.NameFormat.HexArgb), (c, []))[1].append(rows[b])
+            by_color.setdefault(c.name(QtGui.QColor.NameFormat.HexArgb), (c, []))[1].append(b)
         drawn = []
         if self.show_trials.isChecked():                  # every trial, in its trial color (faint behind averages)
             behind = self.show_average.isChecked()
             for g, _, blocks in averaged:
                 groups: dict[str, tuple[QtGui.QColor, list[int]]] = {}
-                for b, c in page.trial_colors(blocks).items():
-                    c = QtGui.QColor(c)
-                    if behind and page.trial_opacity() is None:     # auto: faint behind the averages
-                        c.setAlpha(min(c.alpha(), 80))
-                    groups.setdefault(c.name(QtGui.QColor.NameFormat.HexArgb), (c, []))[1].append(rows[b])
-                for c, picked in groups.values():
+                for b, c in self._behind_colors(blocks, behind).items():
+                    groups.setdefault(c.name(QtGui.QColor.NameFormat.HexArgb), (c, []))[1].append(b)
+                for c, bs in groups.values():
                     item = OverlayCurve()
                     item.mode = "peak"
                     item.setPen(pg.mkPen(c, width=1))
                     p.addItem(item)
-                    item.set_traces(Y[picked], fs)
+                    item.set_traces(Y[[rows[b] for b in bs]], fs)
                     drawn.append(item)
-        for color, picked in by_color.values():
+                    self._recolors.append((item, ("behind", blocks, behind, bs)))
+        for color, bs in by_color.values():
             item = OverlayCurve()
             item.mode = "peak"
             item.setPen(pg.mkPen(color, width=1))
             p.addItem(item)
-            item.set_traces(Y[picked], fs)
+            item.set_traces(Y[[rows[b] for b in bs]], fs)
             drawn.append(item)
+            self._recolors.append((item, ("trials", trials, None, bs)))
         x = np.arange(Y.shape[1]) / fs
         spread = page.spread()
         for g, _, blocks in averaged if self.show_average.isChecked() else []:
@@ -260,7 +260,42 @@ class ResponseChart(Chart):
             p.addItem(item)
             item.setData(x, mean)
             drawn.append(item)
+            if not self.show_trials.isChecked():
+                self._recolors.append((item, ("average", g, None, None)))
         return drawn
+
+    def _behind_colors(self, blocks: list[int], behind: bool) -> dict:
+        """These trials' colors, faint behind the averages when the Opacity is Auto."""
+        out = {}
+        for b, c in self.page.trial_colors(blocks).items():
+            c = QtGui.QColor(c)
+            if behind and self.page.trial_opacity() is None:
+                c.setAlpha(min(c.alpha(), 80))
+            out[b] = c
+        return out
+
+    def recolor(self) -> None:
+        """The Opacity changed: the curves drawn take their new colors in place (no new plots, so
+        the view stays put and nothing flashes). Drawn again only if the trials would now share
+        curves differently."""
+        if self.layout_mode.currentData() == "overlaid" and not self.stale:
+            return                                        # its curves are colored by series, not trial
+        if self.stale or getattr(self, "_recolors", None) is None:
+            return super().recolor()
+        pens = []
+        for item, (kind, which, behind, bs) in self._recolors:
+            if kind == "average":
+                c = self.page.average_color(which)
+            else:
+                cs = (self._behind_colors(which, behind) if kind == "behind"
+                      else self.page.trial_colors(which))
+                names = {cs[b].name(QtGui.QColor.NameFormat.HexArgb) for b in bs if b in cs}
+                if len(names) != 1:
+                    return super().recolor()
+                c = cs[bs[0]]
+            pens.append((item, c, 2 if kind == "average" else 1))
+        for item, c, w in pens:
+            item.setPen(pg.mkPen(c, width=w))
 
     def show_bars(self) -> None:
         """Scale bars, each where it was dragged before the plots were drawn again."""

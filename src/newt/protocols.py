@@ -203,8 +203,9 @@ class Protocol:
     a: Variable = field(default_factory=Variable)
     b: Variable | None = None
     repeats: int = 3
-    order: str = "interleaved"
-    gap_s: float = 2.0            # from the start of one trial to the start of the next
+    order: str = "blocked"
+    gap_s: float = 2.0            # from the start of one trial to the start of the next (check() sets it from rest_s)
+    rest_s: float | None = None   # Between: from the end of the longest stimulus to the next's start (None: gap_s as given)
     before_ms: float = 5.0        # window shown around each stimulus
     after_ms: float = 30.0
     measure: str = "p2p"
@@ -469,6 +470,8 @@ def check(p: Protocol, s: Stimulus, rate: float, max_v: float, s2: Stimulus | No
         c.errors += bad[:3] + ([f"…and {len(bad) - 3} more."] if len(bad) > 3 else [])
         return c
     need = c.longest_s + p.after_ms / 1000.0 + 0.1
+    if p.rest_s is not None:                   # Between: the rest after a stimulus, its After window at least
+        p.gap_s = c.longest_s + max(float(p.rest_s), p.after_ms / 1000.0 + 0.1)
     if p.gap_s < need:
         c.errors.append(f"Stimuli {p.gap_s:g} s apart would overlap: the longest stimulus plus the "
                         f"{p.after_ms:g} ms after it needs at least {need:.2f} s.")
@@ -519,6 +522,7 @@ def upgrade(p: Protocol, s: Stimulus, s2: Stimulus | None = None) -> tuple[Proto
             st = s2 if out else s
             parts = [dict(q) for q in st.parts]
             parts[i]["d_" + fld] = stimmod.format_per_trial(("list", vals))
+            parts[i].pop("m_" + fld, None)
             st = replace(st, parts=parts)
             if out:
                 s2 = st

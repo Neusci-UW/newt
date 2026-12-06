@@ -17,7 +17,7 @@ from pyqtgraph.Qt import QtGui, QtWidgets
 from . import analysis as A
 from . import style, theme
 from .charttext import TextEditor, apply_texts
-from .helpview import add_help
+from .helpview import add_help, guide_button
 from .plotzoom import add_buttons
 from .viewkit import View, show_scale_bar, shrink_combos, style_plot, with_slider
 from . import chartstyle as CS
@@ -41,7 +41,8 @@ class Chart(View):
     counts_spikes = False          # a Measure window dragged across it counts spikes
     link = ""                      # the charts it zooms with: "time", "phase", or none
     measure = None                 # what a Measure window on it is, (kind, on) as in measure.py; None: by its link
-    help = ""                      # its help topic
+    help = ""                      # its help topic, or a guide's section ("plots.html#kinds": help_what names it)
+    help_what = ""
     uses_units = True              # can show its own units
     uses_blocks = True             # can be pinned to chosen blocks
 
@@ -88,7 +89,8 @@ class Chart(View):
         self._side.setContentsMargins(0, 0, 0, 0)
         self._side.setSpacing(8)
         self.heading = QtWidgets.QLabel()
-        self._side.addWidget(self.heading)
+        self.heading.hide()                   # the settings panel above names the chart already (it said it twice)
+        self._side.addWidget(self.heading)    # (kept in place: other parts insert after it by position)
         box = QtWidgets.QGroupBox("This chart")
         f = QtWidgets.QFormLayout(box)
         self.name_box = QtWidgets.QLineEdit(self.name)
@@ -132,7 +134,7 @@ class Chart(View):
         if self.link:
             f.addRow(self.link_box)
         self.follow_box = QtWidgets.QCheckBox("Keep its Canvas figures up to date")
-        self.follow_box.setToolTip("On: this chart's figures on the Plot Canvas are drawn again from it whenever you "
+        self.follow_box.setToolTip("On: this chart's figures on the Figure Canvas are drawn again from it whenever you "
                                    "open the Canvas (its trials, its view, its look). Off: they stay as you sent them")
         self.follow_box.toggled.connect(self._follow_toggled)
         f.addRow(self.follow_box)
@@ -145,7 +147,11 @@ class Chart(View):
         self.form = QtWidgets.QFormLayout(self.settings_box)
         self.settings_box.hide()
         self._side.addWidget(self.settings_box)
-        if self.help:
+        if ".html" in self.help:
+            guide_button(self.settings_box, lambda page: self.page.main.open_guide(page), self.help,
+                         self.help_what, corner=True)
+            self.settings_box.show()
+        elif self.help:
             add_help(self.settings_box, self.help)
             self.settings_box.show()
         self._side.addStretch(1)
@@ -178,7 +184,7 @@ class Chart(View):
         """Something the layout remembers changed."""
         self.page.canvas.changed()
 
-    follow = False                    # its figures on the Plot Canvas are drawn again from it (Keep … up to date)
+    follow = False                    # its figures on the Figure Canvas are drawn again from it (Keep … up to date)
 
     def _follow_toggled(self, on: bool) -> None:
         self.follow = bool(on)
@@ -380,7 +386,7 @@ class Chart(View):
         ev = self.page.events
         if ev is None:
             return None
-        return self.page.chart_events(replace_events(ev, np.isin(ev.block, self.blocks())))
+        return replace_events(ev, np.isin(ev.block, self.blocks()))
 
     def _units_mode_changed(self) -> None:
         on = self.units_own.isChecked()
@@ -463,6 +469,10 @@ class Chart(View):
         self.collapse()
         if self.isVisible():
             self.redraw()
+
+    def recolor(self) -> None:
+        """The trial colors changed (the Opacity): charts that can, recolor what's drawn in place."""
+        self.refresh()
 
     def redraw(self) -> None:
         self.stale = False

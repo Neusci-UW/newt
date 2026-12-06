@@ -72,7 +72,7 @@ details.sec .form{margin:8px 0 4px}
         <span class="dd"><button class="ib go" id="newbtn" title="Start a figure: from DataPad columns, or from a chart on Analysis or the DataPad">New figure ▾</button></span>
         <span class="info" id="finfo"></span>
         <span class="spacer"></span>
-        <button class="ib" id="grab" aria-pressed="true" title="Drag the plot to move what it shows; scroll over it to zoom where you point. X from / Y from follow">✋ Grab</button>
+        <button class="ib" id="grab" aria-pressed="true" title="Drag the plot to move what it shows; scroll over it to zoom where you point. X range / Y range follow">✋ Grab</button>
         <button class="ib" id="zin" title="Zoom in on the middle of the plot">＋</button>
         <button class="ib" id="zout" title="Zoom out">−</button>
         <button class="ib" id="zfit" title="Back to automatic ranges: everything plotted, fitted">Fit view</button>
@@ -84,7 +84,7 @@ details.sec .form{margin:8px 0 4px}
             <button data-fmt="svg">SVG<span>Vector, every line and label its own (Illustrator, Inkscape)</span></button>
             <button data-fmt="png">PNG<span>A picture, 300 dpi</span></button>
           </div></span>
-        <button class="ib go" id="tocanvas" title="Put this figure on the Plot Canvas, to lay out beside others">Send to Canvas</button>
+        <button class="ib go" id="tocanvas" title="Put this figure on the Figure Canvas, to lay out beside others">Send to Canvas</button>
       </div>
       <span class="problem" id="fproblem" hidden></span>
       <div class="area grab" id="area">
@@ -102,7 +102,7 @@ details.sec .form{margin:8px 0 4px}
           <div class="srcs" id="msrcs"></div>
         </div>
       </div>
-      <p class="caption">Changes here draw at once. Labels are written plainly: I_B comes out as I with a subscript B. Send to Canvas puts a copy on the Plot Canvas; double-click it there to come back and change it.</p>
+      <p class="caption">Changes here draw at once. Labels are written plainly: I_B comes out as I with a subscript B. Send to Canvas puts a copy on the Figure Canvas; double-click it there to come back and change it.</p>
     </section>
 
     <aside class="card spside" id="side" aria-label="Settings">
@@ -121,63 +121,63 @@ details.sec .form{margin:8px 0 4px}
         <div class="form">
           <span>Title</span><input type="text" class="t" data-k="title" placeholder="none" title="Above the plot; blank: none. I_B gives I with a subscript B">
           <span>X label</span><input type="text" class="t" data-k="xlabel" placeholder="automatic" title="x axis label; blank: the column's name and unit. I_B gives I with a subscript B">
-          <span>X from</span><div class="pair"><input type="number" data-k="xlim" data-i="0" placeholder="auto" step="any"> to <input type="number" data-k="xlim" data-i="1" placeholder="auto" step="any"><label class="lg"><input type="checkbox" data-k="xlog"> log</label></div>
+          <span>X range</span><div class="pair"><input type="number" data-k="xlim" data-i="0" placeholder="auto" step="any"> to <input type="number" data-k="xlim" data-i="1" placeholder="auto" step="any"><label class="lg"><input type="checkbox" data-k="xlog"> log</label></div>
           <span>Y label</span><input type="text" class="t" data-k="ylabel" placeholder="automatic" title="y axis label; blank: the column's name and unit. I_B gives I with a subscript B">
-          <span>Y from</span><div class="pair"><input type="number" data-k="ylim" data-i="0" placeholder="auto" step="any"> to <input type="number" data-k="ylim" data-i="1" placeholder="auto" step="any"><label class="lg"><input type="checkbox" data-k="ylog"> log</label></div>
+          <span>Y range</span><div class="pair"><input type="number" data-k="ylim" data-i="0" placeholder="auto" step="any"> to <input type="number" data-k="ylim" data-i="1" placeholder="auto" step="any"><label class="lg"><input type="checkbox" data-k="ylog"> log</label></div>
         </div>
 
-        <p class="shead">Look</p>
+        <p class="shead">Style</p>
         <div class="presets" id="presets"></div>
         <div class="presets">
-          <button id="copylook" title="Keep this figure's look (not its size) to paste on another">Copy look</button>
-          <button id="pastelook" title="Give this figure the look you copied; its size stays" disabled>Paste look</button>
-          <button id="every" title="Give every figure on the Plot Canvas this look (each keeps its size)">Apply to every figure</button>
+          <button id="copylook" title="Keep this figure's style (not its size) to paste on another">Copy style</button>
+          <button id="pastelook" title="Give this figure the style you copied; its size stays" disabled>Paste style</button>
+          <button id="every" title="Give every figure on the Figure Canvas this style (each keeps its size)">Apply to every figure</button>
         </div>
 
-        <details class="sec" open><summary>Text<label title="The same text on every figure of the Plot Canvas: change it on one and the others follow"><input type="checkbox" data-link="text"> 🔗 every figure</label></summary>
+        <details class="sec" open><summary>Text<label title="The same text on every figure of the Figure Canvas: change it on one and the others follow"><input type="checkbox" data-link="text"> 🔗 every figure</label></summary>
           <div class="form">
-            <span>Font</span><select class="t" data-k="family" title="The figure's typeface (every label, number and title)"></select>
-            <span>Labels</span><div class="num" data-num="font" data-lo="5" data-hi="96" data-step="0.5" data-unit="pt" title="The axis labels' size (and, on Auto, the others follow it)"></div>
-            <span>Numbers</span><div class="num" data-num="font_ticks" data-lo="0" data-hi="96" data-step="0.5" data-unit="pt" data-auto="Auto" title="The numbers along the axes; Auto: a little smaller than the labels"></div>
-            <span>Title</span><div class="num" data-num="font_title" data-lo="0" data-hi="120" data-step="0.5" data-unit="pt" data-auto="Auto" title="The title; Auto: a little bigger than the labels"></div>
-            <span>Legend</span><div class="num" data-num="font_legend" data-lo="0" data-hi="72" data-step="0.5" data-unit="pt" data-auto="Auto" title="The legend; Auto: a little smaller than the labels"></div>
+            <span>Font</span><select class="t" data-k="family" title="The figure's typeface (axis labels, tick labels, title and legend)"></select>
+            <span>Axis labels</span><div class="num" data-num="font" data-lo="5" data-hi="96" data-step="0.5" data-unit="pt" title="The axis labels' size (and, on Auto, the other text follows it)"></div>
+            <span>Tick labels</span><div class="num" data-num="font_ticks" data-lo="0" data-hi="96" data-step="0.5" data-unit="pt" data-auto="Auto" title="The numbers along the axes; Auto: a little smaller than the axis labels"></div>
+            <span>Title</span><div class="num" data-num="font_title" data-lo="0" data-hi="120" data-step="0.5" data-unit="pt" data-auto="Auto" title="The title; Auto: a little bigger than the axis labels"></div>
+            <span>Legend</span><div class="num" data-num="font_legend" data-lo="0" data-hi="72" data-step="0.5" data-unit="pt" data-auto="Auto" title="The legend; Auto: a little smaller than the axis labels"></div>
             <span>Bold</span><select class="t" data-k="bold" title="What's bold"><option value="none">None</option><option value="title">Title</option><option value="labels">Labels and title</option></select>
           </div></details>
-        <details class="sec" open><summary>Lines and points<label title="The same lines and points on every figure of the Plot Canvas"><input type="checkbox" data-link="lines"> 🔗 every figure</label></summary>
+        <details class="sec" open><summary>Lines and markers<label title="The same lines and markers on every figure of the Figure Canvas"><input type="checkbox" data-link="lines"> 🔗 every figure</label></summary>
           <div class="form">
-            <span>Lines</span><div class="num" data-num="lw" data-lo="0.1" data-hi="24" data-step="0.1" data-unit="pt" title="How thick the lines print"></div>
-            <span>Axis lines</span><div class="num" data-num="axw" data-lo="0.1" data-hi="6" data-step="0.05" data-unit="pt" title="How thick the axis lines and tick marks print"></div>
-            <span>Points</span><div class="num" data-num="ms" data-lo="0.5" data-hi="60" data-step="0.5" data-unit="pt" title="How big the points are"></div>
-            <span>Point shape</span><select class="t" data-k="marker" title="The points' shape"><option value="circle">● Filled circle</option><option value="open">○ Open circle</option><option value="square">■ Square</option><option value="triangle">▲ Triangle</option><option value="diamond">◆ Diamond</option><option value="none">None</option></select>
-            <span>Error caps</span><div class="num" data-num="cap" data-lo="0" data-hi="20" data-step="0.5" data-unit="pt" data-auto="Auto" title="How wide the ends of the error bars are; Auto: from the points' size"></div>
+            <span>Line width</span><div class="num" data-num="lw" data-lo="0.1" data-hi="24" data-step="0.1" data-unit="pt" title="How thick the lines print"></div>
+            <span>Axis line width</span><div class="num" data-num="axw" data-lo="0.1" data-hi="6" data-step="0.05" data-unit="pt" title="How thick the axis lines and tick marks print"></div>
+            <span>Marker size</span><div class="num" data-num="ms" data-lo="0.5" data-hi="60" data-step="0.5" data-unit="pt" title="How big the markers are"></div>
+            <span>Marker</span><select class="t" data-k="marker" title="The markers' shape"><option value="circle">● Filled circle</option><option value="open">○ Open circle</option><option value="square">■ Square</option><option value="triangle">▲ Triangle</option><option value="diamond">◆ Diamond</option><option value="none">None</option></select>
+            <span>Error bar caps</span><div class="num" data-num="cap" data-lo="0" data-hi="20" data-step="0.5" data-unit="pt" data-auto="Auto" title="How wide the ends of the error bars are; Auto: from the marker size"></div>
             <span>Error bars</span><select class="t" data-k="err_style" title="How the spread (± SEM or ± SD, set for each series) is drawn"><option value="bars">Bars</option><option value="band">Shaded band</option><option value="none">None</option></select>
-            <span>Smooth lines</span><div class="num" data-num="smooth" data-lo="0" data-hi="201" data-step="2" data-unit="points" data-auto="Off" data-int title="Smooth the lines: each point averaged with its neighbours, this many in all (points on their own stay put). Off: as measured"></div>
+            <span>Moving average</span><div class="num" data-num="smooth" data-lo="0" data-hi="201" data-step="2" data-unit="points" data-auto="Off" data-int title="Smooth the lines with a moving average: each point averaged with its neighbours, this many in all (markers without a line stay put). Off: as measured"></div>
           </div></details>
-        <details class="sec" open><summary>Axes<label title="The same axes on every figure of the Plot Canvas"><input type="checkbox" data-link="axes"> 🔗 every figure</label></summary>
+        <details class="sec" open><summary>Axes<label title="The same axes on every figure of the Figure Canvas"><input type="checkbox" data-link="axes"> 🔗 every figure</label></summary>
           <div class="form">
             <span>Box</span><select class="t" data-k="box" title="The lines around the plot"><option value="open">Open (no top or right line)</option><option value="closed">Closed</option><option value="none">None (ticks only)</option></select>
-            <span>Ticks</span><select class="t" data-k="ticks" title="Which way the tick marks point from the axis"><option value="out">Outside</option><option value="in">Inside</option><option value="inout">Across</option></select>
+            <span>Tick direction</span><select class="t" data-k="ticks" title="Which way the tick marks point from the axis"><option value="out">Out</option><option value="in">In</option><option value="inout">Both</option></select>
             <span>Tick length</span><div class="num" data-num="tick_len" data-lo="0" data-hi="40" data-step="0.5" data-unit="pt" title="How long the tick marks are (0: none)"></div>
-            <span>About ticks</span><div class="num" data-num="nticks" data-lo="0" data-hi="12" data-step="1" data-auto="Auto" data-int title="About how many numbers along each axis; Auto: as many as fit"></div>
-            <span>Grid</span><select class="t" data-k="grid" title="Grid lines"><option value="none">None</option><option value="y">Across (y only)</option><option value="xy">Both ways</option></select>
-            <label class="full"><input type="checkbox" data-k="zero"> Lines at zero</label>
-            <label class="full"><input type="checkbox" data-k="points"> Each trial's point on the bars</label>
+            <span>Number of ticks</span><div class="num" data-num="nticks" data-lo="0" data-hi="12" data-step="1" data-auto="Auto" data-int title="About how many numbers along each axis; Auto: as many as fit"></div>
+            <span>Grid lines</span><select class="t" data-k="grid" title="Horizontal: a line at each y tick; Horizontal and vertical: at each x tick too"><option value="none">None</option><option value="y">Horizontal</option><option value="xy">Horizontal and vertical</option></select>
+            <label class="full"><input type="checkbox" data-k="zero"> Zero lines (x = 0 and y = 0)</label>
+            <label class="full"><input type="checkbox" data-k="points"> Show individual data points</label>
           </div></details>
-        <details class="sec"><summary>Colors<label title="The same colors on every figure of the Plot Canvas"><input type="checkbox" data-link="colors"> 🔗 every figure</label></summary>
+        <details class="sec"><summary>Colors<label title="The same colors on every figure of the Figure Canvas"><input type="checkbox" data-link="colors"> 🔗 every figure</label></summary>
           <div class="form">
-            <span>Palette</span><select class="t" data-k="palette" title="The series' colors, unless you gave one its own (Data, above)"><option value="">The groups' own</option><option value="safe">Colorblind-safe</option><option value="gray">Grays</option><option value="viridis">Viridis</option><option value="bold">Bold</option></select>
+            <span>Palette</span><select class="t" data-k="palette" title="The series' colors, unless you gave one its own (Data, above)"><option value="">Group colors</option><option value="safe">Colorblind-safe</option><option value="gray">Grayscale</option><option value="viridis">Viridis</option><option value="bold">Bold</option></select>
           </div></details>
-        <details class="sec"><summary>Legend<label title="The same legend on every figure of the Plot Canvas"><input type="checkbox" data-link="legend"> 🔗 every figure</label></summary>
+        <details class="sec"><summary>Legend<label title="The same legend on every figure of the Figure Canvas"><input type="checkbox" data-link="legend"> 🔗 every figure</label></summary>
           <div class="form">
-            <span>Where</span><select class="t" data-k="legend"></select>
-            <label class="full"><input type="checkbox" data-k="legend_frame"> Box around it</label>
+            <span>Position</span><select class="t" data-k="legend"></select>
+            <label class="full"><input type="checkbox" data-k="legend_frame"> Frame</label>
           </div></details>
-        <details class="sec"><summary>Color map</summary>
+        <details class="sec"><summary>Color bar</summary>
           <div class="form">
-            <span>Where</span><select class="t" data-k="colorbar" title="A bar of the groups' colors, first group to last, as a key: beside the plot or inside it. For many groups, where a legend would cover the plot"></select>
-            <span>Labels</span><select class="t" data-k="colorbar_labels" title="Automatic: the groups' names, without the words they share (6 V, 5 V, …), as many as fit; First and last: only the ends; My own: what you type below"></select>
-            <span>My labels</span><input type="text" class="t" data-k="colorbar_text" placeholder="0.1 V, 1 V, 6 V" title="Your own labels, commas between: as many as there are groups for one each, else spread evenly from the first group to the last (two: the ends). I_B gives I with a subscript B">
-            <span>Title</span><input type="text" class="t" data-k="colorbar_title" placeholder="none" title="Above the color map, e.g. Pulse amplitude; blank: none">
+            <span>Position</span><select class="t" data-k="colorbar" title="A bar of the groups' colors, first group to last, as a key: beside the plot or inside it. For many groups, where a legend would cover the plot"></select>
+            <span>Labels</span><select class="t" data-k="colorbar_labels" title="Automatic: the groups' names, without the words they share (6 V, 5 V, …), as many as fit; First and last: only the ends; Custom: what you type below"></select>
+            <span>Custom labels</span><input type="text" class="t" data-k="colorbar_text" placeholder="0.1 V, 1 V, 6 V" title="Your own labels, commas between: as many as there are groups for one each, else spread evenly from the first group to the last (two: the ends). I_B gives I with a subscript B">
+            <span>Title</span><input type="text" class="t" data-k="colorbar_title" placeholder="none" title="Above the color bar, e.g. Pulse amplitude; blank: none">
             <span>Colors</span><select class="t" id="gstyle" data-g="page_map" title="The groups' colors: the Trials pane's Groups setting, the same one. Changing it here changes it there, and on every chart"></select>
             <span></span><div id="gpicks" style="display:flex;flex-wrap:wrap;gap:6px 8px;font-size:13px;color:var(--muted)"></div>
           </div></details>
@@ -190,15 +190,15 @@ details.sec .form{margin:8px 0 4px}
 
       <div class="sbody" id="tab-fit" hidden>
         <div class="form">
-          <span>Fit</span><select class="t" data-k="fit" title="The curve to fit. Polynomial (degree 1: a straight line), exponential decay or rise (time constants), Boltzmann (activation curves), power and log laws"></select>
+          <span>Model</span><select class="t" data-k="fit" title="The model to fit. Polynomial (degree 1: a straight line), exponential decay or rise (time constants), Boltzmann (activation curves), power and log laws"></select>
           <span>Degree</span><input type="number" data-k="fit_degree" min="0" max="9" step="1" title="The polynomial's degree: 1 a straight line, 2 a parabola…">
-          <span>Through</span><select class="t" id="fitline" title="Which line (or series) to fit"></select>
-          <span>x from</span><div class="pair"><input type="number" data-k="fit_x" data-i="0" placeholder="all" step="any"> to <input type="number" data-k="fit_x" data-i="1" placeholder="all" step="any"></div>
-          <span></span><div><button class="ib" id="fitview" title="Fit just what the figure's x axis shows">Use the x axis's range</button></div>
+          <span>Series</span><select class="t" id="fitline" title="Which line (or series) to fit"></select>
+          <span>x range</span><div class="pair"><input type="number" data-k="fit_x" data-i="0" placeholder="all" step="any"> to <input type="number" data-k="fit_x" data-i="1" placeholder="all" step="any"></div>
+          <span></span><div><button class="ib" id="fitview" title="Fit just what the figure's x axis shows">Use the x-axis range</button></div>
           <span>Line</span><div class="pair"><input type="color" data-k="fit_color" title="The fitted curve's color (and its text's)"><input type="number" data-k="fit_width" min="0.25" max="6" step="0.25" title="How thick the fitted curve is (pt)"><select class="t" data-k="fit_style" style="width:auto"></select></div>
-          <span>Across</span><select class="t" data-k="fit_span" title="Draw the fitted curve across the whole plot, or only between the first and last points it went through (a curve can run off far past the data)"></select>
-          <span>Write</span><div class="writes" id="fitshow"></div>
-          <span>In the</span><select class="t" data-k="fit_where" title="Which corner of the plot the text goes in"></select>
+          <span>Draw over</span><select class="t" data-k="fit_span" title="Draw the fitted curve over the full axis range, or only over the range fitted (a curve can run off far past the data)"></select>
+          <span>Annotate</span><div class="writes" id="fitshow"></div>
+          <span>Position</span><select class="t" data-k="fit_where" title="Which corner of the plot the fit's text goes in"></select>
         </div>
         <div class="fitres" id="fitres"></div>
         <div><button class="ib" id="fitcopy">Copy the results</button></div>

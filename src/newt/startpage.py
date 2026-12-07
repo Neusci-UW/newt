@@ -1,7 +1,7 @@
 """The Guide tab (StartPage), and the drawer the guides open in.
 
 Guide is the first tab: the getting started quests as cards with their progress, and every
-guide under them. Newt opens on it until the first quest is finished; after that it opens
+guide under them, a row to each step, each guide with its thumbnail (guidethumbs, as on the HTML index). Newt opens on it until the first quest is finished; after that it opens
 on Record, and the tab stays. A card starts its quest (or goes back to the one that is on);
 a guide opens in the GuideDrawer, on the right of the window, so it's read beside the work.
 
@@ -12,9 +12,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from PyQt6 import QtSvg
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
-from . import style
+from . import guidethumbs, style
 from .membranepage import MembranePage
 from .quest import AMBER
 from .quizzes import hub
@@ -104,6 +105,67 @@ class _LevelCard(QtWidgets.QFrame):
             self.style().polish(self)
 
 
+class _Thumb(QtWidgets.QWidget):
+    """A guide's drawing, on the guides' page color, in the theme's colors. Drawn once a theme, then kept."""
+    SIZE = QtCore.QSize(112, 63)
+
+    def __init__(self, file: str):
+        super().__init__()
+        self.file = file
+        self.dark = False
+        self._kept: QtGui.QPixmap | None = None
+        self.setFixedSize(self.SIZE)
+        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+    def set_dark(self, dark: bool) -> None:
+        if dark != self.dark:
+            self.dark, self._kept = dark, None
+            self.update()
+
+    def paintEvent(self, e) -> None:
+        ratio = self.devicePixelRatioF()
+        if self._kept is None or self._kept.devicePixelRatio() != ratio:
+            pm = QtGui.QPixmap(self.SIZE * ratio)
+            pm.setDevicePixelRatio(ratio)
+            pm.fill(QtCore.Qt.GlobalColor.transparent)
+            p = QtGui.QPainter(pm)
+            p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+            box = QtCore.QRectF(0, 0, self.SIZE.width(), self.SIZE.height())
+            ground = QtGui.QPainterPath()
+            ground.addRoundedRect(box, 5, 5)
+            p.fillPath(ground, QtGui.QColor(guidethumbs.palette(self.dark)["bg"]))
+            QtSvg.QSvgRenderer(QtCore.QByteArray(guidethumbs.svg(self.file, self.dark))).render(p, box)
+            p.end()
+            self._kept = pm
+        QtGui.QPainter(self).drawPixmap(0, 0, self._kept)
+
+
+class _GuideCard(QtWidgets.QPushButton):
+    """One guide: its thumbnail and its name. A button, so it takes the keyboard too."""
+
+    def __init__(self, file: str, name: str):
+        super().__init__()
+        self.setObjectName("guideCard")
+        self.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+        self.setToolTip("Opens beside your work, on the right of the window")
+        self.setAccessibleName(name)
+        self.thumb = _Thumb(file)
+        title = _label(name, "guideTitle", wrap=True, bold=True)
+        title.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        h = QtWidgets.QHBoxLayout(self)
+        h.setContentsMargins(8, 8, 10, 8)
+        h.setSpacing(10)
+        h.addWidget(self.thumb)
+        h.addWidget(title, 1)
+        self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Fixed)
+
+    def sizeHint(self) -> QtCore.QSize:
+        return QtCore.QSize(260, _Thumb.SIZE.height() + 16)
+
+    def minimumSizeHint(self) -> QtCore.QSize:
+        return QtCore.QSize(200, _Thumb.SIZE.height() + 16)
+
+
 class StartPage(QtWidgets.QWidget):
     PER_ROW = 4                                     # quest cards to a row
 
@@ -113,7 +175,19 @@ class StartPage(QtWidgets.QWidget):
         self.quest = None
         self.cards: list[_LevelCard] = []
         self.setObjectName("startPage")
-        outer = QtWidgets.QHBoxLayout(self)
+        scroll = QtWidgets.QScrollArea()                # the quests and every guide outgrow a short window
+        scroll.setObjectName("startScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        inner = QtWidgets.QWidget()
+        inner.setObjectName("startInner")
+        scroll.setWidget(inner)
+        scroll.viewport().setAutoFillBackground(False)
+        page = QtWidgets.QVBoxLayout(self)
+        page.setContentsMargins(0, 0, 0, 0)
+        page.addWidget(scroll)
+        outer = QtWidgets.QHBoxLayout(inner)
         outer.setContentsMargins(24, 22, 24, 24)
         column = QtWidgets.QWidget()
         column.setMaximumWidth(1040)
@@ -152,22 +226,29 @@ class StartPage(QtWidgets.QWidget):
         v.addLayout(self.levels)
         v.addSpacing(16)
         v.addWidget(_label("Guides", "startDim"))
-        guides = QtWidgets.QHBoxLayout()
-        guides.setSpacing(24)
-        for group, pages in GUIDES:
-            g = QtWidgets.QVBoxLayout()
-            g.setSpacing(0)
-            g.addWidget(_label(group, "startGroup", bold=True))
-            g.addSpacing(4)
-            for file, name in pages:
-                b = QtWidgets.QPushButton(name)
-                b.setObjectName("startLink")
-                b.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
-                b.setToolTip("Opens beside your work, on the right of the window")
-                b.clicked.connect(lambda _=False, file=file: self.main.open_guide(file))
-                g.addWidget(b)
-            g.addStretch(1)
-            guides.addLayout(g, 1)
+        guides = QtWidgets.QGridLayout()                # a row to each step: its name, then its guides, three across
+        guides.setHorizontalSpacing(12)
+        guides.setVerticalSpacing(10)
+        guides.setColumnMinimumWidth(0, 84)
+        self.guide_cards: list[_GuideCard] = []
+        row = 0
+        for n, (group, pages) in enumerate(GUIDES):
+            head = QtWidgets.QVBoxLayout()
+            head.setContentsMargins(0, 8, 0, 0)
+            head.setSpacing(2)
+            if group != "More guides":
+                head.addWidget(_label(f"Step {n + 1}", "startDim"))
+            head.addWidget(_label(group, "startGroup", bold=True))
+            head.addStretch(1)
+            guides.addLayout(head, row, 0)
+            for i, (file, name) in enumerate(pages):
+                card = _GuideCard(file, name)
+                card.clicked.connect(lambda _=False, file=file: self.main.open_guide(file))
+                guides.addWidget(card, row + i // 3, 1 + i % 3)
+                self.guide_cards.append(card)
+            row += max(1, -(-len(pages) // 3))
+        for c in (1, 2, 3):
+            guides.setColumnStretch(c, 1)
         v.addLayout(guides)
         v.addStretch(1)
         self.apply_theme(style.LIGHT)
@@ -221,7 +302,10 @@ class StartPage(QtWidgets.QWidget):
     def apply_theme(self, mode: str) -> None:
         t = style.tokens(mode)
         self._mode = mode
+        for card in self.guide_cards:
+            card.thumb.set_dark(mode == style.DARK)
         self.setStyleSheet(f"""
+QScrollArea#startScroll, QWidget#startInner {{ background: transparent; }}
 #startCard, #startXp {{ background: {t['panel']}; border: 1px solid {t['line']}; border-radius: 10px; }}
 QLabel#startRank {{ color: {t['ink']}; }}
 QLabel#startPoints {{ color: {AMBER if mode == style.DARK else '#b97a0c'}; }}
@@ -230,9 +314,9 @@ QLabel#startDim {{ color: {t['subtle']}; }}
 QLabel#startBlurb {{ color: {t['muted']}; }}
 QProgressBar#startBar {{ background: {t['line']}; border: none; border-radius: 2px; }}
 QProgressBar#startBar::chunk {{ background: {t['focus']}; border-radius: 2px; }}
-QPushButton#startLink {{ text-align: left; background: transparent; border: none;
-    border-bottom: 1px solid {t['line']}; border-radius: 0; padding: 7px 2px; color: {t['ink']}; }}
-QPushButton#startLink:hover {{ color: {t['link']}; }}
+QPushButton#guideCard {{ background: {t['panel']}; border: 1px solid {t['line']}; border-radius: 10px; padding: 0; }}
+QPushButton#guideCard:hover, QPushButton#guideCard:focus {{ border-color: {t['focus']}; }}
+QLabel#guideTitle {{ color: {t['link']}; }}
 QPushButton#startBook {{ background: {t['button']}; border: 0; border-radius: 7px; padding: 5px 12px; color: {t['ink']}; }}
 QPushButton#startBook:hover {{ background: {t['button_hover']}; }}
 """)

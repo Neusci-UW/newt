@@ -1,8 +1,15 @@
-"""The getting started quest: a list of objectives, and a ring on the next button to press,
-through a piece of work in the app. Each quest is a Level (see _make_levels); for now there is
-one, to be split into three:
+"""The getting started quests: a list of objectives, and a ring on the next button to press,
+through a piece of work in the app. Each quest is a Level (see _make_levels). There are eight, one
+ladder on one circuit, cut from what was one long quest so that each ends on something to show:
 
-1. Your first circuit: a resistor and a capacitor side by side on the Breadboard, fed by an input
+1 Build and record · 2 Solve R and C · 3 Sweep the current · 4 R from every trial ·
+5 How sure are you? · 6 Show it and lay it out · 7 Record a second circuit · 8 Is it different?
+
+Each later quest opens with a check that what the quests before it made is there (in another file it
+may not be). It passes at once when it is; when it isn't, it asks again for the earlier step, or says
+which quest makes it.
+
+Along the ladder: a resistor and a capacitor side by side on the Breadboard, fed by an input
    with a 1 MΩ series resistance (a near-constant current, I = V / R_s), probed and recorded;
    the stimulus shown as a current; V_max measured on the flat top of the pulse,
    I_max measured on the channel that recorded the stimulus (not worked out from the Level), and
@@ -46,7 +53,7 @@ import random
 import re
 import sys
 import traceback
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Callable
 
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
@@ -61,11 +68,11 @@ from .mainparts import LIVE
 from .padcharts import GroupsChart, HistogramChart, ScatterChart
 from .padscene import SHOWS as PS_SHOWS
 from .stim import Stimulus
-from .ranks import QUEST_XP, RANKS, done_levels, save_done, guides_read, rank_of, xp_of
+from .ranks import done_levels, guides_read, points, rank_name, rank_of, save_done, xp_of
 
 AMBER, NIGHT = "#f5a623", "#1d2330"
-# Experience points: a quest gives its own (Level.xp, from ranks.QUESTS) the first time it is finished,
-# and a guide whose end quiz is all right gives GUIDE_XP; ranks.py works out the points and the rank.
+# Experience points: a quest gives its own (Level.xp, from ranks.points()) the first time it is finished,
+# and a guide whose end quiz is all right gives points().guide; ranks.py works out the points and the rank.
 
 _Flag = QtCore.Qt.WidgetAttribute
 
@@ -81,6 +88,7 @@ class Step:
     ask: str = ""                               # nothing to press, a thought: the list's button of this name ends it
     zero: Callable[[], list] | None = None      # its number boxes: emptied when it is ringed, so what goes in is typed
     menu: tuple = ()                            # (menu, action) names on the window: marked ● while it is shown
+    dim: bool = True                            # the window dimmed around its ring; False: left bright, for editing around it
 
     def where(self) -> str:
         return self.page() if callable(self.page) else self.page
@@ -95,13 +103,20 @@ class Level:
     steps: list
     start: Callable[[], None] | None = None     # run as it begins: the app put as the quest before leaves it
     empty: Callable[[], list] | None = None     # the number boxes it asks for: emptied as it begins
-    xp: int = 0                                 # experience points for finishing it (once)
     help: dict = field(default_factory=dict)    # objective: ((kind, "guide.html#section", what it explains), …)
-    key: str = ""                               # its name in ranks.QUESTS: points, logo, saved as finished
+    key: str = ""                               # its name in ranks.QUESTS: points, saved as finished
+    dance: int = 0                              # which of _Party's dances its done card gets
+    keeps: tuple = ()                           # its _base values the quests after it go on from (saved when done)
+
+    @property
+    def xp(self) -> int:
+        """Experience points for finishing it (once): the instructor may change them (ranks.points())."""
+        return points().quests.get(self.key, 0)
 
 
-# Quest 1's help, by objective: the guide sections the step needs right then, the idea behind it
-# and how the feature works (just in time: a section goes where it is first needed)
+# The ladder's help, by objective of the whole ladder (each quest takes its own, numbered from 0): the
+# guide sections the step needs right then, the idea behind it and how the feature works (just in time:
+# a section goes where it is first needed)
 _IDLE = ("How to", "recording.html#idea", "Start shows, Record keeps")
 _HOLES = ("How to", "breadboard.html#holes", "Holes, strips and rails")
 _PARTS = ("How to", "breadboard.html#parts", "Placing and removing parts")
@@ -117,7 +132,7 @@ _WHICH = ("How to", "recording.html#stimulating", "None, Simple, Complex: which 
 _SCATTER = ("Idea", "stats-relationships.html#scatter", "Scatter plots: one thing against another")
 _PLOT = ("How to", "plots.html#tutorial", "Opening a chart from the DataPad")
 _ROWS = ("How to", "recipes.html#rows", "Rows, series and groups")
-FIRST_HELP = {
+LADDER_HELP = {
     0: (("How to", "breadboard.html#idea", "What the Breadboard simulator is"),),
     1: (_PARTS, _HOLES),
     2: (_CURRENT, ("How to", "breadboard.html#settings", "A part’s settings")),
@@ -154,7 +169,10 @@ FIRST_HELP = {
     32: (("Idea", "plots.html#spread", "Seeing a spread: histograms, boxes and violins"),
          ("Idea", "plots.html#kinds", "Which chart for which question")),
     33: (_ROWS, _SCATTER, _PLOT),
-    36: (_TAU,),
+    # done before, in an earlier quest: the guides say how again
+    36: (_TAU, ("How to", "breadboard.html#settings", "A part’s settings"), _COMPLEX),
+    37: (_IDLE, ("How to", "recording.html#stimulating", "Each stimulus saved as its own trial")),
+    38: (_TICK,),
     39: (_ROWS,),
     40: (_ROWS, _SCATTER),
     41: (("Idea", "stats-groups.html#question", "The question a test asks"),
@@ -1004,7 +1022,7 @@ class Quest(QtCore.QObject):
         c_all = lambda: next((c for c in formulas() if every_row(c, cap(), 0.2)), None)
         # R and C: the right size, or else the column named for it a few objectives back (its numbers can
         # stray past the tolerance once more trials are in: the family's smallest steps time τ early, so their C runs
-        # low until objective 28 leaves them out, untimed_steps)
+        # low until R from every trial leaves them out, untimed_steps)
         mine = lambda name: next((c for c in reversed(formulas()) if c.name == name), None)
         r_col = lambda: r_all() or solved(res(), 0.1) or mine("R")
         c_col = lambda: c_all() or solved(cap(), 0.2) or mine("C")
@@ -1177,7 +1195,7 @@ class Quest(QtCore.QObject):
         # -- the V_max figure made readable: its Figure tab, labels, a look, no key, lines at zero ------
         one = ap.single_plot
         pc = ap.plot_canvas
-        # trials there before the second family: counted once the new circuit is named (step 42 begins), so
+        # trials there before the second family: counted once the new circuit is named (its recording begins), so
         # any recorded before that, under the old name, aren't its
         fam2 = lambda: self._first("fam2", n_trials())
         by_series = lambda: grouped("series")
@@ -1408,7 +1426,7 @@ class Quest(QtCore.QObject):
             S(24, fit_set, "singleplot", fit_target, fit_title, fit_text),
             # readable is theirs to judge: saving its look as a style ends it, a look for their other figures too
             S(25, lambda: type(one).styles_saved > self._first("styles_saved", type(one).styles_saved), "singleplot",
-              style_target, style_title, style_text),
+              style_target, style_title, style_text, dim=False),
             S(26, lambda: plotted(r_col), "analysis", lambda: w(pv.btn_plot), "Plot R against I<sub>max</sub>",
               "Does the resistance depend on the current?"),
             S(27, lambda: plotted(c_col), "analysis", lambda: w(pv.btn_plot), "Plot C against I<sub>max</sub>",
@@ -1473,7 +1491,7 @@ class Quest(QtCore.QObject):
               lambda: w(pc.btn_export), "Export one artboard",
               "Click an artboard’s dashed edge to pick it, then Export…: the file is that artboard alone, at its size."),
             # -- a second resistor: the family again, then the two compared, with a test of each difference ----
-            # Done once already, so no pointing the way: what to do, and the earlier steps to look back at.
+            # Done once already, so no pointing the way: what to do, and the quest that did it (its help says how).
             # smaller, not larger: τ = R C shrinks, so the pulse still charges it and V_max's part of it stays flat
             S(36, lambda: 0.25 <= r_ratio() <= 0.8, "", None,
               lambda: ("Smaller, not larger" if r_ratio() > 1.2 else "Not that small" if r_ratio() < 0.25
@@ -1484,19 +1502,17 @@ class Quest(QtCore.QObject):
                        "V<sub>max</sub> = I R would shrink toward the noise. About half, so the two lines are easy to "
                        "tell apart." if r_ratio() < 0.25 else
                        f"Give the resistor about half its {si(r_first(), 'Ω')}, and leave everything else as it is. "
-                       "You've done each part of this before: click back to an earlier step in the list to see how "
-                       "it was done.")),
+                       "You set a part’s value in Build and record, when you gave the input its series resistance.")),
             S(36, lambda: names_board(m.stimulus.name),
               "", None, "On your own: name the stimulus for the new circuit",
               "As you named the first family, for the parts on the board now, before you record: each trial keeps "
-              "the name it was recorded under. Click back to “Repeat each 3 times, and name it” to see how."),
+              "the name it was recorded under. You named the first family in Sweep the current."),
             R(37, lambda: n_trials() - fam2() >= 33 and not tr.running and not m.btn_run.isChecked(), "", None,
               "On your own: record the same family",
               lambda: f"The same 33 trials, through the new circuit, each kept: {max(0, n_trials() - fam2())} of 33 so "
-                      "far. Click back to “Record the family” to see how it was done."),
+                      "far, as you recorded the first family in Sweep the current."),
             S(38, lambda: not unticked(fam2), "", None, "On your own: tick the new family",
-              "Your columns then measure the new trials as they did the first: nothing to build again. Click back to "
-              "“Tick the family” to see how."),
+              "Your columns then measure the new trials as they did the first: nothing to build again."),
             # -- new from here (series, comparing them, tests): guided in full again, as the first time ----------
             S(39, lambda: cb()["show"] == "trials", "analysis", lambda: w(pv.rows_show), "Back to a row per trial",
               "Over the table, Rows: each trial."),
@@ -1537,9 +1553,9 @@ class Quest(QtCore.QObject):
         ]
 
         def one_pulse() -> None:
-            """Quest 1 sends one stimulus: Simple Stimulus at its defaults (a single pulse), keeping
-            the buffer before and after. Simple on the run bar saves each pulse as a trial that starts
-            the buffer ahead of it, as Complex Stimulus's do, so the single pulses sit where the
+            """Build and record sends one stimulus: Simple Stimulus at its defaults (a single pulse),
+            keeping the buffer before and after. Simple on the run bar saves each pulse as a trial that
+            starts the buffer ahead of it, as Complex Stimulus's do, so the single pulses sit where the
             family's steps do. None is picked on the run bar and no channel is ticked ⚡ Stimulus:
             the student picks Simple and ticks one."""
             keep = {k: sp.values()[k] for k in ("before", "after")}
@@ -1548,38 +1564,136 @@ class Quest(QtCore.QObject):
             sp._changed()
             if not m.btn_run.isChecked():
                 m.set_record_stim("none")
-            if not tr.running:                  # Complex Stimulus: no segments yet, one trial, one of each
+            if m.cfg.stim_monitor and not m.btn_run.isChecked() and not m.recorder.recording:
+                m._stim_monitor_moved("")
+
+        def from_build() -> None:
+            """Solve R and C measures Build and record's pulses: the trials there before them, as that
+            quest counted them. Not played here, or a count past the trials there now (another file):
+            0, every trial there is this circuit's."""
+            n, v = n_trials(), self._carry().get("old")
+            self._base["old"] = v if isinstance(v, int) and 0 <= v <= n else 0
+
+        def no_family() -> None:
+            """Sweep the current builds its family from nothing: Complex Stimulus with no segments yet,
+            one trial, one of each (left alone while it runs)."""
+            if not tr.running:
                 m.set_stimulus(Stimulus(shape="segments", parts=[]))
                 spg.n_trials.setValue(1)
                 tr.repeats.setValue(1)
                 spg.refresh()
-            if m.cfg.stim_monitor and not m.btn_run.isChecked() and not m.recorder.recording:
-                m._stim_monitor_moved("")
+
+        # -- the eight quests: the steps above, cut by objective ----------------------------------------
+        objectives = (
+            "Open an empty Breadboard", "Place an input voltage", "Give it a series resistance", "Add a resistor",
+            "Add a capacitor beside it, and ground them", "Probe them", "Show the stimulus as a current",
+            "Set the pulse", "Send the Simple stimulus, and record it", "Record three pulses",              # 0–9
+            "Tick your trials", "Measure V<sub>max</sub>", "Measure I<sub>max</sub>", "Find τ", "Solve for R",
+            "Solve for C",                                                                                  # 10–15
+            "Build baseline, step, baseline", "Time it as Simple Stimulus’s", "Make a family of 11",
+            "Repeat each 3 times, and name it", "Pick the Complex stimulus", "Record the family",
+            "Tick the family",                                                                              # 16–22
+            "Plot V<sub>max</sub> against I<sub>max</sub>", "Fit a line: its slope is R",
+            "Make the figure readable", "Plot R against I<sub>max</sub>", "Plot C against I<sub>max</sub>",
+            "Leave out the rows you can’t trust",                                                           # 23–28
+            "Show how R spreads", "Show your best R, and how sure", "The same for C",                       # 29–31
+            "Show it other ways", "A point per trial, a point per group", "Lay out raw to summary",
+            "Export an artboard",                                                                           # 32–35
+            "Halve the resistor, and rename", "Record the family again", "Tick the new family",
+            "A series for each circuit", "See both resistors in one figure",                                # 36–40
+            "Is R different?", "Is C different?", "Lay out the comparison")                                 # 41–43
+        of = lambda o: [st for st in first if st.obj == o]      # an objective's steps, to ask for again
+
+        def need(ok, title: str, text: str, pad: bool = False) -> Step:
+            """What an earlier quest made, missing (another file, say), with no one button that makes it:
+            nothing to ring, the quest that makes it named. pad: it reads the DataPad's table, worked out
+            only while the DataPad is shown, so the DataPad is opened first, and once passed it stays passed
+            (the table read on another page later can't take it back)."""
+            if not pad:
+                return S(0, ok, "", None, title, text)
+            ready = lambda: not pv._stale       # the table worked out (said nothing of till then)
+            return S(0, lambda: self._seen(f"need:{title}", ready() and ok()), "analysis", None,
+                     lambda: title if ready() else "", lambda: text if ready() else "")
+
+        # the family: what the quests after Sweep the current go on from (checked first, so a quest without it
+        # says so, not ring a step that can't work yet)
+        family = need(lambda: i_col() is not None and len(nums(i_col())) >= 20, "First: your family",
+                      "This quest goes on from the 33 trials Sweep the current recorded. Finish that quest first, or "
+                      "open the file you recorded them in, with the family ticked.", pad=True)
+
+        def two_series() -> bool:               # the ticked trials come from two named circuits, or more
+            hid = ap.hidden_blocks()
+            return len({pv.src.series(i) for i in range(len(ap.blocks)) if i not in hid} - {P.NO_SERIES}) >= 2
+
+        def quest(key: str, title: str, blurb: str, reward: str, a: int, b: int, lead: tuple = (), **kw) -> Level:
+            """Objectives a to b − 1 of the ladder, numbered from 0. `lead`: checks first, under its first
+            objective, that what the quests before made is there (each passes at once when it is)."""
+            steps = [replace(st, obj=0) for st in lead] + [replace(st, obj=st.obj - a) for st in first
+                                                           if a <= st.obj < b]
+            return Level(title, blurb, reward, objectives[a:b], steps, key=key,
+                         help={o - a: h for o, h in LADDER_HELP.items() if a <= o < b}, **kw)
 
         return [
-            Level("Your first circuit",
+            quest("circuit", "Build and record",
                   "Build a resistor and a capacitor side by side on the breadboard, fed a near-constant current,<br>"
-                  "probe them, record what a pulse does, and work out R and C.",
-                  "You built a circuit, probed it, recorded it, worked out R and C from V<sub>max</sub>, the current you "
-                  "measured and τ, showed how your estimates spread and how sure of them you can be, drew them in other kinds "
-                  "of chart, plotted a point per trial and fitted a line through them, plotted a point per group, laid "
-                  "out your figures, and compared a second resistor with the first, testing each difference.",
-                  ("Open an empty Breadboard", "Place an input voltage", "Give it a series resistance", "Add a resistor",
-                   "Add a capacitor beside it, and ground them", "Probe them", "Show the stimulus as a current",
-                   "Set the pulse", "Send the Simple stimulus, and record it", "Record three pulses", "Tick your trials",
-                   "Measure V<sub>max</sub>", "Measure I<sub>max</sub>", "Find τ", "Solve for R", "Solve for C",
-                   "Build baseline, step, baseline", "Time it as Simple Stimulus’s", "Make a family of 11",
-                   "Repeat each 3 times, and name it", "Pick the Complex stimulus", "Record the family",
-                   "Tick the family", "Plot V<sub>max</sub> against I<sub>max</sub>", "Fit a line: its slope is R",
-                   "Make the figure readable", "Plot R against I<sub>max</sub>", "Plot C against I<sub>max</sub>",
-                   "Leave out the rows you can’t trust", "Show how R spreads", "Show your best R, and how sure",
-                   "The same for C", "Show it other ways", "A point per trial, a point per group",
-                   "Lay out raw to summary", "Export an artboard", "Halve the resistor, and rename",
-                   "Record the family again", "Tick the new family", "A series for each circuit",
-                   "See both resistors in one figure", "Is R different?", "Is C different?",
-                   "Lay out the comparison"), first,
-                  start=one_pulse, xp=QUEST_XP["circuit"], help=FIRST_HELP, key="circuit",
-),
+                  "probe them, and record what a pulse does.",
+                  "You built a circuit, fed it a near-constant current through a 1 MΩ series resistance, probed it, "
+                  "and recorded three pulses.",
+                  0, 10, start=one_pulse, keeps=("old",)),
+            quest("measure", "Solve R and C",
+                  "Measure V<sub>max</sub>, I<sub>max</sub> and τ on your three pulses in the DataPad,<br>"
+                  "and work out R and C from them.",
+                  "You measured V<sub>max</sub>, the current you sent and τ, and worked out R and C, each close to the "
+                  "part on your board.",
+                  10, 16, (need(lambda: n_trials() >= 3 and res() is not None and cap() is not None,
+                                "First: your three pulses",
+                                "This quest measures the three pulses Build and record kept, through the circuit still "
+                                "on the board. Finish that quest first, or open the file you recorded them in."),),
+                  start=from_build),
+            quest("sweep", "Sweep the current",
+                  "Build a family of 11 current steps in Complex Stimulus, three of each,<br>"
+                  "and record all 33 through your circuit.",
+                  "You built a family of current steps, named it for your circuit, and recorded 33 trials.",
+                  16, 23, (need(lambda: r_col() is not None and c_col() is not None, "First: your R and C columns",
+                                "The family is measured by the columns Solve R and C made in the DataPad. Finish that "
+                                "quest first, or open the file you made them in.", pad=True),),
+                  start=no_family, dance=1),
+            quest("fit", "R from every trial",
+                  "Plot V<sub>max</sub> against I<sub>max</sub>, fit a line whose slope is R, make the figure "
+                  "readable,<br>and leave out the rows you can’t trust.",
+                  "You fitted a line through every trial (its slope a second R, ± its standard error), saved a style "
+                  "for your figures, plotted R and C against the current, and left out the rows you can’t trust.",
+                  23, 29, (family,), dance=1),
+            quest("sure", "How sure are you?",
+                  "Show how your estimates of R and C spread,<br>"
+                  "and give your best value of each with how sure of it you can be.",
+                  "You showed how R and C spread, and gave your best R and C, each with an error bar that says how "
+                  "sure of it you can be.",
+                  29, 32, (family, *of(28)), dance=1),
+            quest("figure", "Show it and lay it out",
+                  "Draw your estimates other ways, a point per trial and a point per group,<br>"
+                  "then lay them out raw to summary on an artboard, and export it.",
+                  "You drew the same numbers several ways, plotted a point per trial and a point per group, and laid "
+                  "out and exported a figure that goes from raw traces to summary.",
+                  32, 36, (family, S(0, lambda: bool(groups_of_rc()), "analysis", lambda: w(pv.btn_plot),
+                             "First: a Groups chart of R or C",
+                             "This quest draws your estimates other ways, starting from a Groups chart of them. "
+                             "Plot… one from the DataPad."),),
+                  dance=1),
+            quest("second", "Record a second circuit",
+                  "Halve the resistor, record the family again,<br>and see both circuits in one figure.",
+                  "You changed the resistor, recorded the family through the new circuit, and plotted both circuits "
+                  "in one figure, a line each.",
+                  36, 41, (family, *of(18), *of(19)[:1]), dance=1),
+            quest("compare", "Is it different?",
+                  "Test whether R and C differ between your two circuits,<br>and lay out the comparison.",
+                  "You tested R and C across two circuits, asked what p does and doesn’t say, and laid out the "
+                  "comparison.",
+                  41, 44, (need(two_series, "First: your two circuits",
+                                "This quest compares the two circuits Record a second circuit recorded, each a series "
+                                "of its own. Finish that quest first, or open the file you recorded them in, with both "
+                                "families ticked."),),
+                  dance=2),
         ]
 
     # -- starting and stopping ---------------------------------------------------------
@@ -1635,7 +1749,7 @@ class Quest(QtCore.QObject):
         self.main.settings.setValue("guides_passed", ",".join(sorted(have | {file})))
         now_ = self.xp()
         self.moved.emit()
-        return now_ - was, RANKS[rank_of(now_)][0] if rank_of(now_) > rank_of(was) else ""
+        return now_ - was, rank_name(rank_of(now_)) if rank_of(now_) > rank_of(was) else ""
 
     def begin(self) -> None:
         self._build()
@@ -1661,7 +1775,7 @@ class Quest(QtCore.QObject):
         self._build()
         self.level = level if 0 <= level < len(self.levels) else 0
         step = max(0, min(int(step), len(self.steps) - 1))
-        self.state, self.step, self.hidden, self._key, self._go, self._review = "on", step, False, None, -1, None
+        self.state, self.step, self.hidden, self._key, self._go, self._review = "on", step, True, None, -1, None
         self._flags.clear()
         self._flags.update(flags)
         self._base.clear()
@@ -1723,11 +1837,22 @@ class Quest(QtCore.QObject):
                     before = self.done_levels()
                     after = before | {self.levels[self.level].key}
                     was, now_ = self.xp(before), self.xp(after)
-                    self.gained = (now_ - was, RANKS[rank_of(now_)][0] if rank_of(now_) > rank_of(was) else "")
+                    self.gained = (now_ - was, rank_name(rank_of(now_)) if rank_of(now_) > rank_of(was) else "")
                     save_done(self.main.settings, after)
+                    kept = {k: self._base[k] for k in self.lv.keeps if k in self._base}
+                    if kept:                     # for the quests after it, whenever they are played
+                        self.main.settings.setValue("quest_carry", json.dumps({**self._carry(), **kept}))
             self.refresh()
         except Exception:
             self._fail()
+
+    def _carry(self) -> dict:
+        """What finished quests left for the ones after them (Level.keeps), kept between starts."""
+        try:
+            v = json.loads(str(self.main.settings.value("quest_carry", "") or "{}"))
+            return v if isinstance(v, dict) else {}
+        except ValueError:
+            return {}
 
     def _ends_objective(self, k: int) -> bool:
         """Step k is its objective's last and rings something: once done, it waits for Next."""
@@ -1979,7 +2104,7 @@ class Quest(QtCore.QObject):
             mine = target is not None and (target[0] is self.log or self.log.isAncestorOf(target[0]))
             self._place(None if mine else ring)
             self.overlay.show_step(ring, bool(target and target[2]),
-                                   (f"Quest · {o + 1} of {n}", title, text), dim=not running and not ask and not own,
+                                   (f"Quest · {o + 1} of {n}", title, text), dim=st.dim and not running and not ask and not own,
                                    pulse=not running and not held and not own, avoid=(self.pill if self.hidden else self.log).geometry(),
                                    foot=self.foot.key)
         elif card:
@@ -1999,7 +2124,7 @@ class Quest(QtCore.QObject):
         for x in (self.overlay, self.foot, self.log, self.pill, self.card):
             x.raise_()
         if self.state == "done":                # its parts dance on the card
-            self.party.show_for(self.level, self.card.geometry(), m.rect())
+            self.party.show_for(self.lv.dance, self.card.geometry(), m.rect())
             self.party.raise_()
         else:
             self.party.stop()
@@ -2274,7 +2399,8 @@ class _Party(QtWidgets.QWidget):
         self._rng = random.Random()
 
     def show_for(self, level: int, card: QtCore.QRect, window: QtCore.QRect) -> None:
-        """Dance for quest `level` (0-based) on `card` (in the window); again each time the card comes up."""
+        """Dance `level` (Level.dance, 0-based: more elaborate up the ladder) on `card` (in the window); again
+        each time the card comes up."""
         box = card.adjusted(-210, -300, 210, 80).intersected(window)
         if box != self.geometry():
             self.setGeometry(box)

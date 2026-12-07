@@ -1484,8 +1484,10 @@ class SinglePlotPage(QtWidgets.QWidget):
         if not here:
             menu.addAction("No charts yet: make one in Quick charts").setEnabled(False)
         for chart in here:
-            name = getattr(chart, "name", "") or chart.kind
-            a = menu.addAction(name)
+            # its figure's title when it has one (as plain text: a menu shows no <sub>), else its name
+            title = re.sub(r"<[^>]*>", "", str((getattr(chart, "look", None) or {}).get("title", "") or "")).strip()
+            name = title or getattr(chart, "name", "") or chart.kind
+            a = menu.addAction(name.replace("&", "&&"))      # (a lone & would underline the next letter)
             a.setCheckable(True)
             a.setChecked(chart is self.focus_chart)           # the one open here
             a.setToolTip(f"Open this {chart.kind} chart here")

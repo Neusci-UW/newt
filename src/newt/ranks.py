@@ -1,32 +1,205 @@
 """Experience points and ranks, worked out from a person's own settings: the getting started
-quests give their QUESTS points the first time each is finished, a guide gives GUIDE_XP once every
-question of the quiz at its end is right, and a lesson page gives LESSON_XP once every checkpoint question on it is
+quests give their points the first time each is finished, a guide gives its points once every
+question of the quiz at its end is right, and a lesson page gives its points once every checkpoint question on it is
 answered (a lesson with no questions yet gives nothing). Kept light (no Qt widgets, no
 quest machinery) because the sign-in window shows each person's rank before the main window
-is made."""
+is made.
+
+What each thing is worth, the ranks' names and points, and what wins each reward are the
+instructor's to change (Quests & Rewards, Points and rewards: pointsform.py). points() is what
+this Newt uses, the first of:
+  points_here    the instructor's Save here: this computer only, until published
+  points_live    the lessons site's points.json, as last fetched (when the lessons come from the live site)
+  lessons/points.json   Newt's own copy of the lessons site
+  the defaults below."""
 from __future__ import annotations
 
 import json
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
 
 # A rank is reached at so many points (quest_browser_mockup.html shows them along a line).
-RANKS = (("Apprentice", 0), ("Builder", 150), ("Experimenter", 350), ("Investigator", 550), ("Electrophysiologist", 800))
-# The getting started quests, in order: (key, points for finishing, the logo it wins). quest.py's
-# Level.key names one; a finished quest is saved by its key, so adding or moving one moves nothing else.
-QUESTS = (("circuit", 100, "night"),)
-QUEST_XP = {k: xp for k, xp, _ in QUESTS}
-GUIDE_XP = 10                       # a guide with its quiz all right, the first time
-LESSON_XP = 100                     # a lesson page with every checkpoint question answered
+DEFAULT_RANKS = (("Apprentice", 0), ("Builder", 150), ("Experimenter", 350), ("Investigator", 550),
+                 ("Electrophysiologist", 800))
+# The getting started quests, in order: (key, points for finishing). quest.py's Level.key names one; a
+# finished quest is saved by its key, so adding or moving one moves nothing else. Eight, cut from one long
+# quest ("circuit" kept its key for the first): 450 points in all.
+QUESTS = (("circuit", 75), ("measure", 50), ("sweep", 50), ("fit", 50), ("sure", 50), ("figure", 50),
+          ("second", 50), ("compare", 75))
+# The series' reward, kept for its end: the logo won once every getting started quest is finished (Kyobi, 2026-12-06)
+SERIES_LOGO = "night"
+DEFAULT_GUIDE_XP = 10               # a guide with its quiz all right, the first time
+DEFAULT_LESSON_XP = 100             # a lesson page with every checkpoint question answered
+MOST = 10_000                       # the most points any one thing may give, or a rank may need
+POINTS_FILE = Path(__file__).with_name("lessons") / "points.json"
+HERE, LIVE = "points_here", "points_live"       # the computer's settings (users.MACHINE)
+# What wins a reward: everyone, every getting started quest, every guide, every guide on one shelf, a rank
+_WON = re.compile(r"|quests|guides|shelf:.{1,60}|rank:[1-9]")
+
+
+@dataclass
+class Points:
+    quests: dict = field(default_factory=lambda: dict(QUESTS))        # quest key: points
+    guide: int = DEFAULT_GUIDE_XP
+    lesson: int = DEFAULT_LESSON_XP
+    ranks: tuple = DEFAULT_RANKS                                       # ((name, points to reach), …)
+    rewards: dict = field(default_factory=dict)    # "kind:key": {name, fact, won}, only what differs from Newt's own
+
+
+def _int(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= MOST
+
+
+def check(data) -> tuple[Points | None, str]:
+    """Points from a points.json, read leniently (anything left out keeps Newt's own value), and ""; or
+    None and what is wrong with it."""
+    if not isinstance(data, dict):
+        return None, "that isn't a points file"
+    p = Points()
+    q = data.get("quests", {})
+    if not isinstance(q, dict) or not all(_int(v) for k, v in q.items() if k in p.quests):
+        return None, "a quest's points must be a whole number from 0 to 10 000"
+    p.quests.update({k: v for k, v in q.items() if k in p.quests})
+    for k in ("guide", "lesson"):
+        if k in data:
+            if not _int(data[k]):
+                return None, f"a {k}'s points must be a whole number from 0 to 10 000"
+            setattr(p, k, data[k])
+    if "ranks" in data:
+        r = data["ranks"]
+        if not (isinstance(r, list) and len(r) == len(DEFAULT_RANKS)
+                and all(isinstance(x, list) and len(x) == 2 for x in r)):
+            return None, f"there must be {len(DEFAULT_RANKS)} ranks"
+        names = [" ".join(str(n).split()) for n, _ in r]
+        if not all(0 < len(n) <= 30 for n in names) or len({n.lower() for n in names}) < len(names):
+            return None, "every rank needs a name of its own (30 letters at most)"
+        at = [a for _, a in r]
+        if not all(_int(a) for a in at) or at[0] != 0 or any(b <= a for a, b in zip(at, at[1:])):
+            return None, "the first rank is reached at 0, and each rank after it needs more points than the one before"
+        p.ranks = tuple(zip(names, at))
+    rw = data.get("rewards", {})
+    if not isinstance(rw, dict):
+        return None, "that isn't a list of rewards"
+    for rid, v in rw.items():
+        if not isinstance(v, dict):
+            continue
+        keep = {}
+        if "name" in v:
+            name = " ".join(str(v["name"]).split())
+            if not 0 < len(name) <= 40:
+                return None, "every reward needs a name (40 letters at most)"
+            keep["name"] = name
+        if "fact" in v:
+            fact = " ".join(str(v["fact"]).split())
+            if len(fact) > 300:
+                return None, "a reward's About is 300 letters at most"
+            keep["fact"] = fact
+        if "won" in v:
+            if not (isinstance(v["won"], str) and _WON.fullmatch(v["won"])
+                    and not (v["won"].startswith("rank:") and int(v["won"][5:]) >= len(DEFAULT_RANKS))):
+                return None, "that isn't a way to win a reward"
+            keep["won"] = v["won"]
+        if keep:
+            p.rewards[str(rid)] = keep
+    return p, ""
+
+
+def text_of(p: Points) -> str:
+    """A points.json, the same text for the same points (so two can be compared)."""
+    return json.dumps({"quests": p.quests, "guide": p.guide, "lesson": p.lesson, "ranks": [list(r) for r in p.ranks],
+                       "rewards": {k: p.rewards[k] for k in sorted(p.rewards)}}, ensure_ascii=False, indent=1) + "\n"
+
+
+def parse(text: str) -> Points | None:
+    try:
+        p, _ = check(json.loads(text))
+    except (ValueError, TypeError):
+        return None
+    return p
+
+
+def machine():
+    """The computer's settings (where HERE and LIVE are kept), for anyone signed in or no one."""
+    from pyqtgraph.Qt import QtCore
+    from .users import APP, ORG
+    return QtCore.QSettings(ORG, APP)
+
+
+def local_text() -> str:
+    try:
+        return POINTS_FILE.read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
+_active: Points | None = None
+
+
+def points() -> Points:
+    """What this Newt counts with (read once, again after reload())."""
+    global _active
+    if _active is None:
+        s = machine()
+        live = s.value("lessons_live", True, type=bool)
+        texts = (str(s.value(HERE, "") or ""), str(s.value(LIVE, "") or "") if live else "", local_text())
+        _active = next((p for p in map(parse, texts) if p is not None), None) or Points()
+    return _active
+
+
+def reload() -> None:
+    """Read points() afresh: they were saved, published or fetched."""
+    global _active
+    _active = None
+
+
+def store_live(text: str | None) -> bool:
+    """The lessons site's points.json, just fetched (None: the site has none): kept for next time.
+    True if what this Newt counts with may have changed."""
+    s = machine()
+    if text is not None and parse(text) is None:
+        return False
+    if (text or "") == str(s.value(LIVE, "") or ""):
+        return False
+    s.setValue(LIVE, text) if text else s.remove(LIVE)
+    reload()
+    return True
+
+
+def rank_name(k: int) -> str:
+    return points().ranks[k][0]
+
+
+def title_shown(key: str) -> str:
+    """A title as worn (its key: a rank's or a reward's name as Newt first named it), as it is named now."""
+    names = [n for n, _ in DEFAULT_RANKS]
+    if key in names:
+        return rank_name(names.index(key))
+    return points().rewards.get(f"title:{key}", {}).get("name") or key
+
+
+def won_text(won: str) -> str:
+    """How a reward is won, in words ("" for one everyone has)."""
+    if won == "quests":
+        return "Finish every getting started quest"
+    if won == "guides":
+        return "Read every guide"
+    if won.startswith("shelf:"):
+        return f"Read every {won[6:]} guide"
+    if won.startswith("rank:") and int(won[5:]) > 0:
+        return f"Reach {rank_name(int(won[5:]))}"
+    return ""
 
 
 def rank_of(xp: int) -> int:
-    """Which of RANKS so many points have reached."""
-    return max(i for i, (_, at) in enumerate(RANKS) if xp >= at)
+    """Which rank so many points have reached."""
+    return max(i for i, (_, at) in enumerate(points().ranks) if xp >= at)
 
 
 def done_levels(settings) -> set[str]:
     """The getting started quests (their keys) this person has finished. Saves from before quests
     had keys hold their place in the list: read as that quest's key."""
-    keys = [k for k, _, _ in QUESTS]
+    keys = [k for k, _ in QUESTS]
     out = set()
     for x in str(settings.value("quests_done", "") or "").split(","):
         x = x.strip()
@@ -70,20 +243,21 @@ def lessons_done(settings) -> set[str]:
 def xp_of(settings, done: set[str] | None = None) -> int:
     """Every point this person has: quests finished (`done`, or as saved), guides read, lessons done."""
     done = done_levels(settings) if done is None else done
-    return (sum(QUEST_XP.get(k, 0) for k in done) + len(guides_read(settings)) * GUIDE_XP
-            + len(lessons_done(settings)) * LESSON_XP)
+    p = points()
+    return (sum(p.quests.get(k, 0) for k in done) + len(guides_read(settings)) * p.guide
+            + len(lessons_done(settings)) * p.lesson)
 
 
 def to_next(xp: int) -> str:
     """What is left to the next rank, or that this is the top one."""
-    k = rank_of(xp)
-    return f"{RANKS[k + 1][1] - xp} XP to {RANKS[k + 1][0]}" if k + 1 < len(RANKS) else "Top rank"
+    k, r = rank_of(xp), points().ranks
+    return f"{r[k + 1][1] - xp} XP to {r[k + 1][0]}" if k + 1 < len(r) else "Top rank"
 
 
 def fraction(xp: int) -> float:
     """How far from this rank to the next (1 at the top rank)."""
-    k = rank_of(xp)
-    if k + 1 >= len(RANKS):
+    k, r = rank_of(xp), points().ranks
+    if k + 1 >= len(r):
         return 1.0
-    at, nxt = RANKS[k][1], RANKS[k + 1][1]
+    at, nxt = r[k][1], r[k + 1][1]
     return (xp - at) / (nxt - at)

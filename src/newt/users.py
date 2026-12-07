@@ -22,7 +22,7 @@ GUEST = ""                     # the guest's name: nothing kept
 ENV = "NEWT_USER"              # set by Switch User for the relaunch, so it doesn't ask again
 # Keys that belong to the computer, not the person (a key, or a prefix ending in /).
 MACHINE = ("daq_setup", "board_folder", "plot_theme", "live_input", "lessons_live",
-           "lessons_live_course", "users", "stim_channel/", "instructor_pw")
+           "lessons_live_course", "users", "stim_channel/", "instructor_pw", "points_here", "points_live")
 INSTRUCTOR = "Instructor"      # the one name signed in with the instructor password
 
 
@@ -326,7 +326,7 @@ class _RankRow(QtWidgets.QWidget):
             v.addWidget(w)
 
     def show_xp(self, xp: int) -> None:
-        self.top.setText(f"<span style='color:{AMBER}'>◆</span> <b>{ranks.RANKS[ranks.rank_of(xp)][0]}</b> · {xp} XP")
+        self.top.setText(f"<span style='color:{AMBER}'>◆</span> <b>{ranks.rank_name(ranks.rank_of(xp))}</b> · {xp} XP")
         self.bar.setValue(round(ranks.fraction(xp) * 1000))
         self.left.setText(ranks.to_next(xp))
 
@@ -385,11 +385,11 @@ class UserBadge(QtWidgets.QToolButton):
         self.act_quests.setText("Quests && Rewards…" + (f"   ({n} new)" if n else ""))
         waiting = self.suggestions_count() if is_admin(self.settings) and self.suggestions_count else None
         self.act_suggest.setText("Suggestions…" + (f"   ({waiting} waiting)" if waiting else ""))
-        title = str(self.settings.value("wear_title", "") or "")
+        title = ranks.title_shown(str(self.settings.value("wear_title", "") or ""))
         self.head.setText(f"Signed in as {self._who()}" + (f" · “{title}”" if title else "") if self.name
                           else "Guest (nothing is kept)")
         self.setToolTip((f"Signed in as {self.name}" if self.name else "Using Newt as a guest: nothing is kept")
-                        + f" · {ranks.RANKS[ranks.rank_of(xp)][0]}")
+                        + f" · {ranks.rank_name(ranks.rank_of(xp))}")
 
     def _who(self) -> str:
         """The name, and for the instructor which instructor ("Instructor · Kyobi")."""
@@ -437,7 +437,7 @@ class UserBadge(QtWidgets.QToolButton):
 def _progress(name: str) -> str:
     """This person's rank and points, from their own settings ("◆ Builder · 180 XP")."""
     xp = ranks.xp_of(QtCore.QSettings(ORG, f"{APP}.user.{_slug(name)}"))
-    return f"◆ {ranks.RANKS[ranks.rank_of(xp)][0]} · {xp} XP"
+    return f"◆ {ranks.rank_name(ranks.rank_of(xp))} · {xp} XP"
 
 
 class _Tile(QtWidgets.QAbstractButton):

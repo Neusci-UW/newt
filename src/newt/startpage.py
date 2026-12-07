@@ -18,7 +18,7 @@ from . import style
 from .membranepage import MembranePage
 from .quest import AMBER
 from .quizzes import hub
-from .ranks import RANKS, guides_read, rank_of, to_next
+from .ranks import guides_read, rank_name, rank_of, to_next
 from .users import is_admin
 
 # The guides: tutorials and background, as pages (shared with the HTML front end)
@@ -106,6 +106,8 @@ class _LevelCard(QtWidgets.QFrame):
 
 
 class StartPage(QtWidgets.QWidget):
+    PER_ROW = 4                                     # quest cards to a row
+
     def __init__(self, main):
         super().__init__()
         self.main = main
@@ -146,7 +148,7 @@ class StartPage(QtWidgets.QWidget):
         v.addWidget(box)
         v.addSpacing(8)
         v.addWidget(_label("Getting started quests", "startDim"))
-        self.levels = QtWidgets.QHBoxLayout()
+        self.levels = QtWidgets.QGridLayout()          # four to a row: eight quests on two
         self.levels.setSpacing(12)
         v.addLayout(self.levels)
         v.addSpacing(16)
@@ -177,7 +179,8 @@ class StartPage(QtWidgets.QWidget):
         for i, lv in enumerate(quest.levels):
             card = _LevelCard(i + 1, lv.title, lv.blurb)
             card.button.clicked.connect(lambda _=False, i=i: self.press(i))
-            self.levels.addWidget(card, 1)
+            self.levels.addWidget(card, i // self.PER_ROW, i % self.PER_ROW)
+            self.levels.setColumnStretch(i % self.PER_ROW, 1)
             self.cards.append(card)
         quest.moved.connect(self.refresh)
         self.refresh()
@@ -200,7 +203,7 @@ class StartPage(QtWidgets.QWidget):
         done = q.done_levels()
         xp = q.xp(done)
         k = rank_of(xp)
-        self.rank.setText(f"<span style='color:{AMBER}'>◆</span> <b>{RANKS[k][0]}</b>")
+        self.rank.setText(f"<span style='color:{AMBER}'>◆</span> <b>{rank_name(k)}</b>")
         self.pts.setText(f"{xp} XP")
         self.to_next.setText(to_next(xp))
         on = q.level if q.state == "on" else None

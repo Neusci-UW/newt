@@ -22,15 +22,14 @@ import numpy as np
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 from . import style
-from .ranks import (GUIDE_XP, LESSON_XP, QUEST_XP, QUESTS, RANKS, done_levels, fraction, guides_read, lesson_done,
-                    lesson_progress, rank_of, to_next, xp_of)
+from .ranks import (DEFAULT_RANKS, QUESTS, SERIES_LOGO, done_levels, fraction, guides_read, lesson_done, lesson_progress,
+                    points, rank_name, rank_of, title_shown, to_next, won_text, xp_of)
 from .startpage import GUIDES
-from .users import look_of, paint_avatar, set_look
+from .users import is_admin, look_of, paint_avatar, set_look
 
 AMBER, PURPLE, GREEN = "#f5a623", "#7c3aed", "#1f8a4c"
 ICON = Path(__file__).with_name("icons") / "icon_256.png"
 SHELF_TITLES = {"Using Newt": "Power user", "Recording well": "Clean signal", "Statistics": "Error-bar keeper"}
-LEVEL_BADGES = ("night", "squid", "lobster")          # the logo each getting started quest gives
 ORGANISMS = {"squid": ("🦑", "#f2edff"), "lobster": ("🦞", "#fff0ea"), "owl": ("🦉", "#f6f0e6")}
 
 
@@ -56,12 +55,34 @@ class Reward:
     kind: str                       # "logo" | "frame" | "title"
     key: str                        # "" is the plain one (no frame, no title)
     name: str
-    how: str                        # how to win it; "" for the ones everyone has
+    won: str                        # what wins it (ranks.won_text): "" for the ones everyone has
     fact: str
-    has: Callable[[Got], bool]
+
+    @property
+    def how(self) -> str:
+        """How to win it; "" for the ones everyone has."""
+        return won_text(self.won)
+
+    def has(self, g: "Got") -> bool:
+        w = self.won
+        if w == "quests":
+            return {k for k, _ in QUESTS} <= g.done
+        if w == "guides":
+            return g.every_guide
+        if w.startswith("shelf:"):
+            return any(shelf == w[6:] and g.shelf(i) for i, (shelf, _) in enumerate(GUIDES))
+        if w.startswith("rank:"):
+            return g.rank >= int(w[5:])
+        return True
+
+    @property
+    def editable(self) -> bool:
+        """The instructor may rename it, say what it is and what wins it (Points and rewards). Not the plain
+        ones everyone has, nor the ranks' titles, which are the ranks' own names."""
+        return bool(self.key) and self.key != "classic" and not (self.kind == "title" and self.key in dict(DEFAULT_RANKS))
 
 
-# The logos a getting started quest can win (ranks.QUESTS says which quest wins which). Squid and
+# The logos the getting started quests can win: ranks.SERIES_LOGO at the end of the series. Squid and
 # lobster wait for the quests still to come.
 QUEST_LOGOS = {
     "night": ("Night newt", "Looks its best with the dark theme."),
@@ -71,31 +92,45 @@ QUEST_LOGOS = {
 }
 
 
-def rewards(titles: dict | None = None) -> list[Reward]:
-    """Every reward, in the order the Rewards tab shows them: one logo for each quest in ranks.QUESTS.
-    `titles` are the quests' names by key (without them, the keys)."""
-    titles = titles or {}
-    R = [Reward("logo", "classic", "Classic newt", "", "The newt you started with.", lambda g: True)]
-    R += [Reward("logo", logo, QUEST_LOGOS[logo][0], f"Finish {titles.get(k, k)}", QUEST_LOGOS[logo][1],
-                 lambda g, k=k: k in g.done) for k, _, logo in QUESTS]
-    R += [Reward("logo", "owl", "Barn owl", "Read every guide",
-                 "Barn owls find a sound from about a hundredth of a millisecond’s difference in when it reaches each ear.",
-                 lambda g: g.every_guide),
-          Reward("logo", "gold", "Golden newt", f"Reach {RANKS[4][0]}", "For the top rank.", lambda g: g.rank >= 4),
-          Reward("frame", "", "No frame", "", "Your card as it is.", lambda g: True)]
-    R += [Reward("frame", k, n, f"Reach {RANKS[r][0]}", "A ring around your card, wherever it shows.",
-                 lambda g, r=r: g.rank >= r)
+def own_rewards() -> list[Reward]:
+    """Every reward as Newt first made it, in the order the Rewards tab shows them: the getting started
+    series' logo first. A rank's title keeps the rank's first name as its key (what is worn)."""
+    last = len(DEFAULT_RANKS) - 1
+    R = [Reward("logo", "classic", "Classic newt", "", "The newt you started with.")]
+    R += [Reward("logo", SERIES_LOGO, QUEST_LOGOS[SERIES_LOGO][0], "quests", QUEST_LOGOS[SERIES_LOGO][1])]
+    R += [Reward("logo", "owl", "Barn owl", "guides",
+                 "Barn owls find a sound from about a hundredth of a millisecond’s difference in when it reaches each ear."),
+          Reward("logo", "gold", "Golden newt", f"rank:{last}", "For the top rank."),
+          Reward("frame", "", "No frame", "", "Your card as it is.")]
+    R += [Reward("frame", k, n, f"rank:{r}", "A ring around your card, wherever it shows.")
           for k, n, r in (("bronze", "Bronze ring", 1), ("silver", "Silver ring", 2), ("gold", "Gold ring", 3),
-                          ("spike", "Spike ring", 4))]
-    R += [Reward("title", "", "No title", "", "Just your name.", lambda g: True)]
-    R += [Reward("title", n, n, f"Reach {n}" if r else "", "Your rank, as a title beside your name.",
-                 lambda g, r=r: g.rank >= r) for r, (n, _) in enumerate(RANKS)]
-    R += [Reward("title", "Ohm’s apprentice", "Ohm’s apprentice", "Finish every getting started quest",
-                 "For the getting started quests.", lambda g: set(QUEST_XP) <= g.done)]
-    R += [Reward("title", t, t, f"Read every {shelf} guide", f"For reading every {shelf} guide.",
-                 lambda g, i=i: g.shelf(i))
-          for i, (shelf, _) in enumerate(GUIDES) for t in (SHELF_TITLES.get(shelf, shelf),)]
+                          ("spike", "Spike ring", last))]
+    R += [Reward("title", "", "No title", "", "Just your name.")]
+    R += [Reward("title", n, n, f"rank:{r}" if r else "", "Your rank, as a title beside your name.")
+          for r, (n, _) in enumerate(DEFAULT_RANKS)]
+    R += [Reward("title", "Ohm’s apprentice", "Ohm’s apprentice", "quests", "For the getting started quests.")]
+    R += [Reward("title", t, t, f"shelf:{shelf}", f"For reading every {shelf} guide.")
+          for shelf, _ in GUIDES for t in (SHELF_TITLES.get(shelf, shelf),)]
     return R
+
+
+def rewards() -> list[Reward]:
+    """Every reward as this Newt counts it: Newt's own, as the instructor changed them (ranks.points())."""
+    p = points()
+    out = []
+    for r in own_rewards():
+        if r.kind == "title" and r.key in dict(DEFAULT_RANKS):
+            r.name = title_shown(r.key)          # a rank's title is the rank's name, as it is now
+        elif r.editable:
+            for k, v in p.rewards.get(_rid(r), {}).items():
+                setattr(r, k, v)
+        out.append(r)
+    return out
+
+
+def won_by(rs: list[Reward], kind: str, won: str) -> Reward | None:
+    """The first reward of a kind that `won` wins (the quests' badge, the guides' title…)."""
+    return next((r for r in rs if r.kind == kind and r.won == won), None)
 
 
 def _rid(r: Reward) -> str:
@@ -202,7 +237,8 @@ class RankTrack(QtWidgets.QWidget):
     def paintEvent(self, e) -> None:
         q = QtGui.QPainter(self)
         q.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
-        t, top, k = self.t, RANKS[-1][1], rank_of(self.xp)
+        ranks = points().ranks
+        t, top, k = self.t, ranks[-1][1], rank_of(self.xp)
         x0, x1, y = 9.0, self.width() - 9.0, 10.0
         q.setPen(QtCore.Qt.PenStyle.NoPen)
         q.setBrush(QtGui.QColor(t["line"]))
@@ -212,7 +248,7 @@ class RankTrack(QtWidgets.QWidget):
         name, small = QtGui.QFont(self.font()), QtGui.QFont(self.font())
         if small.pointSizeF() > 0:
             small.setPointSizeF(small.pointSizeF() * 0.88)
-        for i, (rank, at) in enumerate(RANKS):
+        for i, (rank, at) in enumerate(ranks):
             x = x0 + (x1 - x0) * at / top
             q.setPen(QtGui.QPen(QtGui.QColor(AMBER if i <= k else t["line"]), 2))
             q.setBrush(QtGui.QColor(AMBER if i <= k else t["panel"]))
@@ -221,7 +257,7 @@ class RankTrack(QtWidgets.QWidget):
             for font, text, color, base in ((name, rank, t["ink"] if i <= k else t["subtle"], y + 25),
                                             (small, f"{at} XP", t["subtle"], y + 40)):
                 w = QtGui.QFontMetricsF(font).horizontalAdvance(text)
-                left = 0.0 if i == 0 else self.width() - w if i == len(RANKS) - 1 else x - w / 2
+                left = 0.0 if i == 0 else self.width() - w if i == len(ranks) - 1 else x - w / 2
                 q.setFont(font)
                 q.setPen(QtGui.QColor(color))
                 q.drawText(QtCore.QPointF(left, base), text)
@@ -377,7 +413,7 @@ class QuestBook(QtWidgets.QDialog):
         self.got = Got(self.settings)
         self.look = look_of(self.name) if self.name else {"colour": "#8a9099", "shape": "circle", "emoji": "", "frame": ""}
         quest = main.quest
-        self.all = rewards({lv.key: lv.title for lv in quest.levels})
+        self.all = rewards()
         v = QtWidgets.QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(0)
@@ -423,6 +459,9 @@ class QuestBook(QtWidgets.QDialog):
         self.tabs.setDocumentMode(True)
         self.tabs.addTab(self._quests_tab(), "Quests")
         self.tabs.addTab(self._rewards_tab(), "Rewards")
+        if is_admin(self.settings):                  # what things are worth and what wins what: instructors only
+            from .pointsform import PointsForm
+            self.tabs.addTab(PointsForm(self), "Points and rewards")
         self.tabs.currentChanged.connect(self._tab_changed)
         v.addWidget(self.tabs, 1)
         quest.moved.connect(self._moved)
@@ -495,28 +534,29 @@ class QuestBook(QtWidgets.QDialog):
             return it
 
         on = q.level if q.state == "on" else None
-        got_q = sum(QUEST_XP.get(k, 0) for k in g.done)
-        start = item(self.tree, "Getting started", f"{got_q} / {sum(QUEST_XP.values())} XP", ("chapter", "start"))
+        p = points()
+        got_q = sum(p.quests.get(k, 0) for k in g.done)
+        start = item(self.tree, "Getting started", f"{got_q} / {sum(p.quests.values())} XP", ("chapter", "start"))
         for i, lv in enumerate(q.levels):
             item(start, lv.title, f"{lv.xp}", ("level", i), "done" if lv.key in g.done else "half" if i == on else "todo")
         course = self._lessons()
         if course:
-            les = item(self.tree, "Lessons", f"{sum(1 for c in course if lesson_done(self._rows(c))) * LESSON_XP} XP",
+            les = item(self.tree, "Lessons", f"{sum(1 for c in course if lesson_done(self._rows(c))) * p.lesson} XP",
                        ("chapter", "lessons"))
             for n, c in enumerate(course, 1):
                 rows = self._rows(c)
                 asked = [r for r in rows.values() if r[2] > 0]
                 state = "done" if lesson_done(rows) else "half" if any(r[1] for r in asked) else "todo"
                 item(les, f"{n} · {c.get('title') or c.get('tab') or c['id']}",
-                     "—" if rows and not asked else f"{LESSON_XP}", ("lesson", c["id"]), state)
+                     "—" if rows and not asked else f"{p.lesson}", ("lesson", c["id"]), state)
         read = sum(1 for _, pages in GUIDES for f, _ in pages if f in g.read)
         total = sum(len(pages) for _, pages in GUIDES)
-        guides = item(self.tree, "Guides", f"{read * GUIDE_XP} / {total * GUIDE_XP} XP", ("chapter", "guides"))
+        guides = item(self.tree, "Guides", f"{read * p.guide} / {total * p.guide} XP", ("chapter", "guides"))
         for i, (shelf, pages) in enumerate(GUIDES):
             n = sum(1 for f, _ in pages if f in g.read)
             sh = item(guides, shelf, f"{n}/{len(pages)}", ("shelf", i), "done" if n == len(pages) else "half" if n else "todo")
             for f, name in pages:
-                item(sh, name, f"{GUIDE_XP}", ("guide", f), "done" if f in g.read else "todo")
+                item(sh, name, f"{p.guide}", ("guide", f), "done" if f in g.read else "todo")
         self.tree.expandAll()
         pick = None
         it = QtWidgets.QTreeWidgetItemIterator(self.tree)
@@ -580,9 +620,11 @@ class QuestBook(QtWidgets.QDialog):
             self.d_title.setText(lv.title)
             objs = "<br>".join(f"{tick if j < k else ring}&nbsp; {o}" for j, o in enumerate(lv.objectives))
             self.d_body.setText(f"{lv.blurb}<p style='line-height:140%'>{objs}</p>")
-            badge = next(r for r in self.all if r.kind == "logo" and r.key == LEVEL_BADGES[i])
-            self._gain(logo_pixmap(badge.key, 40), not done,
-                       f"<b style='color:{amber}'>+{lv.xp} XP</b>{' ✓' if done else ''}<br>Badge: {badge.name}")
+            last = i == len(q.levels) - 1        # the series' badge, kept for its end
+            badge = won_by(self.all, "logo", "quests") if last else None
+            self._gain(logo_pixmap(badge.key, 40) if badge else None, not done,
+                       f"<b style='color:{amber}'>+{lv.xp} XP</b>{' ✓' if done else ''}"
+                       + (f"<br>Badge, for all {len(q.levels)} quests: {badge.name}" if badge else ""))
             self.d_go.setText("Continue" if on else "Play again" if done else "Start")
         elif kind == "lesson":
             c = next((c for c in self._lessons() if c["id"] == key), {"id": key, "file": "", "title": key})
@@ -600,7 +642,7 @@ class QuestBook(QtWidgets.QDialog):
                 note = "<br>".join(f"{tick if r[1] >= r[2] else ring}&nbsp; {r[0]}: {min(r[1], r[2])} of {r[2]} answered"
                                    for r in asked)
             self.d_body.setText(f"{desc}<p style='line-height:140%'>{note}</p>")
-            self._gain(None, False, f"<b style='color:{amber}'>+{LESSON_XP} XP</b>{' ✓' if done else ''}<br>"
+            self._gain(None, False, f"<b style='color:{amber}'>+{points().lesson} XP</b>{' ✓' if done else ''}<br>"
                                     + ("Once it has checkpoint questions" if rows and not asked
                                        else "When every checkpoint question is answered"))
             self.d_go.setText("Open lesson")
@@ -613,32 +655,35 @@ class QuestBook(QtWidgets.QDialog):
             self.d_title.setText(name)
             self.d_body.setText(f"From the {shelf} guides ({n} of {len(pages)} done).<br><br>"
                                 "<b>Counts as done</b> once every question of the quiz at its end is right.")
-            self._gain(logo_pixmap("owl", 40), not g.every_guide,
-                       f"<b style='color:{amber}'>+{GUIDE_XP} XP</b>{' ✓' if read else ''}<br>"
-                       f"All {len(pages)} {shelf} guides: the title “{SHELF_TITLES.get(shelf, shelf)}”<br>"
-                       f"<span style='color:{self.t['subtle']}'>Every guide: the Barn owl badge</span>")
+            owl = won_by(self.all, "logo", "guides")
+            every = self._prize("logo", "guides", "Every guide")
+            self._gain(logo_pixmap(owl.key, 40) if owl else None, not g.every_guide, "<br>".join(x for x in (
+                f"<b style='color:{amber}'>+{points().guide} XP</b>{' ✓' if read else ''}",
+                self._prize("title", f"shelf:{shelf}", f"All {len(pages)} {shelf} guides"),
+                every and f"<span style='color:{self.t['subtle']}'>{every}</span>") if x))
             self.d_go.setText("Read again" if read else "Open guide")
         elif kind == "shelf":
             shelf, pages = GUIDES[key]
             self._kind("GUIDES", PURPLE if self.mode == style.LIGHT else "#b69cff")
             self.d_title.setText(shelf)
             self.d_body.setText("<br>".join(f"{tick if f in g.read else ring}&nbsp; {n}" for f, n in pages))
-            self._gain(None, False, f"<b style='color:{amber}'>{len(pages) * GUIDE_XP} XP</b> in all<br>"
-                                    f"Every one: the title “{SHELF_TITLES.get(shelf, shelf)}”")
+            every = self._prize("title", f"shelf:{shelf}", "Every one")
+            self._gain(None, False, f"<b style='color:{amber}'>{len(pages) * points().guide} XP</b> in all"
+                                    + (f"<br>{every}" if every else ""))
             self.d_go.hide()
         elif key == "lessons":
             self._kind("MAIN QUESTS", amber)
             self.d_title.setText("Lessons")
             self.d_body.setText("Your course’s lessons, in order. A lesson counts once every checkpoint question "
                                 "in it is answered; one with no questions yet gives no points for now.")
-            self._gain(None, False, f"<b style='color:{amber}'>+{LESSON_XP} XP</b> a lesson")
+            self._gain(None, False, f"<b style='color:{amber}'>+{points().lesson} XP</b> a lesson")
             self.d_go.hide()
         elif key == "start":
             self._kind("GETTING STARTED", amber)
             self.d_title.setText("Getting started quests")
             self.d_body.setText("Three quests on one RC circuit: build it and record it, sweep it for an I–V plot "
                                 "with a fit, then find R and C with their errors and a test.")
-            self._gain(None, False, f"<b style='color:{amber}'>{sum(QUEST_XP.values())} XP</b> in all<br>"
+            self._gain(None, False, f"<b style='color:{amber}'>{sum(points().quests.values())} XP</b> in all<br>"
                                     "Each quest: a badge for the logo")
             self.d_go.hide()
         else:
@@ -646,9 +691,15 @@ class QuestBook(QtWidgets.QDialog):
             self.d_title.setText("Guides")
             self.d_body.setText("Tutorials and background, read beside your work. A guide counts once every "
                                 "question of the quiz at its end is right.")
-            self._gain(logo_pixmap("owl", 40), not g.every_guide,
-                       f"<b style='color:{amber}'>+{GUIDE_XP} XP</b> a guide<br>Every guide: the Barn owl badge")
+            owl, every = won_by(self.all, "logo", "guides"), self._prize("logo", "guides", "Every guide")
+            self._gain(logo_pixmap(owl.key, 40) if owl else None, not g.every_guide,
+                       f"<b style='color:{amber}'>+{points().guide} XP</b> a guide" + (f"<br>{every}" if every else ""))
             self.d_go.hide()
+
+    def _prize(self, kind: str, won: str, what: str) -> str:
+        """`what`, and the reward it wins ("" if none of that kind is won so)."""
+        r = won_by(self.all, kind, won)
+        return "" if r is None else f"{what}: the title “{r.name}”" if kind == "title" else f"{what}: the {r.name} badge"
 
     def _go(self) -> None:
         kind, key = self.sel
@@ -779,14 +830,14 @@ class QuestBook(QtWidgets.QDialog):
     # -- refresh and theme ------------------------------------------------------------------
     def _who(self) -> None:
         g = self.got
-        title = worn(self.settings, "title")
+        title = title_shown(worn(self.settings, "title"))
         amber = "#b97a0c" if self.mode == style.LIGHT else AMBER
         self.card.set_look(self.look)
         self.big.set_look(self.look)
         self.mini.set_look(self.look)
         self.title_lab.setText(f"“{title}”" if title else "")
         self.p_title.setText(f"“{title}”" if title else "")
-        rank = f"<span style='color:{AMBER}'>◆</span> <b>{RANKS[g.rank][0]}</b>"
+        rank = f"<span style='color:{AMBER}'>◆</span> <b>{rank_name(g.rank)}</b>"
         self.rank_lab.setText(rank)
         self.p_rank.setText(rank)
         self.xp_lab.setText(f"<b style='color:{amber}'>{g.xp} XP</b>")
@@ -796,6 +847,7 @@ class QuestBook(QtWidgets.QDialog):
         self.track.show_xp(g.xp, self.t)
 
     def refresh(self) -> None:
+        self.all = rewards()
         self.got = Got(self.settings)
         if self.name:
             self.look = look_of(self.name)

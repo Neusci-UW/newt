@@ -1,7 +1,8 @@
 """The DataPad tab: a table first, in the style of LabChart's DataPad.
 
-Beside the preview, a panel: Plot, the Recipe menu, Sort by, Filter, Export, and the
-channels and x axis the preview shows. A column is added with +, the table's last column name;
+Beside the preview, a panel: Plot, the Recipe menu, Sort by, Filter, Export. The channels the
+preview shows are picked in the Channels tab (its DataPad preview rows). A column is added with
++, the table's last column name;
 its settings window (its ▾) has its fx line: its recipe, written out and editable
 (``mean(Vm, B, last 50 ms)``, ``= dV / I_B * 1000``).
 
@@ -426,15 +427,18 @@ class Preview(QtWidgets.QWidget):
         self.setting.hide()
         head.addWidget(self.setting)
         head.addWidget(guide_button(self, view.page.main.open_guide, "recipes.html#idea", "How the DataPad thinks"))
-        # the channels and the x axis: no buttons, set for you (hidden; the code reads them). The
-        # stimulus plot shows the stimulus channel, the response the first other one, x the trial time
+        # the channels: set for you (the stimulus plot the stimulus channel, the response the first
+        # other one, or the picked column's) and shown in the Channels tab, which puts them in its
+        # rows (see AnalysisPage). The x axis: the trial time, hidden; the code reads it
         self.stim_ch = QtWidgets.QComboBox(self)
         self.resp_ch = QtWidgets.QComboBox(self)
         self.xmode = QtWidgets.QComboBox(self)
         for key, lab in self.XMODES:
             self.xmode.addItem(lab, key)
-        self.stim_ch.setToolTip("The channel the preview's top plot shows: the stimulus")
-        self.resp_ch.setToolTip("The channel the preview's bottom plot shows: the response, or the picked column's channel")
+        self.stim_ch.setToolTip("The channel the DataPad preview draws as the stimulus (its smaller plot)")
+        self.resp_ch.setToolTip("The channel the DataPad preview draws as the response (its larger plot). Picking "
+                                "a column moves it to the channel that column measures; a channel picked here "
+                                "stays until another column is picked")
         self.xmode.setToolTip("What the preview's time axis counts from")
         for w in (self.stim_ch, self.resp_ch, self.xmode):
             w.hide()
@@ -486,6 +490,10 @@ class Preview(QtWidgets.QWidget):
         self.side_lay = QtWidgets.QGridLayout(self.side)
         self.side_lay.setContentsMargins(4, 0, 4, 2)
         self.side_lay.setSpacing(5)
+        self.chips = QtWidgets.QWidget()                 # the selection's values (show_chips): PadView puts it under the buttons
+        self.chips_lay = QtWidgets.QVBoxLayout(self.chips)
+        self.chips_lay.setContentsMargins(0, 6, 0, 0)
+        self.chips_lay.setSpacing(5)
         side_scroll = QtWidgets.QScrollArea()            # too short a band scrolls it; it never heightens the page
         side_scroll.setWidget(self.side)
         side_scroll.setWidgetResizable(True)
@@ -544,6 +552,8 @@ class Preview(QtWidgets.QWidget):
         self.setting.setStyleSheet(f"QLabel#setting {{ background: {t['selection']}; color: {t['focus']};"
                                    f" border: 1px solid {t['focus']}; border-radius: 4px; padding: 2px 8px; }}")
         self.info.setStyleSheet(f"color: {t['subtle']}")
+        self.chips.setStyleSheet(f"QLabel#selChip {{ background: {t['selection']}; color: {t['ink']};"
+                                 f" border: 1px solid {t['focus']}; border-radius: 10px; padding: 2px 9px; }}")
         ground, self._notice_ink = style.NOTICE[mode if mode in style.NOTICE else style.LIGHT]
         self.timing.setStyleSheet(f"QLabel#timing {{ background: {ground}; color: {t['ink']};"
                                   f" border-radius: 6px; padding: 4px 8px; }}")
@@ -768,8 +778,32 @@ class Preview(QtWidgets.QWidget):
         self._show_timing(None)
         self.show_spikes(np.array([]), np.array([]), [])
         self.show_window(set(), None, "")
+        self.show_chips([])
         self.show_baseline(None)
         self.info.setText(note)
+
+    def show_chips(self, chips: list[str]) -> None:
+        """The selection's values as chips under the panel's buttons: side by side while they fit."""
+        lay = self.chips_lay
+        while (it := lay.takeAt(0)) is not None:
+            if it.widget() is not None:
+                it.widget().deleteLater()
+        room, row, used = self.SIDE_WIDTH - 8, None, 0
+        for html in chips:
+            lab = QtWidgets.QLabel(html, objectName="selChip")
+            lab.setTextFormat(QtCore.Qt.TextFormat.RichText)
+            w = lab.sizeHint().width()
+            if row is None or used + 5 + w > room:
+                row = QtWidgets.QHBoxLayout()
+                row.setSpacing(5)
+                row.addStretch(1)
+                box = QtWidgets.QWidget()
+                box.setLayout(row)
+                row.setContentsMargins(0, 0, 0, 0)
+                lay.addWidget(box)
+                used = -5
+            row.insertWidget(row.count() - 1, lab)
+            used += 5 + w
 
     def show_baseline(self, region: tuple[float, float] | None) -> None:
         """The baseline window, shaded grey with a "baseline" tag, when it's subtracted."""
@@ -893,6 +927,27 @@ class _Pop(QtWidgets.QFrame):
             at.setY(under.mapToGlobal(QtCore.QPoint(0, 0)).y() - self.height() - 2)
         self.move(at)
         self.show()
+
+    def wheelEvent(self, ev: QtGui.QWheelEvent) -> None:
+        """While it is open, Qt sends it every wheel turn and drops any sent on to another window:
+        one outside it moves the scroll bar of what is under the pointer (the table, the page),
+        so they scroll with the panel still open."""
+        if self.rect().contains(ev.position().toPoint()):
+            return super().wheelEvent(ev)
+        ev.accept()
+        d = ev.angleDelta()
+        across = abs(d.x()) > abs(d.y())
+        w = QtWidgets.QApplication.widgetAt(ev.globalPosition().toPoint())
+        while w is not None and w is not self:
+            if isinstance(w, QtWidgets.QAbstractScrollArea):
+                bar = w.horizontalScrollBar() if across else w.verticalScrollBar()
+                step = (d.x() if across else d.y()) or (ev.pixelDelta().x() if across else ev.pixelDelta().y())
+                if bar.isVisible() and bar.maximum() > bar.minimum() and not (
+                        (step > 0 and bar.value() == bar.minimum()) or (step < 0 and bar.value() == bar.maximum())):
+                    bar.event(QtGui.QWheelEvent(QtCore.QPointF(), ev.globalPosition(), ev.pixelDelta(), d,
+                                                ev.buttons(), ev.modifiers(), ev.phase(), ev.inverted()))
+                    return              # event() called straight: past QApplication's popup check
+            w = w.parentWidget()
 
     def keyPressEvent(self, ev: QtGui.QKeyEvent) -> None:
         if ev.key() == QtCore.Qt.Key.Key_Escape:
@@ -1625,7 +1680,8 @@ class PadView(QtWidgets.QWidget):
                 w.setObjectName("padBtn")
                 w.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Fixed)
                 side.addWidget(w, r, j, 1, 2 // len(ws))
-        side.setRowStretch(len(grid), 1)
+        side.addWidget(self.preview.chips, len(grid), 0, 1, 2)
+        side.setRowStretch(len(grid) + 1, 1)
         self.table = QtWidgets.QTableWidget()
         self.header = _Header(self)
         self.table.setHorizontalHeader(self.header)
@@ -1954,7 +2010,10 @@ class PadView(QtWidgets.QWidget):
         ch = self.src.spike_channel() if c.key in D.SPIKE_KEYS else c.channel
         box = self.preview.resp_ch
         k = box.findText(ch) if ch else -1
-        if k < 0 or k == box.currentIndex() or ch == self.preview.stim_ch.currentText():
+        if k < 0 or (self.picked, ch) == getattr(self, "_followed", None):
+            return                                     # a channel picked by hand stays until another column is
+        self._followed = (self.picked, ch)
+        if k == box.currentIndex() or ch == self.preview.stim_ch.currentText():
             return
         box.blockSignals(True)                         # (drawn by whoever asked: no draw of its own)
         box.setCurrentIndex(k)
@@ -2066,6 +2125,7 @@ class PadView(QtWidgets.QWidget):
         c = self.current()
         i = self.preview_trial()
         if i in self.excluded():                       # an unticked trial: the preview stays blank
+            self.preview.show_chips([])
             return
         k = self.cur_row
         row = self.tab.rows[k] if 0 <= k < len(self.tab.rows) else None
@@ -2104,12 +2164,31 @@ class PadView(QtWidgets.QWidget):
             if q is not None and w is None:
                 w = q.window({s[0]: (s[1], s[2]) for s in segs}, order)
         self.preview.show_window(letters, self._region(w, c), value)
+        self._show_chips(i, w)
         bw = self.page.baseline_window(i) if hasattr(self.page, "baseline_window") else None
         self.preview.show_baseline(None if bw is None or self.preview.xf[0] == "phase"
                                    else (self.preview.x_of(bw[0]), self.preview.x_of(bw[1])))
         notes = [n for n in (getattr(self, "_x_note", ""), self.pad.rows_note) if n]
         if notes:
             self.preview.info.setText(label + "".join(f" · <i>{n}</i>" for n in notes))
+
+    def _show_chips(self, i: int, w: tuple[float, float] | None) -> None:
+        """The shaded selection's values beside the preview: its time on the x axis, and the mean
+        of the response trace over it (at one moment, its value there)."""
+        ch = self.preview.resp_ch.currentText()
+        got = self.src.trace(i, ch) if w is not None and ch and np.isfinite(w[1]) else None
+        if got is None or not len(got[0]):
+            return self.preview.show_chips([])
+        y, fs = got
+        k0 = min(max(int(round(w[0] * fs)), 0), len(y) - 1)
+        k1 = min(max(int(round(w[1] * fs)), k0), len(y) - 1)
+        x0, x1 = self.preview.x_of(w[0]), self.preview.x_of(w[1])
+        name, unit = P.html_name(ch), self.src.unit(ch) or ""
+        point = w[1] <= w[0]
+        when = f"t&nbsp; {x0:.3f} s" if point else f"t&nbsp; {x0:.3f}–{x1:.3f} s"
+        v = float(y[k0]) if point else float(np.mean(y[k0:k1 + 1]))
+        what = f"{'' if point else 'mean '}{name}&nbsp; {P.fmt(v)} {unit}".strip()
+        self.preview.show_chips([when, what])
 
     def _region(self, w, c) -> tuple[float, float] | None:
         """The shaded window on the x axis shown."""

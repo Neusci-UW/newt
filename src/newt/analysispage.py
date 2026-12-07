@@ -264,6 +264,12 @@ class AnalysisPage(QtWidgets.QWidget):
         self.opacity_slider.valueChanged.connect(self._opacity_moved)
         self.blocks_panel.add_setting("Amplifier Gain", self.gain_row)
         self.blocks_panel.add_setting("Stim fit", self.fit_box)
+        # the channels the DataPad's preview draws: picked here, with the other channels
+        self.blocks_panel.settings.addRow(QtWidgets.QLabel("<b>DataPad preview</b>"))
+        for label, box in (("Stimulus plot", self.pad_view.preview.stim_ch),
+                           ("Response plot", self.pad_view.preview.resp_ch)):
+            self.blocks_panel.add_setting(label, box)
+            box.show()
         self.blocks_panel.color_requested.connect(self.pick_color)
         self.blocks_panel.color_cleared.connect(lambda name: self.set_page_color(name, None))
         # left: the tabs and the panel they show (or its strip, minimized); right: the DataPad

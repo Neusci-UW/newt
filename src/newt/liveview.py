@@ -188,6 +188,7 @@ class LiveMixin:
             if k < len(self.curves):
                 live = self.curves[k].stream_args()
                 if live is not None:
+                    mirror.hide = self.curves[k].hide
                     mirror.set_stream(*live)             # (its own groups, for its own axis)
                 else:
                     mirror.setData(*self.curves[k].getOriginalDataset())
@@ -703,7 +704,20 @@ class LiveMixin:
         if self.mode == REVIEW:
             return self.review_block["duration_s"] if self.review_block is not None else None
         buf_t = self.buf_t
-        return None if self.btn_run.isChecked() or len(buf_t) < 2 else float(buf_t[-1] - buf_t[0])
+        if self.btn_run.isChecked() or len(buf_t) < 2:
+            return None
+        a, b = self._shown_ends(buf_t)
+        return b - a
+
+    def _shown_ends(self, buf_t) -> tuple[float, float]:
+        """The first and last times the live traces draw: a hidden lead-in or tail left out."""
+        a, b = float(buf_t[0]), float(buf_t[-1])
+        for h0, h1 in getattr(self, "_hide", ()):
+            if h0 <= a < h1:
+                a = min(h1, b)
+            if h0 <= b <= h1 and h0 > a:
+                b = h0
+        return a, b
 
     def _fit_window(self) -> None:
         """Window is what the plots show, so it can't be longer than the data. When the
@@ -772,7 +786,7 @@ class LiveMixin:
             if not self._fitting_window:
                 self._fit_window()
             return
-        x0, x1 = buf_t[0] - self._axis_zero, buf_t[-1] - self._axis_zero
+        x0, x1 = (v - self._axis_zero for v in self._shown_ends(buf_t))
         if start is None:
             start = self.plots[0].vb.viewRange()[0][1] - win
         start = min(max(start, x0), max(x0, x1 - win))
@@ -943,11 +957,39 @@ class LiveMixin:
     def _mark_boundary(self, t: float, kind: str, gap: tuple | None = None) -> None:
         """A bar on the live history at stream time `t` (as the history holds it): where a
         run ("acq") or a trial ("trial") starts, or a trial ends ("trial_end"); or ("unsaved", with gap = (end, seconds)) a
-        shaded band that was acquired but not saved. Kept with the history, so it's drawn again
+        stretch acquired but not saved, left out of the traces. Kept with the history, so it's drawn again
         after Back to Live, and goes when that part of the history does."""
         self._bounds.append((float(t), kind, gap))
         if self.mode == LIVE and self.plots:
             self._draw_boundary(float(t), kind, gap)
+        self._update_hidden()
+
+    def _update_hidden(self) -> None:
+        """What the live traces leave out: a run saving only its trials' windows shows just those
+        trials, not what was acquired around them (the lead-in before a stimulus is sent, the
+        tail after it ends). The "unsaved" stretches marked, and while it runs the one not
+        marked yet: up to the next trial's bar, or on from the last trial saved."""
+        spans = [(t, gap[0]) for t, kind, gap in self._bounds if kind == "unsaved"]
+        run = getattr(self, "btn_run", None)    # (none yet while the window is built)
+        running = run is not None and run.isChecked()
+        saved = getattr(self, "_saved_until", None)
+        frm = max(getattr(self, "_stretch_start", 0.0), saved if saved is not None else -np.inf)
+        if self._sent_bars:
+            if self._sent_bars[0][0] > frm:
+                spans.append((frm, self._sent_bars[0][0]))
+        elif saved is not None and running:
+            spans.append((saved, np.inf))
+        merged = []
+        for a, b in sorted(spans):
+            if merged and a <= merged[-1][1]:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+            else:
+                merged.append((a, b))
+        hide = tuple(merged)
+        if hide != getattr(self, "_hide", ()):
+            self._hide = hide
+            if not running and self.mode == LIVE and getattr(self, "plots", None):
+                self._redraw_live()              # (running, the next frame draws it)
 
     def mark_trial_sent(self, stream_t: float) -> None:
         """A stimulus was just sent, and its trial should start about here (a time of the
@@ -963,6 +1005,7 @@ class LiveMixin:
                 p.addItem(ln, ignoreBounds=True)  # (bars have no say in the y range: none to measure each frame)
                 items.append(ln)
         self._sent_bars.append((t, items))
+        self._update_hidden()
 
     def drop_sent_bar(self) -> None:
         """Take away the oldest bar mark_trial_sent drew."""
@@ -975,6 +1018,7 @@ class LiveMixin:
                     vb.removeItem(it)
             except RuntimeError:                 # its plot already went
                 pass
+        self._update_hidden()
 
     def mark_trial_start(self, stream_t: float, length_s: float | None = None) -> None:
         """A trial (a saved stimulus window) starts at this time of the current stream and
@@ -993,9 +1037,8 @@ class LiveMixin:
         if upto - frm > 0.005:
             last = self._bounds[-1] if self._bounds else None
             if last is not None and last[1] == "unsaved" and abs(last[2][0] - frm) < 1e-6:
-                self._bounds[-1] = (last[0], "unsaved", (upto, upto - last[0]))   # one band, longer
-                if self.mode == LIVE and self.plots:
-                    self._redraw_bounds()
+                self._bounds[-1] = (last[0], "unsaved", (upto, upto - last[0]))   # one stretch, longer
+                self._update_hidden()
             else:
                 self._mark_boundary(frm, "unsaved", (upto, upto - frm))
             if getattr(self, "_saved_until", None) is not None:
@@ -1008,19 +1051,8 @@ class LiveMixin:
 
     def _draw_boundary(self, t: float, kind: str, gap: tuple | None = None) -> None:
         items = []
-        if kind == "unsaved":                    # acquired, but outside every saved trial
-            end, secs = gap
-            brush, tip = pg.mkBrush(232, 163, 61, 28), ("Acquired but not saved: only each trial's "
-                                                        "window is saved (this is warm-up or tail)")
-            for p in self.plots:
-                band = pg.LinearRegionItem((t - self._axis_zero, end - self._axis_zero), movable=False,
-                                           brush=brush, pen=pg.mkPen(None))
-                band.setToolTip(tip)
-                band.setZValue(-10)
-                p.addItem(band, ignoreBounds=True)
-                items.append(band)               # no label: its tooltip says what it is
-            self._joins.append((t, kind, items, end))
-            return
+        if kind == "unsaved":                    # acquired, but outside every saved trial: not drawn
+            return                               # (_update_hidden leaves it out of the traces)
         # thick: easy to see at a glance; a trial's start and end thickest
         pen = pg.mkPen(BOUND_COLORS[kind], width=3 if kind == "acq" else 5)
         tip = {"acq": "A run starts here", "trial_end": "A trial ends here"}.get(kind, "A trial starts here")
@@ -1052,12 +1084,14 @@ class LiveMixin:
         self._bounds = [b for b in self._bounds if t0 is None or b[0] >= t0 - 1e-9]
         for t, kind, gap in sorted(self._bounds, key=lambda b: b[0]):   # (oldest first)
             self._draw_boundary(t, kind, gap)
+        self._update_hidden()
 
     def _clear_bounds(self) -> None:
         self._remove_bound_items()
         self._bounds = []
         while self._sent_bars:
             self.drop_sent_bar()
+        self._update_hidden()
 
     def _mark_block_start(self) -> None:
         """A recorded block's first sample arrived: a trial bar there (once a block)."""
@@ -1345,6 +1379,7 @@ class LiveMixin:
     def _stream_to(self, curve, ring, row: int, i0: int = 0, units=(1.0, 0.0)) -> None:
         """Ring buffer row `row`, from its i0th sample held, into `curve`: it groups only the
         samples new since the last frame (TraceCurve.set_stream)."""
+        curve.hide = getattr(self, "_hide", ())
         curve.set_stream(ring.t[i0:], ring.y[row, i0:], ring.first() + i0, (id(ring), ring.generation),
                          self._axis_zero, *units)
 

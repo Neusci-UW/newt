@@ -846,6 +846,8 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self.settings.setValue("lessons_live", on)
         self.lessons_live = on
         self._live_course = None
+        from . import ranks
+        ranks.reload()                          # the published points count only while the lessons are live
         if on:
             try:
                 self._live_course = parse_course(self.settings.value("lessons_live_course", "", type=str))
@@ -872,6 +874,28 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         req.setTransferTimeout(8000)
         reply = self._net.get(req)
         reply.finished.connect(lambda: self._live_course_arrived(reply))
+        preq = QtNetwork.QNetworkRequest(QtCore.QUrl(LIVE_SITE + "points.json"))   # the instructor's points and rewards
+        preq.setAttribute(QtNetwork.QNetworkRequest.Attribute.CacheLoadControlAttribute,
+                          QtNetwork.QNetworkRequest.CacheLoadControl.AlwaysNetwork)
+        preq.setTransferTimeout(8000)
+        points = self._net.get(preq)
+        points.finished.connect(lambda: self._live_points_arrived(points))
+
+    def _live_points_arrived(self, reply) -> None:
+        """The lessons site's points and rewards (pointsform.py, published by an instructor): kept, and
+        counted with from now on. A site with none: Newt's own."""
+        from . import ranks
+        reply.deleteLater()
+        err = reply.error()
+        if not self.lessons_live or err not in (reply.NetworkError.NoError, reply.NetworkError.ContentNotFoundError):
+            return
+        text = bytes(reply.readAll()).decode("utf-8", "replace") if err == reply.NetworkError.NoError else None
+        if ranks.store_live(text):
+            self.user_badge.update()
+            if hasattr(self, "start_page"):
+                self.start_page.refresh()
+            if getattr(self, "questbook", None) is not None and self.questbook.isVisible():
+                self.questbook.refresh()
 
     def _live_course_arrived(self, reply) -> None:
         reply.deleteLater()

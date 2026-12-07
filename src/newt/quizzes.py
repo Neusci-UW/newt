@@ -289,6 +289,38 @@ class QuizHub(QtCore.QObject):
 
         self._request("GET", path, token, None, put)
 
+    def publish_points(self, text: str, changes: list, done) -> None:
+        """Put the points and rewards (pointsform.py) on the live site as points.json, where every Newt
+        reading the lessons live fetches them, and trace what changed: changes [{what, from, to}]."""
+        if not self._admin():
+            return done({"error": "only the instructor publishes"})
+        token = str(self.main.settings.value(_key_name(self.main.settings), "") or "")
+        if not token:
+            return done({"error": "token"})
+        path = f"/repos/{LESSONS_REPO}/contents/points.json"
+
+        def put(code, data, problem):
+            if code not in (200, 404):
+                return done({"error": "token" if code == 401 else problem or self._say(code, data, LESSONS_REPO)})
+            who = self.editor()
+            body = {"message": "Points and rewards, from Newt" + (f" ({who})" if who != "Instructor" else ""),
+                    "content": base64.b64encode(text.encode("utf-8")).decode("ascii")}
+            if code == 200 and isinstance(data, dict) and data.get("sha"):
+                body["sha"] = data["sha"]
+            self._request("PUT", path, token, body, published)
+
+        def published(code, data, problem):
+            if code not in (200, 201):
+                return done({"error": "token" if code == 401 else problem or self._say(code, data, LESSONS_REPO)})
+            if changes:
+                rec = {"trace": "points", "by": self.editor(), "changes": changes[:300]}
+                n = len(changes)
+                self.trace(rec, f"**{rec['by']}** published the points and rewards: {n} change{'s' * (n != 1)}.",
+                           None, lambda _r: None)
+            done({"ok": True})
+
+        self._request("GET", path, token, None, put)
+
     def suggestions(self, name: str, done) -> None:
         """The suggestions waiting for one guide, oldest first."""
         token = app_token(self.main.settings)
@@ -460,7 +492,7 @@ class QuizHub(QtCore.QObject):
             entries = []
             for c in data:
                 rec = _record(str(c.get("body") or ""), _TRACE) if isinstance(c, dict) else None
-                if rec and rec.get("trace") in ("publish", "answer") and _text(rec.get("by")):
+                if rec and rec.get("trace") in ("publish", "points", "answer") and _text(rec.get("by")):
                     entries.append({**rec, "at": str(c.get("created_at", "")), "url": c.get("html_url") or ""})
             done({"entries": entries, "more": len(data) == 100})
         self._request("GET", f"/repos/{SUGGEST_REPO}/issues/comments?sort=created&direction=desc&per_page=100"

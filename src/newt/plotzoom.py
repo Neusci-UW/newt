@@ -348,6 +348,7 @@ class TraceCurve(pg.PlotDataItem):
 
     mode = "peak"                      # for every TraceCurve; View › Zoomed-out traces
     _stream = None                     # live samples (set_stream), or None for setData's
+    hide: tuple = ()                   # live: ((t0, t1), …) stream times not drawn, in order and apart
 
     def setData(self, *args, **kw):
         if self._stream is not None:
@@ -501,7 +502,7 @@ class TraceCurve(pg.PlotDataItem):
         a = max(0, i0 - ds)
         a += (-(n0 + a)) % ds                           # a group starts on a multiple of ds
         n = (min(len(t), i1 + ds) - a) // ds            # whole groups only: they never change
-        key = (ds, n0 + a, n, self.mode, x0, k, c)
+        key = (ds, n0 + a, n, self.mode, x0, k, c, self.hide)
         if key == self._key:
             return
         self._key = key
@@ -509,14 +510,26 @@ class TraceCurve(pg.PlotDataItem):
             super().setData(np.empty(0), np.empty(0))
             return
         if ds == 1:
-            super().setData(t[a:a + n] - x0, y[a:a + n] * k + c)
+            super().setData(*self._unhidden(t[a:a + n] - x0, y[a:a + n] * k + c, x0))
             return
         g = self._stream_groups(ds, (n0 + a) // ds, n, a)
         if self.mode == "peak":
-            super().setData(*self._peak_path(t[a:a + n * ds:ds] - x0, g[:, 0] * k + c, g[:, 1] * k + c, g[:, 3] > 0))
+            xy = self._peak_path(t[a:a + n * ds:ds] - x0, g[:, 0] * k + c, g[:, 1] * k + c, g[:, 3] > 0)
         else:                                           # evenly sampled: a group's mean time is its middle
             mid = (t[a:a + n * ds:ds] + t[a + ds - 1:a + n * ds:ds]) / 2
-            super().setData(mid - x0, g[:, 2] * k + c)
+            xy = mid - x0, g[:, 2] * k + c
+        super().setData(*self._unhidden(*xy, x0))
+
+    def _unhidden(self, x: np.ndarray, y: np.ndarray, x0: float) -> tuple:
+        """x, y with the points in `hide` blanked (NaN: the line breaks there). Only the points
+        drawn are looked at, about two a pixel, so it costs nearly nothing."""
+        if not self.hide:
+            return x, y
+        edges = np.asarray(self.hide, float).ravel() - x0
+        gone = np.searchsorted(edges, x, side="right") % 2 == 1     # inside a (t0, t1)
+        if gone.any():
+            y = np.where(gone, np.nan, y)
+        return x, y
 
     @staticmethod
     def _work_out(y: np.ndarray, ds: int) -> np.ndarray:

@@ -1,7 +1,7 @@
 /* The guides' column on the left (every guide, and this page's sections; the index has none), and a small
    helper the figures draw with. Plain script: the pages open from a file as well as a server. */
 'use strict';
-const GUIDES = [              // the same four steps as index.html's cards
+const GUIDES = [              // the same steps as index.html's cards
   ['Build', [
     ['breadboard.html', 'The Breadboard simulator'],
     ['circuits.html', 'Circuits on the breadboard'],
@@ -10,8 +10,11 @@ const GUIDES = [              // the same four steps as index.html's cards
     ['recording.html', 'Recording'],
     ['sampling.html', 'Choosing a sampling rate'],
     ['signal-size.html', 'Signal size and the USB-6003']]],
-  ['Measure', [
+  ['Analyze', [
     ['filtering.html', 'Low-pass and high-pass filters'],
+    ['spikes.html', 'Finding and sorting spikes'],
+    ['responses.html', 'Responses to a stimulus']]],
+  ['Measure', [
     ['recipes.html', 'DataPad recipes'],
     ['plots.html', 'Plots and figures']]],
   ['Conclude', [

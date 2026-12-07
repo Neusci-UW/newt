@@ -84,6 +84,34 @@
       return `<path d="${P(range(10, 150, 140).map(x => [x, base(x) + (rnd() - .5) * 16]))}" class="m"/>`
         + `<path d="${P(range(10, 150, 80).map(x => [x, base(x)]))}" class="a thick"/>`;
     },
+    spikes() {                                    // a trace crossing a threshold; the cut-out shapes, two units
+      seed = 13;
+      const shape = (t, a) => -a * Math.exp(-((t / .14) ** 2)) + a * .3 * Math.exp(-(((t - .32) / .2) ** 2));
+      const SP = [[24, 32, 'a'], [44, 18, 'o'], [64, 30, 'a'], [82, 19, 'o']];
+      const trace = range(10, 94, 170).map(x => {
+        let y = 52 + (rnd() - .5) * 3;
+        for (const [c, a] of SP) if (Math.abs(x - c) < 7) y += shape((x - c) / 7, a);
+        return [x, y];
+      });
+      let s = '<path d="M10 40 H94" class="o thin dash"/>' + `<path d="${P(trace)}" class="a thin"/>`;
+      for (const [c, a, u] of SP) s += `<circle cx="${c}" cy="${(52 - a - 7).toFixed(1)}" r="2.4" class="dot-${u}"/>`;
+      s += '<rect x="104" y="14" width="46" height="62" rx="4" class="board"/>';
+      for (const [a, u] of [[30, 'a'], [33, 'a'], [27, 'a'], [17, 'o'], [19, 'o'], [15, 'o']])
+        s += `<path d="${P(range(-1, 1, 40).map(t => [127 + t * 19, 54 + shape(t, a)]))}" class="${u} thin"/>`;
+      return s;
+    },
+    responses() {                                 // faint trials, their average with a band, time 0 dashed
+      seed = 17;
+      const r = x => x < 40 ? 0 : 60 * (Math.exp(-(x - 40) / 22) - Math.exp(-(x - 40) / 5));
+      const xs = range(12, 150, 70);
+      let s = '<path d="M40 12 V80" class="m dash"/>';
+      for (let k = 0; k < 4; k++) {
+        const g = .7 + .15 * k;
+        s += `<path d="${P(xs.map(x => [x, 58 - g * r(x) + (rnd() - .5) * 10]))}" class="m faint"/>`;
+      }
+      s += `<path d="${P(xs.map(x => [x, 58 - r(x) - 4]))} L${P(xs.slice().reverse().map(x => [x, 58 - r(x) + 4])).slice(1)} Z" class="fill-a"/>`;
+      return s + `<path d="${P(xs.map(x => [x, 58 - r(x)]))}" class="a"/>`;
+    },
     recipes() {                                   // a table, its measured column picked out
       let s = '<rect x="16" y="14" width="128" height="62" rx="4" class="board"/>';
       s += '<rect x="102" y="15" width="41" height="60" class="fill-a"/>';

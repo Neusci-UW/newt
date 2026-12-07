@@ -23,17 +23,16 @@ from .users import is_admin
 
 # The guides: tutorials and background, as pages (shared with the HTML front end)
 GUIDE_PAGES = Path(__file__).with_name("web") / "static" / "guides"
-GUIDES = (
-    ("Using Newt", (("recording.html", "Recording"), ("recipes.html", "DataPad recipes"),
-                    ("plots.html", "Plots and figures"), ("breadboard.html", "The Breadboard simulator"))),
-    ("Circuits", (("circuits.html", "Circuits on the breadboard"),)),
-    ("Recording well", (("sampling.html", "Choosing a sampling rate"),
-                        ("signal-size.html", "Signal size and the USB-6003"),
-                        ("filtering.html", "Low-pass and high-pass filters"),
-                        ("amplifiers.html", "A-M Systems 1600 and 1700"))),
-    ("Statistics", (("stats-groups.html", "Comparing groups"),
-                    ("stats-relationships.html", "Trends and relationships"),
-                    ("stats-tests.html", "Parametric or non-parametric?"))),
+GUIDES = (                          # the same steps as guides/index.html and guide.js
+    ("Build", (("breadboard.html", "The Breadboard simulator"), ("circuits.html", "Circuits on the breadboard"),
+               ("amplifiers.html", "A-M Systems 1600 and 1700"))),
+    ("Record", (("recording.html", "Recording"), ("sampling.html", "Choosing a sampling rate"),
+                ("signal-size.html", "Signal size and the USB-6003"))),
+    ("Analyze", (("filtering.html", "Low-pass and high-pass filters"), ("spikes.html", "Finding and sorting spikes"),
+                 ("responses.html", "Responses to a stimulus"))),
+    ("Measure", (("recipes.html", "DataPad recipes"), ("plots.html", "Plots and figures"))),
+    ("Conclude", (("stats-groups.html", "Comparing groups"), ("stats-relationships.html", "Trends and relationships"),
+                  ("stats-tests.html", "Parametric or non-parametric?"))),
 )
 
 

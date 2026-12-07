@@ -29,7 +29,8 @@ from .users import is_admin, look_of, paint_avatar, set_look
 
 AMBER, PURPLE, GREEN = "#f5a623", "#7c3aed", "#1f8a4c"
 ICON = Path(__file__).with_name("icons") / "icon_256.png"
-SHELF_TITLES = {"Using Newt": "Power user", "Recording well": "Clean signal", "Statistics": "Error-bar keeper"}
+SHELF_TITLES = {"Build": "Circuit builder", "Record": "Clean signal", "Analyze": "Spike sorter",
+                "Measure": "Power user", "Conclude": "Error-bar keeper"}
 ORGANISMS = {"squid": ("🦑", "#f2edff"), "lobster": ("🦞", "#fff0ea"), "owl": ("🦉", "#f6f0e6")}
 
 

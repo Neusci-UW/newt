@@ -1,0 +1,720 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Finding and sorting spikes</title>
+<link rel="stylesheet" href="../newt.css">
+<link rel="stylesheet" href="guide.css">
+<style>
+/* this page's figures: spikes, units and thresholds */
+svg .thr{stroke:var(--bad);stroke-width:1.4;stroke-dasharray:5 4}
+svg .hit{fill:var(--accent)}
+svg .wrong{fill:none;stroke:var(--bad);stroke-width:1.6}
+svg .miss{fill:none;stroke:var(--muted);stroke-width:1.2}
+svg .u0{stroke:var(--accent);fill:var(--accent)}
+svg .u1{stroke:var(--dim);fill:var(--dim)}
+svg .u2{stroke:var(--sug);fill:var(--sug)}
+svg .u3{stroke:var(--bad);fill:var(--bad)}
+svg .u4{stroke:var(--ink);fill:var(--ink)}
+svg .u5{stroke:var(--muted);fill:var(--muted)}
+svg path.w{fill:none;stroke-width:1;opacity:.22}
+svg path.m{fill:none;stroke-width:2.6}
+svg circle.d{stroke:none;opacity:.8}
+svg path.x{fill:none;stroke:var(--ink);stroke-width:2}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media (max-width:700px){.pair{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="gwrap">
+<aside class="gside"></aside>
+<main class="gmain">
+<h1>Finding and sorting spikes</h1>
+<p class="lede">Newt finds an action potential wherever the trace crosses a threshold, cuts out its shape, and sorts
+  the shapes into units: groups of spikes that likely came from one cell. Each step is a setting you choose, and each
+  can fool you, so this guide shows what each one does and how to check it.</p>
+
+<h2 id="idea">The idea: a threshold, then shapes</h2>
+<p>An extracellular electrode on a nerve, or near a few cells, picks up the action potentials of every axon close
+  enough. Each cell's spikes reach the electrode with their own size and shape, set by how far away the cell is and how
+  big it is. So one cell's spikes look alike, and another cell's look different. Newt uses that in two steps:</p>
+<div class="flow"><span>Trace</span><em>→</em><span>Baseline and noise</span><em>→</em><span class="on">Threshold</span>
+  <em>→</em><span>Waveforms</span><em>→</em><span>Principal components</span><em>→</em><span class="on">k-means</span>
+  <em>→</em><span>Units</span></div>
+<ul>
+  <li><b>Finding.</b> Newt measures the trace's middle level, the <b>baseline</b>, and how much it wobbles without
+    spikes, the <b>noise</b>. Every place the trace goes further than the <b>threshold</b> from the baseline is an
+    event, and a short stretch around its peak, its <b>waveform</b>, is cut out.</li>
+  <li><b>Sorting.</b> Newt turns each waveform into a point, so that spikes of a similar shape land close together,
+    then groups nearby points into <b>units</b>.</li>
+</ul>
+<p>Finding asks "is this a spike?"; sorting asks "which cell fired it?". Get the first wrong and no sorting can fix
+  it.</p>
+
+<h2 id="tutorial">Tutorial: spikes from a nerve recording</h2>
+<p>The recording: trials from the extracellular amplifier (the 1700) on a nerve, on a channel named
+  <code>Nerve</code>, high-pass filtered at 100–300 Hz so the spikes sit on a flat baseline (see
+  <a href="filtering.html#highpass">high-pass filters</a>). Everything here is on <span class="path">Analysis</span>.</p>
+<ol class="steps">
+  <li><b>Pick the trials</b>
+    <p>In the <span class="ui">Trials</span> panel, tick the trials to search. Spikes are found and sorted in every
+      ticked trial together, so a unit means the same cell in each.</p></li>
+  <li><b>Open the Spikes panel</b>
+    <p>On the rail at the left, click <span class="ui">Spikes</span>, and set the channel to <code>Nerve</code>.
+      <span class="ui">Search settings</span> shows how spikes are found. Set <span class="ui">Direction</span> first:
+      <span class="ui">Negative (extracellular)</span> for this recording, <span class="ui">Positive
+      (intracellular)</span> for a membrane potential.</p></li>
+  <li><b>Tick Identify Spikes</b>
+    <p>Newt searches every ticked trial now, and again whenever you change a setting or tick another trial. The line
+      under the panel says what it found: how many events in how many trials, how many units, and the threshold in the
+      channel's units. <span class="ui">Find again</span> searches everything over; <span class="ui">Clear</span>
+      forgets the spikes and stops searching until you press Find again.</p></li>
+  <li><b>Look at the threshold on the trace</b>
+    <p>In <span class="path">Single Plot</span>, open <span class="ui">Quick charts › Response</span>. Its settings
+      have a <span class="ui">Spikes</span> box: <span class="ui">Show the spike threshold</span> draws a red line,
+      and <span class="ui">Mark each spike with a dot</span> marks what was found. Both turn on when spikes are first
+      found.</p>
+    <p>Zoom in on a few spikes, then on a quiet stretch: every spike should have a dot, and the noise none. Drag the
+      red line to set the level yourself: <span class="ui">Method</span> becomes <span class="ui">Manual
+      threshold</span>, and <span class="ui">Threshold</span> shows the level you dragged to.</p></li>
+  <li><b>Clean up what's counted</b>
+    <p>Big one-sided blips counted as spikes (a stimulus artifact, a knock to the table): tick
+      <span class="ui">Biphasic</span>. Two dots on one spike: lengthen <span class="ui">Dead time</span>. Both are
+      explained <a href="#cleanup">below</a>.</p></li>
+  <li><b>Sort into units</b>
+    <p><span class="ui">Units</span> starts at 1: spikes found, not sorted. Set it to <span class="ui">Auto</span>, or
+      a number. The table lists each unit: <span class="ui">n</span>, how many spikes it fired;
+      <span class="ui">Hz</span>, its mean firing rate (n ÷ the time searched); <span class="ui">Size</span>, its mean
+      amplitude from the baseline; and <span class="ui">ms</span>, its average waveform's width, trough to peak.
+      Unit 1 is the smallest.</p></li>
+  <li><b>Check the sort</b>
+    <p><span class="ui">Quick charts › Check the spike sorting › Waveforms</span>, and the same for the
+      <span class="ui">PCA map</span>. Each unit should have a shape of its own in Waveforms and a cloud of its own in
+      the PCA map. If two units look the same, ask for fewer.</p></li>
+  <li><b>Use the units</b>
+    <p>Tick the units to keep in the table: every chart and the DataPad's spike columns use the ticked ones, unless
+      they name their own. The <span class="ui">▾</span> beside a unit picks its color for every chart.</p>
+    <p>In the DataPad, <code>spikes(B)</code> counts the spikes in segment B, and <code>rate(B)</code> gives spikes
+      per second (see <a href="recipes.html">DataPad recipes</a>). <span class="ui">Export events…</span> saves every
+      spike, its trial, time, unit and amplitude, as a CSV file.</p></li>
+</ol>
+
+<h2 id="threshold">Baseline, noise and the threshold</h2>
+<p>The <b>baseline</b> is the trace's median: the level that half the samples are above and half below. Spikes are
+  brief, so they barely move it. The <b>noise SD</b> is how much the trace wobbles without spikes. Newt measures it
+  from the samples' distances from the baseline, again with a median, so the spikes don't count as noise.</p>
+<p>The <b>threshold</b> is how far the trace must go from the baseline to count. Type it in
+  <span class="ui">Threshold</span> as a number of noise SDs (<code>5 SD</code>, the default; a plain number means
+  SDs), or as a level in the channel's units (<code>50 µV</code>, <code>0.05 mV</code>). In SDs it follows the noise:
+  a quieter recording gets a lower level. A level stays where you put it. When several trials are searched, an SD
+  threshold uses the median of their noise, so every trial gets the same level.</p>
+<p>Below, 300 ms of a made-up nerve recording with two cells, a big one and a small one, and two artifacts. Filled
+  dots are spikes found; red rings are things counted that aren't spikes; grey rings are spikes missed.</p>
+<figure class="fig" id="f-find">
+  <div class="ctl">
+    <label>Threshold <input type="range" id="t-sd" min="2" max="10" step="0.5" value="5"></label><output id="t-sd-o"></output>
+    <span>Direction</span>
+    <span class="seg" id="t-dir"><button aria-pressed="true" data-k="neg">Negative</button><button aria-pressed="false" data-k="pos">Positive</button><button aria-pressed="false" data-k="either">Either</button></span>
+  </div>
+  <div class="ctl">
+    <label><input type="checkbox" id="t-bip"> Biphasic</label>
+    <label>Dead time <select id="t-dead"><option value="0.1">0.1 ms</option><option value="0.5">0.5 ms</option><option value="1" selected>1 ms</option><option value="2">2 ms</option><option value="5">5 ms</option></select></label>
+  </div>
+  <svg id="t-svg" viewBox="0 0 640 220" aria-label="A nerve recording, its threshold and the spikes found"></svg>
+  <div class="read" id="t-read"></div>
+</figure>
+<p>Things to try:</p>
+<ul>
+  <li>At 5 SD the big cell's spikes are all found, but some of the small cell's are missed. At 4 SD they're found; go
+    much lower and noise starts to count.</li>
+  <li>Set Direction to Positive: the threshold moves above the baseline, where only the spikes' smaller swing back
+    reaches, so most of them are missed.</li>
+  <li>The two artifacts go one way only. Tick Biphasic and they're no longer counted.</li>
+  <li>Set Dead time to 5 ms: the second spike of the close pair is lost. At 0.1 ms, with Either and a low threshold,
+    a spike's swing back counts as a second spike.</li>
+</ul>
+<details class="more"><summary>Why a median, and where the 0.6745 comes from</summary>
+  <p>A plain standard deviation counts the spikes as noise. Say the noise is 10 µV and spikes, 100 µV deep, fill 5% of
+    the samples (a busy nerve). The plain SD is about √(0.95 × 10² + 0.05 × 100²) ≈ 24 µV, and a 5 SD threshold of
+    122 µV would miss every spike.</p>
+  <p>A median ignores a few large values. Newt takes each sample's distance from the baseline and finds the median of
+    those distances, the <b>median absolute deviation</b>. For noise with a bell-curve spread, half the samples lie
+    within 0.6745 SD of the middle, so</p>
+  <p style="font-family:var(--font-mono)">noise SD = median( | V − baseline | ) ÷ 0.6745</p>
+  <p>and the spikes, being rare, hardly change it.</p>
+</details>
+
+<h2 id="bimodal">Manual or Bimodal</h2>
+<p><span class="ui">Manual threshold</span> uses the Threshold you set. <span class="ui">Bimodal (automatic)</span>
+  sets it for you, from the size of every peak in the trace. Noise makes many small peaks; spikes make a few big ones.
+  When the sizes form two piles, Bimodal puts the threshold in the valley between them. When they don't, it says so
+  under the panel and uses the Threshold's number of SDs instead (5 SD if the box holds a level).</p>
+<figure class="fig" id="f-bi">
+  <div class="ctl">
+    <label>How big the spikes are <input type="range" id="b-size" min="3" max="12" step="0.5" value="8"></label><output id="b-size-o"></output>
+  </div>
+  <svg id="b-svg" viewBox="0 0 640 220" aria-label="How many peaks of each size, and the threshold Bimodal finds"></svg>
+  <div class="read" id="b-read"></div>
+</figure>
+<p>Make the spikes smaller and the two piles run together. Then no threshold separates spikes from noise cleanly,
+  automatic or not: wherever you put it trades missed spikes against counted noise. Bimodal suits recordings whose
+  spikes stand well clear of the noise; otherwise choose the threshold yourself, and say what you chose in your
+  methods.</p>
+<details class="more"><summary>How Bimodal finds the valley</summary>
+  <p>Newt finds every peak bigger than one noise SD, takes the logarithm of each one's size (so the small pile and the
+    big pile come out of similar widths), and fits two bell curves to them.</p>
+  <p>The piles must be far enough apart: the distance between the two curves' centers, divided by their combined
+    spread (Ashman's D), must be at least 2, and the big pile must hold at least 5 peaks. The threshold is the size at
+    which a peak becomes more likely to belong to the big pile than to the small one.</p>
+</details>
+
+<h2 id="cleanup">Biphasic, dead time and the waveform</h2>
+<ul>
+  <li><b>Biphasic</b> keeps only events that also swing the other way, as a real extracellular spike does: down, then
+    up. Many artifacts go one way only. The swing back must reach a fraction of the threshold (the box beside it, 0.3
+    to start) and at least 3 noise SDs, within <span class="ui">Within</span> (1 ms) of the peak. Leave it off for
+    intracellular recordings.</li>
+  <li><b>Dead time</b>: after an event, no other can start for this long (1 ms to start). It stops noise that carries
+    a spike back and forth across the threshold from counting it twice, and, with Direction set to Either, stops a
+    spike's swing back from counting as a second spike. Too long, and the second of two close spikes is lost. Each
+    event is marked at its biggest point within the dead time after it crosses.</li>
+  <li><b>Waveform before</b> and <b>after</b>: how much of each spike to cut out around its peak (1 ms before, 2 ms
+    after). Make it long enough to hold the whole spike and its swing back; any longer adds only noise and pieces of
+    neighboring spikes, which blurs the sorting. A spike closer than this to a trial's start or end is left out.</li>
+</ul>
+
+<h2 id="sorting">Sorting spikes into units</h2>
+<p>A waveform from 1 ms before its peak to 2 ms after, at 20,000 samples per second, is 61 numbers. Spikes from
+  different cells differ in a few ways, how deep, how wide, how big the swing back, and each of those differences is
+  spread across all 61 numbers.</p>
+<p><b>Principal components</b> find the main ways the waveforms differ, from the waveforms themselves. The first
+  component, PC1, is the pattern along which they differ most; PC2 holds the most of what's left; then PC3. A spike's
+  scores on the three turn it into a point, and spikes of a similar shape land close together. Newt's PCA map shows
+  PC1 against PC2, and its axis titles say how much of the differences each one holds.</p>
+<p><b>k-means</b> then groups the points into k units. It puts k centers among the points (the × marks below), gives
+  each point to its nearest center, moves each center to the middle of its points, and repeats until nothing
+  moves.</p>
+<figure class="fig" id="f-sort">
+  <div class="ctl">
+    <span>Units</span>
+    <span class="seg" id="k-units"><button aria-pressed="true" data-k="auto">Auto</button><button aria-pressed="false" data-k="1">1</button><button aria-pressed="false" data-k="2">2</button><button aria-pressed="false" data-k="3">3</button><button aria-pressed="false" data-k="4">4</button></span>
+    <label>How alike the cells' spikes are <input type="range" id="k-alike" min="0" max="1" step="0.05" value="0"></label>
+  </div>
+  <div class="pair">
+    <svg id="k-waves" viewBox="0 0 320 270" aria-label="Each unit's waveforms and their average"></svg>
+    <svg id="k-map" viewBox="0 0 320 270" aria-label="The spikes on their first two principal components"></svg>
+  </div>
+  <div class="read" id="k-read"></div>
+</figure>
+<p>Things to try:</p>
+<ul>
+  <li>Set Units to 2: two of the three cells share a unit, and its waveforms are a mix of two shapes.</li>
+  <li>Set Units to 4: one cell is split in two, and the two halves have the same shape. k-means always returns as
+    many units as you ask for, whether or not the cells are there.</li>
+  <li>Make the cells' spikes more alike: the clouds merge, and Auto settles on fewer units, then on one.</li>
+</ul>
+<p><b>Auto</b> tries 2 to 6 units and scores how cleanly each count separates, with the <b>silhouette</b>: for each
+  spike, how much closer it is to its own unit's spikes than to the nearest other unit's, averaged over all spikes.
+  1 means clouds far apart; 0 means clouds touching. A count scoring below 0.5 isn't taken as separate units. Of the
+  rest, Auto picks the fewest units that score nearly as well as the best (within 0.02). If none reach 0.5, it's one
+  unit.</p>
+<p>Two more things Newt does. A unit with fewer than 1% of the spikes (and at least 3) is folded into its nearest
+  neighbor, since a handful of odd events, two spikes overlapping or an artifact, isn't a cell. And when you search
+  again, after ticking more trials or changing a setting, a unit that looks like one from before keeps its number and
+  color.</p>
+<div class="warn"><p>Sorting is a guess at which cell fired which spike, not proof. Before you report three cells,
+  check that the three units have different shapes in Waveforms and separate clouds in the PCA map. One more check: a
+  cell can't fire again during its refractory period, about 1–2 ms, so a unit with spikes closer together than that
+  holds more than one cell.</p></div>
+<details class="more"><summary>The arithmetic: principal components, k-means and the silhouette</summary>
+  <p><b>Principal components.</b> Subtract the average waveform from every waveform. PC1 is the pattern of 61 numbers
+    that, multiplied sample by sample with each spike and added up, gives scores with the largest possible variance.
+    PC2 does the same for what PC1 leaves, at right angles to it, and so on. The share in each axis title is that
+    component's variance as a part of the total. Newt scales all three by PC1's spread (one scale for all, so the weak,
+    mostly-noise components aren't blown up to the same size).</p>
+  <p><b>k-means</b> finds the centers that make the summed squared distance from each point to its center as small
+    as it can. Where it ends depends on where it starts, so Newt starts 5 times, spreading the first centers out
+    (k-means++), and keeps the best.</p>
+  <p><b>The silhouette</b> of one spike is</p>
+  <p style="font-family:var(--font-mono)">s = (b − a) ÷ the larger of a and b</p>
+  <p>where a is its mean distance to the other spikes of its own unit and b its mean distance to the spikes of the
+    nearest other unit. Auto averages s over all the spikes.</p>
+</details>
+
+<h2 id="shape">Reading a spike's shape: Waveforms</h2>
+<p><span class="ui">Quick charts › Check the spike sorting › Waveforms</span> draws each unit's spikes, faint (up to
+  150 of each), behind their average, a thick line.</p>
+<ul>
+  <li><span class="ui">Show</span>: <span class="ui">V</span>, the voltage; <span class="ui">dV/dt</span>, how fast it
+    changes at each moment; or <span class="ui">d²V/dt²</span>, how fast that changes.</li>
+  <li><span class="ui">Normalize</span> divides each unit's spikes by the average size of their peaks, so units of
+    different sizes compare by shape alone.</li>
+  <li><span class="ui">Smooth for d/dt</span> averages each spike over a short stretch first (0.1 ms to start),
+    since working out a slope amplifies noise. A little steadies the slope; too much flattens its fastest part.</li>
+</ul>
+<p>Below, an intracellular action potential, measured from the baseline. Its slope, dV/dt, makes the rise and the fall
+  visible: the upstroke is a tall positive peak, the fall a negative trough. Put V across and dV/dt up, and time drops
+  out: the spike becomes a loop, a <b>phase plot</b>. Newt's Waveforms chart draws V and dV/dt against time; the phase
+  plot, drawn here from the same numbers, is how spike shapes are often compared in papers.</p>
+<figure class="fig" id="f-shape">
+  <div class="ctl">
+    <span>Show</span>
+    <span class="seg" id="w-show"><button aria-pressed="true" data-k="v">V</button><button aria-pressed="false" data-k="d">dV/dt</button><button aria-pressed="false" data-k="p">V against dV/dt</button></span>
+  </div>
+  <div class="ctl">
+    <label><input type="checkbox" id="w-each" checked> Each spike</label>
+    <label>Smooth for d/dt <select id="w-smooth"><option value="0">None</option><option value="0.1" selected>0.1 ms</option><option value="0.2">0.2 ms</option><option value="0.5">0.5 ms</option><option value="1">1 ms</option></select></label>
+  </div>
+  <svg id="w-svg" viewBox="0 0 640 290" aria-label="An action potential's voltage and slope"></svg>
+  <div class="read" id="w-read"></div>
+</figure>
+<p>Reading the phase plot:</p>
+<ul>
+  <li>The loop starts and ends near the origin: at rest, V is at the baseline and hardly changing.</li>
+  <li>It runs clockwise: out to the right along the top as the spike rises, back to the left along the bottom as it
+    falls, and briefly left of the origin during the undershoot after it.</li>
+  <li>Its highest point is the fastest rise, set mostly by how many sodium channels open. Its lowest point is the
+    fastest fall, set by sodium channels closing and potassium channels opening. Its right end is the peak.</li>
+  <li>Two units, or one cell before and after a drug, compare at a glance: a drug that blocks some sodium channels
+    lowers the top of the loop.</li>
+</ul>
+<div class="note"><p>With an extracellular recording, Waveforms shows the shape of the recorded signal, not of the
+  cell's membrane voltage: its dV/dt is not the membrane's rate of rise. It still tells units apart, and shows a cell
+  changing over time.</p></div>
+
+<h2 id="settings">Settings that work</h2>
+<table class="ref">
+  <tr><th>Recording</th><th>Direction</th><th>Threshold</th><th>Biphasic</th><th>Dead time</th><th>Waveform before, after</th></tr>
+  <tr><td>Extracellular spikes, nerve or a few cells (1700)</td><td>Negative</td><td>4–5 SD, or Bimodal</td>
+    <td>On, if there are artifacts</td><td>1 ms</td><td>1 ms, 2 ms</td></tr>
+  <tr><td>Intracellular action potentials (1600)</td><td>Positive</td><td>A level, about 40 mV</td><td>Off</td>
+    <td>2 ms</td><td>2 ms, 5 ms (to keep the undershoot)</td></tr>
+  <tr><td>Spikes that point both ways</td><td>Either</td><td>5 SD</td><td>On</td><td>1 ms</td><td>1 ms, 2 ms</td></tr>
+</table>
+<p>Start sorting with Units at 1, check the threshold, then try Auto. Keep more than one unit only when Waveforms and
+  the PCA map agree that they differ.</p>
+
+<h2 id="problems">When something looks wrong</h2>
+<table class="ref">
+  <tr><th>You see</th><th>Check</th></tr>
+  <tr><td>"No events past the threshold"</td><td>The threshold may be too high, or Direction the wrong way (spikes
+    that go up, searched as Negative), or the wrong channel picked.</td></tr>
+  <tr><td>A steady rain of dots between spikes</td><td>The threshold is in the noise: raise it. If the noise is
+    mains hum, filter first (<a href="filtering.html#hum">hum</a>): the hum counts as noise and as events.</td></tr>
+  <tr><td>Big blips counted as spikes</td><td>Tick Biphasic: artifacts that go one way only are left out.</td></tr>
+  <tr><td>Two dots on one spike</td><td>Dead time is shorter than the spike: try 1–2 ms.</td></tr>
+  <tr><td>One dot on two spikes close together</td><td>Dead time is longer than the gap between them: shorten
+    it.</td></tr>
+  <tr><td>"The peak sizes don't form two clear groups"</td><td>Bimodal found no valley and used the Threshold's SDs:
+    the spikes aren't clear of the noise. Choose the threshold yourself.</td></tr>
+  <tr><td>One trial full of dots, the others fine</td><td>That trial is noisier: an SD threshold uses the median noise
+    of all the trials, so it gets the same level as the quiet ones. Untick it, or search it on its own.</td></tr>
+  <tr><td>No dot on a spike right at a trial's start or end</td><td>Its waveform would run past the trial, so it's
+    left out.</td></tr>
+  <tr><td>Two units with the same shape in Waveforms</td><td>One cell split in two: ask for fewer units, or
+    Auto.</td></tr>
+  <tr><td>One unit with two shapes in it</td><td>Two cells in one unit: ask for more units.</td></tr>
+  <tr><td>A dV/dt that's all fuzz</td><td>Raise Smooth for d/dt to 0.1–0.2 ms; much more flattens the fastest
+    part.</td></tr>
+</table>
+</main>
+</div>
+<script src="quiz.js"></script>
+<script src="guide.js"></script>
+<script>
+'use strict';
+(function spikes() {
+  const FS = 20000, MS = FS / 1000;                      // samples per second, per ms
+
+  // ---------- shared: a made-up recording, and Newt's arithmetic ----------
+  const rng = seed => { let s = seed; return () => (s = (s * 16807) % 2147483647) / 2147483647; };
+  const gauss = r => Math.sqrt(-2 * Math.log(r())) * Math.cos(2 * Math.PI * r());
+  function noise(n, sd, r) {                             // lightly smoothed, as an amplifier's noise is
+    const w = Array.from({length: n + 2}, () => gauss(r)), y = new Float64Array(n), k = sd / Math.sqrt(0.375);
+    for (let i = 0; i < n; i++) y[i] = k * (0.25 * w[i] + 0.5 * w[i + 1] + 0.25 * w[i + 2]);
+    return y;
+  }
+  function median(a) {
+    const s = Float64Array.from(a).sort(), n = s.length;
+    return !n ? 0 : n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2;
+  }
+  const noiseSD = y => { const m = median(y); return median(Array.from(y, v => Math.abs(v - m))) / 0.6745; };
+  const mean = a => a.reduce((s, v) => s + v, 0) / a.length;
+  const std = a => { const m = mean(a); return Math.sqrt(mean(a.map(v => (v - m) ** 2))); };
+  // an extracellular spike, µV, t in ms from its trough: down, then a smaller swing back up
+  const shape = (p, t) => -p.a * Math.exp(-((t / p.w1) ** 2)) + p.b * Math.exp(-(((t - p.d) / p.w2) ** 2));
+  const BIG = {a: 100, w1: 0.17, b: 44, d: 0.42, w2: 0.32}, SMALL = {a: 54, w1: 0.24, b: 36, d: 0.58, w2: 0.42};
+  const artifact = t => t < 0 ? -85 * Math.exp(-((t / 0.06) ** 2)) : -85 * Math.exp(-t / 0.35);   // one way only
+  function addAt(y, ms, f) {
+    const i0 = Math.round(ms * MS);
+    for (let i = Math.max(0, i0 - 4 * MS); i < Math.min(y.length, i0 + 4 * MS); i++) y[i] += f((i - i0) / MS);
+  }
+  const fmt = (v, d = 0) => (v < 0 ? '−' : '') + Math.abs(v).toFixed(d);
+  function axisText(svg, x, y, s, anchor = 'end') { Fig.el(svg, 'text', {x, y, 'text-anchor': anchor}, s); }
+  function seg(id, on) {
+    let k = document.querySelector(`#${id} [aria-pressed=true]`).dataset.k;
+    for (const b of document.querySelectorAll(`#${id} button`))
+      b.onclick = () => { k = b.dataset.k; for (const x of b.parentNode.children) x.setAttribute('aria-pressed', x === b); on(); };
+    return () => k;
+  }
+
+  // Newt's detect(): crossings of the level from the median, each marked at its peak within the dead time
+  function detect(y, level, pol, deadMs, bip) {
+    const m = median(y), sd = noiseSD(y), n = y.length;
+    const d = Array.from(y, v => v - m), s = d.map(v => pol === 'neg' ? -v : pol === 'pos' ? v : Math.abs(v));
+    const dead = Math.max(1, Math.round(deadMs * MS)), otherMin = bip ? Math.max(0.3 * level, 3 * sd) : 0;
+    const out = [];
+    let last = -1e12;
+    for (let i = 0; i < n; i++) {
+      if (!(s[i] > level) || (i > 0 && s[i - 1] > level) || i - last < dead) continue;
+      let peak = i;
+      for (let j = i; j < Math.min(n, i + dead); j++) if (s[j] > s[peak]) peak = j;
+      last = peak;
+      if (bip) {                                          // the opposite swing, within 1 ms of the peak
+        let other = -Infinity;
+        for (let j = Math.max(0, peak - MS); j <= Math.min(n - 1, peak + MS); j++) other = Math.max(other, d[peak] < 0 ? d[j] : -d[j]);
+        if (other < otherMin) continue;
+      }
+      out.push(peak);
+    }
+    return {peaks: out, d, sd};
+  }
+
+  // ---------- 1. the threshold on a trace ----------
+  (function find() {
+    const N = 0.3 * FS, r = rng(57), y = noise(N, 10, r);
+    const BIGS = [12, 41, 77, 104, 151, 188, 226, 262, 289], SMALLS = [25, 58, 90, 120, 153, 171, 205, 240, 275], ARTS = [135, 250];
+    const truth = [];
+    for (const t of BIGS) { const k = 1 + 0.06 * gauss(r); addAt(y, t, u => k * shape(BIG, u)); truth.push({t, kind: 'spike'}); }
+    for (const t of SMALLS) { const k = 1 + 0.06 * gauss(r); addAt(y, t, u => k * shape(SMALL, u)); truth.push({t, kind: 'spike'}); }
+    for (const t of ARTS) { addAt(y, t, artifact); truth.push({t, kind: 'art'}); }
+    const sdIn = document.getElementById('t-sd'), deadIn = document.getElementById('t-dead'), bipIn = document.getElementById('t-bip');
+    const dir = seg('t-dir', draw);
+    function draw() {
+      const svg = document.getElementById('t-svg'), nsd = noiseSD(y), level = +sdIn.value * nsd;
+      document.getElementById('t-sd-o').textContent = sdIn.value + ' SD';
+      const {peaks, d} = detect(y, level, dir(), +deadIn.value, bipIn.checked);
+      // what each event found is, from the made-up truth
+      const got = new Map(), wrong = [];
+      let twice = 0, arts = 0, noisy = 0;
+      for (const p of peaks) {
+        const t = p / MS, near = truth.find(e => Math.abs(e.t - t) < 1.2);
+        if (!near) { noisy++; wrong.push(p); } else if (near.kind === 'art') { arts++; wrong.push(p); }
+        else if (got.has(near.t)) { twice++; wrong.push(p); } else got.set(near.t, p);
+      }
+      const missed = truth.filter(e => e.kind === 'spike' && !got.has(e.t));
+      Fig.clear(svg);
+      const box = {x: 52, y: 10, w: 572, h: 180}, yr = [-145, 95], m = Fig.map(box, [0, 300], yr);
+      const clip = v => Math.max(yr[0], Math.min(yr[1], v));
+      Fig.el(svg, 'line', {class: 'ax', x1: box.x, x2: box.x + box.w, y1: m.y(0), y2: m.y(0)});
+      for (const v of [-100, 0, 50]) axisText(svg, box.x - 6, m.y(v) + 4, fmt(v));
+      axisText(svg, box.x - 6, 9, 'µV');
+      axisText(svg, box.x, 214, '0', 'start');
+      axisText(svg, box.x + box.w, 214, '300 ms');
+      const xs = [], vs = [], step = 5;                      // each stretch's extremes, so no spike is lost when thinned
+      for (let i = 0; i < N; i += step) {
+        let lo = d[i], hi = d[i];
+        for (let j = i + 1; j < Math.min(i + step, N); j++) { lo = Math.min(lo, d[j]); hi = Math.max(hi, d[j]); }
+        xs.push(i / MS, (i + step / 2) / MS); vs.push(clip(lo), clip(hi));
+      }
+      Fig.el(svg, 'path', {class: 'tr', d: Fig.path(m, xs, vs)});
+      for (const side of dir() === 'either' ? [-1, 1] : [dir() === 'neg' ? -1 : 1])
+        if (side * level > yr[0] && side * level < yr[1]) Fig.el(svg, 'line', {class: 'thr', x1: box.x, x2: box.x + box.w, y1: m.y(side * level), y2: m.y(side * level)});
+      for (const p of got.values()) Fig.el(svg, 'circle', {class: 'hit', cx: m.x(p / MS), cy: m.y(clip(d[p])), r: 3.2});
+      for (const p of wrong) Fig.el(svg, 'circle', {class: 'wrong', cx: m.x(p / MS), cy: m.y(clip(d[p])), r: 5});
+      for (const e of missed) {
+        const i = Math.round(e.t * MS);
+        Fig.el(svg, 'circle', {class: 'miss', cx: m.x(e.t), cy: m.y(clip(d[i])), r: 5});
+      }
+      const nSpikes = truth.filter(e => e.kind === 'spike').length, bad = (n, s) => `<b${n ? '' : ' class="no"'}>${n}</b> ${s}`;
+      document.getElementById('t-read').innerHTML =
+        `<span>noise SD <b>${nsd.toFixed(1)} µV</b></span><span>threshold <b>${level.toFixed(0)} µV</b> from the baseline</span>` +
+        `<span>found <b>${got.size}</b> of ${nSpikes} spikes</span><span>${bad(twice, 'counted twice')}</span>` +
+        `<span>${bad(arts, 'artifacts')}</span><span>${bad(noisy, 'noise')}</span>`;
+    }
+    sdIn.oninput = deadIn.onchange = bipIn.onchange = draw;
+    draw();
+  })();
+
+  // ---------- 2. Bimodal: the sizes of every peak ----------
+  (function bimodal() {
+    const N = FS, r = rng(17), nz = noise(N, 10, r), sp = new Float64Array(N);
+    for (let t = 6 + 10 * r(); t < 994; t += 8 + 16 * r()) { const k = 1 + 0.06 * gauss(r); addAt(sp, t, u => k * shape(BIG, u) / BIG.a); }
+    const sizeIn = document.getElementById('b-size');
+    const pct = (s, q) => { const p = (s.length - 1) * q / 100, i = Math.floor(p); return s[i] + (s[Math.min(i + 1, s.length - 1)] - s[i]) * (p - i); };
+    function peakSizes(y) {                              // scipy's find_peaks(height=noise SD, distance=1 ms)
+      const m = median(y), sd = noiseSD(y), s = Array.from(y, v => m - v), idx = [];
+      for (let i = 1; i < s.length - 1; i++) if (s[i] > s[i - 1] && s[i] >= s[i + 1] && s[i] > sd) idx.push(i);
+      const gone = new Set();
+      for (const k of [...idx.keys()].sort((a, b) => s[idx[b]] - s[idx[a]])) {
+        if (gone.has(k)) continue;
+        for (let j = k - 1; j >= 0 && idx[k] - idx[j] < MS; j--) gone.add(j);
+        for (let j = k + 1; j < idx.length && idx[j] - idx[k] < MS; j++) gone.add(j);
+      }
+      return {sizes: idx.filter((_, k) => !gone.has(k)).map(i => s[i]), sd};
+    }
+    function valley(sizes) {                             // Newt's bimodal_level: two bell curves on log(size)
+      const x = sizes.filter(v => v > 0).map(Math.log), n = x.length;
+      if (n < 30) return {level: null, sep: 0};
+      const xs = Float64Array.from(x).sort(), g = (v, mu, sd) => Math.exp(-0.5 * ((v - mu) / sd) ** 2) / sd;
+      let mu = [pct(xs, 30), pct(xs, 99.5)], sd = [std(x) / 2 + 1e-6, std(x) / 2 + 1e-6], w = [0.95, 0.05];
+      for (let it = 0; it < 300; it++) {
+        const r1 = x.map(v => { const a = w[0] * g(v, mu[0], sd[0]), b = w[1] * g(v, mu[1], sd[1]); return b / Math.max(a + b, 1e-300); });
+        const n1 = r1.reduce((s, v) => s + v, 0) + 1e-12, n0 = n - n1 + 2e-12;
+        const nm = [x.reduce((s, v, i) => s + (1 - r1[i]) * v, 0) / n0, x.reduce((s, v, i) => s + r1[i] * v, 0) / n1];
+        sd = [Math.sqrt(x.reduce((s, v, i) => s + (1 - r1[i]) * (v - nm[0]) ** 2, 0) / n0) + 1e-3,
+              Math.sqrt(x.reduce((s, v, i) => s + r1[i] * (v - nm[1]) ** 2, 0) / n1) + 1e-3];
+        w = [n0 / (n0 + n1), n1 / (n0 + n1)];
+        const done = Math.abs(nm[0] - mu[0]) < 1e-6 && Math.abs(nm[1] - mu[1]) < 1e-6;
+        mu = nm;
+        if (done) break;
+      }
+      const [lo, hi] = mu[0] <= mu[1] ? [0, 1] : [1, 0];
+      const sep = Math.SQRT2 * Math.abs(mu[hi] - mu[lo]) / Math.sqrt(sd[lo] ** 2 + sd[hi] ** 2);
+      if (sep < 2 || Math.round(w[hi] * n) < 5) return {level: null, sep};
+      for (let k = 0; k < 2000; k++) {
+        const v = mu[lo] + (mu[hi] - mu[lo]) * k / 1999;
+        if (w[hi] * g(v, mu[hi], sd[hi]) >= w[lo] * g(v, mu[lo], sd[lo])) return {level: Math.exp(v), sep};
+      }
+      return {level: Math.exp(mu[hi]), sep};
+    }
+    function draw() {
+      const amp = +sizeIn.value * 10;                    // the noise SD is 10 µV
+      document.getElementById('b-size-o').textContent = sizeIn.value + ' noise SDs';
+      const y = Float64Array.from(nz, (v, i) => v + amp * sp[i]);
+      const {sizes, sd} = peakSizes(y), {level, sep} = valley(sizes);
+      const used = level ?? 5 * sd;
+      const svg = document.getElementById('b-svg');
+      Fig.clear(svg);
+      const L0 = Math.log10(8), L1 = Math.log10(250), NB = 40, counts = new Array(NB).fill(0);
+      for (const v of sizes) { const b = Math.floor((Math.log10(v) - L0) / (L1 - L0) * NB); if (b >= 0 && b < NB) counts[b]++; }
+      const top = Math.max(...counts), box = {x: 52, y: 10, w: 572, h: 176}, m = Fig.map(box, [L0, L1], [0, top * 1.05]);
+      counts.forEach((c, b) => {
+        if (!c) return;
+        const x0 = m.x(L0 + (L1 - L0) * b / NB), x1 = m.x(L0 + (L1 - L0) * (b + 1) / NB), lo = 10 ** (L0 + (L1 - L0) * (b + 0.5) / NB);
+        Fig.el(svg, 'rect', {class: lo >= used ? 'bar hit' : 'bar', x: x0 + 0.5, y: m.y(c), width: x1 - x0 - 1, height: m.y(0) - m.y(c)});
+      });
+      Fig.el(svg, 'line', {class: 'ax', x1: box.x, x2: box.x + box.w, y1: m.y(0), y2: m.y(0)});
+      for (const v of [10, 20, 50, 100, 200]) axisText(svg, m.x(Math.log10(v)), 204, v + '', 'middle');
+      axisText(svg, box.x + box.w, 218, 'peak size, µV');
+      axisText(svg, box.x - 6, m.y(0) + 4, '0');
+      axisText(svg, box.x - 6, m.y(top) + 4, top + '');
+      axisText(svg, box.x - 6, 9, 'peaks');
+      Fig.el(svg, 'line', {class: 'thr', x1: m.x(Math.log10(used)), x2: m.x(Math.log10(used)), y1: box.y, y2: m.y(0)});
+      document.getElementById('b-read').innerHTML = level != null
+        ? `<span>two piles, <b>${sep.toFixed(1)}</b> apart (needs 2)</span><span>threshold <b>${level.toFixed(0)} µV</b>, ${(level / sd).toFixed(1)} noise SDs</span>`
+        : `<span>no clear valley: <b class="no">${sep.toFixed(1)}</b> apart (needs 2)</span><span>Newt uses 5 SD instead: <b>${used.toFixed(0)} µV</b></span>`;
+    }
+    sizeIn.oninput = draw;
+    draw();
+  })();
+
+  // ---------- 3. sorting: principal components and k-means ----------
+  (function sort() {
+    const T = [];
+    for (let i = -MS; i <= 2 * MS; i++) T.push(i / MS);  // 1 ms before the peak, 2 after
+    const CELLS = [{a: 120, w1: 0.16, b: 45, d: 0.4, w2: 0.3, n: 50}, {a: 45, w1: 0.3, b: 40, d: 0.7, w2: 0.5, n: 40},
+                   {a: 80, w1: 0.22, b: 5, d: 0.5, w2: 0.8, n: 30}];
+    const KEYS = ['a', 'w1', 'b', 'd', 'w2'], lerp = (x, y, f) => (1 - f) * x + f * y;
+    const alikeIn = document.getElementById('k-alike');
+    const units = seg('k-units', draw);
+    const d2 = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += (a[i] - b[i]) ** 2; return s; };
+    function waves(alike) {                              // the second and third cells grow alike first, then the first joins them
+      const a1 = Math.min(1, alike / 0.5), a2 = Math.max(0, (alike - 0.5) / 0.5), r = rng(29), out = [];
+      const P = CELLS.map((c, u) => { const p = {}; for (const k of KEYS) p[k] = u ? lerp(c[k], (CELLS[1][k] + CELLS[2][k]) / 2, a1) : c[k]; return p; });
+      const M = {};
+      for (const k of KEYS) M[k] = mean(P.map(p => p[k]));
+      CELLS.forEach((c, u) => {
+        const p = {};
+        for (const k of KEYS) p[k] = lerp(P[u][k], M[k], a2);
+        for (let j = 0; j < c.n; j++) { const k = 1 + 0.05 * gauss(r), nz = noise(T.length, 8, r); out.push(T.map((t, i) => k * shape(p, t) + nz[i])); }
+      });
+      return out;
+    }
+    function pca(W, nc) {                                // the first nc principal components, by power iteration
+      const n = W.length, m = W[0].length, mu = new Array(m).fill(0);
+      for (const w of W) w.forEach((v, i) => { mu[i] += v / n; });
+      const X = W.map(w => w.map((v, i) => v - mu[i])), C = Array.from({length: m}, () => new Float64Array(m));
+      for (const x of X) for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) C[i][j] += x[i] * x[j];
+      let total = 0;
+      for (let i = 0; i < m; i++) total += C[i][i];
+      const comps = [], share = [];
+      for (let c = 0; c < nc; c++) {
+        let v = Array.from({length: m}, (_, i) => Math.sin(i + 1 + 3 * c)), lam = 0;
+        for (let it = 0; it < 300; it++) {
+          const u = C.map(row => row.reduce((s, cij, j) => s + cij * v[j], 0));
+          for (const p of comps) { const dot = u.reduce((s, ui, i) => s + ui * p[i], 0); p.forEach((pi, i) => { u[i] -= dot * pi; }); }
+          lam = Math.sqrt(u.reduce((s, ui) => s + ui * ui, 0));
+          if (!lam) break;
+          v = u.map(ui => ui / lam);
+        }
+        comps.push(v);
+        share.push(total ? lam / total : 0);
+      }
+      return {pts: X.map(x => comps.map(p => x.reduce((s, xi, i) => s + xi * p[i], 0))), share};
+    }
+    function kmeans(X, k, r) {                           // k-means++ starts, the best of 5 runs
+      let best = null, bestCost = Infinity;
+      for (let run = 0; run < 5; run++) {
+        let C = [X[Math.floor(r() * X.length)]];
+        while (C.length < k) {
+          const dd = X.map(x => Math.min(...C.map(c => d2(x, c)))), tot = dd.reduce((s, v) => s + v, 0);
+          let pick = r() * tot, i = 0;
+          while (i < X.length - 1 && (pick -= dd[i]) > 0) i++;
+          C.push(X[i]);
+        }
+        let lab = [];
+        for (let it = 0; it < 60; it++) {
+          lab = X.map(x => { let bi = 0; C.forEach((c, j) => { if (d2(x, c) < d2(x, C[bi])) bi = j; }); return bi; });
+          const next = C.map((c, j) => {
+            const mem = X.filter((_, i) => lab[i] === j);
+            return mem.length ? c.map((_, q) => mean(mem.map(x => x[q]))) : c;
+          });
+          const still = next.every((c, j) => d2(c, C[j]) < 1e-18);
+          C = next;
+          if (still) break;
+        }
+        const cost = X.reduce((s, x, i) => s + d2(x, C[lab[i]]), 0);
+        if (cost < bestCost) { bestCost = cost; best = lab; }
+      }
+      return best;
+    }
+    function silhouette(X, lab) {
+      const ks = [...new Set(lab)];
+      if (ks.length < 2) return -1;
+      const D = X.map(a => X.map(b => Math.sqrt(d2(a, b))));
+      return mean(X.map((_, i) => {
+        const own = lab.filter((l, j) => l === lab[i] && j !== i).length;
+        const a = D[i].reduce((s, v, j) => s + (lab[j] === lab[i] ? v : 0), 0) / Math.max(1, own);
+        const b = Math.min(...ks.filter(k => k !== lab[i]).map(k => mean(D[i].filter((_, j) => lab[j] === k))));
+        return Math.max(a, b) > 0 ? (b - a) / Math.max(a, b) : 0;
+      }));
+    }
+    function sortSpikes(W, want) {                       // Newt's sort_spikes
+      const n = W.length, r = rng(3), {pts, share} = pca(W, 3), s1 = std(pts.map(p => p[0])) || 1;
+      const X = pts.map(p => p.map(v => v / s1));
+      let k = want, scores = null;
+      if (want === 'auto') {
+        scores = {};
+        for (let kk = 2; kk <= Math.min(6, n - 1); kk++) scores[kk] = silhouette(X, kmeans(X, kk, r));
+        const good = Object.entries(scores).filter(([, s]) => s >= 0.5), best = Math.max(...good.map(([, s]) => s));
+        k = good.length ? Math.min(...good.filter(([, s]) => s >= best - 0.02).map(([kk]) => +kk)) : 1;
+      }
+      let lab = k > 1 ? kmeans(X, Math.min(k, n), r) : new Array(n).fill(0);
+      const small = Math.max(3, Math.floor(0.01 * n)), counts = [];
+      lab.forEach(l => { counts[l] = (counts[l] || 0) + 1; });
+      const big = counts.map((c, j) => c >= small ? j : -1).filter(j => j >= 0);
+      if (big.length && big.length < counts.filter(Boolean).length) {     // a handful of odd ones joins the nearest unit
+        const cen = big.map(j => X[0].map((_, q) => mean(X.filter((_, i) => lab[i] === j).map(x => x[q]))));
+        lab = lab.map((l, i) => counts[l] >= small ? l : big[cen.reduce((bi, c, ci) => d2(X[i], c) < d2(X[i], cen[bi]) ? ci : bi, 0)]);
+      }
+      const ids = [...new Set(lab)].sort((a, b) => a - b);
+      lab = lab.map(l => ids.indexOf(l));
+      // number units by size, smallest first
+      const size = ids.map((_, j) => mean(W.filter((_, i) => lab[i] === j).map(w => Math.max(...w.map(Math.abs)))));
+      const order = size.map((_, j) => j).sort((a, b) => size[a] - size[b]);
+      lab = lab.map(l => order.indexOf(l));
+      return {lab, X, share, scores, k: ids.length, sil: ids.length > 1 ? silhouette(X, lab) : null};
+    }
+    function draw() {
+      const W = waves(+alikeIn.value), res = sortSpikes(W, units() === 'auto' ? 'auto' : +units());
+      const nu = res.k, cls = u => 'u' + (u % 6);
+      // the waveforms, each unit's faint behind its average
+      const sv = document.getElementById('k-waves');
+      Fig.clear(sv);
+      const bw = {x: 40, y: 10, w: 270, h: 225}, mw = Fig.map(bw, [-1, 2], [-150, 75]);
+      Fig.el(sv, 'line', {class: 'ax', x1: bw.x, x2: bw.x + bw.w, y1: mw.y(0), y2: mw.y(0)});
+      for (const v of [-100, 0, 50]) axisText(sv, bw.x - 5, mw.y(v) + 4, fmt(v));
+      axisText(sv, bw.x - 5, 9, 'µV');
+      for (const t of [-1, 0, 1, 2]) axisText(sv, mw.x(t), 252, fmt(t), 'middle');
+      axisText(sv, bw.x + bw.w, 266, 'ms from the peak');
+      for (let u = 0; u < nu; u++) {
+        const mine = W.filter((_, i) => res.lab[i] === u);
+        for (const w of mine) Fig.el(sv, 'path', {class: 'w ' + cls(u), d: Fig.path(mw, T, w)});
+      }
+      for (let u = 0; u < nu; u++) {
+        const mine = W.filter((_, i) => res.lab[i] === u);
+        Fig.el(sv, 'path', {class: 'm ' + cls(u), d: Fig.path(mw, T, T.map((_, q) => mean(mine.map(w => w[q]))))});
+      }
+      // the PCA map: a square box, each axis fitted to the points
+      const sm = document.getElementById('k-map');
+      Fig.clear(sm);
+      const bm = {x: 62, y: 10, w: 225, h: 225}, xs = res.X.map(p => p[0]), ys = res.X.map(p => p[1]);
+      const fit = a => { const lo = Math.min(...a), hi = Math.max(...a), pad = 0.08 * (hi - lo || 1); return [lo - pad, hi + pad]; };
+      const mm = Fig.map(bm, fit(xs), fit(ys));
+      Fig.el(sm, 'rect', {x: bm.x, y: bm.y, width: bm.w, height: bm.h, fill: 'none', class: 'ax'});
+      res.X.forEach((p, i) => Fig.el(sm, 'circle', {class: 'd ' + cls(res.lab[i]), cx: mm.x(p[0]), cy: mm.y(p[1]), r: 3}));
+      if (nu > 1) for (let u = 0; u < nu; u++) {
+        const mine = res.X.filter((_, i) => res.lab[i] === u), cx = mm.x(mean(mine.map(p => p[0]))), cy = mm.y(mean(mine.map(p => p[1])));
+        Fig.el(sm, 'path', {class: 'x', d: `M${cx - 5} ${cy - 5}L${cx + 5} ${cy + 5}M${cx - 5} ${cy + 5}L${cx + 5} ${cy - 5}`});
+      }
+      axisText(sm, bm.x + bm.w, 252, `PC1 (${Math.round(100 * res.share[0])}% of the differences)`);
+      axisText(sm, bm.x - 6, bm.y + 10, 'PC2');
+      axisText(sm, bm.x - 6, bm.y + 24, `(${Math.round(100 * res.share[1])}%)`);
+      const sc = res.scores ? Object.entries(res.scores).map(([k, s]) => `${k} → <b${s >= 0.5 ? '' : ' class="no"'}>${s.toFixed(2)}</b>`).join(' · ') : '';
+      document.getElementById('k-read').innerHTML = (units() === 'auto'
+        ? `<span>Auto chose <b>${nu} unit${nu > 1 ? 's' : ''}</b></span><span>silhouette for each count: ${sc}</span>`
+        : `<span><b>${nu} unit${nu > 1 ? 's' : ''}</b></span>` + (res.sil != null ? `<span>silhouette <b>${res.sil.toFixed(2)}</b></span>` : ''));
+    }
+    alikeIn.oninput = draw;
+    draw();
+  })();
+
+  // ---------- 4. a spike's shape: V, dV/dt and the phase plot ----------
+  (function shapes() {
+    const T = [];
+    for (let i = -2 * MS; i <= 5 * MS; i++) T.push(i / MS);
+    // an intracellular action potential, mV from the baseline: a slow foot, a fast rise, a slower fall, an undershoot
+    const ap = t => (t < 0 ? 103 * Math.exp(-((t / 0.22) ** 2)) + 8 * Math.exp(t / 0.8)
+                           : 103 * Math.exp(-((t / 0.6) ** 2)) + 8 * Math.exp(-t / 0.8) - 20 * (Math.exp(-t / 2) - Math.exp(-t / 0.5)));
+    const r = rng(41), SPIKES = [];
+    for (let j = 0; j < 40; j++) { const k = 1 + 0.03 * gauss(r), nz = noise(T.length, 1.2, r); SPIKES.push(T.map((t, i) => k * ap(t) + nz[i])); }
+    const AVG = T.map((_, i) => mean(SPIKES.map(s => s[i])));
+    const show = seg('w-show', draw), eachIn = document.getElementById('w-each'), smIn = document.getElementById('w-smooth');
+    function smooth(y, ms) {                             // a moving average, as numpy's convolve(…, 'same')
+      const n = Math.round(ms * MS);
+      if (n <= 1) return y.slice();
+      const off = Math.floor((n - 1) / 2);
+      return y.map((_, i) => { let s = 0; for (let j = 0; j < n; j++) { const k = i + off - j; if (k >= 0 && k < y.length) s += y[k]; } return s / n; });
+    }
+    function slope(y, ms) {                              // dV/dt in V/s (mV per ms), smoothed before and after
+      const v = smooth(y, ms), g = v.map((_, i) => i === 0 ? v[1] - v[0] : i === v.length - 1 ? v[i] - v[i - 1] : (v[i + 1] - v[i - 1]) / 2);
+      return smooth(g.map(x => x * MS), ms);
+    }
+    function draw() {
+      const svg = document.getElementById('w-svg'), how = show(), ms = +smIn.value;
+      smIn.disabled = how === 'v';
+      Fig.clear(svg);
+      const dAvg = slope(AVG, ms), each = eachIn.checked ? SPIKES.map(s => [s, how === 'v' ? null : slope(s, ms)]) : [];
+      const dr = [Math.min(...dAvg) * 1.35, Math.max(...dAvg) * 1.2], vr = [-18, 125];
+      const phase = how === 'p', box = phase ? {x: 210, y: 10, w: 240, h: 240} : {x: 56, y: 10, w: 568, h: 240};
+      const m = phase ? Fig.map(box, vr, dr) : Fig.map(box, [-2, 5], how === 'v' ? vr : dr);
+      const yr = phase ? dr : how === 'v' ? vr : dr, cl = v => Math.max(yr[0], Math.min(yr[1], v));
+      Fig.el(svg, 'line', {class: 'ax', x1: box.x, x2: box.x + box.w, y1: m.y(0), y2: m.y(0)});
+      if (phase) Fig.el(svg, 'line', {class: 'ax', x1: m.x(0), x2: m.x(0), y1: box.y, y2: box.y + box.h});
+      const yTicks = how === 'v' ? [0, 50, 100] : [Math.round(dr[0] / 100) * 100, 0, Math.round(dr[1] * 0.8 / 100) * 100];
+      for (const v of yTicks) axisText(svg, box.x - 6, m.y(v) + 4, fmt(v));
+      axisText(svg, box.x - 6, 9, how === 'v' ? 'mV' : 'V/s');
+      if (phase) {
+        for (const v of [0, 50, 100]) axisText(svg, m.x(v), 268, fmt(v), 'middle');
+        axisText(svg, box.x + box.w, 280, 'mV from baseline');
+      } else {
+        for (const t of [-2, 0, 2, 4]) axisText(svg, m.x(t), 268, fmt(t), 'middle');
+        axisText(svg, box.x + box.w, 280, 'ms from the peak');
+      }
+      const line = (v, d) => phase ? Fig.path(m, v.map(x => Math.max(vr[0], Math.min(vr[1], x))), d.map(cl))
+                                   : Fig.path(m, T, (how === 'v' ? v : d).map(cl));
+      for (const [s, d] of each) Fig.el(svg, 'path', {class: 'w u0', d: line(s, d || s)});
+      Fig.el(svg, 'path', {class: 'm u0', d: line(AVG, dAvg)});
+      const iUp = dAvg.indexOf(Math.max(...dAvg)), iDown = dAvg.indexOf(Math.min(...dAvg));
+      document.getElementById('w-read').innerHTML = `<span>peak <b>${Math.max(...AVG).toFixed(0)} mV</b> from the baseline</span>` +
+        `<span>fastest rise <b>${dAvg[iUp].toFixed(0)} V/s</b></span><span>fastest fall <b>${fmt(dAvg[iDown])} V/s</b></span>`;
+    }
+    eachIn.onchange = smIn.onchange = draw;
+    draw();
+  })();
+})();
+</script>
+</body>
+</html>

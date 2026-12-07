@@ -1,0 +1,149 @@
+{
+ "columns": [
+  {
+   "name": "V_max",
+   "kind": "measure",
+   "key": "mean",
+   "channel": "Ch1",
+   "sel": {
+    "first": "",
+    "last": "",
+    "mode": "all",
+    "a_ms": 50.0,
+    "b_ms": 100.0,
+    "t0": 1.838920895522388,
+    "t1": 2.085702487562189,
+    "ph0": 0.0,
+    "ph1": 360.0
+   },
+   "expr": "",
+   "scope": "row",
+   "unit": "",
+   "over": "window",
+   "title": "Max Voltage",
+   "title_auto": false,
+   "units": null,
+   "digits": 2,
+   "places": false
+  },
+  {
+   "name": "I_max",
+   "kind": "measure",
+   "key": "mean",
+   "channel": "Ch2",
+   "sel": {
+    "first": "",
+    "last": "",
+    "mode": "all",
+    "a_ms": 50.0,
+    "b_ms": 100.0,
+    "t0": 1.838920895522388,
+    "t1": 2.085702487562189,
+    "ph0": 0.0,
+    "ph1": 360.0
+   },
+   "expr": "",
+   "scope": "row",
+   "unit": "",
+   "over": "window",
+   "title": "Max Current",
+   "title_auto": false,
+   "units": null,
+   "digits": 2,
+   "places": false
+  },
+  {
+   "name": "\u03c4",
+   "kind": "measure",
+   "key": "when",
+   "channel": "Ch1",
+   "sel": {
+    "first": "B",
+    "last": "B",
+    "mode": "all",
+    "a_ms": 50.0,
+    "b_ms": 100.0,
+    "t0": 0.0,
+    "t1": 0.0,
+    "ph0": 0.0,
+    "ph1": 360.0
+   },
+   "expr": "0.63*V_max",
+   "scope": "row",
+   "unit": "",
+   "over": "window",
+   "title": "Time Constant",
+   "title_auto": false,
+   "units": null,
+   "digits": 2,
+   "places": false
+  },
+  {
+   "name": "R",
+   "kind": "formula",
+   "key": "mean",
+   "channel": "",
+   "sel": {
+    "first": "",
+    "last": "",
+    "mode": "all",
+    "a_ms": 50.0,
+    "b_ms": 100.0,
+    "t0": 0.0,
+    "t1": 0.0,
+    "ph0": 0.0,
+    "ph1": 360.0
+   },
+   "expr": "V_max/I_max",
+   "scope": "row",
+   "unit": "k\u03a9",
+   "over": "window",
+   "title": "Resistance",
+   "title_auto": false,
+   "units": null,
+   "digits": 4,
+   "places": false
+  },
+  {
+   "name": "C",
+   "kind": "formula",
+   "key": "mean",
+   "channel": "",
+   "sel": {
+    "first": "",
+    "last": "",
+    "mode": "all",
+    "a_ms": 50.0,
+    "b_ms": 100.0,
+    "t0": 0.0,
+    "t1": 0.0,
+    "ph0": 0.0,
+    "ph1": 360.0
+   },
+   "expr": "\u03c4/R",
+   "scope": "row",
+   "unit": "\u00b5F",
+   "over": "window",
+   "title": "Capacitance",
+   "title_auto": false,
+   "units": null,
+   "digits": 4,
+   "places": false
+  }
+ ],
+ "rows": "trial",
+ "rows_seg": "",
+ "rows_bin": 0.0,
+ "rows_span": null,
+ "combine": {
+  "by": null,
+  "center": "mean",
+  "spread": "sd"
+ },
+ "group_from": [
+  "shape",
+  "list"
+ ],
+ "series_from": "shape",
+ "charts": []
+}

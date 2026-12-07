@@ -1,28 +1,85 @@
-# Builds the installers when you publish a release on GitHub, and attaches them to it:
+# Builds the installers and attaches them to a GitHub release:
 #
 #   NEWT-<version>.dmg          macOS (Apple silicon)
 #   NEWT-Setup-<version>.exe    Windows
 #
-# To publish: the repo's Releases page → Draft a new release → a tag like v1.0.0 → Publish.
-# The files appear on the release when both builds finish (about 15 minutes).
+# Every push to main that changes the app makes a new version by itself: the last v-tag's
+# patch number plus one (v0.1.0 → v0.1.1). It is published once both installers are built
+# (about 15 minutes), with packaging/release-notes.md as its description. To start a new
+# line (0.2.0, 1.0.0), set __version__ in src/newt/__init__.py: the next push to main
+# releases that version, and the patch numbers count on from it. A push of a commit that is
+# already tagged (main fast-forwarded to a released commit) makes no new version.
+#
+# A release you publish by hand (Releases → Draft a new release → a tag like v1.0.0) gets
+# its installers attached the same way.
 #
 # To try a build without a release: "Run workflow" on the Actions tab. The files are kept
 # on that run's page, under Artifacts.
 #
-# The apps aren't signed, so macOS and Windows warn before the first start; see the
-# release notes template in packaging/README.md.
+# The apps aren't signed, so macOS and Windows warn before the first start; the release
+# notes say what to click.
 name: release
 
 on:
+  push:
+    branches: [main]
+    paths-ignore:           # changes that don't reach the installed app
+      - "*_mockup.html"
+      - "*.png"
+      - "*.md"
+      - "docs/**"
+      - "tests/**"
+      - ".github/workflows/tests.yml"
   release:
     types: [published]
   workflow_dispatch:
 
+concurrency:                # pushes to main release one at a time, so two can't take one number
+  group: ${{ github.event_name == 'push' && 'release-main' || github.run_id }}
+  cancel-in-progress: false
+
 permissions:
-  contents: write           # to attach the files to the release
+  contents: write           # to tag, publish and attach the files
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0    # the tags
+      - name: Version (a release's tag, less its v; for a push, the next patch number)
+        id: v
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          base="$(sed -n 's/^__version__ = "\(.*\)".*/\1/p' src/newt/__init__.py)"
+          case "$GITHUB_EVENT_NAME" in
+            release) v="${TAG#v}" ;;
+            push)
+              if [ -n "$(git tag --points-at HEAD --list 'v[0-9]*')" ]; then
+                echo "This commit is already released: no new version."
+                v=""
+              else
+                last="$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -1)"
+                last="${last#v}"
+                if [ -z "$last" ] || [ "$(printf '%s\n%s\n' "$last" "$base" | sort -V | tail -1)" != "$last" ]; then
+                  v="$base"         # __init__.py starts a new line, or there's no release yet
+                else
+                  IFS=. read -r major minor patch <<< "$last"
+                  v="$major.$minor.$((patch + 1))"
+                fi
+              fi ;;
+            *) v="$base" ;;
+          esac
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          [ -z "$v" ] || echo "Version $v"
+
   build:
+    needs: version
+    if: needs.version.outputs.version != ''
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
@@ -33,6 +90,8 @@ jobs:
             extras: audio                     # NI-DAQmx doesn't run on macOS
           - os: windows-latest
             extras: nidaqmx,audio,pdf
+    env:
+      NEWT_VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,14 +99,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Version (the release's tag, less its v; else pyproject's)
-        shell: bash
-        env:
-          TAG: ${{ github.event.release.tag_name }}
+      - name: Stamp the version and today's date into the app (its About box)
+        shell: python
         run: |
-          v="${TAG#v}"
-          [ -n "$v" ] || v="$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")"
-          echo "NEWT_VERSION=$v" >> "$GITHUB_ENV"
+          import datetime, os, pathlib, re
+          p = pathlib.Path("src/newt/__init__.py")
+          s = p.read_text(encoding="utf-8")
+          s = re.sub(r'__version__ = "[^"]*"', f'__version__ = "{os.environ["NEWT_VERSION"]}"', s)
+          s = re.sub(r'__published__ = "[^"]*"', f'__published__ = "{datetime.date.today()}"', s)
+          p.write_text(s, encoding="utf-8")
       - name: The key suggestions are sent with (guide quizzes; quizzes.py)
         shell: bash
         env:
@@ -88,3 +148,21 @@ jobs:
         run: |
           shopt -s nullglob
           gh release upload "$TAG" dist/*.dmg dist/*.exe --clobber
+
+  publish:                  # a push to main: the new version, once both installers are built
+    needs: [version, build]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+      - name: Publish v${{ needs.version.outputs.version }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ needs.version.outputs.version }}
+        run: |
+          gh release create "v$V" files/* --target "$GITHUB_SHA" --title "NEWT $V" \
+            --notes-file packaging/release-notes.md --generate-notes

@@ -97,12 +97,16 @@
     half below. The box holds the middle half of the values. The whiskers reach the furthest values that aren't
     far off; a value past them is drawn on its own as a hollow circle.</li>
   <li><b>Violin</b> (shown as Violin). The same pile of values as a smooth outline, wide where many values are and
-    thin where few are. The small box inside it is the middle half, and the dot is the median.</li>
+    thin where few are. The small box inside it is the middle half, and the dot is the median. Each value adds a
+    smooth bump; <span class="ui">Kernel width</span> sets how wide (blank: picked from the values). Too wide and
+    real bumps blur away; too narrow and every value is a bump of its own.</li>
   <li><b>Dots</b> (shown as Dots). Every value, spread sideways so they don't hide each other. With only a few
     dozen values this hides nothing at all.</li>
 </ul>
 <p>Bars hide the spread: a bar shows one number, the mean, and starts at zero, so values far from zero all squeeze
-  together at its top. Tick <span class="ui">Show each row</span> to see the values over a bar, box or violin.</p>
+  together at its top. Tick <span class="ui">Show each row</span> to see the values over a bar, box or violin. Beside a box, a violin
+  or the dots is the mean with its error bar (<span class="ui">Error bars</span> None leaves it off a box or
+  violin).</p>
 
 <h2 id="sure">SD, SEM and the 95% confidence interval</h2>
 <p>An error bar answers one of two different questions, and a reader needs to know which.</p>

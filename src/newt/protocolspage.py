@@ -262,6 +262,7 @@ class ProtocolsPage(QtWidgets.QWidget):
         self.resting, self._block_trials = False, []   # not acquiring during a long wait; trials in this block
         self._full, self._out_on, self._sched, self._tw = True, False, {}, []   # the whole protocol as one output
         self._windows, self._sent = False, {}            # saving each stimulus's window; what each trial sent
+        self._bars, self._origin = {}, None             # bars drawn as sent (_bar_now); the output's clock in the stream
         self._blocks_timer = QtCore.QTimer(self, singleShot=True, interval=500, timeout=self._blocks_saved)
         self.paused = False
         self.next_i = 0
@@ -912,7 +913,7 @@ class ProtocolsPage(QtWidgets.QWidget):
         # With Record on, each stimulus's window (Before to After) is saved as a block of
         # its own, and nothing in between: no block of the whole run.
         self._windows = main.btn_rec.isChecked()
-        self._bars = set()                              # trials whose bar went on as they were sent
+        self._bars = {}                                 # trials whose bar went on as they were sent: n → index (whole protocol) or None, sending order
         if not main.backend.running:                     # start acquiring for it
             main.ensure_acquiring(record=not self._windows)
             if not main.backend.running:
@@ -1012,6 +1013,7 @@ class ProtocolsPage(QtWidgets.QWidget):
         # each trial's time comes from when the output's clock really starts (writing a long
         # protocol to the device takes a moment): set once it reports it
         self._sched, self._sched_from = {}, (first, step / rate, len(waves))
+        self._origin = None                             # where this waveform starts in the stream, once one of its trials is found
         self._next_fire = float("inf")
         self._out_on = True
         return True
@@ -1026,7 +1028,7 @@ class ProtocolsPage(QtWidgets.QWidget):
         # been busy, look for it from when it really started, not from now
         late = time.monotonic() - self._sched.get(i, time.monotonic())
         self.capture.sent(tr, t.first, self._run["out_rate"], t.delay_ms, late_s=late)
-        self._bar_now(tr.n)
+        self._bar_now(tr.n, i)
         if main.recorder.recording:
             main._log_comment(label)
         for fn in getattr(main, "sent_hooks", ()):
@@ -1249,29 +1251,63 @@ class ProtocolsPage(QtWidgets.QWidget):
         """Record turned on or off during a protocol: save the stimuli from now on, or not."""
         self._windows = on
 
-    def _bar_now(self, n: int) -> None:
+    def _bar_now(self, n: int, i: int | None = None) -> None:
         """A stimulus just went out, its trial to be saved: its bar on the live history now, where the
         trial should start, so it comes in at the right edge with the trace (as Simple Stimulus's do,
-        windowsaver), not later in the middle once the trial is saved."""
+        windowsaver), not later in the middle once the trial is saved. `i`: its index in the whole
+        protocol sent as one waveform, so its place can come from the output's clock."""
         if not self._windows or not hasattr(self.main, "mark_trial_sent") or not self.capture.pending:
             return
-        from .liveview import STIM_LATENCY_S
+        self._bars[n] = i
+        at = self._clock_start(i)
+        if at is not None:
+            self.main.mark_trial_sent(at, exact=True)
+            return
+        from .liveview import STIM_LATENCY_S        # (none found yet: from when it was sent)
         c = self.capture
         pd = c.pending[-1]
-        self._bars = getattr(self, "_bars", set()) | {n}
-        before = self._run["protocol"].before_ms / 1000.0
-        # where its saved trial will start (Capture._saved): Before ahead of the stimulus's first
-        # sample, leading baseline segments and all; not Before ahead of its time 0
-        ahead = pd.delay_s + before if c.after_from_end else max(before, pd.delay_s)
         lag = c.typical_lag() if c.lags else STIM_LATENCY_S
-        self.main.mark_trial_sent(pd.t_fire + pd.delay_s + lag - ahead)
+        self.main.mark_trial_sent(pd.t_fire + pd.delay_s + lag - self._ahead(pd.delay_s))
+
+    def _ahead(self, delay_s: float) -> float:
+        """How far ahead of a stimulus's time 0 its saved trial starts (Capture._saved): Before
+        ahead of the stimulus's first sample, leading baseline segments and all; not Before
+        ahead of its time 0."""
+        before = self._run["protocol"].before_ms / 1000.0
+        return delay_s + before if self.capture.after_from_end else max(before, delay_s)
+
+    def _clock_start(self, i: int | None) -> float | None:
+        """Where trial i's saved window starts (a time of the stream), from the output's clock:
+        the whole protocol is one waveform, so once one of its trials is found in the recording,
+        every other one's place follows from it. None till then, and once the stream restarts."""
+        o = getattr(self, "_origin", None)
+        if i is None or o is None or o[1] != getattr(self.main, "_t_shift", 0.0):
+            return None
+        first, dt, _ = self._sched_from
+        delay = self._tw[i].delay_ms / 1000.0
+        return o[0] + (i - first) * dt + delay - self._ahead(delay)
+
+    def _learn_clock(self, i: int, t0: float) -> None:
+        """Trial i (of the waveform playing) was found starting at t0: where the waveform
+        starts in the stream, and the bars of the trials sent but not saved yet moved there."""
+        first, dt, _ = getattr(self, "_sched_from", (0, 0.0, 0))
+        if not (self._full and self._out_on) or i < first or self._clock_start(i) is not None:
+            return                                      # (one of an earlier waveform; already known)
+        self._origin = (t0 - self._tw[i].delay_ms / 1000.0 - (i - first) * dt,
+                        getattr(self.main, "_t_shift", 0.0))
+        for k, j in enumerate(self._bars.values()):
+            at = self._clock_start(j)
+            if at is not None:
+                self.main.move_sent_bar(k, at)
 
     def _save_window(self, r: T.Result) -> None:
         """One stimulus's window as a block of its own: Before to After, every channel,
         with the stimulus that was sent, so Analysis groups it with the identical ones."""
-        if r.trial.n in getattr(self, "_bars", set()):
-            self._bars.discard(r.trial.n)
+        if r.trial.n in self._bars:
+            i = self._bars.pop(r.trial.n)
             self.main.drop_sent_bar()                   # the real one goes on below, once saved
+            if i is not None and r.found and np.isfinite(r.t0):
+                self._learn_clock(i, r.t0)
         if r.raw is None or self.capture is None or r.trial.n not in self._sent:
             return
         import json
@@ -1311,8 +1347,8 @@ class ProtocolsPage(QtWidgets.QWidget):
         self.results[r.trial.n] = r
         if self._windows:
             self._save_window(r)
-        elif r.trial.n in getattr(self, "_bars", set()):     # Record went off since: not saved, no bar
-            self._bars.discard(r.trial.n)
+        elif r.trial.n in self._bars:                   # Record went off since: not saved, no bar
+            self._bars.pop(r.trial.n)
             self.main.drop_sent_bar()
         self._set_row_status(r.trial.n, "done")
         self._draw_result(r)

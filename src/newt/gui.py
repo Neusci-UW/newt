@@ -119,7 +119,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self._live_state = None              # the live session, while browsing its own blocks
         self._t_shift, self._joins = 0.0, []   # live: a run's stretches end to end (resume_acquiring)
         self._bounds: list[tuple[float, str]] = []   # live: where acquisitions and trials start
-        self._sent_bars: list = []           # live: (time, lines) of trials sent but not saved yet
+        self._sent_bars: list = []           # live: (time, lines, exact) of trials sent but not saved yet
         self._run_window: float | None = None    # live: Window while a run of a known length goes on
         self._overlay_sel: list[int] = []    # blocks overlaid on the review plots (2 or more)
         self._mirrors: list = []             # other channels' copies in the first plot (Overlay channels)

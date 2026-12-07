@@ -668,14 +668,20 @@ class GroupsChart(PadChart):
         self.show_as.setCurrentIndex(-1)
         self.show_as.setToolTip("Bars: each group's mean, with an error bar. Box: its median and quartiles, with "
                                 "whiskers to the furthest value within 1.5 × the box's height (the interquartile "
-                                "range). Violin: the shape of its spread. Dots: every row, with its mean and "
-                                "error bar beside them")
+                                "range). Violin: the shape of its spread. Dots: every row. Beside a box, violin or "
+                                "the dots: the mean and its error bar")
         self.field("show", "Show as", self.show_as, self._show_changed)
+        self.kernel = NumberBox("Auto", "How wide each value's bump is in a violin, in the column's own unit (the "
+                                "SD of a Gaussian round each value). Wider: smoother; narrower: every bump shows. "
+                                "Blank: Silverman's rule picks it from each group's values (the median dot's tip "
+                                "says what it picked)")
+        self.field("kernel", "Kernel width", self.kernel)
         self.error = QtWidgets.QComboBox()
         for key, text in PS.ERRORS.items():
             self.error.addItem(text, key)
-        self.error.setToolTip("The error bar round each mean (Bars and Dots): the standard error of the mean, "
-                              "the standard deviation, the 95% confidence interval, or none")
+        self.error.setToolTip("The error bar round each mean: the standard error of the mean, the standard "
+                              "deviation, the 95% confidence interval, or none (a box or violin then has no "
+                              "mean beside it)")
         self.field("error", guide_label("Error bars", self._guide, "plots.html#sure",
                                         "SD, SEM and the 95% confidence interval"), self.error)
         self.each = QtWidgets.QCheckBox("Show each row")
@@ -717,7 +723,8 @@ class GroupsChart(PadChart):
 
     def _show_changed(self, draw: bool = True) -> None:
         how = self.show_as.currentData()
-        self.error.setEnabled(how in ("bars", "dots"))
+        self.error.setEnabled(bool(how))
+        self.form.setRowVisible(self.kernel, how == "violin")
         self.each.setEnabled(how in ("bars", "box", "violin"))
         if draw:
             self.refresh()
@@ -775,16 +782,20 @@ class GroupsChart(PadChart):
         self._set_scene(PS.groups_scene(snap, cols=cols, show=how, error=self.error.currentData() or "",
                                         each=self.each.isChecked(), shown=self._shown(cols), look=self.look,
                                         size=float(self.point_size.value()), typed=self.typed,
-                                        removed=self._still_out(), test=self.test.currentData() or ""))
+                                        removed=self._still_out(), test=self.test.currentData() or "",
+                                        kernel=self.kernel.value()))
         said = self.scene.get("test") or []
         self.test_said.setText("\n".join(said))
         self.test_said.setVisible(bool(said))
 
 
+SPLIT_SERIES, SPLIT_STIM = "(series)", "(stimulus)"   # Split by's Series and Stimulus (never a column's name)
+
+
 class HistogramChart(PadChart):
     kind = "Histogram"
     y = "A DataPad column"
-    tip = "How one DataPad column's values are spread: how many rows fall in each bin, group by group"
+    tip = "How one DataPad column's values are spread: how many rows fall in each bin, split by the column you choose"
     scene_kind = "histogram"
     help, help_what = "plots.html#spread", "Seeing a spread: histograms, boxes and violins"
 
@@ -794,6 +805,11 @@ class HistogramChart(PadChart):
         self.xs.setToolTip("The DataPad column whose values are counted")
         self.xs.setPlaceholderText("Choose…")            # nothing picked for you
         self.field("x", "Column", self.xs)
+        self.split = QtWidgets.QComboBox()
+        self.split.setToolTip("The DataPad column whose words split the rows into series, each with its own bars: "
+                              "Series (the name typed in Complex Stimulus), Stimulus, or a text column of yours. "
+                              "Nothing: every row in one set of bars")
+        self.field("split", "Split by", self.split)
         self.bins = QtWidgets.QComboBox()
         for text, mode in (("Auto", "auto"), ("Number of bins", "count"), ("Bin width", "width"), ("Edges", "edges")):
             self.bins.addItem(text, mode)
@@ -846,14 +862,26 @@ class HistogramChart(PadChart):
             self.xs.addItem(s, n)
         self.xs.setCurrentIndex(self.xs.findData(keep) if keep is not None else -1)
         self.xs.blockSignals(False)
+        pad = getattr(self.page, "pad_view", None)
+        words = [n for n in (pad.tab.text if pad is not None else {})]      # the text columns, now
+        keep = self.split.currentData() or SPLIT_SERIES
+        self.split.blockSignals(True)
+        self.split.clear()
+        for name, key in (("Series", SPLIT_SERIES), ("Stimulus", SPLIT_STIM), *((s, n) for n, s in self._shown(words).items()),
+                          ("Nothing: one set of bars", P.ALL_ROWS)):
+            self.split.addItem(name, key)
+        self.split.setCurrentIndex(max(self.split.findData(keep), 0))      # (its column gone: Series)
+        self.split.blockSignals(False)
         self._apply_wanted()
 
     def state(self) -> dict:
-        return Chart.state(self)                         # one column (the field x): no ticked list, no typed points
+        return Chart.state(self)                        # one column (the field x): no ticked list, no typed points
 
     def column_renamed(self, old: str, new: str) -> None:
         if self._wanted.get("x", self.xs.currentData()) == old:
             self._wanted["x"] = new                      # picked again once the list holds the new name
+        if self._wanted.get("split", self.split.currentData()) == old:
+            self._wanted["split"] = new
 
     def choose(self, col: str, show: str = "") -> None:
         """Count this column (the one the student chose in the DataPad), shown as they chose:
@@ -899,7 +927,10 @@ class HistogramChart(PadChart):
         if isinstance(bins, str):
             self._prompt(bins)
             return
-        snap = self.page.pad_view.snapshot([c])
+        pad = self.page.pad_view
+        split = self.split.currentData() or SPLIT_SERIES
+        key = {SPLIT_SERIES: pad.SORT_SERIES, SPLIT_STIM: pad.SORT_STIM}.get(split, split)
+        snap = pad.snapshot([c], json.dumps({"by": P.ALL_ROWS} if split == P.ALL_ROWS else {"by": "key", "key": key}))
         self._set_scene(PS.histogram_scene(snap, col=c, bins=bins, stat=self.show_as.currentData() or "count",
                                            shown=self._shown([c]), look=self.look))
 

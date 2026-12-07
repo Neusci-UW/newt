@@ -1203,6 +1203,7 @@ class ColumnEditor(QtWidgets.QDialog):
             if c.key == "when":                       # the value it times the trace to
                 val = symbol_field(QtWidgets.QLineEdit(c.expr))
                 val.setFont(QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.SystemFont.FixedFont))
+                val.setPlaceholderText("0.63 * V_max")
                 val.setToolTip("The value to find, in the channel's unit: a number, or a formula of the "
                                "columns to its left. The time is counted from the window's start.")
                 val.textChanged.connect(lambda t: (setattr(c, "expr", t.strip()), self._timer.start()))
@@ -3449,9 +3450,11 @@ class PadView(QtWidgets.QWidget):
         them, by Series or all in one, not by Stimulus within each Series (the Trials list's groups)."""
         tab = self._included_table()
         by = json.loads(spec).get("by") if spec else None
-        if by in ("series", P.ALL_ROWS):
-            keys = ([P.ALL_ROWS_NAME] * len(tab.rows) if by == P.ALL_ROWS else
-                    [self.src.series(r.trial) for r in tab.rows])
+        if by in ("series", P.ALL_ROWS, "key"):
+            words = self._key_values(tab, json.loads(spec).get("key", "")) if by == "key" else None
+            keys = ([P.ALL_ROWS_NAME] * len(tab.rows) if by == P.ALL_ROWS or (by == "key" and not isinstance(words, list))
+                    else [str(w) for w in words] if by == "key"       # a column's words: Series, Stimulus or typed
+                    else [self.src.series(r.trial) for r in tab.rows])
             groups, colors = keys, {}
             for k in dict.fromkeys(keys):
                 colors[k] = PS.SERIES[len(colors) % len(PS.SERIES)]

@@ -25,8 +25,8 @@ DEFAULT_RANKS = (("Apprentice", 0), ("Builder", 150), ("Experimenter", 350), ("I
 # The getting started quests, in order: (key, points for finishing). quest.py's Level.key names one; a
 # finished quest is saved by its key, so adding or moving one moves nothing else. Eight, cut from one long
 # quest ("circuit" kept its key for the first): 450 points in all.
-QUESTS = (("circuit", 75), ("measure", 50), ("sweep", 50), ("fit", 50), ("sure", 50), ("figure", 50),
-          ("second", 50), ("compare", 75))
+QUESTS = (("circuit", 75), ("measure", 50), ("sweep", 50), ("fit", 50), ("sure", 50), ("second", 50),
+          ("compare", 50), ("story", 75))
 # The series' reward, kept for its end: the logo won once every getting started quest is finished (Kyobi, 2026-12-06)
 SERIES_LOGO = "night"
 DEFAULT_GUIDE_XP = 10               # a guide with its quiz all right, the first time

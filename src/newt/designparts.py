@@ -398,7 +398,11 @@ class SegmentPanel(QtWidgets.QFrame):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(4)
         lab = QtWidgets.QLabel(label if key == "offset" else f"<span style='color:{DIM[self._mode]}'>■</span> {label}")
-        lay.addWidget(lab)
+        head = QtWidgets.QHBoxLayout()                  # the label, and How it changes on its right
+        head.setSpacing(8)
+        head.addWidget(lab)
+        head.addStretch(1)
+        lay.addLayout(head)
         val = self.part.get(key, 0)
         if what == "n":
             box = QtWidgets.QSpinBox(minimum=1, maximum=1000)
@@ -411,9 +415,10 @@ class SegmentPanel(QtWidgets.QFrame):
             box = self._num_box(what, k, f"{label} of {stimmod.letter(self.index)}")
             box.setValue(float(val) * k)
             box.valueChanged.connect(lambda v, key=key, k=k: self._set(key, float(v) / k))
-        lay.addWidget(box)
         if dkey:
-            lay.addWidget(self._how(key, label, what, dkey))
+            lay.addWidget(self._how(key, label, what, dkey, box, head))
+        else:
+            lay.addWidget(box)
         lay.addStretch(1)
         return w
 
@@ -425,38 +430,60 @@ class SegmentPanel(QtWidgets.QFrame):
                 _spin(-1000, 1000, 3, "×", tip))
 
     # -- How it changes from trial to trial ------------------------------------------------
-    def _how(self, key: str, label: str, what: str, dkey: str) -> QtWidgets.QWidget:
+    def _how(self, key: str, label: str, what: str, dkey: str, box: QtWidgets.QWidget,
+             head: QtWidgets.QHBoxLayout) -> QtWidgets.QWidget:
         """How a setting changes from trial to trial: the same; an amount added each trial;
-        an even (From–to) or Log span from the box above (the first trial) to a last value;
-        or a list, one value per trial. Under it, the trials' values."""
+        an even (From–to) or Log span from the setting's box (the first trial) to a last value;
+        or a list, one value per trial. The way is picked on the label's line; the setting's box
+        and the second number sit side by side, captioned; under them, the trials' values."""
         k = self.k if what == "level" else 1.0
         w = QtWidgets.QWidget()
         v = QtWidgets.QVBoxLayout(w)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(3)
-        row = QtWidgets.QHBoxLayout()
-        row.setSpacing(6)
         combo = QtWidgets.QComboBox()
         for mode, text, tip in HOW:
             combo.addItem(text, mode)
             combo.setItemData(combo.count() - 1, tip.format(it=label.lower()), QtCore.Qt.ItemDataRole.ToolTipRole)
         combo.setToolTip(f"How {label.lower()} changes from one trial to the next")
-        to = QtWidgets.QLabel("to")
-        to.setToolTip(f"The last trial's {label.lower()}; the box above is the first trial's")
+        head.addWidget(combo)
+        first, second = QtWidgets.QLabel("First trial"), QtWidgets.QLabel()
+        for x in (first, second):
+            x.setObjectName("trialCap")
+        to = QtWidgets.QLabel()                         # → for a span, + for Add
+        to.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+        to.setMinimumWidth(14)
         num = self._num_box(what, k, f"{label} of {stimmod.letter(self.index)}", signed=True)
         lst = QtWidgets.QLineEdit()
         lst.setObjectName("perTrial")
         lst.setPlaceholderText("0.5, 1, 2")
         lst.setToolTip("One value per trial. A unit may be typed: 1, 2, 5 ms")
-        for x in (combo, to, num, lst):
-            row.addWidget(x, 1 if x in (num, lst) else 0)
-        v.addLayout(row)
+        right = QtWidgets.QWidget()                     # the second number, or the list
+        rl = QtWidgets.QHBoxLayout(right)
+        rl.setContentsMargins(0, 0, 0, 0)
+        rl.addWidget(num)
+        rl.addWidget(lst)
+        for x in (to, right):                           # hidden, they still hold their place: the box stays half wide
+            sp = x.sizePolicy()
+            sp.setRetainSizeWhenHidden(True)
+            x.setSizePolicy(sp)
+        g = QtWidgets.QGridLayout()
+        g.setHorizontalSpacing(6)
+        g.setVerticalSpacing(2)
+        g.addWidget(first, 0, 0)
+        g.addWidget(second, 0, 2)
+        g.addWidget(box, 1, 0)
+        g.addWidget(to, 1, 1)
+        g.addWidget(right, 1, 2)
+        g.setColumnStretch(0, 1)
+        g.setColumnStretch(2, 1)
+        v.addLayout(g)
         prev = QtWidgets.QLabel()
         prev.setObjectName("trialValues")
         prev.setWordWrap(True)
         v.addWidget(prev)
         c = {"key": key, "dkey": dkey, "what": what, "k": k, "combo": combo, "to": to, "num": num,
-             "lst": lst, "prev": prev}
+             "lst": lst, "prev": prev, "first": first, "second": second, "right": right, "label": label}
         combo.setCurrentIndex(max(0, combo.findData(self._how_mode(key, dkey))))
         self._how_fill(c)
         convert = _converter(level_families(self.units, k) if what == "level" else [(
@@ -507,8 +534,19 @@ class SegmentPanel(QtWidgets.QFrame):
             lst.setProperty("set", bool(lst.text()))
             lst.style().unpolish(lst)
             lst.style().polish(lst)
-        c["to"].setVisible(mode in stimmod.SPANS)
-        num.setVisible(mode == "add" or mode in stimmod.SPANS)
+        span, it = mode in stimmod.SPANS, c["label"].lower()
+        two = span or mode == "add"                     # the box and a second number, captioned
+        c["to"].setText("→" if span else "+")
+        c["to"].setVisible(two)
+        c["first"].setVisible(two)
+        c["second"].setVisible(two)
+        c["second"].setText("Last trial" if span else "Added each trial")
+        tip = (f"The last trial's {it}; the box on the left is the first trial's" if span else
+               f"Added to {it} each trial after the first")
+        for x in (c["to"], c["second"], num):
+            x.setToolTip(tip)
+        c["right"].setVisible(mode != "same")
+        num.setVisible(two)
         lst.setVisible(mode == "list")
         self._how_preview(c)
 
@@ -733,7 +771,7 @@ class SegmentPanel(QtWidgets.QFrame):
         self._mode = mode
         t = style.tokens(mode)
         self.setStyleSheet(f"QFrame#segPanel {{ border: 1px solid {t['line']}; border-radius: 8px; }}"
-                           f"QLabel#trialValues {{ color: {t['subtle']}; }}"
+                           f"QLabel#trialValues, QLabel#trialCap {{ color: {t['subtle']}; }}"
                            f"QLineEdit#perTrial {{ border: 1px dashed {t['field_border']}; }}"
                            f"QLineEdit#perTrial[set=\"true\"] {{ border: 1px solid {t['focus']};"
                            f" background: {t['selection']}; }}")

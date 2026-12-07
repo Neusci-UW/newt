@@ -3,7 +3,7 @@ through a piece of work in the app. Each quest is a Level (see _make_levels). Th
 ladder on one circuit, cut from what was one long quest so that each ends on something to show:
 
 1 Build and record · 2 Solve R and C · 3 Sweep the current · 4 R from every trial ·
-5 How sure are you? · 6 Show it and lay it out · 7 Record a second circuit · 8 Is it different?
+5 How sure are you? · 6 Record a second circuit · 7 Is it different? · 8 The whole story
 
 Each later quest opens with a check that what the quests before it made is there (in another file it
 may not be). It passes at once when it is; when it isn't, it asks again for the earlier step, or says
@@ -16,18 +16,21 @@ Along the ladder: a resistor and a capacitor side by side on the Breadboard, fed
    τ found; then R = V_max / I_max and C = τ / R worked out in the DataPad, each checked against the
    part on the board. Each column named in one step: its Name, then its Variable name.
    Then a family of 33 trials from Complex Stimulus: plotted a point per trial, a straight line
-   fitted (its slope a second R), the no-current rows filtered out, R's spread shown (a Histogram,
+   fitted (its slope a second R), the no-current rows filtered out (the steps too small to time kept
+   in: the student works out why their C comes out low), R's spread shown (a Histogram,
    its bins set by hand), R and C pooled (the table's groups: All rows together) for their best
    value ± SEM or CI, one Groups chart switched between Bars, Box, Violin and Dots, and V_max
    against I<sub>max</sub> a point per group (the table's Rows: each group's mean). Per trial or per
    group is made in the DataPad, never a chart's setting.
-   Figures laid out on an artboard, raw → per trial → summary, and one exported. Then a second
+   Then a second
    resistor, half the first (smaller, so τ shrinks and V_max's part of the pulse stays on the flat top),
    on the student's own (objectives only, back to earlier steps for how): renamed for the new parts,
    the family recorded again (the columns measure it as they are), the table's Series (each
    circuit's name) sorted by and the unnamed pulses filtered out (V_max against I<sub>max</sub>, a line
-   for each circuit), R and C grouped by Series on Groups charts with a test of each difference, and
-   the comparison laid out on an artboard.
+   for each circuit), R and C grouped by Series on Groups charts with a test of each difference (the
+   steps too small to time still in: the student works out why C may test "different"). Last, big picture and no statistics: the whole story on one
+   artboard of the Figure Canvas, in reading order (the raw traces, a point per trial, the summaries,
+   the two circuits compared), then exported: the series ends on a finished figure.
 
 Trials recorded before a quest's own recording (another circuit) are asked to be unticked, so a
 quest never needs a new file.
@@ -105,7 +108,7 @@ class Level:
     empty: Callable[[], list] | None = None     # the number boxes it asks for: emptied as it begins
     help: dict = field(default_factory=dict)    # objective: ((kind, "guide.html#section", what it explains), …)
     key: str = ""                               # its name in ranks.QUESTS: points, saved as finished
-    dance: int = 0                              # which of _Party's dances its done card gets
+    dance: int = 0                              # which of _Party's dances its done card gets (one a quest)
     keeps: tuple = ()                           # its _base values the quests after it go on from (saved when done)
 
     @property
@@ -132,6 +135,7 @@ _WHICH = ("How to", "recording.html#stimulating", "None, Simple, Complex: which 
 _SCATTER = ("Idea", "stats-relationships.html#scatter", "Scatter plots: one thing against another")
 _PLOT = ("How to", "plots.html#tutorial", "Opening a chart from the DataPad")
 _ROWS = ("How to", "recipes.html#rows", "Rows, series and groups")
+_CANVAS = ("How to", "plots.html#canvas", "Laying out figures on the Figure Canvas")
 LADDER_HELP = {
     0: (("How to", "breadboard.html#idea", "What the Breadboard simulator is"),),
     1: (_PARTS, _HOLES),
@@ -170,14 +174,17 @@ LADDER_HELP = {
          ("Idea", "plots.html#kinds", "Which chart for which question")),
     33: (_ROWS, _SCATTER, _PLOT),
     # done before, in an earlier quest: the guides say how again
-    36: (_TAU, ("How to", "breadboard.html#settings", "A part’s settings"), _COMPLEX),
-    37: (_IDLE, ("How to", "recording.html#stimulating", "Each stimulus saved as its own trial")),
-    38: (_TICK,),
-    39: (_ROWS,),
-    40: (_ROWS, _SCATTER),
-    41: (("Idea", "stats-groups.html#question", "The question a test asks"),
+    34: (_TAU, ("How to", "breadboard.html#settings", "A part’s settings"), _COMPLEX),
+    35: (_IDLE, ("How to", "recording.html#stimulating", "Each stimulus saved as its own trial")),
+    36: (_TICK,),
+    37: (_ROWS,),
+    38: (_ROWS, _SCATTER),
+    39: (("Idea", "stats-groups.html#question", "The question a test asks"),
          ("How to", "stats-groups.html#which", "Which test?")),
-    42: (("Idea", "stats-tests.html#misread", "Common mistakes: what a big p doesn’t say"),),
+    40: (("Idea", "stats-tests.html#misread", "Common mistakes: what a big p doesn’t say"),),
+    41: (_CANVAS,),
+    42: (_CANVAS, ("Idea", "plots.html#good", "What makes a good figure")),
+    43: (_CANVAS,),
 }
 
 UNTIMED_TOL = 0.15                      # a step size whose mean C is this far from the largest steps': τ untimed there
@@ -750,9 +757,36 @@ class Quest(QtCore.QObject):
         tau_on_stim = lambda: None if tau_col() is not None else next(
             (c for c in reversed(pv.pad.columns) if is_when(c) and uses_vmax(c) and c.channel in stim_chs()), None)
         tau_fix = lambda: off_b() or tau_on_stim()
-        tau_target = lambda: head(tau_fix()) if tau_fix() is not None and not editing() else plus()
+        # the column whose settings are open, if any
+        edited = lambda: (pv.pad.columns[pv._editor.k]
+                          if editing() and 0 <= pv._editor.k < len(pv.pad.columns) else None)
+        # its settings open on a Time to reach value column of the probe's, not yet timed over B: click B
+        need_b = lambda: (edited() is not None and is_when(edited()) and not on_b(edited())
+                          and edited().channel not in stim_chs())
+
+        def seg_b() -> tuple | None:
+            """Segment B on the strip under the preview: a click there times the column over the pulse."""
+            st = pv.preview.strip
+            s = next((s for s in st.segs if s[0] == "B"), None)
+            if s is None or not st.isVisible():
+                return None
+            x0, x1 = max(0.0, st._x(s[1])), min(float(st.width()), st._x(s[2]))
+            if x1 <= x0:
+                return None
+            return st, QtCore.QRect(int(x0), 0, int(x1 - x0), st.height()), False
+
+        def tau_target() -> tuple:
+            if need_b() and seg_b() is not None:
+                return seg_b()
+            return head(tau_fix()) if tau_fix() is not None and not editing() else plus()
 
         def tau_text() -> str:
+            if need_b() and off_b() is None:
+                return ("Now click segment B on the strip under the preview: the pulse, where the charging starts. "
+                        "τ is timed from its start. "
+                        + ("" if uses_vmax(edited()) else "Its Formula: when the capacitor has charged 63% of the way "
+                           "to V<sub>max</sub>, with <code>V_max</code> in it. ")
+                        + "Press Done when it’s set.")
             if off_b() is None and tau_on_stim() is not None:
                 c, s_ = tau_on_stim(), probe_strip()
                 return ((("" if editing() else "Double-click its header to open its settings. ")
@@ -964,7 +998,7 @@ class Quest(QtCore.QObject):
               lambda: head(i_col() or next((c for c in pv.pad.columns if titled(c, "max current")), None)),
               "Add a column for I<sub>max</sub>", i_text),
             S(13, lambda: any(on_b(c) for c in tau_cols()) and not editing(), "analysis", tau_target,
-              lambda: "Click segment B" if off_b() is not None else "Pick the probe’s channel" if tau_on_stim() is not None
+              lambda: "Click segment B" if off_b() is not None or need_b() else "Pick the probe’s channel" if tau_on_stim() is not None
               else "Find τ", tau_text),
             name_step(13, tau_col, "Time Constant", "τ",
                       "Type tau and it becomes τ. The formula for C calls it by this name.", also=("tau",)),
@@ -1060,7 +1094,7 @@ class Quest(QtCore.QObject):
             name = name_of(y)
             return name is not None and any(
                 pooled(ch) and name in ch.columns.ticked()
-                and ch.show_as.currentData() in ("bars", "dots") and ch.error.currentData() in ("sem", "ci95")
+                and ch.show_as.currentData() and ch.error.currentData() in ("sem", "ci95")
                 for ch in ap.canvas.every())
 
         # rows where no current flowed: V_max and I_max are both noise there, so R = V_max / I_max is noise over noise
@@ -1101,24 +1135,20 @@ class Quest(QtCore.QObject):
             except Exception:
                 return []
 
-        def untimed_text(again: bool) -> str:
+        def untimed_text() -> str:
             off = untimed()
             if not off:
                 return "Every step size left gives the same C, within its spread: τ is timed on all of them."
-            s, a, m, ref = off[-1]              # the largest size still off: the filter has to reach past it
+            _, a, m, ref = off[0]               # the smallest size, the most off
             iu, cu = unit_of(i_name(), "A"), unit_of(name_of(c_col) or "C", "F")
             i_ = "I<sub>max</sub>" if i_name() == "I_max" else "I"
-            where = f"In {s}, rows" if again and s != P.NO_SERIES else "Rows"
-            say = f"{where} with |{i_}| near {a:.2g} {iu} give C ≈ {m:.3g} {cu}, where the largest steps give {ref:.3g} {cu}. "
-            if again:
-                return say + ("A smaller R makes a smaller V<sub>max</sub> for the same current: more of your steps now "
-                              "sit close to the noise, and time τ early. A test with them in compares the noise, not "
-                              "the capacitors. Raise your filter’s limit past them.")
-            return say + ("Look at C against " + i_ + " again. τ is timed where the trace first crosses 63% of "
-                          "V<sub>max</sub>: on a step only a few times the noise, the noise crosses it early, and C "
-                          "comes out low. Their R is fine (V<sub>max</sub> averages the whole flat top), but a filter "
-                          "keeps or leaves out whole rows: leave these out too. A Formula column of "
-                          f"<code>abs({i_name()})</code> filters on the current’s size, either sign.")
+            say = f"Rows with |{i_}| near {a:.2g} {iu} give C ≈ {m:.3g} {cu}, where the largest steps give {ref:.3g} {cu}. "
+            return say + ("The same capacitor was on the board for every trial, and their R agrees with the rest. "
+                          "Keep these rows: work out what goes wrong on them. Look at one of their traces beside one "
+                          "of the largest steps’, where your τ column times it. What is different about a small step?")
+
+        asked = lambda name: lambda: f"ask:{name}" in self._flags      # a thought: the list's button pressed
+        SMALL, WHY = "I can explain it", "I’ve worked it out"
 
         def test_p(col: str) -> float | None:   # the p its test gave, as written over its bracket
             ch = tested(col)
@@ -1129,14 +1159,16 @@ class Quest(QtCore.QObject):
             return None
 
         def c_test_text() -> str:
+            return test_text("C") + "You didn’t change the capacitor. What should p be?"
+
+        def c_why_text() -> str:                # the steps too small to time, kept: C "differs" though it didn't change
             p = test_p("C")
-            if p is not None and p < 0.05:
-                return test_text("C") + (
-                    "p came out small, though you didn’t change the capacitor. Two ways that happens: chance (with no "
-                    "difference at all, 1 test in 20 gives p < 0.05), or something in your rows that differs between "
-                    "the circuits. Look at each circuit’s C against I<sub>max</sub>: which is it?")
-            return test_text("C") + ("You didn’t change the capacitor. What should p be, and what does a big p not "
-                                     "prove?")
+            return ((f"p = {p:.2g}: the test says C differs between your circuits, " if p is not None else
+                     "Your test says C differs between your circuits, ")
+                    + "though you didn’t change the capacitor. Two ways that happens: chance (with no difference at "
+                    "all, 1 test in 20 gives p < 0.05), or something in your rows that differs between the circuits. "
+                    "Look at each circuit’s C against I<sub>max</sub>: which is it? If it’s your rows, why would they "
+                    "differ between a circuit with a smaller R and one with a larger?")
 
         cb = lambda: pv.pad.combine
         grouped = lambda by: cb()["show"] != "trials" and cb()["by"] == by     # the table shows groups made so
@@ -1251,20 +1283,34 @@ class Quest(QtCore.QObject):
 
         sent = lambda r: any(rank(q) == r for q in canvas_charts())
 
-        def raw_to_summary(a) -> bool:          # an artboard reading raw → per trial → summary, left to right
-            ranks = [rank(q) for q in pc.contents(a)]
-            return (len(ranks) >= 3 and None not in ranks and ranks == sorted(ranks)
-                    and ranks[0] == 0 and ranks[-1] == 2 and 1 in ranks)
+        def reading(a) -> list:                 # an artboard's figures in reading order: rows top to bottom, each left to right
+            rows: list = []                     # [the row's lowest bottom, its figures]
+            for q in sorted(pc.contents(a), key=lambda q: q.sceneBoundingRect().top()):
+                r = q.sceneBoundingRect()
+                if rows and r.center().y() < rows[-1][0]:
+                    rows[-1][0] = max(rows[-1][0], r.bottom())
+                    rows[-1][1].append(q)
+                else:
+                    rows.append([r.bottom(), [q]])
+            return [q for _, row in rows for q in sorted(row, key=lambda q: q.sceneBoundingRect().left())]
 
-        laid_out = lambda: any(raw_to_summary(a) for a in pc.artboards())
+        def whole_story(a) -> bool:             # raw → per trial → summaries, in reading order, the two circuits compared
+            figs = reading(a)
+            ranks = [rank(q) for q in figs]
+            return (len(ranks) >= 4 and None not in ranks and ranks == sorted(ranks) and ranks[0] == 0
+                    and 1 in ranks and sum(1 for q in figs if comparing(q)) >= 2)
+
+        laid_out = lambda: any(whole_story(a) for a in pc.artboards())
 
         def layout_text() -> str:
-            a = next(iter(pc.artboards()), None)
-            ranks = [rank(q) for q in pc.contents(a)] if a is not None else []
-            words = {0: "raw", 1: "per trial", 2: "summary", None: "?"}
-            now = (" Now, left to right: " + " → ".join(words[r] for r in ranks) + ".") if ranks else ""
-            return ("Drag figures into the artboard, in reading order: the raw traces first, then a point per trial, "
-                    "then the summary. A reader follows the data from what you recorded to what you concluded." + now)
+            a = max(pc.artboards(), key=lambda a: len(pc.contents(a)), default=None)
+            figs = reading(a) if a is not None else []
+            word = lambda q: ("compared" if comparing(q) else
+                              {0: "raw", 1: "per trial", 2: "summary"}.get(rank(q), "?"))
+            now = (" Now, in reading order: " + " → ".join(word(q) for q in figs) + ".") if figs else ""
+            return ("Drag every figure into the artboard, in reading order, rows top to bottom and each row left to "
+                    "right: the raw traces first, then a point per trial, then the summaries and your two circuits "
+                    "compared. A reader follows the data from what you recorded to what you concluded." + now)
 
         vfig = lambda: scatter_of(lambda: "V_max")
         vlook = lambda: getattr(vfig(), "look", {}) or {}
@@ -1346,17 +1392,17 @@ class Quest(QtCore.QObject):
         pooled_of = lambda y: next((ch for ch in reversed(list(ap.canvas.every()))
                                     if pooled(ch) and name_of(y) in ch.columns.ticked()), None)
 
-        def sure_target(y) -> tuple:            # the pooled chart's Show as (a mean each), then its Error bar
+        def sure_target(y) -> tuple:            # the pooled chart's Show as (each shows a mean), then its Error bar
             ch = pooled_of(y)
-            return setting(ch, ch.show_as if ch.show_as.currentData() not in ("bars", "dots") else ch.error) \
+            return setting(ch, ch.error if ch.show_as.currentData() else ch.show_as) \
                 if ch is not None else w(pv.btn_plot)
 
         def sure_text(y, say: str) -> str:
             ch = pooled_of(y)
             if ch is None:
                 return say + " Plot… a Groups chart of it from the grouped table."
-            if ch.show_as.currentData() not in ("bars", "dots"):
-                return say + " In its settings, Show as: which shows a mean, with an error bar?"
+            if not ch.show_as.currentData():
+                return say + " In its settings, choose how to Show it."
             return say + " Which Error bar says how far the true mean could be from yours?"
 
         def hist_target() -> tuple:             # Bins, and the box it asks for (how many, the width or the edges)
@@ -1389,8 +1435,8 @@ class Quest(QtCore.QObject):
               "How many different stimuli: here, eleven step sizes."),
             S(18, family_ok, "stim", lambda: span(spg.picture, spg.panel),
               lambda: f"Run B from {in_units(-5)} to {in_units(5)}",
-              lambda: f"Trial 1 at the bottom, trial 11 at the top, evenly spaced. Click B on the picture and set "
-              f"its Level to {in_units(-5)}. Under it, pick From–to and put {in_units(5)} in its to box."),
+              lambda: f"Trial 1 at the bottom, trial 11 at the top, evenly spaced. Click B on the picture, pick "
+              f"From–to beside Level, then put {in_units(-5)} in First trial and {in_units(5)} in Last trial."),
             S(19, lambda: tr.repeats.value() == 3, "stim", lambda: w(tr.repeats), "Repeat each 3 times",
               "Three of each size: 33 trials, so each size has a spread to see."),
             S(19, lambda: names_board(m.stimulus.name), "stim", lambda: w(spg.name),
@@ -1434,9 +1480,9 @@ class Quest(QtCore.QObject):
             # -- summing up: every trial an estimate of one resistor and one capacitor ----------------
             S(28, lambda: near_zero() == 0 and len(nums(i_col())) >= 10 if i_col() else False, "analysis",
               lambda: w(pv.btn_filter), "Leave out the rows with no current", zero_text),
-            # the small steps too: τ timed against the noise there, C comes out low (and later "differs")
-            S(28, lambda: not untimed(), "analysis", lambda: w(pv.btn_filter), "Leave out the steps too small to time",
-              lambda: untimed_text(False)),
+            # the small steps kept: τ timed against the noise there, C comes out low; the student works out why
+            S(28, lambda: not untimed() or asked(SMALL)(), "analysis", lambda: w(self.log.ask),
+              "Why is C low on the smallest steps?", untimed_text, ask=SMALL),
             S(29, lambda: spread_shown(r_col), "analysis", lambda: w(pv.btn_plot), "Show how your R values spread",
               spread_text),
             S(29, lambda: hist_of(r_col), follows(lambda: hist_chart(r_col)), hist_target,
@@ -1472,28 +1518,10 @@ class Quest(QtCore.QObject):
               "Plot V<sub>max</sub> against I<sub>max</sub>, a point per group",
               "Plot… from the grouped table: one point per step size, ± its spread. Put it beside your plot of a "
               "point per trial: what does each show that the other hides?"),
-            # -- related figures on one artboard of the Figure Canvas, raw → per trial → summary; then exported ----
-            S(34, lambda: sent(0), "singleplot", lambda: menu_btn("Quick charts"), "Send a figure of the raw traces",
-              "Quick charts ▸ Response shows the trials you recorded, here in Single Plot. Send to Canvas: the Figure "
-              "Canvas lays your figures out together, as a page of a paper or a poster. What you send is kept as it "
-              "looks now."),
-            S(34, lambda: sent(0) and sent(1) and sent(2), "singleplot", lambda: menu_btn("Active charts"),
-              lambda: "Send a summary figure too" if sent(1) else "Send a point per trial, and a summary",
-              lambda: ("Active charts ▾: your Groups chart, a Histogram or the point per group. Open it here and Send "
-                       "to Canvas." if sent(1) else
-                       "Active charts ▾: open your V<sub>max</sub> against I<sub>max</sub>, a point per trial, here and "
-                       "Send to Canvas. Then a summary: your Groups chart, a Histogram or the point per group.")),
-            S(34, lambda: bool(pc.artboards()), "plotcanvas", lambda: w(pc._tool_btn["artboard"]), "Draw an artboard",
-              "Artboard, then drag a wide box on the page: one panel of related figures, in real millimetres. Pick it "
-              "and type x, y, w and h to set it exactly. Figures in it move with it."),
-            S(34, laid_out, "plotcanvas", lambda: w(pc.view), "Raw to summary, left to right", layout_text),
-            S(35, lambda: pc.boards_exported > self._first("boards_exported", pc.boards_exported), "plotcanvas",
-              lambda: w(pc.btn_export), "Export one artboard",
-              "Click an artboard’s dashed edge to pick it, then Export…: the file is that artboard alone, at its size."),
             # -- a second resistor: the family again, then the two compared, with a test of each difference ----
             # Done once already, so no pointing the way: what to do, and the quest that did it (its help says how).
             # smaller, not larger: τ = R C shrinks, so the pulse still charges it and V_max's part of it stays flat
-            S(36, lambda: 0.25 <= r_ratio() <= 0.8, "", None,
+            S(34, lambda: 0.25 <= r_ratio() <= 0.8, "", None,
               lambda: ("Smaller, not larger" if r_ratio() > 1.2 else "Not that small" if r_ratio() < 0.25
                        else "On your own: halve the resistor"),
               lambda: (f"A larger R makes τ = R C longer: the capacitor would still be charging in the last "
@@ -1503,53 +1531,73 @@ class Quest(QtCore.QObject):
                        "tell apart." if r_ratio() < 0.25 else
                        f"Give the resistor about half its {si(r_first(), 'Ω')}, and leave everything else as it is. "
                        "You set a part’s value in Build and record, when you gave the input its series resistance.")),
-            S(36, lambda: names_board(m.stimulus.name),
+            S(34, lambda: names_board(m.stimulus.name),
               "", None, "On your own: name the stimulus for the new circuit",
               "As you named the first family, for the parts on the board now, before you record: each trial keeps "
               "the name it was recorded under. You named the first family in Sweep the current."),
-            R(37, lambda: n_trials() - fam2() >= 33 and not tr.running and not m.btn_run.isChecked(), "", None,
+            R(35, lambda: n_trials() - fam2() >= 33 and not tr.running and not m.btn_run.isChecked(), "", None,
               "On your own: record the same family",
               lambda: f"The same 33 trials, through the new circuit, each kept: {max(0, n_trials() - fam2())} of 33 so "
                       "far, as you recorded the first family in Sweep the current."),
-            S(38, lambda: not unticked(fam2), "", None, "On your own: tick the new family",
+            S(36, lambda: not unticked(fam2), "", None, "On your own: tick the new family",
               "Your columns then measure the new trials as they did the first: nothing to build again."),
             # -- new from here (series, comparing them, tests): guided in full again, as the first time ----------
-            S(39, lambda: cb()["show"] == "trials", "analysis", lambda: w(pv.rows_show), "Back to a row per trial",
+            S(37, lambda: cb()["show"] == "trials", "analysis", lambda: w(pv.rows_show), "Back to a row per trial",
               "Over the table, Rows: each trial."),
-            S(39, lambda: bool(pv.sort_by) and pv.sort_by[0][0] == pv.SORT_SERIES, "analysis", series_head,
+            S(37, lambda: bool(pv.sort_by) and pv.sort_by[0][0] == pv.SORT_SERIES, "analysis", series_head,
               "A series for each circuit, a group for each step",
               "The table’s Series is the name you typed for each circuit, Stimulus its step size: each circuit is a "
               "series, its steps the groups in it. Right-click Series ▸ Sort ascending, so each circuit’s trials sit "
               "together."),
-            S(39, lambda: not unnamed(), "analysis", lambda: w(pv.btn_filter), "Leave out the trials with no name",
+            S(37, lambda: not unnamed(), "analysis", lambda: w(pv.btn_filter), "Leave out the trials with no name",
               f"Your first pulses were sent before you named a stimulus: their Series is {P.NO_SERIES}. Filter ▸ "
               f"Series ≠ {P.NO_SERIES} (add it to the filter you have), so each series is one circuit."),
-            S(40, lambda: grouped("group"), "analysis", lambda: w(pv.rows_show) if cb()["show"] == "trials"
+            S(38, lambda: grouped("group"), "analysis", lambda: w(pv.rows_show) if cb()["show"] == "trials"
               else w(pv.rows_by), "A point per group again",
               "Over the table, Rows: each group’s mean, and groups: Series, then Stimulus."),
-            S(40, lambda: one.focus_chart is not None and one.focus_chart is scatter_of(lambda: "V_max", "group"),
+            S(38, lambda: one.focus_chart is not None and one.focus_chart is scatter_of(lambda: "V_max", "group"),
               "singleplot", lambda: menu_btn("Active charts"), "See both resistors in one figure",
               "Active charts ▾: your V<sub>max</sub> against I<sub>max</sub>, a point per group. It follows the table: "
               "a line for each circuit now. Which line is steeper, and by how much should it be?"),
-            S(41, by_series, "analysis", lambda: w(pv.rows_by), "Group by Series",
+            S(39, by_series, "analysis", lambda: w(pv.rows_by), "Group by Series",
               "Over the table, groups: Series. One row for each circuit, every trial of it pooled."),
-            S(41, lambda: rb_chart("R") is not None, "analysis", lambda: w(pv.btn_plot), "Plot R for each circuit",
+            S(39, lambda: rb_chart("R") is not None, "analysis", lambda: w(pv.btn_plot), "Plot R for each circuit",
               "Plot… a Groups chart of R from the grouped table: a group for each circuit."),
-            S(41, lambda: tested("R") is not None, follows(lambda: rb_chart("R")), lambda: test_target("R"),
+            S(39, lambda: tested("R") is not None, follows(lambda: rb_chart("R")), lambda: test_target("R"),
               "Is R different? Test it",
               lambda: test_text("R") + "Does p say the two resistors differ? Does the difference match the parts you "
                                        "put on the board?"),
-            S(42, lambda: rb_chart("C") is not None, "analysis", lambda: w(pv.btn_plot), "And C? Plot it too",
+            S(40, lambda: rb_chart("C") is not None, "analysis", lambda: w(pv.btn_plot), "And C? Plot it too",
               "The same for C: a Groups chart of C from the grouped table."),
-            # the new circuit's smaller V_max: steps that timed τ well before may not now
-            S(42, lambda: not untimed(), "analysis", lambda: w(pv.btn_filter), "Again: the steps too small to time",
-              lambda: untimed_text(True)),
-            S(42, lambda: tested("C") is not None, follows(lambda: rb_chart("C")), lambda: test_target("C"),
+            S(40, lambda: tested("C") is not None, follows(lambda: rb_chart("C")), lambda: test_target("C"),
               "Test C too", c_test_text),
-            S(43, lambda: any(sum(1 for q in pc.contents(a) if comparing(q)) >= 2 for a in pc.artboards()),
-              "plotcanvas", lambda: w(pc._tool_btn["artboard"]), "Lay out the comparison",
-              "Send the two-line V<sub>max</sub> against I<sub>max</sub> and your tested Groups charts to the Canvas, then draw an "
-              "artboard round them (or drag them into a new one): one panel that compares the two resistors."),
+            # the steps too small to time, kept (as in R from every trial): more of them now the new circuit's V_max
+            # is smaller, so the test may call a capacitor that never changed "different"; the student works out why
+            S(40, lambda: asked(WHY)() or (test_p("C") or 0.0) >= 0.05, follows(lambda: rb_chart("C")),
+              lambda: w(self.log.ask), "The same capacitor: why “different”?", c_why_text, ask=WHY),
+            # -- the whole story: every figure of the series on one artboard of the Figure Canvas, then exported --
+            # Big picture, no statistics: what was recorded, what was measured, what the two circuits showed.
+            S(41, lambda: sent(0), "singleplot", lambda: menu_btn("Quick charts"), "Send a figure of the raw traces",
+              "Quick charts ▸ Response shows the trials you recorded, both circuits, here in Single Plot. Send to "
+              "Canvas: the Figure Canvas lays your figures out together, as a page of a paper or a poster. What you "
+              "send is kept as it looks now."),
+            S(41, lambda: sent(0) and sent(1) and sent(2), "singleplot", lambda: menu_btn("Active charts"),
+              lambda: "Send a summary figure too" if sent(1) else "Send a point per trial, and a summary",
+              lambda: ("Active charts ▾: your Groups chart, a Histogram or the point per group. Open it here and Send "
+                       "to Canvas." if sent(1) else
+                       "Active charts ▾: open your V<sub>max</sub> against I<sub>max</sub>, a point per trial, here and "
+                       "Send to Canvas. Then a summary: your Groups chart, a Histogram or the point per group.")),
+            S(41, lambda: sum(1 for q in canvas_charts() if comparing(q)) >= 2, "singleplot",
+              lambda: menu_btn("Active charts"), "Send the two circuits compared",
+              "Active charts ▾: your V<sub>max</sub> against I<sub>max</sub> with a line for each circuit, and your "
+              "Groups charts of R and C for each circuit. Open each here and Send to Canvas."),
+            S(42, lambda: bool(pc.artboards()), "plotcanvas", lambda: w(pc._tool_btn["artboard"]), "Draw an artboard",
+              "Artboard, then drag a box on the page with room for every figure: one panel that tells the whole story, "
+              "in real millimetres. Pick it and type x, y, w and h to set it exactly. Figures in it move with it."),
+            S(42, laid_out, "plotcanvas", lambda: w(pc.view), "The whole story, in reading order", layout_text),
+            S(43, lambda: pc.boards_exported > self._first("boards_exported", pc.boards_exported), "plotcanvas",
+              lambda: w(pc.btn_export), "Export the finished figure",
+              "Click the artboard’s dashed edge to pick it, then Export…: the file is that artboard alone, at its size."),
         ]
 
         def one_pulse() -> None:
@@ -1595,13 +1643,13 @@ class Quest(QtCore.QObject):
             "Tick the family",                                                                              # 16–22
             "Plot V<sub>max</sub> against I<sub>max</sub>", "Fit a line: its slope is R",
             "Make the figure readable", "Plot R against I<sub>max</sub>", "Plot C against I<sub>max</sub>",
-            "Leave out the rows you can’t trust",                                                           # 23–28
-            "Show how R spreads", "Show your best R, and how sure", "The same for C",                       # 29–31
-            "Show it other ways", "A point per trial, a point per group", "Lay out raw to summary",
-            "Export an artboard",                                                                           # 32–35
+            "The rows you can’t trust",                                                                     # 23–28
+            "Show how R spreads", "Show your best R, and how sure", "The same for C",
+            "Show it other ways", "A point per trial, a point per group",                                   # 29–33
             "Halve the resistor, and rename", "Record the family again", "Tick the new family",
-            "A series for each circuit", "See both resistors in one figure",                                # 36–40
-            "Is R different?", "Is C different?", "Lay out the comparison")                                 # 41–43
+            "A series for each circuit", "See both resistors in one figure",                                # 34–38
+            "Is R different?", "Is C different?",                                                           # 39–40
+            "Send your figures to the Canvas", "Lay out the whole story", "Export it")                      # 41–43
         of = lambda o: [st for st in first if st.obj == o]      # an objective's steps, to ask for again
 
         def need(ok, title: str, text: str, pad: bool = False) -> Step:
@@ -1624,6 +1672,9 @@ class Quest(QtCore.QObject):
         def two_series() -> bool:               # the ticked trials come from two named circuits, or more
             hid = ap.hidden_blocks()
             return len({pv.src.series(i) for i in range(len(ap.blocks)) if i not in hid} - {P.NO_SERIES}) >= 2
+        both = need(two_series, "First: your two circuits",
+                    "This quest goes on from the two circuits Record a second circuit recorded, each a series of its "
+                    "own. Finish that quest first, or open the file you recorded them in, with both families ticked.")
 
         def quest(key: str, title: str, blurb: str, reward: str, a: int, b: int, lead: tuple = (), **kw) -> Level:
             """Objectives a to b − 1 of the ladder, numbered from 0. `lead`: checks first, under its first
@@ -1639,7 +1690,7 @@ class Quest(QtCore.QObject):
                   "probe them, and record what a pulse does.",
                   "You built a circuit, fed it a near-constant current through a 1 MΩ series resistance, probed it, "
                   "and recorded three pulses.",
-                  0, 10, start=one_pulse, keeps=("old",)),
+                  0, 10, start=one_pulse, keeps=("old",), dance=0),
             quest("measure", "Solve R and C",
                   "Measure V<sub>max</sub>, I<sub>max</sub> and τ on your three pulses in the DataPad,<br>"
                   "and work out R and C from them.",
@@ -1649,7 +1700,7 @@ class Quest(QtCore.QObject):
                                 "First: your three pulses",
                                 "This quest measures the three pulses Build and record kept, through the circuit still "
                                 "on the board. Finish that quest first, or open the file you recorded them in."),),
-                  start=from_build),
+                  start=from_build, dance=1),
             quest("sweep", "Sweep the current",
                   "Build a family of 11 current steps in Complex Stimulus, three of each,<br>"
                   "and record all 33 through your circuit.",
@@ -1657,43 +1708,40 @@ class Quest(QtCore.QObject):
                   16, 23, (need(lambda: r_col() is not None and c_col() is not None, "First: your R and C columns",
                                 "The family is measured by the columns Solve R and C made in the DataPad. Finish that "
                                 "quest first, or open the file you made them in.", pad=True),),
-                  start=no_family, dance=1),
+                  start=no_family, dance=2),
             quest("fit", "R from every trial",
                   "Plot V<sub>max</sub> against I<sub>max</sub>, fit a line whose slope is R, make the figure "
-                  "readable,<br>and leave out the rows you can’t trust.",
+                  "readable,<br>and sort out the rows you can’t trust.",
                   "You fitted a line through every trial (its slope a second R, ± its standard error), saved a style "
-                  "for your figures, plotted R and C against the current, and left out the rows you can’t trust.",
-                  23, 29, (family,), dance=1),
+                  "for your figures, plotted R and C against the current, left out the rows with no current, and "
+                  "worked out why C comes out low on the smallest steps.",
+                  23, 29, (family,), dance=3),
             quest("sure", "How sure are you?",
-                  "Show how your estimates of R and C spread,<br>"
-                  "and give your best value of each with how sure of it you can be.",
-                  "You showed how R and C spread, and gave your best R and C, each with an error bar that says how "
-                  "sure of it you can be.",
-                  29, 32, (family, *of(28)), dance=1),
-            quest("figure", "Show it and lay it out",
-                  "Draw your estimates other ways, a point per trial and a point per group,<br>"
-                  "then lay them out raw to summary on an artboard, and export it.",
-                  "You drew the same numbers several ways, plotted a point per trial and a point per group, and laid "
-                  "out and exported a figure that goes from raw traces to summary.",
-                  32, 36, (family, S(0, lambda: bool(groups_of_rc()), "analysis", lambda: w(pv.btn_plot),
-                             "First: a Groups chart of R or C",
-                             "This quest draws your estimates other ways, starting from a Groups chart of them. "
-                             "Plot… one from the DataPad."),),
-                  dance=1),
+                  "Show how your estimates of R and C spread, give your best value of each with how sure of it you "
+                  "can be,<br>and draw them other ways, a point per trial and a point per group.",
+                  "You showed how R and C spread, gave your best R and C, each with an error bar that says how sure "
+                  "of it you can be, and drew the same numbers several ways, a point per trial and a point per group.",
+                  29, 34, (family, *of(28)[:1]), dance=4),
             quest("second", "Record a second circuit",
                   "Halve the resistor, record the family again,<br>and see both circuits in one figure.",
                   "You changed the resistor, recorded the family through the new circuit, and plotted both circuits "
                   "in one figure, a line each.",
-                  36, 41, (family, *of(18), *of(19)[:1]), dance=1),
+                  34, 39, (family, *of(18), *of(19)[:1]), dance=5),
             quest("compare", "Is it different?",
-                  "Test whether R and C differ between your two circuits,<br>and lay out the comparison.",
-                  "You tested R and C across two circuits, asked what p does and doesn’t say, and laid out the "
-                  "comparison.",
-                  41, 44, (need(two_series, "First: your two circuits",
-                                "This quest compares the two circuits Record a second circuit recorded, each a series "
-                                "of its own. Finish that quest first, or open the file you recorded them in, with both "
-                                "families ticked."),),
-                  dance=2),
+                  "Test whether R and C differ between your two circuits.",
+                  "You tested R and C across two circuits, and asked what p does and doesn’t say.",
+                  39, 41, (both,), dance=6),
+            quest("story", "The whole story",
+                  "Lay out every figure of the series on one artboard, from the raw traces to the two circuits "
+                  "compared,<br>and export the finished figure.",
+                  "You told the whole story in one figure, from the traces you recorded to the two circuits compared, "
+                  "and exported it: the series ends on a finished figure.",
+                  41, 44, (both, need(lambda: rb_chart("R") is not None and rb_chart("C") is not None,
+                                      "First: R and C for each circuit",
+                                      "This quest lays out the figures Is it different? made: a Groups chart of R and "
+                                      "one of C, a group for each circuit. Finish that quest first, or open the file "
+                                      "you made them in.")),
+                  dance=7),
         ]
 
     # -- starting and stopping ---------------------------------------------------------
@@ -1713,7 +1761,14 @@ class Quest(QtCore.QObject):
         self.pill.clicked.connect(self.unfold)
         self.card = _Card(m, self)
         self.party = _Party(m)
-        for x in (self.overlay, self.foot, self.log, self.pill, self.card, self.party):
+        self.grip = self.overlay.grip = QtWidgets.QWidget(m)   # over the callout's text, to drag it by
+        self.grip.setCursor(QtCore.Qt.CursorShape.OpenHandCursor)
+        self._at: dict = {}                     # where the student dragged the list and the card
+        self._drags = [_Drag((self.log,), self.log.pos, lambda p: self._drag(self.log, p)),
+                       _Drag((self.pill,), self.pill.pos, lambda p: self._drag(self.pill, p)),
+                       _Drag((self.card,), self.card.pos, lambda p: self._drag(self.card, p)),
+                       _Drag((self.grip, self.foot), lambda: self.overlay.box.topLeft(), self.overlay.pin_to)]
+        for x in (self.overlay, self.grip, self.foot, self.log, self.pill, self.card, self.party):
             x.hide()
         m.installEventFilter(self)
         m.tabs.changed.connect(self._soon)
@@ -1948,7 +2003,7 @@ class Quest(QtCore.QObject):
             pass
         if self._built:
             self.party.stop()
-            for x in (self.overlay, self.log, self.pill, self.card):
+            for x in (self.overlay, self.grip, self.foot, self.log, self.pill, self.card):
                 x.hide()
 
     def answer(self) -> None:
@@ -2106,7 +2161,7 @@ class Quest(QtCore.QObject):
             self.overlay.show_step(ring, bool(target and target[2]),
                                    (f"Quest · {o + 1} of {n}", title, text), dim=st.dim and not running and not ask and not own,
                                    pulse=not running and not held and not own, avoid=(self.pill if self.hidden else self.log).geometry(),
-                                   foot=self.foot.key)
+                                   foot=self.foot.key, step=st)
         elif card:
             self.overlay.show_veil()
             self.card.show_kind(self.state, mode)
@@ -2118,13 +2173,14 @@ class Quest(QtCore.QObject):
             self._place()
         self.overlay.setVisible(on or card)
         self.foot.setVisible(on and self.overlay.box is not None)
+        self.grip.setVisible(on and self.overlay.box is not None)
         self.log.setVisible(on and not self.hidden)
         self.pill.setVisible(on and self.hidden)
         self.card.setVisible(card)
-        for x in (self.overlay, self.foot, self.log, self.pill, self.card):
+        for x in (self.overlay, self.grip, self.foot, self.log, self.pill, self.card):
             x.raise_()
         if self.state == "done":                # its parts dance on the card
-            self.party.show_for(self.lv.dance, self.card.geometry(), m.rect())
+            self.party.show_for(self.lv.dance, self.card.geometry(), m.rect(), [lv.title for lv in self.levels])
             self.party.raise_()
         else:
             self.party.stop()
@@ -2150,16 +2206,97 @@ class Quest(QtCore.QObject):
 
     def _place(self, ring: QtCore.QRect | None = None) -> None:
         """The list (or its pill) in the bottom right corner, or the bottom left when the ring is under
-        it there; the card in the middle."""
+        it there; the card in the middle. Either, once the student has dragged it, where it was left."""
         m = self.main
         bar = m.findChild(QtWidgets.QStatusBar)
         bottom = m.height() - 14 - (bar.height() if bar is not None and bar.isVisible() else 0)
+        room, corner, at = m.rect().adjusted(4, 4, -4, -4), self._at.get("list"), self._at.get("card")
         for x in (self.log, self.pill):
+            if corner is not None:              # its bottom right corner, which the two share
+                x.move(_inside(QtCore.QRect(corner.x() - x.width(), corner.y() - x.height(), x.width(), x.height()), room))
+                continue
             right = QtCore.QRect(m.width() - x.width() - 14, bottom - x.height(), x.width(), x.height())
             left = right.translated(14 - right.x(), 0)
             x.move((left if ring is not None and right.intersects(ring) and not left.intersects(ring)
                     else right).topLeft())
-        self.card.move((m.width() - self.card.width()) // 2, (m.height() - self.card.height()) // 2)
+        if at is not None:
+            self.card.move(_inside(QtCore.QRect(at, self.card.size()), room))
+        else:
+            self.card.move((m.width() - self.card.width()) // 2, (m.height() - self.card.height()) // 2)
+
+    def _drag(self, w: QtWidgets.QWidget, p: QtCore.QPoint) -> None:
+        """A window the student drags, kept in the main window and left where it is let go: the card
+        by its top left, the list and its pill by their bottom right corner."""
+        p = _inside(QtCore.QRect(p, w.size()), self.main.rect().adjusted(4, 4, -4, -4))
+        w.move(p)
+        if w is self.card:
+            self._at["card"] = p
+        else:
+            self._at["list"] = p + QtCore.QPoint(w.width(), w.height())
+
+
+def _inside(r: QtCore.QRect, room: QtCore.QRect) -> QtCore.QPoint:
+    """r's top left, moved as little as puts r inside room."""
+    return QtCore.QPoint(max(room.left(), min(r.x(), room.right() + 1 - r.width())),
+                         max(room.top(), min(r.y(), room.bottom() + 1 - r.height())))
+
+
+class _Drag(QtCore.QObject):
+    """Click and drag a quest window to move it: pressed anywhere on its handles but on a button or
+    a box to type in (a handle that is itself a button is dragged too), and moved past the drag
+    distance. moved() gets the top left it is dragged to; a drag that moved clicks nothing."""
+
+    _KEEP = (QtWidgets.QAbstractButton, QtWidgets.QLineEdit, QtWidgets.QAbstractSpinBox,
+             QtWidgets.QComboBox, QtWidgets.QTextEdit, QtWidgets.QAbstractSlider)
+
+    def __init__(self, handles: tuple, where: Callable, moved: Callable):
+        super().__init__(handles[0])
+        self.handles, self.where, self.moved = handles, where, moved
+        self.start: tuple | None = None         # the press, on the screen, and the top left then
+        self.going = False
+        for h in handles:
+            self._watch(h)
+
+    def _watch(self, w: QtWidgets.QWidget) -> None:
+        w.installEventFilter(self)              # (once only, however often)
+        for c in w.findChildren(QtWidgets.QWidget):
+            c.installEventFilter(self)
+
+    def _stop(self) -> None:
+        if self.going:
+            QtWidgets.QApplication.restoreOverrideCursor()
+        self.start, self.going = None, False
+
+    def eventFilter(self, obj, ev) -> bool:
+        t, E, left = ev.type(), QtCore.QEvent.Type, QtCore.Qt.MouseButton.LeftButton
+        if t == E.ChildAdded:                   # the list's rows come and go
+            if ev.child().isWidgetType():
+                self._watch(ev.child())
+        elif t == E.MouseButtonPress:
+            self._stop()
+            if ev.button() == left and (obj in self.handles or not isinstance(obj, self._KEEP)):
+                self.start = (ev.globalPosition().toPoint(), self.where())
+                # taken here (a press on the window itself, or passed up by a label), so the moves come
+                return obj in self.handles and not isinstance(obj, QtWidgets.QAbstractButton)
+        elif t == E.MouseMove and self.start is not None:
+            if not ev.buttons() & left:
+                self._stop()
+                return False
+            d = ev.globalPosition().toPoint() - self.start[0]
+            if not self.going:
+                if d.manhattanLength() < QtWidgets.QApplication.startDragDistance():
+                    return False
+                self.going = True
+                QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.CursorShape.ClosedHandCursor)
+                if isinstance(obj, QtWidgets.QAbstractButton):
+                    obj.setDown(False)          # so letting go doesn't click it
+            self.moved(self.start[1] + d)
+            return True
+        elif t == E.MouseButtonRelease and self.start is not None:
+            went = self.going
+            self._stop()
+            return went and not isinstance(obj, QtWidgets.QAbstractButton)   # a button, no longer down, clicks nothing
+        return False
 
 
 class _Overlay(QtWidgets.QWidget):
@@ -2178,15 +2315,21 @@ class _Overlay(QtWidgets.QWidget):
         self.texts: list = []
         self.foot = None                        # the callout's links and Next (a widget: this layer is deaf to clicks)
         self.foot_key = ""
+        self.grip = None                        # over the rest of the callout, to drag it by
+        self.pin: QtCore.QPoint | None = None   # where the student dragged the callout, kept for its step
+        self.step = None
+        self._fh = 0
         self.phase = 0.0
         self.beat = QtCore.QTimer(self)
         self.beat.setInterval(50)
         self.beat.timeout.connect(self._beat)
 
     def show_step(self, ring, rnd: bool, lines: tuple, dim: bool, pulse: bool,
-                  avoid: QtCore.QRect | None = None, foot: str = "") -> None:
+                  avoid: QtCore.QRect | None = None, foot: str = "", step=None) -> None:
         new = (ring, rnd, lines, dim, False, avoid, foot)
         changed = new != (self.ring, self.round, self.lines, self.dim, self.veil, self.avoid, self.foot_key)
+        if step is not self.step:               # a new step's callout goes by its ring again
+            self.step, self.pin, changed = step, None, True
         self.ring, self.round, self.lines, self.dim, self.veil, self.avoid, self.foot_key = new
         self.setAttribute(_Flag.WA_TransparentForMouseEvents, True)
         if pulse and ring is not None:
@@ -2255,10 +2398,28 @@ class _Overlay(QtWidgets.QWidget):
             box = QtCore.QRect(spot[0], spot[1], w, h)
             c = w * h - area(box.intersected(room)) + 4 * area(box.intersected(r.adjusted(-6, -6, 6, 6)))
             return c + (area(box.intersected(a.adjusted(-8, -8, 8, 8))) if a is not None else 0)
-        x, y = min(spots, key=cost)             # (the first of the best)
-        self.box = QtCore.QRect(max(8, min(self.width() - w - 8, x)), max(8, min(self.height() - h - 8, y)), w, h)
-        if fh:
-            self.foot.setGeometry(self.box.x(), self.box.y() + h - fh, w, fh)
+        x, y = min(spots, key=cost) if self.pin is None else (self.pin.x(), self.pin.y())   # (the first of the best)
+        self.box, self._fh = QtCore.QRect(x, y, w, h), fh
+        self._fit()
+
+    def _fit(self) -> None:
+        """The callout kept in the window, and its foot and grip on it."""
+        b = self.box
+        b.moveTo(max(8, min(self.width() - b.width() - 8, b.x())), max(8, min(self.height() - b.height() - 8, b.y())))
+        if self._fh:
+            self.foot.setGeometry(b.x(), b.y() + b.height() - self._fh, b.width(), self._fh)
+        if self.grip is not None:
+            self.grip.setGeometry(b)
+
+    def pin_to(self, p: QtCore.QPoint) -> None:
+        """The callout dragged: it stays there till the step changes."""
+        if self.box is None:
+            return
+        old = QtCore.QRect(self.box)
+        self.box.moveTo(p)
+        self._fit()
+        self.pin = self.box.topLeft()
+        self.update(old.united(self.box))
 
     def resizeEvent(self, e) -> None:
         self._lay()
@@ -2373,14 +2534,100 @@ class _Foot(QtWidgets.QWidget):
         return lay.totalHeightForWidth(w) if lay.hasHeightForWidth() else lay.totalSizeHint().height()
 
 
+def _hop(v: float) -> float:
+    return abs(math.sin(math.pi * v))
+
+
+def _ease(f: float) -> float:
+    return f * f * (3 - 2 * f)
+
+
+def _clamp(x: float, a: float = 0.0, b: float = 1.0) -> float:
+    return min(b, max(a, x))
+
+
+def _jit(k: float) -> float:
+    """A fixed scatter, −0.5 to 0.5, the same each time: where a dance's points and dots sit."""
+    x = math.sin(k * 127.1 + 311.7) * 43758.5453
+    return x - math.floor(x) - 0.5
+
+
+def _kick(i: int, v: float, amp: float) -> dict:
+    """A kick line: dancer i kicks its left foot out on one beat and its right on the next."""
+    side, h = (math.floor(v) + i) % 2, _hop(v)
+    return {"kl": 0.0 if side else amp * h, "kr": amp * h if side else 0.0}
+
+
+def _flip(f: float, high: float, turn: int = 1) -> dict:
+    """A somersault over one beat (f, 0 to 1), the leads held to the body."""
+    return {"up": high * _hop(f), "lean": turn * 2 * math.pi * _ease(f), "rigid": True}
+
+
+def _finale(fb: float, m: dict, turn: int) -> dict:
+    """The last bar of the last dance, in beats (fb, 0 to 4): crouch, flip, land, bow."""
+    if fb < 1:
+        n = {"up": -5 * _ease(fb), "squash": _ease(fb)}
+    elif fb < 2:
+        n = _flip(fb - 1, 58, turn)
+    elif fb < 3:
+        n = {"up": 4 * _hop(fb), "squash": 0.6 * (3 - fb)}
+    else:
+        n = {"up": -7 * _ease(_clamp((fb - 3) * 2)), "squash": 1.0}
+    return {**n, "t": m["t"], "glow": m.get("glow", 0.0)}
+
+
+def _drops() -> list[tuple[int, int]]:
+    """How sure are you?'s histogram, in the order its estimates fall: (bin, height in it)."""
+    d = []
+    for b, n in enumerate((1, 2, 4, 6, 8, 6, 4, 2, 1)):
+        for _ in range(n):
+            d.append((_jit(len(d) + 50), b))
+    d.sort()
+    high = [0] * 9
+    out = []
+    for _, b in d:
+        out.append((b, high[b]))
+        high[b] += 1
+    return out
+
+
+class _Now:
+    """Where a dance is this frame: its time (s), beats and bars (120 beats a minute, four to the bar),
+    the card's edges, and what happens now. tb and pb are held at the dance's end, for what's drawn
+    behind the dancers; a beat, a bar or a moment (crossed) counts once, from the frame before."""
+
+    def __init__(self, card: QtCore.QRect, t: float, prev: float, last: float, first: bool, live: bool):
+        self.t, self.prev, self.last, self.first, self.live = t, prev, last, first, live
+        self.p = t / 0.5
+        self.beat, self.bar = math.floor(self.p), math.floor(self.p / 4)
+        self.tb, self.pb = min(t, last), min(self.p, last / 0.5 - 0.001)
+        self.left, self.wide, self.top = card.left(), card.width(), card.top()
+        self.floor, self.bottom = card.top() + 1, card.top() + card.height()
+        self.new_beat = live and self.beat != math.floor(prev / 0.5)
+        self.new_bar = live and self.bar != math.floor(prev / 2)
+
+    def crossed(self, x: float) -> bool:
+        return self.live and self.prev < x <= self.t
+
+
 class _Party(QtWidgets.QWidget):
-    """A quest done: its parts dance on the "Quest complete" card, more of them and more to it
-    with each level (quest_celebration_mockup.html). The breadboard's own symbols, standing on
-    their two leads. Over the card and transparent to the mouse; just the space around the card,
-    so little of the window is drawn again. It runs for LAST seconds, then they stand still."""
-    LAST = (10.0, 16.0, 24.0)                   # s of dancing, by level
-    COL = {"R": "#d9952b", "C": "#2aa7cc"}      # the board's part colours, a shade brighter for the veil
+    """A quest done: its parts dance on the "Quest complete" card, a dance for each quest, each bigger
+    than the one before, the last (The whole story) the biggest: the finished figure built, a parade of
+    every dance before it, the Night newt and fireworks (quest_celebration_mockup.html). The breadboard's
+    own symbols, standing on their two leads. Over the card and transparent to the mouse; just the space
+    around the card (210 px either side, 300 above, 80 below), so little of the window is drawn again.
+    Each dances for its LAST seconds, then they come to stand still."""
+    LAST = (8.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 32.0)     # s of dancing, by Level.dance
+    COL = {"R": "#d9952b", "r": "#d9952b", "C": "#2aa7cc"}     # the board's part colours; r: the halved resistor
     BITS = (AMBER, "#d9952b", "#2aa7cc", "#7c4dff", "#43a047", "#c2185b")
+    VIOLET = "#b39dff"                                          # the second circuit (the first: AMBER)
+    LINE7 = "RCrCRCr"                                           # a chorus line, both circuits mixed
+    # The whole story: the figure built and exported (0 to P0 s), a parade of the dances before it, each
+    # for PL s from a second of it worth seeing, (dance, from), then the Night newt, fireworks and the bow.
+    PARADE = ((0, 0.0), (1, 3.0), (2, 4.0), (3, 10.0), (4, 4.5), (5, 5.0), (6, 4.0))
+    P0, PL = 6.0, 2.0
+    F0 = P0 + len(PARADE) * PL
+    DROPS = _drops()
 
     def __init__(self, parent):
         super().__init__(parent)
@@ -2388,40 +2635,43 @@ class _Party(QtWidgets.QWidget):
         self.setAttribute(_Flag.WA_TransparentForMouseEvents, True)
         self.level: int | None = None           # which dance is going (None: none)
         self.card = QtCore.QRect()              # the card, in this widget
+        self.titles: tuple = ()                 # the quests' titles, for the parade
         self.t = 0.0
+        self._pt = -1.0                         # the time last drawn: what happens is counted from there
+        self._E = 1.0                           # how much they move: 1, falling to 0 once the dance is over
         self.clock = QtCore.QElapsedTimer()
         self.timer = QtCore.QTimer(self)
         self.timer.setInterval(33)
         self.timer.timeout.connect(self._step)
         self.bits: list = []                    # confetti: [x, y, vx, vy, w, h, turn, spin, colour, age]
         self.charges: list = []                 # + and − let go by a capacitor: [x, y, vx, vy, sign, age]
-        self._beat = self._bar = -1
+        self.rockets: list = []                 # fireworks going up: [x, from y, to y, launched at t]
         self._rng = random.Random()
 
-    def show_for(self, level: int, card: QtCore.QRect, window: QtCore.QRect) -> None:
-        """Dance `level` (Level.dance, 0-based: more elaborate up the ladder) on `card` (in the window); again
-        each time the card comes up."""
+    def show_for(self, level: int, card: QtCore.QRect, window: QtCore.QRect, titles=()) -> None:
+        """Dance `level` (Level.dance, 0-based: bigger up the ladder) on `card` (in the window); again
+        each time the card comes up. titles: the quests', in order, named in the last dance's parade."""
         box = card.adjusted(-210, -300, 210, 80).intersected(window)
         if box != self.geometry():
             self.setGeometry(box)
         self.card = card.translated(-box.topLeft())
+        self.titles = tuple(titles)
         if self.level is None:
             self.level = min(level, len(self.LAST) - 1)
-            self.t, self.bits, self.charges, self._beat, self._bar = 0.0, [], [], -1, -1
+            self.t, self._pt, self._E, self.bits, self.charges, self.rockets = 0.0, -1.0, 1.0, [], [], []
             self.clock.start()
             self.timer.start()
         self.show()
 
     def stop(self) -> None:
         self.timer.stop()
-        self.level, self.bits, self.charges = None, [], []
+        self.level, self.bits, self.charges, self.rockets = None, [], [], []
         self.hide()
 
     # -- time ---------------------------------------------------------------------------
     def _step(self) -> None:
         t = self.clock.elapsed() / 1000.0
         dt, self.t = min(0.05, t - self.t), t
-        self._events(t)
         g = 520.0
         for b in self.bits:
             b[9] += dt
@@ -2437,7 +2687,7 @@ class _Party(QtWidgets.QWidget):
             c[0] += c[2] * dt
             c[1] += c[3] * dt
         self.charges = [c for c in self.charges if c[5] < 1.6]
-        if t >= self.LAST[self.level or 0] and not self.bits and not self.charges:
+        if t >= self.LAST[self.level or 0] + 0.8 and not (self.bits or self.charges or self.rockets):
             self.timer.stop()                   # they stand still from here
         self.update()
 
@@ -2452,58 +2702,79 @@ class _Party(QtWidgets.QWidget):
         r = self._rng
         self.charges.append([x, y, (r.random() - 0.5) * 26, -30 - r.random() * 30, sign, 0.0])
 
-    def _events(self, t: float) -> None:
-        """What happens on a beat or a bar (120 beats a minute, four to the bar)."""
-        p = t / 0.5
-        beat, bar, first = math.floor(p), math.floor(p / 4), self._bar < 0
-        left, wide, floor, live = self.card.left(), self.card.width(), self.card.top() + 1, t < self.LAST[self.level]
-        if self.level == 0:
-            if live and beat != self._beat and t < 8 and beat % 2 == 0:
-                self._charge(left + wide * 0.64 - 6, floor - 52, 1)
-                self._charge(left + wide * 0.64 + 6, floor - 52, -1)
-        elif self.level == 1:
-            if first:
-                self._burst(70, left + wide / 2, floor - 30, 1.9, 520)
-        elif bar != self._bar and live:
-            if first:
-                self._burst(90, left + wide / 2, floor - 40, 2.2, 640)
-                self._burst(40, left - 96, self.card.top() + 40, 1.4, 520)
-                self._burst(40, left + wide + 96, self.card.top() + 40, 1.4, 520)
-            else:                               # the top of the curve: the capacitors let their charges go
-                for i in (1, 3):
-                    for n in range(5):
-                        self._charge(left + wide * (0.1 + 0.2 * i) + (n - 2) * 5, floor - 50, 1 if n % 2 else -1)
-                if bar % 2 == 0:
-                    self._burst(26, left - 20, floor - 20, 1.2, 460)
-                    self._burst(26, left + wide + 20, floor - 20, 1.2, 460)
-        self._beat, self._bar = beat, bar
+    # -- drawing: lines, dots and words --------------------------------------------------
+    @staticmethod
+    def _color(c, a: float = 1.0) -> QtGui.QColor:
+        c = QtGui.QColor(c)
+        c.setAlphaF(c.alphaF() * a)
+        return c
 
-    # -- drawing ------------------------------------------------------------------------
-    def _part(self, q: QtGui.QPainter, kind: str, x: float, y: float, s: float, up: float = 0.0, lean: float = 0.0,
-              kl: float = 0.0, kr: float = 0.0, squash: float = 0.0, glow: float = 0.0, t: float = 0.0,
+    def _line(self, q: QtGui.QPainter, pts, color, width: float, dash=None) -> None:
+        pen = QtGui.QPen(self._color(color), width)
+        pen.setCapStyle(QtCore.Qt.PenCapStyle.RoundCap if not dash else QtCore.Qt.PenCapStyle.FlatCap)
+        pen.setJoinStyle(QtCore.Qt.PenJoinStyle.RoundJoin)
+        if dash:
+            pen.setDashPattern([d / width for d in dash])         # in px, as the mock-up's
+        q.setPen(pen)
+        q.setBrush(QtCore.Qt.BrushStyle.NoBrush)
+        q.drawPolyline(QtGui.QPolygonF([QtCore.QPointF(x, y) for x, y in pts]))
+
+    def _dot(self, q: QtGui.QPainter, x: float, y: float, r: float, color) -> None:
+        if r > 0:
+            q.setPen(QtCore.Qt.PenStyle.NoPen)
+            q.setBrush(self._color(color))
+            q.drawEllipse(QtCore.QPointF(x, y), r, r)
+
+    def _axes(self, q: QtGui.QPainter, x0: float, yb: float, x1: float, yt: float) -> None:
+        self._line(q, [(x0, yt), (x0, yb), (x1, yb)], QtGui.QColor(255, 255, 255, 76), 1)
+
+    def _text(self, q: QtGui.QPainter, main: str, sub: str, x: float, y: float, color, size: int = 12) -> None:
+        """Words centred on x, their baseline at y, a real subscript after them (never an underscore)."""
+        big, small = QtGui.QFont(self.font()), QtGui.QFont(self.font())
+        big.setBold(True)
+        small.setBold(True)
+        big.setPixelSize(size)
+        small.setPixelSize(round(size * 0.75))
+        w0 = QtGui.QFontMetricsF(big).horizontalAdvance(main)
+        w1 = QtGui.QFontMetricsF(small).horizontalAdvance(sub) if sub else 0.0
+        lx = x - (w0 + w1) / 2
+        q.setPen(self._color(color))
+        q.setFont(big)
+        q.drawText(QtCore.QPointF(lx, y), main)
+        if sub:
+            q.setFont(small)
+            q.drawText(QtCore.QPointF(lx + w0, y + size * 0.25), sub)
+
+    # -- drawing: a part, standing on its two leads ---------------------------------------
+    def _part(self, q: QtGui.QPainter, kind: str, x: float, y: float, s: float, m: dict,
               label: tuple = ()) -> QtCore.QPointF:
-        """A resistor ("R") or capacitor ("C") standing on its two leads, (x, y) the floor under its
-        middle, s its size. up: px off the floor; lean: rad; kl, kr: its left and right foot kicked
-        out (0 to 1); squash: −1 to 1; glow: a capacitor's charge (0 to 1). Returns where its head is."""
-        P_, Pen = QtCore.QPointF, QtGui.QPen
-        half, hip, reach = 24 * s, 30 * s, 7 * s
+        """A resistor ("R"; "r", the halved one, shorter) or capacitor ("C") standing on its two leads, (x, y)
+        the floor under its middle, s its size. m, its move: up (px off the floor), lean (rad), kl and kr (its
+        left and right foot kicked out, 0 to 1), squash (−1 to 1), glow (a capacitor's charge, 0 to 1), t (for
+        its blinks), rigid (its leads held to the body, for a flip). label: (words, subscript, colour) over its
+        head. Every move is scaled by _E, so they come to stand still. Returns where its head is."""
+        P_, Pen, E = QtCore.QPointF, QtGui.QPen, self._E
+        up, lean, kl, kr, squash = (m.get(key, 0.0) * E for key in ("up", "lean", "kl", "kr", "squash"))
+        glow = m.get("glow", 0.0)
+        half, hip, reach = (15 if kind == "r" else 24) * s, 30 * s, 7 * s
         cx, cy, c, n = x, y - hip - up, math.cos(lean), math.sin(lean)
+        at = lambda u, v: P_(cx + u * c - v * n, cy + u * n + v * c)      # in the body's own frame
         lift = max(0.0, up - reach)             # the leads stretch a little, then the feet leave the floor
         body, plates, feet = QtGui.QPainterPath(), QtGui.QPainterPath(), []
         for k, sign in enumerate((-1, 1)):
-            hx, hy = cx + sign * half * c, cy + sign * half * n
+            hp, out = at(sign * half, 0), sign * (half + 3 * s)
+            rest = at(out, hip * 0.8) if m.get("rigid") else P_(x + out, y - lift)
             a = (kr if k else kl) * 1.25 * -sign           # a kick swings the lead outward about its hip
-            dx, dy = x + sign * (half + 3 * s) - hx, y - lift - hy
-            foot = P_(hx + dx * math.cos(a) - dy * math.sin(a), hy + dx * math.sin(a) + dy * math.cos(a))
+            dx, dy = rest.x() - hp.x(), rest.y() - hp.y()
+            foot = P_(hp.x() + dx * math.cos(a) - dy * math.sin(a), hp.y() + dx * math.sin(a) + dy * math.cos(a))
             feet.append(foot)
-            body.moveTo(hx, hy)
+            body.moveTo(hp)
             body.lineTo(foot)
-        at = lambda u, v: P_(cx + u * c - v * n, cy + u * n + v * c)      # in the body's own frame
-        if kind == "R":                         # a zig-zag, as on the board
-            amp = (6 + 2.5 * squash) * s
+        if kind != "C":                         # a zig-zag, as on the board
+            amp, z = (6 + 2.5 * squash) * s, 4 if kind == "r" else 6
             body.moveTo(at(-half, 0))
-            for k in range(6):
-                body.lineTo(at(-half + 2 * half * (k + 0.5) / 6, amp if k % 2 else -amp))
+            for k in range(z):
+                body.lineTo(at(-half + 2 * half * (k + 0.5) / z, amp if k % 2 else -amp))
             body.lineTo(at(half, 0))
         else:                                   # two plates
             gap, tall = (4 + 1.5 * squash) * s, 11 * s
@@ -2513,9 +2784,7 @@ class _Party(QtWidgets.QWidget):
                 plates.moveTo(at(sign * gap, -tall))
                 plates.lineTo(at(sign * gap, tall))
             if glow > 0.02:                     # charged: the gap lights up
-                lit = QtGui.QColor(AMBER)
-                lit.setAlphaF(min(1.0, 0.25 + 0.6 * glow))
-                pen = Pen(lit, max(1.0, 2 * gap - 3 * s))
+                pen = Pen(self._color(AMBER, min(1.0, 0.25 + 0.6 * glow)), max(1.0, 2 * gap - 3 * s))
                 pen.setCapStyle(QtCore.Qt.PenCapStyle.FlatCap)
                 q.setPen(pen)
                 q.drawLine(at(0, -tall + 2), at(0, tall - 2))
@@ -2533,122 +2802,427 @@ class _Party(QtWidgets.QWidget):
             q.setBrush(color)
             for foot in feet:
                 q.drawEllipse(foot, 3.2 * s + extra / 2, 3.2 * s + extra / 2)
-        blink = (t % 3.1) < 0.12                # its eyes
+        blink = (m.get("t", 0.0) % 3.1) < 0.12  # its eyes
         q.setPen(QtCore.Qt.PenStyle.NoPen)
         for u in (-5.5 * s, 5.5 * s):
-            eye = at(u, -(13 if kind == "R" else 16) * s)
+            eye = at(u, -(16 if kind == "C" else 13) * s)
             q.setBrush(QtGui.QColor("#ffffff"))
             q.drawEllipse(eye, 3 * s, 3 * s)
             q.setBrush(QtGui.QColor(NIGHT))
             q.drawEllipse(eye, 1.6 * s, (0.4 if blink else 1.6) * s)
-        if label:                               # R with a real subscript, over its head
-            big, small = QtGui.QFont(self.font()), QtGui.QFont(self.font())
-            big.setBold(True)
-            small.setBold(True)
-            big.setPixelSize(12)
-            small.setPixelSize(9)
-            w0 = QtGui.QFontMetricsF(big).horizontalAdvance(label[0])
-            w1 = QtGui.QFontMetricsF(small).horizontalAdvance(label[1]) if len(label) > 1 else 0.0
-            lx, ly = x - (w0 + w1) / 2, cy - 26 * s
-            q.setPen(QtGui.QColor(255, 255, 255, 230))
-            q.setFont(big)
-            q.drawText(P_(lx, ly), label[0])
-            if len(label) > 1:
-                q.setFont(small)
-                q.drawText(P_(lx + w0, ly + 3), label[1])
+        if label:
+            self._text(q, label[0], label[1] if len(label) > 1 else "", x, cy - 26 * s,
+                       label[2] if len(label) > 2 else QtGui.QColor(255, 255, 255, 235))
         return P_(cx, cy - 20 * s)
+
+    # -- the dances, one a quest -------------------------------------------------------------
+    def _d1(self, q, k: _Now) -> None:          # Build and record: a two-step
+        for i, (kind, fx) in enumerate((("R", 0.36), ("C", 0.64))):
+            v = k.p + i * 0.5
+            side, h = math.floor(v) % 2, _hop(v)
+            self._part(q, kind, k.left + k.wide * fx, k.floor, 1.15,
+                       {"t": k.t + i, "up": 9 * h, "lean": 0.13 * math.sin(math.pi * v) * (-1 if i else 1),
+                        "kl": 0 if side else 0.55 * h, "kr": 0.55 * h if side else 0, "squash": math.cos(2 * math.pi * v)})
+        if k.new_beat and k.beat % 2 == 0:
+            x = k.left + k.wide * 0.64
+            self._charge(x - 6, k.floor - 52, 1)
+            self._charge(x + 6, k.floor - 52, -1)
+
+    def _d2(self, q, k: _Now) -> None:          # Solve R and C: a charging curve, τ and V_max marked
+        x0, x1, yb, hc = k.left + 40, k.left + k.wide - 40, k.floor - 80, 118
+        v = lambda s: 1 - math.exp(-4 * s)
+        X, Y = (lambda s: x0 + (x1 - x0) * s), (lambda val: yb - hc * val)
+        cyc = k.pb % 10
+        u = min(1.0, cyc / 8)                   # drawn over four bars' worth of beats, then held
+        self._axes(q, x0, yb, x1, yb - hc - 12)
+        if u > 0.25:
+            q.setOpacity(_clamp((u - 0.25) * 8))
+            self._line(q, [(X(.25), yb), (X(.25), Y(v(.25)))], QtGui.QColor(255, 255, 255, 178), 1.2, [2, 3])
+            self._text(q, "τ", "", X(.25) + 9, yb - 8, "#ffffff", 13)
+        if u > 0.85:
+            q.setOpacity(_clamp((u - 0.85) * 6))
+            self._line(q, [(x0, Y(1)), (x1, Y(1))], QtGui.QColor(255, 255, 255, 153), 1, [4, 5])
+            self._text(q, "V", "max", x1 - 26, Y(1) - 7, "#ffffff", 12)
+        q.setOpacity(1.0)
+        self._line(q, [(X(u * i / 50), Y(v(u * i / 50))) for i in range(51)], AMBER, 3)
+        self._dot(q, X(u), Y(v(u)), 4.5, "#ffffff")
+        glow = v(u) if cyc < 8 else v(1) * (1 - (cyc - 8) / 2)
+        for i, (kind, fx) in enumerate((("R", 0.36), ("C", 0.64))):
+            w = k.p + i * 0.5
+            h, side = _hop(w), math.floor(w) % 2
+            self._part(q, kind, k.left + k.wide * fx, k.floor, 1.15,
+                       {"t": k.t + i, "up": 13 * h, "lean": 0.2 * math.sin(math.pi * w) * (-1 if i else 1),
+                        "kl": 0 if side else 0.75 * h, "kr": 0.75 * h if side else 0,
+                        "squash": math.cos(2 * math.pi * w), "glow": glow if kind == "C" else 0.0},
+                       (kind,) if k.tb > 4.2 else ())          # solved: their names
+        if k.new_beat and k.beat % 10 == 8:     # the top of the curve: the capacitor lets its charges go
+            for n in range(6):
+                self._charge(k.left + k.wide * 0.64 + (n - 2.5) * 4, k.floor - 55, 1 if n % 2 else -1)
+        if k.first:
+            self._burst(24, k.left + k.wide / 2, k.floor - 20, 1.6, 420)
+
+    def _d3(self, q, k: _Now) -> None:          # Sweep the current: 11 steps stack up, a step a beat
+        x0, x1, yb = k.left - 40, k.left + k.wide + 40, k.floor - 82
+        xa, xb = x0 + 0.22 * (x1 - x0), x0 + 0.72 * (x1 - x0)
+        for i in range(11):
+            if i > k.pb:
+                break
+            h, newest = 10.5 * (i + 1) * _clamp((k.pb - i) * 4), i == math.floor(k.pb)
+            self._line(q, [(x0, yb), (xa, yb), (xa, yb - h), (xb, yb - h), (xb, yb), (x1, yb)],
+                       "#ffffff" if newest else self._color(AMBER, 0.3 + 0.6 * i / 10), 1.6)
+        for i, (kind, label) in enumerate((("R", ("R", "s")), ("R", ("R",)), ("C", ("C",)))):
+            v = k.p / 2 - i * 0.3               # one after another …
+            step = max(0.0, math.sin(math.pi * (v % 2)))
+            tall, going = 14 + 9 * (math.floor(v / 2 + 8) % 4), v > 0 and v % 2 < 1     # … higher each time round
+            self._part(q, kind, k.left + k.wide * (0.25 + 0.25 * i), k.floor, 1.1,
+                       {"t": k.t + i, "up": tall * step * step if going else 3 * _hop(k.p),
+                        "lean": 0.1 * math.sin(math.pi * k.p / 2 + i), "kl": 0.5 * step if going else 0,
+                        "kr": 0.5 * step if going else 0, "squash": math.cos(math.pi * k.p)}, label)
+        if k.first:
+            self._burst(70, k.left + k.wide / 2, k.floor - 30, 1.9, 520)
+
+    def _d4(self, q, k: _Now) -> None:          # R from every trial: 33 points, the fit, a climb up its slope
+        x0, x1, yb, yt = k.left - 30, k.left + k.wide + 30, k.floor - 80, k.floor - 268
+        X, Y, fit = (lambda s: x0 + (x1 - x0) * s), (lambda v: yb + (yt - yb) * v), (lambda s: 0.06 + 0.84 * s)
+        self._axes(q, x0, yb, x1, yt)
+        for n in range(33):
+            s = (n // 3 + 0.5) / 11
+            self._dot(q, X(s), Y(fit(s) + 0.07 * _jit(n)), 3.6 * _clamp((k.pb - n / 3) * 4), AMBER)
+        f = _clamp((k.pb - 11) / 1.5)
+        if f > 0:
+            self._line(q, [(X(0), Y(fit(0))), (X(f), Y(fit(f)))], "#ffffff", 2)
+        if k.pb > 12.5:
+            q.setOpacity(_clamp((k.pb - 12.5) * 2))
+            self._line(q, [(X(.45), Y(fit(.45))), (X(.75), Y(fit(.45))), (X(.75), Y(fit(.75)))],
+                       QtGui.QColor(255, 255, 255, 191), 1.2, [3, 3])
+            self._text(q, "R", "", X(.75) + 12, (Y(fit(.45)) + Y(fit(.75))) / 2 + 5, "#ffffff", 15)
+            q.setOpacity(1.0)
+        if k.pb >= 13:                          # a small R hops up the line
+            s = 0.05 + 0.88 * _clamp((k.pb - 13) / 8)
+            ang = math.atan2(Y(fit(1)) - Y(fit(0)), X(1) - X(0))
+            self._part(q, "R", X(s), Y(fit(s)), 0.62, {"t": k.t + 5, "up": 10 * _hop(k.p), "lean": ang * 0.5,
+                                                       **_kick(0, k.p, 0.6), "squash": math.cos(2 * math.pi * k.p)})
+            if k.new_beat and k.beat == 21:
+                self._burst(60, X(s), Y(fit(s)) - 30, 2.0, 480)
+        for i, kind in enumerate("RRC"):
+            m = {"t": k.t + i, "up": 6 * _hop(k.p), "lean": 0.1 * math.sin(math.pi * k.p) * (1 if i % 2 else -1),
+                 **_kick(i, k.p, 0.8), "squash": math.cos(2 * math.pi * k.p)}
+            if i == 1 and k.beat % 4 == 3:
+                m = {"t": k.t, **_flip(k.p - k.beat, 36)}
+            self._part(q, kind, k.left + k.wide * (0.22 + 0.28 * i), k.floor, 1.05, m)
+        if k.first:
+            self._burst(60, k.left + k.wide / 2, k.floor - 30, 1.9, 520)
+
+    def _d5(self, q, k: _Now) -> None:          # How sure are you?: a histogram, then the best value ± its error
+        cx, bw, r, yb, ytop = k.left + k.wide / 2, 22, 5.5, k.floor - 96, k.floor - 292
+        t0, dt, fall = 0.3, 0.13, 0.45
+        te, ym = t0 + len(self.DROPS) * dt + fall + 0.2, k.floor - 208
+        a = _ease(_clamp((k.tb - te) / 0.4))
+        self._line(q, [(cx - 5 * bw, yb), (cx + 5 * bw, yb)], QtGui.QColor(255, 255, 255, 76), 1)
+        if a > 0:
+            self._line(q, [(cx, ym), (cx, yb)], QtGui.QColor(255, 255, 255, 128), 1, [3, 4])
+        for n, (b, j) in enumerate(self.DROPS):
+            ts = t0 + n * dt
+            if k.tb < ts:
+                continue
+            f, ys = min(1.0, (k.tb - ts) / fall), yb - r - 1 - j * (2 * r + 0.6)
+            self._dot(q, cx + (b - 4) * bw, ytop + (ys - ytop) * f * f, r, "#ffffff" if f < 1 else AMBER)
+        if a > 0:
+            w = 1.5 * bw * a
+            for pts in (((cx - w, ym), (cx + w, ym)), ((cx - w, ym - 6), (cx - w, ym + 6)), ((cx + w, ym - 6), (cx + w, ym + 6))):
+                self._line(q, pts, "#ffffff", 2)
+            self._dot(q, cx, ym, 5.5 * a, "#ffffff")
+        if k.crossed(te):
+            self._burst(50, cx, ym, 2.0, 500)
+        together = k.beat % 4 == 3
+        for i, kind in enumerate("RCRC"):
+            v = k.p - i * 0.25                  # the wave: each a quarter beat behind the last
+            h, side = _hop(v), math.floor(v) % 2
+            m = {"t": k.t + i, "up": 26 * _hop(k.p) if together else 7 * h, "lean": 0.12 * math.sin(math.pi * v),
+                 "kl": 0 if side else 0.8 * h, "kr": 0.8 * h if side else 0, "squash": math.cos(2 * math.pi * v)}
+            if together and k.bar % 2 == 1 and i in (0, 3):
+                m = {"t": k.t, **_flip(k.p - k.beat, 34, 1 if i else -1)}
+            self._part(q, kind, k.left + k.wide * (0.14 + 0.24 * i), k.floor, 1.0, m)
+        if k.first:
+            self._burst(60, cx, k.floor - 30, 1.9, 520)
+
+    def _d6(self, q, k: _Now) -> None:          # Record a second circuit: two troupes, call and response
+        x0, x1, yb, yt = k.left - 40, k.left + k.wide + 40, k.floor - 82, k.floor - 270
+        X, Y = (lambda s: x0 + (x1 - x0) * s), (lambda v: yb + (yt - yb) * v)
+        self._axes(q, x0, yb, x1, yt)
+        for c, (sl, col) in enumerate(((0.88, AMBER), (0.44, self.VIOLET))):   # each circuit's points, a bar each
+            for n in range(11):
+                s = (n + 0.6) / 11.5
+                self._dot(q, X(s), Y(0.03 + sl * s + 0.05 * _jit(n + 11 * c)),
+                          3.4 * _clamp((k.pb - 4 * c - n * 4 / 11) * 4), col)
+            f = _clamp((k.pb - 8 - 2 * c) / 1.6)           # then a line each
+            if f > 0:
+                self._line(q, [(X(0), Y(0.03)), (X(f), Y(0.03 + sl * f))], col, 2)
+        phase = k.bar % 4
+        together, on = phase == 3, (phase in (0, 2), phase == 1)
+        for i, (kind, fx, tr, label) in enumerate((("R", 0.12, 0, ("R", "", AMBER)), ("C", 0.32, 0, ()),
+                                                   ("r", 0.68, 1, ("½R", "", self.VIOLET)), ("C", 0.88, 1, ()))):
+            h, v = _hop(k.p), k.p + (i % 2) * 0.5
+            if together:                        # a split jump, all four
+                m = {"t": k.t + i, "up": 30 * h, "kl": 0.9 * h, "kr": 0.9 * h, "squash": math.cos(2 * math.pi * k.p)}
+            elif on[tr]:
+                m = {"t": k.t + i, "up": 12 * _hop(v), "lean": 0.16 * math.sin(math.pi * v), **_kick(i, v, 0.85),
+                     "squash": math.cos(2 * math.pi * v)}
+            else:                               # waiting their turn
+                m = {"t": k.t + i, "up": 2 * _hop(k.p / 2), "lean": 0.06 * math.sin(math.pi * k.p / 2)}
+            self._part(q, kind, k.left + k.wide * fx, k.floor, 1.0, m, label)
+        e = _clamp((k.tb - 8) / 0.3)            # two big ones join at the sides after four bars
+        if e > 0:
+            for kind, x, d in (("R", k.left - 96, -1), ("r", k.left + k.wide + 96, 1)):
+                kick = 0.7 * _hop(k.p / 2)
+                self._part(q, kind, x, k.bottom, 1.6 * _ease(e),
+                           {"t": k.t + d, "up": 12 * _hop(k.p / 2), "lean": 0.3 * math.sin(math.pi * k.p / 2) * d,
+                            "kl": kick if d < 0 else 0, "kr": kick if d > 0 else 0, "squash": math.cos(math.pi * k.p)})
+        if k.crossed(8):
+            self._burst(30, k.left - 96, k.bottom - 60, 1.4, 480)
+            self._burst(30, k.left + k.wide + 96, k.bottom - 60, 1.4, 480)
+        if k.new_bar and together:
+            self._burst(36, k.left + 10, k.floor - 20, 1.3, 520)
+            self._burst(36, k.left + k.wide - 10, k.floor - 20, 1.3, 520)
+        if k.first:
+            self._burst(60, k.left + k.wide / 2, k.floor - 30, 1.9, 520)
+
+    def _xs7(self, k: _Now) -> list[float]:
+        return [k.left + k.wide * (0.05 + 0.15 * i) for i in range(len(self.LINE7))]
+
+    def _chorus(self, q, k: _Now, glow: float, move=None) -> list:
+        """Seven in a line on the card, kicking; all jump on the fourth beat. move(m, i): one's own move."""
+        jump, h, heads = (26 * _hop(k.p) if k.beat % 4 == 3 else 0.0), _hop(k.p), []
+        for i, (kind, x) in enumerate(zip(self.LINE7, self._xs7(k))):
+            side = (k.beat + i) % 2
+            m = {"t": k.t + i, "up": 5 * h + jump, "lean": 0.09 * math.sin(math.pi * k.p) * (1 if side else -1),
+                 "kl": 0 if side else 0.85 * h, "kr": 0.85 * h if side else 0, "squash": math.cos(2 * math.pi * k.p),
+                 "glow": glow if kind == "C" else 0.0}
+            heads.append(self._part(q, kind, x, k.floor, 0.82, move(m, i) if move else m))
+        return heads
+
+    def _probe(self, q, k: _Now, heads: list) -> None:
+        """The probe, bouncing from head to head and back."""
+        idx = lambda b: b % 12 if b % 12 < 6 else 12 - b % 12
+        f, a, b = k.p - k.beat, heads[idx(k.beat)], heads[idx(k.beat + 1)]
+        ball = a + (b - a) * f + QtCore.QPointF(0, -34 * math.sin(math.pi * f) - 8)
+        q.setBrush(QtCore.Qt.BrushStyle.NoBrush)
+        for color, width in ((QtGui.QColor("#ffffff"), 4.5), (QtGui.QColor("#43a047"), 2.4)):
+            q.setPen(QtGui.QPen(color, width))
+            q.drawEllipse(ball, 7, 7)
+        self._dot(q, ball.x(), ball.y(), 2.6, "#43a047")
+
+    def _bigs(self, q, k: _Now, who, move=None) -> None:
+        """Big ones at the sides, on the card's own floor: (kind, x, side −1 or 1, size). move(m, side)."""
+        jump = 26 * _hop(k.p) if k.beat % 4 == 3 else 0.0
+        for i, (kind, x, d, s) in enumerate(who):
+            kick = 0.7 * _hop(k.p / 2)
+            m = {"t": k.t + d + i, "up": 12 * _hop(k.p / 2) + jump * 0.6, "lean": 0.3 * math.sin(math.pi * k.p / 2) * d,
+                 "kl": kick if d < 0 else 0, "kr": kick if d > 0 else 0, "squash": math.cos(math.pi * k.p)}
+            self._part(q, kind, x, k.bottom, s, move(m, d) if move else m)
+
+    def _d7(self, q, k: _Now) -> None:          # Is it different?: two charging curves race, the probe bouncing
+        x0, x1, yb, hc = k.left - 70, k.left + k.wide + 70, k.floor - 92, 120
+        u, X = (k.pb % 4) / 4, (lambda s: x0 + (x1 - x0) * s)
+        v1, v2 = (lambda s: 1 - math.exp(-4.2 * s)), (lambda s: 1 - math.exp(-8.4 * s))   # the second: half the τ
+        self._line(q, [(x0, yb - hc), (x1, yb - hc)], QtGui.QColor(255, 255, 255, 76), 1, [4, 5])
+        for v, col in ((v1, AMBER), (v2, self.VIOLET)):
+            self._line(q, [(X(u * i / 60), yb - hc * v(u * i / 60)) for i in range(61)], col, 3)
+            self._dot(q, X(u), yb - hc * v(u), 4.5, "#ffffff")
+        heads = self._chorus(q, k, v1(u))
+        if k.live:
+            self._probe(q, k, heads)
+        self._bigs(q, k, (("R", k.left - 96, -1, 1.7), ("r", k.left + k.wide + 96, 1, 1.7)))
+        if k.first:
+            self._burst(90, k.left + k.wide / 2, k.floor - 40, 2.2, 640)
+            self._burst(40, k.left - 96, k.top + 40, 1.4, 520)
+            self._burst(40, k.left + k.wide + 96, k.top + 40, 1.4, 520)
+        elif k.new_bar:                         # the top of each curve: the capacitors let their charges go
+            for x, kind in zip(self._xs7(k), self.LINE7):
+                if kind == "C":
+                    for n in range(5):
+                        self._charge(x + (n - 2) * 5, k.floor - 46, 1 if n % 2 else -1)
+            if k.bar % 2 == 0:
+                self._burst(26, k.left - 20, k.floor - 20, 1.2, 460)
+                self._burst(26, k.left + k.wide + 20, k.floor - 20, 1.2, 460)
+
+    # -- the last dance: the whole story -------------------------------------------------------
+    def _panel(self, q, kp: int, px: float, py: float, pw: float, ph: float) -> None:
+        """The finished figure's panels in reading order: raw traces, a point per trial, a point per group
+        with its band, the summary, a line for each circuit, R and C for each circuit."""
+        X, Y = (lambda s: px + pw * s), (lambda v: py + ph * (0.9 - 0.8 * v))
+        means, gx = (0.42, 0.55, 0.64), (0.25, 0.5, 0.75)
+        if kp == 0:
+            top = 1 - math.exp(-0.4 * 14)
+            for j, a in enumerate((1.0, 0.7, 0.45)):
+                amp, pts = 0.6 + 0.13 * j, []
+                for i in range(41):
+                    s = i / 40
+                    v = (0.0 if s < 0.2 else amp * (1 - math.exp(-(s - 0.2) * 14)) if s < 0.6
+                         else amp * top * math.exp(-(s - 0.6) * 14))
+                    pts.append((X(0.05 + 0.9 * s), Y(v)))
+                self._line(q, pts, self._color(AMBER, a), 1.6)
+        elif kp == 1:
+            for gi, x in enumerate(gx):
+                for n in range(7):
+                    self._dot(q, X(x + 0.12 * _jit(gi * 7 + n)), Y(means[gi] + 0.24 * _jit(gi * 7 + n + 30)), 2.6, "#ffffff")
+        elif kp == 2:                           # a line of group means: its spread a band, not error bars
+            band = ([QtCore.QPointF(X(x), Y(means[gi] + 0.1)) for gi, x in enumerate(gx)]
+                    + [QtCore.QPointF(X(gx[gi]), Y(means[gi] - 0.1)) for gi in (2, 1, 0)])
+            q.setPen(QtCore.Qt.PenStyle.NoPen)
+            q.setBrush(self._color(AMBER, 0.3))
+            q.drawPolygon(QtGui.QPolygonF(band))
+            self._line(q, [(X(x), Y(means[gi])) for gi, x in enumerate(gx)], AMBER, 2)
+            for gi, x in enumerate(gx):
+                self._dot(q, X(x), Y(means[gi]), 3.5, AMBER)
+        elif kp == 3:                           # the summary: one value with its error bar
+            self._line(q, [(X(.15), Y(.55)), (X(.85), Y(.55))], QtGui.QColor(255, 255, 255, 102), 1, [3, 4])
+            for pts in (((X(.5), Y(.42)), (X(.5), Y(.68))), ((X(.44), Y(.42)), (X(.56), Y(.42))),
+                        ((X(.44), Y(.68)), (X(.56), Y(.68)))):
+                self._line(q, pts, "#ffffff", 2)
+            self._dot(q, X(.5), Y(.55), 5, "#ffffff")
+        elif kp == 4:                           # V_max against I_max, a line for each circuit
+            self._axes(q, X(.08), Y(0), X(.95), Y(1.02))
+            for c, (sl, col) in enumerate(((0.9, AMBER), (0.45, self.VIOLET))):
+                self._line(q, [(X(.08), Y(0.02)), (X(.95), Y(0.02 + sl * 0.87))], col, 1.6)
+                for n in range(6):
+                    s = 0.15 + 0.14 * n
+                    self._dot(q, X(s), Y(0.02 + sl * (s - 0.08) + 0.04 * _jit(n + 9 * c)), 2.4, col)
+        else:                                   # R and C for each circuit: a point ± its error bar
+            for x, v, col in ((0.2, 0.7, AMBER), (0.38, 0.38, self.VIOLET), (0.62, 0.55, AMBER), (0.8, 0.56, self.VIOLET)):
+                for pts in (((X(x), Y(v - 0.08)), (X(x), Y(v + 0.08))), ((X(x - .04), Y(v - 0.08)), (X(x + .04), Y(v - 0.08))),
+                            ((X(x - .04), Y(v + 0.08)), (X(x + .04), Y(v + 0.08)))):
+                    self._line(q, pts, col, 1.6)
+                self._dot(q, X(x), Y(v), 3.5, col)
+            self._line(q, [(X(.5), py + 4), (X(.5), py + ph - 4)], QtGui.QColor(255, 255, 255, 76), 1, [2, 3])
+            self._text(q, "R", "", X(.29), py + ph - 3, QtGui.QColor(255, 255, 255, 178), 10)
+            self._text(q, "C", "", X(.71), py + ph - 3, QtGui.QColor(255, 255, 255, 178), 10)
+
+    def _board(self, q, k: _Now) -> None:       # the finished figure builds itself, a panel a beat, then is exported
+        ax0, ax1, ay0, ay1, gap = k.left - 150, k.left + k.wide + 150, k.floor - 294, k.floor - 94, 10
+        pw, ph, fade = (ax1 - ax0 - 4 * gap) / 3, (ay1 - ay0 - 3 * gap) / 2, _clamp((self.P0 - k.tb) / 0.6)
+        art = QtCore.QRectF(ax0, ay0, ax1 - ax0, ay1 - ay0)
+        col = lambda kp: ax0 + gap + (kp % 3) * (pw + gap) + pw / 2
+        q.setOpacity(fade)                      # it fades as the parade comes on
+        q.fillRect(art, QtGui.QColor(255, 255, 255, 18))
+        q.setPen(QtGui.QPen(QtGui.QColor(AMBER) if k.tb >= 4 else QtGui.QColor(255, 255, 255, 140), 1.5))
+        q.setBrush(QtCore.Qt.BrushStyle.NoBrush)
+        q.drawRect(art)
+        for kp in range(6):
+            if k.pb < kp:
+                continue
+            a, r = _clamp((k.pb - kp) / 0.4), _clamp((k.pb - kp) / 1.5)
+            box = QtCore.QRectF(col(kp) - pw / 2, ay0 + gap + (kp // 3) * (ph + gap), pw, ph)
+            q.fillRect(box, QtGui.QColor(255, 255, 255, round(25 * a)))
+            q.setPen(QtGui.QPen(QtGui.QColor(255, 255, 255, round(102 * a)), 1))
+            q.setBrush(QtCore.Qt.BrushStyle.NoBrush)
+            q.drawRect(box)
+            q.save()
+            q.setClipRect(QtCore.QRectF(box.x(), box.y(), pw * r, ph))      # drawn left to right
+            self._panel(q, kp, box.x(), box.y(), pw, ph)
+            q.restore()
+        if 4 <= k.tb < 4.6:                     # exported: a flash
+            q.fillRect(art, QtGui.QColor(255, 255, 255, round(191 * (1 - (k.tb - 4) / 0.6))))
+        q.setOpacity(1.0)
+        if k.crossed(4):
+            for x, y in ((ax0, ay0), (ax1, ay0), (ax0, ay1), (ax1, ay1)):
+                self._burst(30, x, y, 1.8, 460)
+        xs = self._xs7(k)
+        under = [min(range(len(xs)), key=lambda i: abs(xs[i] - col(kp))) for kp in range(6)]
+        flips = lambda m, i: ({"t": m["t"], **_flip(k.p - k.beat, 40, -1 if i < 3 else 1)}
+                              if k.live and k.beat < 6 and under[k.beat] == i else m)  # whoever is under a new panel
+        self._chorus(q, k, 0.5 + 0.5 * math.sin(math.pi * k.p / 2), flips)
+        if k.first:
+            self._burst(90, k.left + k.wide / 2, k.floor - 30, 2.0, 560)
+
+    def _parade(self, q, k: _Now) -> None:      # each dance before it again, a bar each, its quest named over it
+        i = min(len(self.PARADE) - 1, math.floor((k.tb - self.P0) / self.PL))
+        d, start = self.PARADE[i]
+        s0 = self.P0 + i * self.PL
+        shift = start - s0
+        self.DANCES[d](self, q, _Now(self.card, k.t + shift, k.prev + shift, self.LAST[d], k.crossed(s0), k.live))
+        if d < len(self.titles):
+            q.setOpacity(_clamp((k.tb - s0) / 0.25) * _clamp((s0 + self.PL - k.tb) / 0.25))
+            self._text(q, f"{d + 1} · {self.titles[d]}", "", k.left + k.wide / 2, k.top - 276, "#ffffff", 15)
+            q.setOpacity(1.0)
+
+    def _end(self, q, k: _Now) -> None:        # the Night newt, fireworks, and everyone's bow
+        cx, cy = k.left + k.wide / 2, k.top - 160 - 8 * _hop(k.p) * self._E
+        size = 150 * _ease(_clamp((k.tb - self.F0) / 1.2))
+        if k.new_beat and k.tb < k.last - 2:    # a rocket a beat, bursting into a ring
+            r = self._rng
+            self.rockets.append([k.left - 170 + r.random() * (k.wide + 340), k.top - 20, k.top - 260 + r.random() * 90, k.t])
+        going = []
+        for rk in self.rockets:
+            f = (k.t - rk[3]) / 0.6
+            if f >= 1:
+                self._burst(34, rk[0], rk[2], 2 * math.pi, 300)
+                continue
+            y = rk[1] + (rk[2] - rk[1]) * _ease(f)
+            self._line(q, [(rk[0], y), (rk[0], y + 14)], QtGui.QColor(255, 255, 255, 204), 2)
+            self._dot(q, rk[0], y, 2.5, AMBER)
+            going.append(rk)
+        self.rockets = going
+        if size > 1:                            # the series' reward rises over the card, and dances to the beat
+            from .questbook import logo_pixmap  # (here: questbook needs this module first)
+            pm = logo_pixmap("night", 150, self.devicePixelRatioF())
+            h = size * pm.height() / max(1, pm.width())
+            q.save()
+            q.translate(cx, cy)
+            q.rotate(math.degrees(0.08 * math.sin(math.pi * k.p / 2) * self._E))
+            q.setOpacity(0.35 + 0.3 * _hop(k.p) * self._E)
+            q.setPen(QtGui.QPen(QtGui.QColor(AMBER), 3))
+            q.setBrush(QtCore.Qt.BrushStyle.NoBrush)
+            ring = size * 0.6 + 4 * _hop(k.p) * self._E
+            q.drawEllipse(QtCore.QPointF(0, 0), ring, ring)
+            q.setOpacity(1.0)
+            q.drawPixmap(QtCore.QRectF(-size / 2, -h / 2, size, h), pm, QtCore.QRectF(pm.rect()))
+            q.restore()
+        fb = (k.t - (k.last - 2)) / 0.5         # the last bar, in beats
+        fin = fb >= 0 and k.live
+        self._chorus(q, k, 0.5 + 0.5 * math.sin(math.pi * k.p / 2),
+                     (lambda m, i: _finale(fb, m, -1 if i < 3 else 1)) if fin else None)
+        self._bigs(q, k, (("R", k.left - 80, -1, 1.5), ("C", k.left - 172, -1, 1.2),
+                          ("r", k.left + k.wide + 80, 1, 1.5), ("C", k.left + k.wide + 172, 1, 1.2)),
+                   (lambda m, d: _finale(fb, m, d)) if fin else None)
+        if k.crossed(self.F0):
+            self._burst(120, cx, cy, 2 * math.pi, 380)
+            for n in range(12):
+                self._charge(cx + 70 * math.cos(n / 2), cy + 70 * math.sin(n / 2), 1 if n % 2 else -1)
+        if k.new_bar and not fin and k.bar % 2 == 0:
+            self._burst(30, k.left - 20, k.floor - 20, 1.3, 500)
+            self._burst(30, k.left + k.wide + 20, k.floor - 20, 1.3, 500)
+        if k.crossed(k.last - 2 + 0.75):        # the top of everyone's flip: the biggest burst of the series
+            self._burst(170, cx, k.floor - 60, 2.9, 780)
+            self._burst(80, k.left - 120, k.top + 20, 1.7, 640)
+            self._burst(80, k.left + k.wide + 120, k.top + 20, 1.7, 640)
+            for n in range(6):
+                self._burst(30, k.left - 150 + n * (k.wide + 300) / 5, k.top - 220 + 40 * _jit(n), 2 * math.pi, 320)
+            for x, kind in zip(self._xs7(k), self.LINE7):
+                if kind == "C":
+                    for n in range(8):
+                        self._charge(x + (n - 3.5) * 4, k.floor - 70, 1 if n % 2 else -1)
+
+    def _d8(self, q, k: _Now) -> None:          # The whole story
+        if k.tb < self.P0:
+            self._board(q, k)
+        elif k.tb < self.F0:
+            self._parade(q, k)
+        else:
+            self._end(q, k)
+
+    DANCES = (_d1, _d2, _d3, _d4, _d5, _d6, _d7, _d8)
 
     def paintEvent(self, e) -> None:
         if self.level is None:
             return
         q = QtGui.QPainter(self)
         q.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
-        P_, Pen, white = QtCore.QPointF, QtGui.QPen, QtGui.QColor("#ffffff")
         t, last = self.t, self.LAST[self.level]
-        still = t >= last
-        e_ = 0.0 if still else min(1.0, (last - t) / 1.5)        # how much they move: easing to rest at the end
-        p = t / 0.5
-        beat = math.floor(p)
-        hop = lambda v: abs(math.sin(math.pi * v))
-        left, top, wide, tall = self.card.left(), self.card.top(), self.card.width(), self.card.height()
-        floor = top + 1
-
-        if self.level == 0:                     # a two-step: the resistor and the capacitor
-            for i, (kind, x) in enumerate((("R", left + wide * 0.36), ("C", left + wide * 0.64))):
-                v = p + i * 0.5
-                side, kick = math.floor(v) % 2, 0.55 * hop(v) * e_
-                self._part(q, kind, x, floor, 1.15, 9 * hop(v) * e_, 0.13 * math.sin(math.pi * v) * (-1 if i else 1) * e_,
-                           0 if side else kick, kick if side else 0, math.cos(2 * math.pi * v) * e_, t=t + i)
-
-        elif self.level == 1:                   # the sweep: one after another, each jump higher than the last
-            k = 8.0 if still else p % 8         # behind them: five points, one a beat, then the line fitted to them
-            x0, y0, x1, y1 = left + 60, floor - 16, left + wide - 60, floor - 150
-            q.setPen(Pen(QtGui.QColor(255, 255, 255, 90), 1))
-            q.drawPolyline(QtGui.QPolygonF([P_(x0 - 16, y0 - 150), P_(x0 - 16, y0 + 4), P_(x1 + 16, y0 + 4)]))
-            q.setPen(QtCore.Qt.PenStyle.NoPen)
-            q.setBrush(QtGui.QColor(AMBER))
-            for i in range(5):
-                if i <= k:
-                    u, r = (i + 0.5) / 5, 4.5 * min(1.0, (k - i) * 3)
-                    q.drawEllipse(P_(x0 + (x1 - x0) * u, y0 + (y1 - y0) * u + (5, -6, 4, -3, 6)[i]), r, r)
-            if k > 5:
-                u = min(1.0, (k - 5) / 1.2)
-                q.setPen(Pen(white, 2))
-                q.drawLine(P_(x0, y0), P_(x0 + (x1 - x0) * u, y0 + (y1 - y0) * u))
-            for i, (kind, label) in enumerate((("R", ("R", "1")), ("C", ("C",)), ("R", ("R", "2")))):
-                v = p / 2 - i * 0.3
-                jumping = v > 0 and v % 2 < 1
-                step = max(0.0, math.sin(math.pi * (v % 2)))
-                up = (14 + 9 * (math.floor(v / 2 + 8) % 4)) * step * step if jumping else 3 * hop(p)
-                kick = 0.5 * step * e_ if jumping else 0.0
-                self._part(q, kind, left + wide * (0.25 + 0.25 * i), floor, 1.1, up * e_,
-                           0.1 * math.sin(math.pi * p / 2 + i) * e_, kick, kick, math.cos(math.pi * p) * e_,
-                           t=t + i, label=label)
-
-        else:                                   # the whole circuit: a chorus line, a probe, a charging curve
-            u = 1.0 if still else (p % 4) / 4   # over them: the curve, drawn again each bar
-            x0, x1, yb, high = left - 70, left + wide + 70, floor - 86, 120
-            charged = lambda x: 1 - math.exp(-4.2 * x)
-            dash = Pen(QtGui.QColor(255, 255, 255, 76), 1)
-            dash.setDashPattern([4, 5])
-            q.setPen(dash)
-            q.drawLine(P_(x0, yb - high), P_(x1, yb - high))
-            pen = Pen(QtGui.QColor(AMBER), 3)
-            pen.setCapStyle(QtCore.Qt.PenCapStyle.RoundCap)
-            pen.setJoinStyle(QtCore.Qt.PenJoinStyle.RoundJoin)
-            q.setPen(pen)
-            q.setBrush(QtCore.Qt.BrushStyle.NoBrush)
-            q.drawPolyline(QtGui.QPolygonF([P_(x0 + (x1 - x0) * u * i / 60, yb - high * charged(u * i / 60))
-                                            for i in range(61)]))
-            q.setPen(QtCore.Qt.PenStyle.NoPen)
-            q.setBrush(white)
-            q.drawEllipse(P_(x0 + (x1 - x0) * u, yb - high * charged(u)), 4.5, 4.5)
-            glow, jump, heads = charged(u), (26 * hop(p) if beat % 4 == 3 else 0.0), []
-            for i, kind in enumerate("RCRCR"):
-                side, kick = (beat + i) % 2, 0.85 * hop(p) * e_
-                heads.append(self._part(q, kind, left + wide * (0.1 + 0.2 * i), floor, 0.95, (5 * hop(p) + jump) * e_,
-                                        0.09 * math.sin(math.pi * p) * (1 if side else -1) * e_, 0 if side else kick,
-                                        kick if side else 0, math.cos(2 * math.pi * p) * e_,
-                                        glow if kind == "C" else 0.0, t + i))
-            if still:                           # the probe, bouncing from head to head (at rest: on the middle one)
-                ball = heads[2] + P_(0, -8)
-            else:
-                a = heads[beat % 4 if beat % 8 < 4 else 4 - beat % 4]
-                b = heads[(beat + 1) % 4 if (beat + 1) % 8 < 4 else 4 - (beat + 1) % 4]
-                f = p - beat
-                ball = a + (b - a) * f + P_(0, -34 * math.sin(math.pi * f) * e_ - 8)
-            q.setBrush(QtCore.Qt.BrushStyle.NoBrush)
-            for color, width in ((white, 4.5), (QtGui.QColor("#43a047"), 2.4)):
-                q.setPen(Pen(color, width))
-                q.drawEllipse(ball, 7, 7)
-            q.setPen(QtCore.Qt.PenStyle.NoPen)
-            q.setBrush(QtGui.QColor("#43a047"))
-            q.drawEllipse(ball, 2.6, 2.6)
-            for kind, x, d in (("R", left - 96, -1), ("C", left + wide + 96, 1)):     # two bigger ones, at the sides
-                kick = 0.7 * hop(p / 2) * e_
-                self._part(q, kind, x, top + tall, 1.7, (12 * hop(p / 2) + jump * 0.6) * e_,
-                           0.3 * math.sin(math.pi * p / 2) * d * e_, kick if d < 0 else 0, kick if d > 0 else 0,
-                           math.cos(math.pi * p) * e_, glow if kind == "C" else 0.0, t + d)
+        self._E = 1.0 if t < last else max(0.0, 1 - (t - last) / 0.8)
+        k = _Now(self.card, t, self._pt, last, self._pt < 0, t < last)
+        self._pt = t
+        self.DANCES[self.level](self, q, k)
 
         h, w_ = self.height(), self.width()     # confetti and charges, fading at the widget's edges
         for x, y, _, _, bw, bh, turn, _, color, age in self.bits:
@@ -2656,23 +3230,19 @@ class _Party(QtWidgets.QWidget):
             alpha = edge * (1.0 if age < 1.8 else max(0.0, 1 - (age - 1.8) / 0.8))
             if alpha <= 0.01:
                 continue
-            c = QtGui.QColor(color)
-            c.setAlphaF(alpha)
             flat = bh * abs(math.cos(turn * 1.7)) + 0.6
             q.save()
             q.translate(x, y)
             q.rotate(math.degrees(turn))
-            q.fillRect(QtCore.QRectF(-bw / 2, -flat / 2, bw, flat), c)
+            q.fillRect(QtCore.QRectF(-bw / 2, -flat / 2, bw, flat), self._color(color, alpha))
             q.restore()
         for x, y, _, _, sign, age in self.charges:
-            c = QtGui.QColor(white)
-            c.setAlphaF(max(0.0, 1 - age / 1.6))
-            pen = Pen(c, 1.8)
+            pen = QtGui.QPen(self._color("#ffffff", max(0.0, 1 - age / 1.6)), 1.8)
             pen.setCapStyle(QtCore.Qt.PenCapStyle.RoundCap)
             q.setPen(pen)
-            q.drawLine(P_(x - 3.5, y), P_(x + 3.5, y))
+            q.drawLine(QtCore.QPointF(x - 3.5, y), QtCore.QPointF(x + 3.5, y))
             if sign > 0:
-                q.drawLine(P_(x, y - 3.5), P_(x, y + 3.5))
+                q.drawLine(QtCore.QPointF(x, y - 3.5), QtCore.QPointF(x, y + 3.5))
 
 
 class _Log(QtWidgets.QFrame):
@@ -2692,6 +3262,7 @@ class _Log(QtWidgets.QFrame):
         head = QtWidgets.QFrame()
         head.setObjectName("questHead")
         head.setAttribute(_Flag.WA_StyledBackground, True)
+        head.setCursor(QtCore.Qt.CursorShape.OpenHandCursor)   # the list is dragged by it (or anywhere)
         hl = QtWidgets.QHBoxLayout(head)
         hl.setContentsMargins(11, 7, 6, 7)
         self.title = QtWidgets.QLabel()

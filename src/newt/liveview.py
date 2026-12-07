@@ -30,6 +30,7 @@ BOUND_COLORS = {"acq": "#1fa39a", "trial": "#e8a33d", "trial_end": "#e8a33d"}
 STIM_TAIL_S = 0.5      # acquiring this long after the last stimulus ends, then stopping (Stimulus not None)
 LEAD_MARGIN_MS = 20    # Start with Simple Stimulus: acquiring this much longer than Before, then sending
 STIM_LATENCY_S = 0.05  # about how long after it's sent a stimulus starts, until one has been timed
+JOIN_SNAP_S = 0.1      # a trial's provisional bar this near the last trial's end goes on it: one bar where they meet
 
 
 def _time(s: float) -> str:
@@ -455,6 +456,7 @@ class LiveMixin:
                 self._redraw_bounds()             # the acquisition and trial bars
             self._axis_group.set_plots(self.plots)     # every plot's area starts at the same x
             if getattr(self, "mode", LIVE) == LIVE and not self.btn_run.isChecked():
+                self._release_hold()     # (the view Stop held went with the old plots)
                 self._show_stopped()     # new plots (e.g. after a rate change) start at Window
         self._apply_channel_overlay()
 
@@ -617,6 +619,7 @@ class LiveMixin:
         """Mouse wheel over a plot: scale Window by s. In review and while acquisition
         is stopped, the time under the mouse (x) stays put; while running, the newest
         data stays at the right edge."""
+        self._release_hold()
         wb = self.window_box
         old = wb.value()
         # Three significant figures keeps the box readable ("13.5 s"). Always move at
@@ -642,6 +645,7 @@ class LiveMixin:
     def _zoom_to(self, x0: float, x1: float) -> None:
         """Ctrl+drag box zoom: Window becomes the box's width and the plots start at its
         left edge (while acquiring, only Window changes: the newest data stays at the right)."""
+        self._release_hold()
         wb = self.window_box
         wb.setValue(min(max(float(f"{x1 - x0:.3g}"), wb.minimum()), wb.maximum()))
         if not self.plots or (self.mode == LIVE and self.btn_run.isChecked()):
@@ -657,6 +661,7 @@ class LiveMixin:
         stays at the right edge."""
         if not self.plots or (self.mode == LIVE and self.btn_run.isChecked()):
             return
+        self._release_hold()
         start = self.plots[0].vb.viewRange()[0][0] - delta / 120 * 0.1 * self.window_box.value()
         if self.mode == REVIEW:
             self.scroll.setValue(int(max(0.0, start) * 1000))     # the scrollbar keeps it in the block
@@ -665,6 +670,7 @@ class LiveMixin:
 
     def _time_fit_all(self) -> None:
         """Time bar › Show all the data: Window becomes the data's length."""
+        self._release_hold()
         span = self._data_span()
         if span is None or not self.plots:
             return
@@ -679,6 +685,7 @@ class LiveMixin:
         """Time bar › Show the newest data: scroll to the end. (While acquiring it's already there.)"""
         if not self.plots or (self.mode == LIVE and self.btn_run.isChecked()):
             return
+        self._release_hold()
         if self.mode == REVIEW:
             self.scroll.setValue(self.scroll.maximum())
         else:
@@ -722,6 +729,9 @@ class LiveMixin:
     def _fit_window(self) -> None:
         """Window is what the plots show, so it can't be longer than the data. When the
         data cuts it short, the old value comes back for the next run."""
+        if getattr(self, "_held", False):
+            self._release_hold()                 # (which fits it)
+            return
         wb, span = self.window_box, self._data_span()
         self._fitting_window = True
         if span is None:
@@ -746,6 +756,7 @@ class LiveMixin:
         if not self._fitting_window:
             self._window_wanted = None           # you picked it: that's the one to keep
             self._run_window = None
+            self._release_hold()                 # (past the data, it comes back for the next run)
         if self.mode == REVIEW:
             self._update_scroll_range()
             self._scrolled(self.scroll.value())
@@ -801,8 +812,9 @@ class LiveMixin:
             self.btn_run.setChecked(False)
             self.btn_run.blockSignals(False)
             return
+        self._held = False                       # (Stop holds the live view again: _hold_view)
         for p in self.plots:
-            p.vb.clamp_to_data = not on
+            p.vb.clamp_to_data = not on and self.mode != LIVE   # stopped live: once _release_hold
         if on:
             self._stim_sent, self._stim_idle_since = False, None
             self._blocks_at_start = len(self.blocks)     # the trials this run saves are counted from here
@@ -830,23 +842,49 @@ class LiveMixin:
             else:
                 self._stim_on_start()
         else:
-            if self.recorder.recording:          # ends the block; Record stays on for the next Start
-                self._stop_block()
-            self.stop_stimulus()
-            if hasattr(self, "window_saver"):
-                self.window_saver.stop()         # the last stimulus's trial, with what arrived
-            while self._sent_bars:               # (sent, but nothing of it to save)
-                self.drop_sent_bar()
-            self._run_window = None
-            self.backend.stop()
-            self._end_stretch()
-            self._stopped_at = time.monotonic()  # (the next run's bar says how long it was stopped)
-            self.timer.stop()
-            self.btn_run.setText("Start")
-            self._show_rec_armed()
-            self._fit_window()
+            self._stopping = True                # (drawn once, at the end: not for each change on the way)
+            try:
+                if self.recorder.recording:      # ends the block; Record stays on for the next Start
+                    self._stop_block()
+                self.stop_stimulus()
+                if hasattr(self, "window_saver"):
+                    self.window_saver.stop()     # the last stimulus's trial, with what arrived
+                while self._sent_bars:           # (sent, but nothing of it to save)
+                    self.drop_sent_bar()
+                self._run_window = None
+                self.backend.stop()
+                self._end_stretch()
+                self._stopped_at = time.monotonic()   # (the next run's bar says how long it was stopped)
+                self.timer.stop()
+                self.btn_run.setText("Start")
+                self._show_rec_armed()
+            finally:
+                self._stopping = False
+            if self.mode == LIVE and self.plots:
+                self._hold_view()                # the screen stays as it was
+            else:
+                self._fit_window()
             if self.mode == LIVE:
                 self._redraw_live()              # all of the trace held, not just the last Window drawn while running
+
+    def _hold_view(self) -> None:
+        """Stop leaves the live plots as they were: the same times and y ranges, and Window,
+        even where the run was shorter than Window or the view had gone on past the last saved
+        trial. The first move in time after it ends the hold (_release_hold)."""
+        self._held = True
+        for p in self.plots:
+            p.vb.clamp_to_data = False           # (on, it would pull the view in to the data)
+        self._sync_time_bar()
+
+    def _release_hold(self) -> None:
+        """The first move in time after Stop (a zoom, a pan, Window, the time bar's buttons):
+        the stopped rules again. The view stays within the data, and Window no longer than it."""
+        if not getattr(self, "_held", False):
+            return
+        self._held = False
+        for p in self.plots:
+            p.vb.clamp_to_data = True
+        self._fit_window()
 
     def _lead_ms(self) -> int:
         """Start, with Simple Stimulus on the run bar: acquiring this long before the first
@@ -988,14 +1026,19 @@ class LiveMixin:
         hide = tuple(merged)
         if hide != getattr(self, "_hide", ()):
             self._hide = hide
-            if not running and self.mode == LIVE and getattr(self, "plots", None):
-                self._redraw_live()              # (running, the next frame draws it)
+            if (not running and self.mode == LIVE and getattr(self, "plots", None)
+                    and not getattr(self, "_stopping", False)):
+                self._redraw_live()              # (running, the next frame draws it; stopping, Stop does)
 
-    def mark_trial_sent(self, stream_t: float) -> None:
+    def mark_trial_sent(self, stream_t: float, exact: bool = False) -> None:
         """A stimulus was just sent, and its trial should start about here (a time of the
         current stream): a trial's bar there straight away. It stays until the trial is saved
-        and its real start is known (drop_sent_bar, then mark_trial_start)."""
+        and its real start is known (drop_sent_bar, then mark_trial_start). `exact`: the time is
+        known, not estimated (from the output's clock), so it isn't moved onto a trial's end."""
         t, items = stream_t + self._t_shift, []
+        end = next((b[0] for b in reversed(self._bounds) if b[1] == "trial_end"), None)
+        if not exact and end is not None and abs(t - end) < JOIN_SNAP_S:
+            t = end                              # (just off it is the send's timing, not a gap)
         if self.mode == LIVE:
             pen = pg.mkPen(BOUND_COLORS["trial"], width=5)
             for p in self.plots:
@@ -1004,7 +1047,7 @@ class LiveMixin:
                 ln.setZValue(5)
                 p.addItem(ln, ignoreBounds=True)  # (bars have no say in the y range: none to measure each frame)
                 items.append(ln)
-        self._sent_bars.append((t, items))
+        self._sent_bars.append((t, items, exact))
         self._update_hidden()
 
     def drop_sent_bar(self) -> None:
@@ -1028,7 +1071,33 @@ class LiveMixin:
         if length_s is not None:
             self._mark_unsaved(start)
             self._saved_until = start + length_s
+            self._snap_sent_bar(start + length_s)
             self._mark_boundary(start + length_s, "trial_end")
+
+    def _snap_sent_bar(self, end: float) -> None:
+        """A trial's end, measured: the next trial's provisional bar, placed from when its
+        stimulus went out, moves onto it when it's only that timing off, so one bar shows where
+        the two trials meet, not two side by side. (Saved, its real bar replaces it.)"""
+        for k, (t, _, exact) in enumerate(self._sent_bars):
+            if not exact and abs(t - end) < JOIN_SNAP_S:
+                self._place_sent_bar(k, end, False)
+                return
+
+    def move_sent_bar(self, k: int, stream_t: float) -> None:
+        """The kth oldest bar mark_trial_sent drew goes to this time of the current stream,
+        now known exactly (from the output's clock)."""
+        if 0 <= k < len(self._sent_bars):
+            self._place_sent_bar(k, stream_t + self._t_shift, True)
+            self._update_hidden()
+
+    def _place_sent_bar(self, k: int, t: float, exact: bool) -> None:
+        items = self._sent_bars[k][1]
+        self._sent_bars[k] = (t, items, exact)
+        for ln in items:
+            try:
+                ln.setValue(t - self._axis_zero)
+            except RuntimeError:                 # its plot already went
+                pass
 
     def _mark_unsaved(self, upto: float) -> None:
         """A run saving just its trials' windows: shade what was acquired since the last
@@ -1118,22 +1187,22 @@ class LiveMixin:
                 and self.settings.value("record_stim", "none") == "simple"
                 and (record_on or self.btn_rec.isChecked()))
 
-    def _stop_when_stimuli_end(self) -> None:
+    def _stop_when_stimuli_end(self) -> bool:
         """With the run bar's Stimulus on Simple or Complex, acquiring stops by itself
         STIM_TAIL_S after the last stimulus: once one has been sent and nothing is
         sending or still to come (no protocol, no Repeat). Simple Stimulus: its buffer after
-        the stimulus ends instead, the same as before it started."""
+        the stimulus ends instead, the same as before it started. True if it stopped."""
         if (not self.btn_run.isChecked() or not getattr(self, "_stim_sent", False)
                 or self.settings.value("record_stim", "none") == "none"):
             self._stim_idle_since = None
-            return
+            return False
         tp, sp = getattr(self, "trials_page", None), getattr(self, "simple_page", None)
         ws = getattr(self, "window_saver", None)
         if ((self.stim_out is not None and self.stim_out.busy) or self.repeating
                 or (tp is not None and tp.running) or (sp is not None and sp.repeating)
                 or (ws is not None and ws.pending)):          # (its After isn't recorded yet)
             self._stim_idle_since = None
-            return
+            return False
         now = time.monotonic()
         if getattr(self, "_stim_idle_since", None) is None:
             self._stim_idle_since = now
@@ -1142,6 +1211,8 @@ class LiveMixin:
                                              else STIM_TAIL_S):
             self.btn_run.setChecked(False)
             self.statusBar().showMessage("Stimulus finished: stopped acquiring", 10000)
+            return True
+        return False
 
     def _stim_on_start(self) -> None:
         """Start runs the stimulus picked on the run bar: None sends nothing, Simple
@@ -1397,7 +1468,7 @@ class LiveMixin:
             if self.markers:
                 self.markers = [(t + delta, *rest) for t, *rest in self.markers]
                 self._marks_changed()
-            for t, items in self._sent_bars:
+            for t, items, _ in self._sent_bars:
                 for ln in items:
                     ln.setValue(t - zero)
             for t, _, items, end in self._joins:  # (bars keep history times: only redrawn)
@@ -1464,7 +1535,8 @@ class LiveMixin:
             self.set_repeat(False)
             self._stim_message(f"Stimulus failed: {err}", error=True)
         self._update_stim_chip()
-        self._stop_when_stimuli_end()
+        if self._stop_when_stimuli_end():
+            return                               # (the screen stays as it was; what's still queued is dropped, as after Stop)
         ts, ys = [], []
         while True:
             try:

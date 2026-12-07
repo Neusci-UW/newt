@@ -361,10 +361,13 @@ def group_color(snap: dict, g: str, order: list[str]) -> str:
 
 
 def groups_scene(snap: dict, *, cols: list[str], show: str, error: str, each: bool, shown: dict, look: dict,
-                 size: float, typed: list[dict] = (), removed: list[dict] = (), test: str = "") -> dict:
+                 size: float, typed: list[dict] = (), removed: list[dict] = (), test: str = "",
+                 kernel: float | None = None) -> dict:
     """Each group's values of each column, side by side: as a bar (the mean, ± the error bar),
-    a box (the quartiles), a violin (the smoothed distribution) or the dots alone (with the
-    mean ± the error bar). Each row's dot over it, unless that's turned off."""
+    a box (the quartiles), a violin (the smoothed distribution) or the dots alone. Beside a box,
+    violin or the dots, the mean ± the error bar (none when Error bars is None, but the dots'
+    mean). Each row's dot over it, unless that's turned off. kernel: a violin's kernel width, in
+    the column's unit (None: Silverman's rule, for each group's values)."""
     rows, groups = snap["rows"], snap["groups"]
     order = group_order(snap)
     G = max(1, len(order))
@@ -408,9 +411,10 @@ def groups_scene(snap: dict, *, cols: list[str], show: str, error: str, each: bo
             else:
                 outl = set()
             half = {"bars": 0.26, "box": 0.18, "violin": 0.0, "dots": 0.3}.get(show, 0.26)
-            if show == "violin":
-                half = _violin(S, centers, at, vals, color)
-            if show in ("bars", "dots"):
+            if show == "violin":                      # narrower with a mean beside it, clear of the next group
+                half = _violin(S, centers, at, vals, color, 0.34 if error else 0.4,
+                               bw=kernel if kernel and kernel > 0 else None, unit=cu)
+            if show in ("bars", "dots") or (error and show in ("box", "violin")):
                 mean = float(np.mean(vals))
                 e = spread_of(vals, error)
                 if show == "bars":
@@ -421,10 +425,11 @@ def groups_scene(snap: dict, *, cols: list[str], show: str, error: str, each: bo
                     if e > 0:
                         bx, by_ = _bars_err([at], [mean], [e], 0.12)
                         S["curves"].append(_curve(bx, by_, "ink", 1.5))
-                else:                                   # the dots view: mean and error bar just right of them
-                    S["curves"].append(_curve([at + 0.24, at + 0.4], [mean, mean], "ink", 2.0))
+                else:                                   # mean and error bar just right of the dots, box or violin
+                    x0 = at + {"dots": 0.24, "box": 0.31, "violin": 0.40}[show]
+                    S["curves"].append(_curve([x0, x0 + 0.16], [mean, mean], "ink", 2.0))
                     if e > 0:
-                        bx, by_ = _bars_err([at + 0.32], [mean], [e], 0.06)
+                        bx, by_ = _bars_err([x0 + 0.08], [mean], [e], 0.06)
                         S["curves"].append(_curve(bx, by_, "ink", 1.5))
             mid = at - 0.08 if show == "dots" else at
             if show == "dots":
@@ -519,22 +524,26 @@ def _box(S: dict, at: float, v: np.ndarray, color: str) -> None:
                                st["lo"], st["lo"]], "ink", 1.5))
 
 
-def _violin(S: dict, centers: dict, at: float, v: np.ndarray, color: str) -> float:
-    """A violin round `at` (its widest 0.4 across each way), a slim box of its quartiles and a
-    dot at its median inside. Returns how far each row's dot may spread (within the violin)."""
+def _violin(S: dict, centers: dict, at: float, v: np.ndarray, color: str, wide: float = 0.4,
+            bw: float | None = None, unit: str = "") -> float:
+    """A violin round `at` (its widest `wide` across each way), smoothed with a Gaussian kernel bw
+    wide (None: Silverman's rule), a slim box of its quartiles and a dot at its median inside.
+    Returns how far each row's dot may spread (within the violin)."""
     if len(v) < 3 or np.ptp(v) == 0:
         return 0.2                                       # too few to smooth: the dots alone
     grid = np.linspace(float(v.min()), float(v.max()), 96)
-    d = density(v, grid)
-    w = 0.4 * d / d.max()
+    bw = bw or bandwidth(v)
+    d = density(v, grid, bw)
+    w = wide * d / d.max()
     S["polys"].append({"x": list(at + w) + list((at - w)[::-1]), "y": list(grid) + list(grid[::-1]),
                        "color": color, "alpha": 0.2, "edge": color, "width": 1.5})
     st = box_stats(v)
     S["polys"].append({"x": [at - 0.03, at + 0.03, at + 0.03, at - 0.03], "y": [st["q1"], st["q1"], st["q3"], st["q3"]],
                        "color": "ink", "alpha": 0.85, "edge": "", "width": 0})
     S["curves"].append(_curve([at, at], [st["lo"], st["hi"]], "ink", 1.2))
-    _add(centers, at, st["med"], "surface", edge="ink", tip=f"Median {_num(st['med'])}")
-    return 0.4 * 0.8
+    _add(centers, at, st["med"], "surface", edge="ink",
+         tip=f"Median {_num(st['med'], unit)}\nKernel width {_num(bw, unit)}")
+    return wide * 0.8
 
 
 # -- Histogram -------------------------------------------------------------------------------

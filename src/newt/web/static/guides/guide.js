@@ -1,20 +1,20 @@
-/* The guides' column on the left (every guide, and this page's sections), and a small
+/* The guides' column on the left (every guide, and this page's sections; the index has none), and a small
    helper the figures draw with. Plain script: the pages open from a file as well as a server. */
 'use strict';
-const GUIDES = [
-  ['Using Newt', [
-    ['recording.html', 'Recording'],
-    ['recipes.html', 'DataPad recipes'],
-    ['plots.html', 'Plots and figures'],
-    ['breadboard.html', 'The Breadboard simulator']]],
-  ['Circuits', [
-    ['circuits.html', 'Circuits on the breadboard']]],
-  ['Recording well', [
-    ['sampling.html', 'Choosing a sampling rate'],
-    ['signal-size.html', 'Signal size and the USB-6003'],
-    ['filtering.html', 'Low-pass and high-pass filters'],
+const GUIDES = [              // the same four steps as index.html's cards
+  ['Build', [
+    ['breadboard.html', 'The Breadboard simulator'],
+    ['circuits.html', 'Circuits on the breadboard'],
     ['amplifiers.html', 'A-M Systems 1600 and 1700']]],
-  ['Statistics', [
+  ['Record', [
+    ['recording.html', 'Recording'],
+    ['sampling.html', 'Choosing a sampling rate'],
+    ['signal-size.html', 'Signal size and the USB-6003']]],
+  ['Measure', [
+    ['filtering.html', 'Low-pass and high-pass filters'],
+    ['recipes.html', 'DataPad recipes'],
+    ['plots.html', 'Plots and figures']]],
+  ['Conclude', [
     ['stats-groups.html', 'Comparing groups'],
     ['stats-relationships.html', 'Trends and relationships'],
     ['stats-tests.html', 'Parametric or non-parametric?']]],

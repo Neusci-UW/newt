@@ -40,7 +40,7 @@
   <tr><td>Window</td><td>The region between two cursors (pCLAMP, Signal), a selection (LabChart)</td></tr>
   <tr><td>DataPad</td><td>Data Pad (LabChart), a results or statistics sheet (Clampfit)</td></tr>
   <tr><td>Series</td><td>A condition or preparation: one cell, one circuit, before or after a drug</td></tr>
-  <tr><td>Rows: each group's mean</td><td>Group by and summarize, a pivot table</td></tr>
+  <tr><td>Rows: each group</td><td>Group by and summarize, a pivot table</td></tr>
   <tr><td>Recipe</td><td>An analysis template, protocol or macro</td></tr>
 </table>
 <p>The DataPad uses the trials ticked in the <span class="ui">Trials</span> panel on the left. Untick a trial there
@@ -81,7 +81,7 @@
       so a column <code>= dV / I_B</code> would give each step's resistance.</p></li>
   <li><b>Average the repeats</b>
     <p>If each current was sent more than once, set <span class="ui">Rows</span> (over the table) to
-      <span class="ui">each group's mean</span>: the table then shows one row for each current sent (its Stimulus),
+      <span class="ui">each group</span>: the table then shows one row for each current sent (its Stimulus),
       with every column's mean and spread there and how many trials went into it. Those rows are the points of the
       I–V curve. <a href="#rows">More on rows and groups</a>.</p></li>
   <li><b>Save the session</b>
@@ -212,13 +212,16 @@ return fit_exp(v).tau</code></pre>
 <table class="ref">
   <tr><th>Rows</th><th>The table shows</th></tr>
   <tr><td>each trial</td><td>A row for each trial, as it was measured.</td></tr>
-  <tr><td>each group's mean</td><td>A row for each group: every column's center (mean or median) and spread (SD, SEM,
+  <tr><td>each group</td><td>A row for each group: every column's center (mean or median) and spread (SD, SEM,
     95% CI or MAD) there, and how many trials. Click a row to see its trials' average in the preview.</td></tr>
-  <tr><td>each trial and its group's mean</td><td>Each group's trials, with their mean (in bold) under them.</td></tr>
+  <tr><td>each trial and its group</td><td>Each group's trials, with their mean (in bold) under them.</td></tr>
 </table>
-<p>What a group is, once groups show: <span class="ui">Series, then Stimulus</span> (each step size of each circuit:
-  the usual one), <span class="ui">Series</span> (every trial of a circuit together: one estimate of its R from all
-  of them) or <span class="ui">All rows together</span> (everything shown, as one group).</p>
+<p>Once groups show, the sentence goes on: <span class="ui">a group is</span>
+  <span class="ui">each Stimulus in each Series</span> (each step size of each circuit: the usual one),
+  <span class="ui">each Series (stimuli pooled)</span> (every trial of a circuit together: one estimate of its R from
+  all of them) or <span class="ui">all rows (one group)</span> (everything shown), <span class="ui">shown as</span>
+  the mean or median ± the SD, SEM, 95% CI or MAD. At its end it says what that makes:
+  <span class="ui">→ 5 groups, 4 trials each</span>.</p>
 <p>Charts made from the table plot what it shows: a point per trial, or a point (or bar) per group. With more than one
   series, each series gets its own color, and a Scatter of the groups joins each series' points with its own line:
   V<sub>max</sub> against I, one line for each circuit.</p>
@@ -236,7 +239,7 @@ return fit_exp(v).tau</code></pre>
 <p>Press <span class="ui">Plot…</span> while the table shows groups: a Scatter plots one point per group, ± each Y
   column's own spread in the group, the spread the sentence names. For a point per trial, set Rows to
   <span class="ui">each trial</span> first. A Groups chart plotted then draws a bar, box or violin for each group:
-  with <span class="ui">All rows together</span>, one, of every row; with <span class="ui">Series</span>, one per
+  with <span class="ui">all rows (one group)</span>, one, of every row; with <span class="ui">each Series</span>, one per
   circuit, ready for a test of the difference. A chart keeps what it was made from: a Scatter of the trials and one
   of the groups can sit side by side.
   <a href="plots.html#sure">SD, SEM and the 95% confidence interval</a> says what each one tells a reader: the SD

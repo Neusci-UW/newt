@@ -1093,7 +1093,7 @@ class Pad:
         # How the table's rows show (the sentence over it). Every trial has a Series (the name typed for its
         # stimulus) and a Stimulus (its group in the Trials list); show: "trials" (a row each), "means" (a row
         # for each group: its center ± spread) or "both" (each group's trials, then its mean). by (GROUP_BY):
-        # "group" (Series, then Stimulus), "series" (a series' stimuli pooled) or ALL_ROWS (every row at once)
+        # "group" (each Stimulus in each Series), "series" (a series' stimuli pooled) or ALL_ROWS (every row at once)
         self.combine: dict = {"show": "trials", "by": "group", "center": "mean", "spread": "sd"}
         self.version = 0                         # bumped when the recordings change (gain, fit, baseline)
         self.spike_version = 0                   # bumped when the spikes found, or the units ticked, change
@@ -1610,8 +1610,10 @@ ALL_ROWS = "(all)"               # every row at once: one combined row (never a 
 ALL_ROWS_NAME = "All rows"
 NO_SERIES = "(no name)"          # the Series of a trial whose stimulus was sent with no name
 # the sentence over the table: what its rows are, and what a group is
-SHOWS = {"trials": "each trial", "means": "each group's mean", "both": "each trial and its group's mean"}
-GROUP_BY = {"group": "Series, then Stimulus", "series": "Series", ALL_ROWS: "All rows together"}
+# ("Rows: each group · a group is each Stimulus in each Series · shown as mean ± SD")
+SHOWS = {"trials": "each trial", "means": "each group", "both": "each trial and its group"}
+GROUP_BY = {"group": "each Stimulus in each Series", "series": "each Series (stimuli pooled)",
+            ALL_ROWS: "all rows (one group)"}
 
 
 # ------------------------------------------------------------------------------- summaries

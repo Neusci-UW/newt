@@ -16,9 +16,9 @@ Then the table: a row per trial (the trials ticked in the Trials list are measur
 unticked there shows struck through): its Trial, its Series (the name typed for its stimulus)
 and its Stimulus (its group in the Trials list, without that name), then a column per recipe;
 click a header to pick its column (its ▾ opens the column's editor), click a cell to preview
-its row. A sentence over it says what its rows are: each trial, each group's mean, or each
-trial and its group's mean, a group being each Stimulus of each Series, each Series, or every
-row at once.
+its row. A sentence over it says what its rows are: each trial, each group, or each trial and
+its group, a group being each Stimulus in each Series, each Series, or every row at once, shown
+as a mean or median ± a spread, and how many groups that makes.
 """
 from __future__ import annotations
 
@@ -1627,15 +1627,15 @@ class PadView(QtWidgets.QWidget):
         self.rows_show = QtWidgets.QComboBox()
         for k, text in P.SHOWS.items():
             self.rows_show.addItem(text, k)
-        self.rows_show.setToolTip("What each row of the table is: a trial, a group's mean (or median) ± its "
-                                  "spread, or each group's trials with its mean under them. Charts made from "
+        self.rows_show.setToolTip("What each row of the table is: a trial, a group (its mean or median ± its "
+                                  "spread), or each group's trials with that under them. Charts made from "
                                   "the table plot what it shows")
         self.rows_by = QtWidgets.QComboBox()
         for k, text in P.GROUP_BY.items():
             self.rows_by.addItem(text, k)
-        self.rows_by.setToolTip("What a group is. Series, then Stimulus: each stimulus of each series (a step "
-                                "size of one circuit). Series: every trial of a series together. All rows "
-                                "together: one group of everything shown")
+        self.rows_by.setToolTip("What a group is. Each Stimulus in each Series: one step size of one circuit. "
+                                "Each Series: every trial of a series together, its stimuli pooled. All rows: "
+                                "one group of everything shown")
         self.rows_center = QtWidgets.QComboBox()
         self.rows_center.addItem("mean", "mean")
         self.rows_center.addItem("median", "median")
@@ -1649,8 +1649,8 @@ class PadView(QtWidgets.QWidget):
         self.rows_spread.setToolTip("The spread beside each center. SD: how much the rows vary. SEM: how well the "
                                     "mean is known. 95% CI: mean ± this holds the true mean 95 times in 100. MAD: "
                                     "with a median")
-        self._rows_words = {k: QtWidgets.QLabel(t) for k, t in (("rows", "Rows:"), ("by", "· groups:"),
-                                                                ("of", "·"), ("pm", "±"))}
+        self._rows_words = {k: QtWidgets.QLabel(t) for k, t in (("rows", "Rows:"), ("by", "· a group is"),
+                                                                ("of", "· shown as"), ("pm", "±"))}
         for k, box in (("rows", self.rows_show), ("by", self.rows_by), ("of", self.rows_center),
                        ("pm", self.rows_spread)):
             box.setSizeAdjustPolicy(QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToContents)
@@ -1658,6 +1658,9 @@ class PadView(QtWidgets.QWidget):
                                   box=box: self._rows_set(key, box.currentData()))
             trow.addWidget(self._rows_words[k])
             trow.addWidget(box)
+        self.rows_count = QtWidgets.QLabel()     # what the choices make: "→ 6 groups, 4–5 trials each"
+        self.rows_count.setToolTip("How many groups the table shows now, and how many trials each holds")
+        trow.addWidget(self.rows_count)
         trow.addWidget(guide_button(self, lambda page: self.page.main.open_guide(page), "recipes.html#rows",
                                     "Rows, series and groups"))
         trow.addStretch(1)
@@ -2953,20 +2956,22 @@ class PadView(QtWidgets.QWidget):
 
     def _fill_combined(self) -> None:
         """The table as groups, in place of a row per trial, while the sentence says so: each
-        group's center ± spread (each group's mean), or each group's trials with that under them
-        (each trial and its group's mean). First what makes the group (Series, Stimulus) and its
+        group's center ± spread (each group), or each group's trials with that under them (each
+        trial and its group). First what makes the group (Series, Stimulus) and its
         trials, then each column's center and spread."""
         cb = self.pad.combine
         show, by = cb["show"], cb["by"]
         on = show != "trials"
         self.tables.setCurrentWidget(self.combined if on else self.table)
         self._show_status()
+        self.rows_count.setVisible(on)
         if not on:
             return
         both = show == "both"
         inc = self._included_table()
         keys = self._combine_keys(inc, by)
         rows = P.combine(inc, keys, cb["center"], cb["spread"])
+        self.rows_count.setText(self._count_said([n for _g, n, _s in rows]))
         cols = [c for c in self.pad.columns if c.name in inc.values]
         self._comb_cols = [c.name for c in cols]
         lead = ["Trial" if both else "Trials"] + (["Series"] if by in ("group", "series") else []) \
@@ -3107,22 +3112,31 @@ class PadView(QtWidgets.QWidget):
 
     def combine_spec(self) -> str:
         """The groups as the table shows them now, written down for a chart to keep ("": a row per
-        trial). Each trial and its group's mean: a chart plots the groups."""
+        trial). Each trial and its group: a chart plots the groups."""
         cb = self.pad.combine
         if cb["show"] == "trials" or cb["by"] not in P.GROUP_BY:
             return ""
         return json.dumps({"by": cb["by"], "center": cb["center"], "spread": cb["spread"]}, sort_keys=True)
 
     def combine_label(self, spec: str) -> str:
-        """A combine_spec said in words: Each Series, then Stimulus · mean."""
+        """A combine_spec said in words: Each Stimulus in each Series · mean."""
         sp = json.loads(spec)
         by = sp.get("by")
         center = P.CENTERS.get(sp.get('center'), 'mean')
-        return f"{P.ALL_ROWS_NAME} · {center}" if by == P.ALL_ROWS else f"Each {self._by_name(by)} · {center}"
+        said = P.GROUP_BY.get(by, by)
+        return f"{said[:1].upper()}{said[1:]} · {center}"
 
-    def _by_name(self, by: str) -> str:
-        """What makes a group, said: Series, then Stimulus; Series; All rows."""
-        return P.ALL_ROWS_NAME if by == P.ALL_ROWS else P.GROUP_BY.get(by, by)
+    @staticmethod
+    def _count_said(sizes: list[int]) -> str:
+        """What the sentence's choices make, said after it: → 6 groups, 4–5 trials each."""
+        if not sizes:
+            return "→ no groups"
+        lo, hi = min(sizes), max(sizes)
+        each = f"{lo}" if lo == hi else f"{lo}–{hi}"
+        trials = "trial" if hi == 1 else "trials"
+        if len(sizes) == 1:
+            return f"→ 1 group, {each} {trials}"
+        return f"→ {len(sizes)} groups, {each} {trials} each"
 
     def combined_rows(self, spec: dict) -> list[tuple]:
         """The groups' rows for a chart that keeps its own grouping (by, center, spread), of the

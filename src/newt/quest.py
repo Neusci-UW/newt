@@ -18,9 +18,9 @@ Along the ladder: a resistor and a capacitor side by side on the Breadboard, fed
    Then a family of 33 trials from Complex Stimulus: plotted a point per trial, a straight line
    fitted (its slope a second R), the no-current rows filtered out (the steps too small to time kept
    in: the student works out why their C comes out low), R's spread shown (a Histogram,
-   its bins set by hand), R and C pooled (the table's groups: All rows together) for their best
+   its bins set by hand), R and C pooled (the table's a group is: all rows (one group)) for their best
    value ± SEM or CI, one Groups chart switched between Bars, Box, Violin and Dots, and V_max
-   against I<sub>max</sub> a point per group (the table's Rows: each group's mean). Per trial or per
+   against I<sub>max</sub> a point per group (the table's Rows: each group). Per trial or per
    group is made in the DataPad, never a chart's setting.
    Then a second
    resistor, half the first (smaller, so τ shrinks and V_max's part of the pulse stays on the flat top),
@@ -1490,10 +1490,10 @@ class Quest(QtCore.QObject):
               "Its bins start on Auto: in its settings, Bins: a number of them, a width, or your own edges. Does the "
               "shape change with them? With too few bins, what do you lose? With too many?"),
             S(30, lambda: cb()["show"] != "trials", "analysis", lambda: w(pv.rows_show), "Show the groups",
-              "Over the table, Rows: each group’s mean. The table then shows each column’s mean and its spread, "
+              "Over the table, Rows: each group. The table then shows each column’s mean and its spread, "
               "a row for each group in place of a row per trial."),
             S(30, all_rows, "analysis", lambda: w(pv.rows_by), "Make every row one group",
-              "Then groups: All rows together. The table becomes one row, each column’s mean and its spread over "
+              "Then a group is: all rows (one group). The table becomes one row, each column’s mean and its spread over "
               "every trial left. A chart plotted now pools them too."),
             S(30, lambda: sure_shown(r_col), follows(lambda: pooled_of(r_col)), lambda: sure_target(r_col),
               "Show your best R, and how sure of it you are",
@@ -1511,9 +1511,9 @@ class Quest(QtCore.QObject):
             S(33, lambda: grouped("group"), "analysis",
               lambda: w(pv.rows_by) if cb()["show"] != "trials" else w(pv.rows_show),
               "Group the rows by stimulus",
-              "Over the table, Rows: each group’s mean, and groups: Series, then Stimulus. The table then shows each "
-              "step size’s mean and spread, one row each, where it showed one row per trial. Try each trial and its "
-              "group’s mean too: the trials, with their mean under them."),
+              "Over the table, Rows: each group, and a group is: each Stimulus in each Series. The table then shows "
+              "each step size’s mean and spread, one row each, where it showed one row per trial. Try each trial "
+              "and its group too: the trials, with their mean under them."),
             S(33, lambda: scatter_of(lambda: "V_max", "group") is not None, "analysis", lambda: w(pv.btn_plot),
               "Plot V<sub>max</sub> against I<sub>max</sub>, a point per group",
               "Plot… from the grouped table: one point per step size, ± its spread. Put it beside your plot of a "
@@ -1554,13 +1554,14 @@ class Quest(QtCore.QObject):
               f"Series ≠ {P.NO_SERIES} (add it to the filter you have), so each series is one circuit."),
             S(38, lambda: grouped("group"), "analysis", lambda: w(pv.rows_show) if cb()["show"] == "trials"
               else w(pv.rows_by), "A point per group again",
-              "Over the table, Rows: each group’s mean, and groups: Series, then Stimulus."),
+              "Over the table, Rows: each group, and a group is: each Stimulus in each Series."),
             S(38, lambda: one.focus_chart is not None and one.focus_chart is scatter_of(lambda: "V_max", "group"),
               "singleplot", lambda: menu_btn("Active charts"), "See both resistors in one figure",
               "Active charts ▾: your V<sub>max</sub> against I<sub>max</sub>, a point per group. It follows the table: "
               "a line for each circuit now. Which line is steeper, and by how much should it be?"),
             S(39, by_series, "analysis", lambda: w(pv.rows_by), "Group by Series",
-              "Over the table, groups: Series. One row for each circuit, every trial of it pooled."),
+              "Over the table, a group is: each Series (stimuli pooled). One row for each circuit, every trial of it "
+              "pooled."),
             S(39, lambda: rb_chart("R") is not None, "analysis", lambda: w(pv.btn_plot), "Plot R for each circuit",
               "Plot… a Groups chart of R from the grouped table: a group for each circuit."),
             S(39, lambda: tested("R") is not None, follows(lambda: rb_chart("R")), lambda: test_target("R"),

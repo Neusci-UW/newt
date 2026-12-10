@@ -19,7 +19,7 @@
 <p>An action potential is over in about a millisecond, and its upstroke takes a fraction of that. Slow the rate below
   and watch what the recording keeps. Then move <b>where the samples fall</b>: at a slow rate the same spike comes out
   a different height each time, depending on luck.</p>
-<figure class="fig" id="f-spike">
+<figure class="fig" data-title="An action potential and its samples" id="f-spike">
   <div class="ctl">
     <label>Sampling rate <input type="range" id="s-rate" min="0" max="6" step="1" value="4"></label><output id="s-rate-o"></output>
     <label>Where the samples fall <input type="range" id="s-off" min="0" max="1" step="0.01" value="0.37"></label>
@@ -52,7 +52,7 @@
 <h2 id="alias">Aliasing: too slow doesn't just blur, it lies</h2>
 <p>Below, the rate is fixed at 1,000 samples per second. Raise the wave's frequency past 500 Hz, half the rate, and
   the recording shows a slower wave that isn't there.</p>
-<figure class="fig" id="f-alias">
+<figure class="fig" data-title="A wave sampled 1,000 times a second" id="f-alias">
   <div class="ctl">
     <label>The wave's frequency <input type="range" id="a-f" min="20" max="1980" step="10" value="100"></label><output id="a-f-o"></output>
     <span id="a-read" style="font-family:var(--font-mono);font-size:13px"></span>
@@ -117,6 +117,7 @@
     const fs = RATES[+rate.value], dt = 1000 / fs;            // ms between samples
     document.getElementById('s-rate-o').textContent = fs.toLocaleString() + '/s';
     Fig.clear(svg);
+    Fig.area(svg, box);
     for (const y of [-80, -40, 0, 40]) {
       Fig.el(svg, 'line', {class: 'ax', x1: box.x, x2: box.x + box.w, y1: m.y(y), y2: m.y(y)});
       Fig.el(svg, 'text', {x: box.x - 6, y: m.y(y) + 4, 'text-anchor': 'end'}, y);
@@ -151,6 +152,7 @@
       : hz === FS / 2 ? 'exactly half the rate: two samples per cycle, at best'
       : `recorded as ${seen} Hz: wrong`;
     Fig.clear(svg);
+    Fig.area(svg, box);
     Fig.el(svg, 'line', {class: 'ax', x1: box.x, x2: box.x + box.w, y1: m.y(0), y2: m.y(0)});
     Fig.el(svg, 'text', {x: box.x, y: 194}, '0');
     Fig.el(svg, 'text', {x: box.x + box.w, y: 194, 'text-anchor': 'end'}, T + ' ms');
@@ -170,5 +172,6 @@
   draw();
 })();
 </script>
+<script src="../feedback.js" data-kind="guide"></script>
 </body>
 </html>

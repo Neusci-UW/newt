@@ -1,5 +1,6 @@
-"""Who's using Newt: a name picked at launch (no password), so each person's quests, chart
-layouts and windows are their own. Guest keeps nothing. The computer's own settings (the
+"""Who's using Newt: a UW NetID given at launch (no password), so each person's quests, chart
+layouts and windows are their own. A card from before NetIDs (a typed name) asks once for its
+NetID and moves to it. Guest keeps nothing. The computer's own settings (the
 DAQ setup, the board folder, the theme, each session's stimulus channel) stay shared."""
 from __future__ import annotations
 
@@ -24,6 +25,29 @@ ENV = "NEWT_USER"              # set by Switch User for the relaunch, so it does
 MACHINE = ("daq_setup", "board_folder", "plot_theme", "live_input", "lessons_live",
            "lessons_live_course", "users", "stim_channel/", "instructor_pw", "points_here", "points_live")
 INSTRUCTOR = "Instructor"      # the one name signed in with the instructor password
+# Students are known by their UW NetID: a letter, then letters and digits, 8 at most, lowercase.
+_NETID = re.compile(r"[a-z][a-z0-9]{0,7}")
+NETID_RULE = ("A NetID is 1–8 letters and digits, starting with a letter and with no spaces: "
+              "the part of your UW email before @uw.edu.")
+# What's recorded, said where a student first gives their NetID. Shown once usage.py records
+# (docs/usage-tracking.md): until then Newt records nothing, so it says nothing.
+RECORDS = False
+RECORDS_NOTE = ("Newt records what you do in it (pages, your answers and what you write in them, "
+                "analysis steps) for your instructor. Not your data or files.")
+
+
+def tidy_netid(text: str) -> str:
+    """A NetID as typed, tidied: lowercase, and a whole email cut to the part before @."""
+    return text.strip().lower().split("@", 1)[0]
+
+
+def is_netid(name: str) -> bool:
+    return bool(_NETID.fullmatch(name or ""))
+
+
+def needs_netid(name: str) -> bool:
+    """A card from before NetIDs: a typed name that isn't one (not Guest, not the instructor)."""
+    return bool(name) and name != INSTRUCTOR and not is_netid(name)
 
 
 def _machine(key: str) -> bool:
@@ -444,9 +468,10 @@ class _Tile(QtWidgets.QAbstractButton):
     """A person's card: a coloured initial, their name and quest level; lifts when hovered."""
     W, H, LIFT = 128, 132, 4
 
-    def __init__(self, name: str, sub: str, look: dict | None, parent=None):
+    def __init__(self, name: str, sub: str, look: dict | None, parent=None, old: bool = False):
         super().__init__(parent)
         self.name, self.sub, self.look = name, sub, look   # look None: the dashed "Add me"
+        self.old = old                                     # a typed name from before NetIDs: tagged
         self.setFixedSize(self.W, self.H + self.LIFT)
         self.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
         self.setToolTip(name)
@@ -521,6 +546,17 @@ class _Tile(QtWidgets.QAbstractButton):
         else:
             p.setPen(QtGui.QColor("#6b7280"))
             p.drawText(QtCore.QRectF(0, top + 98, self.W, 18), QtCore.Qt.AlignmentFlag.AlignCenter, sub)
+        if self.old:                                   # "needs NetID", top right, in amber
+            f.setPointSizeF(9)
+            p.setFont(f)
+            text = "needs NetID"
+            w = QtGui.QFontMetrics(f).horizontalAdvance(text) + 10
+            tag = QtCore.QRectF(self.W - w - 7, top + 7, w, 15)
+            p.setPen(QtCore.Qt.PenStyle.NoPen)
+            p.setBrush(QtGui.QColor("#fff4d6"))
+            p.drawRoundedRect(tag, 5, 5)
+            p.setPen(QtGui.QColor("#9a6700"))
+            p.drawText(tag, QtCore.Qt.AlignmentFlag.AlignCenter, text)
 
 
 class _Logo(QtWidgets.QWidget):
@@ -546,27 +582,121 @@ class _Logo(QtWidgets.QWidget):
         p.drawPixmap(r.toRect(), self.pix)
 
 
+_SIGNIN_CSS = """
+    #signin { background: #ffffff; }                 /* the logo's own white */
+    #signin QLabel { color: #1f2328; background: transparent; }
+    #signin QLabel#sub, #signin QLabel#help { color: #5c6370; }
+    #signin QLabel#note { color: #8a9099; }
+    #signin QLabel#lab { font-weight: 600; }
+    #signin QLabel#err { color: #b42318; }
+    #signin QLabel#rec { color: #3d434c; background: #f4f6f9; border-radius: 8px; padding: 8px 12px; }
+    #signin QFrame#idbox { background: #fff; border: 1px solid #c9ced6; border-radius: 8px; }
+    #signin QFrame#idbox[focus="true"] { border-color: #1a5fd0; }
+    #signin QFrame#idbox[bad="true"] { border-color: #b42318; }
+    #signin QFrame#idbox QLineEdit { background: transparent; color: #1f2328; border: 0; padding: 8px 2px 8px 10px; }
+    #signin QFrame#idbox QLabel { color: #9aa1ab; padding-right: 10px; }
+    #signin QPushButton#go { background: #1a5fd0; color: #fff; border: 0; border-radius: 8px;
+                             padding: 8px 18px; font-weight: 600; }
+    #signin QPushButton#go:hover { background: #2d6fe0; }
+    #signin QPushButton#go:disabled { background: #a9c1ea; }
+    #signin QPushButton#guest { background: transparent; color: #1a5fb4; border: 0; padding: 4px; }
+    #signin QPushButton#guest:hover { text-decoration: underline; }"""
+
+
+def _label(text: str, name: str, wrap: bool = False) -> QtWidgets.QLabel:
+    lab = QtWidgets.QLabel(text, objectName=name)
+    lab.setWordWrap(wrap)
+    return lab
+
+
+def _link(text: str, tip: str, fn) -> QtWidgets.QPushButton:
+    b = QtWidgets.QPushButton(text, objectName="guest")
+    b.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+    b.setToolTip(tip)
+    b.clicked.connect(fn)
+    return b
+
+
+class NetIdField(QtWidgets.QWidget):
+    """Your UW NetID: the box (with @uw.edu after it) and its button, what a NetID is, and, when
+    what's typed can't be one, why. Tidies as you type; the button waits for a real NetID."""
+
+    submitted = QtCore.Signal(str)
+
+    def __init__(self, button: str, parent=None):
+        super().__init__(parent)
+        v = QtWidgets.QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(5)
+        v.addWidget(_label("Your UW NetID", "lab"))
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(8)
+        self.box = QtWidgets.QFrame(objectName="idbox")
+        h = QtWidgets.QHBoxLayout(self.box)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(0)
+        self.edit = QtWidgets.QLineEdit(placeholderText="e.g. bo3")
+        self.edit.textEdited.connect(self._edited)
+        self.edit.returnPressed.connect(self._go)
+        self.edit.installEventFilter(self)
+        h.addWidget(self.edit, 1)
+        h.addWidget(QtWidgets.QLabel("@uw.edu"))
+        self.go = QtWidgets.QPushButton(button, objectName="go")
+        self.go.setEnabled(False)
+        self.go.clicked.connect(self._go)
+        row.addWidget(self.box, 1)
+        row.addWidget(self.go)
+        v.addLayout(row)
+        self.help = _label("The part of your UW email before @uw.edu. Typing the whole email works too.",
+                           "help", True)
+        self.err = _label(NETID_RULE, "err", True)
+        self.err.hide()
+        v.addWidget(self.help)
+        v.addWidget(self.err)
+
+    def setFocus(self) -> None:          # noqa: N802 (Qt's name)
+        self.edit.setFocus()
+
+    def eventFilter(self, obj, e):       # noqa: N802
+        if obj is self.edit and e.type() in (QtCore.QEvent.Type.FocusIn, QtCore.QEvent.Type.FocusOut):
+            self._mark("focus", e.type() == QtCore.QEvent.Type.FocusIn)
+        return False
+
+    def _mark(self, prop: str, on: bool) -> None:
+        self.box.setProperty(prop, on)
+        self.box.style().unpolish(self.box)
+        self.box.style().polish(self.box)
+
+    def _edited(self, text: str) -> None:
+        tidy = text.lower()
+        if "@" in tidy:
+            tidy = tidy.split("@", 1)[0].strip()
+        if tidy != text:
+            at = min(self.edit.cursorPosition(), len(tidy))
+            self.edit.setText(tidy)
+            self.edit.setCursorPosition(at)
+        ok, typed = is_netid(tidy.strip()), bool(tidy.strip())
+        self.go.setEnabled(ok)
+        self.help.setVisible(ok or not typed)
+        self.err.setVisible(typed and not ok)
+        self._mark("bad", typed and not ok)
+
+    def _go(self) -> None:
+        netid = tidy_netid(self.edit.text())
+        if is_netid(netid):
+            self.submitted.emit(netid)
+
+
 class SignInDialog(QtWidgets.QDialog):
-    """Who's using Newt? A card for each person here, Add me for someone new, or Guest."""
+    """Who's using Newt? A card for each person here, Add me for someone new (by UW NetID), or
+    Guest. A card from before NetIDs asks once for its NetID (MoveToNetId)."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Newt")
         self.name: str | None = None
         self.setObjectName("signin")
-        self.setStyleSheet("""
-            #signin { background: #ffffff; }                 /* the logo's own white */
-            #signin QLabel { color: #1f2328; background: transparent; }
-            #signin QLabel#sub { color: #5c6370; }
-            #signin QLabel#note { color: #8a9099; }
-            #signin QLineEdit { background: #fff; color: #1f2328; border: 1px solid #c9ced6;
-                                border-radius: 8px; padding: 8px 10px; }
-            #signin QLineEdit:focus { border-color: #1a5fd0; }
-            #signin QPushButton#go { background: #1a5fd0; color: #fff; border: 0; border-radius: 8px;
-                                     padding: 8px 18px; font-weight: 600; }
-            #signin QPushButton#go:hover { background: #2d6fe0; }
-            #signin QPushButton#guest { background: transparent; color: #1a5fb4; border: 0; padding: 4px; }
-            #signin QPushButton#guest:hover { text-decoration: underline; }""")
+        self.setStyleSheet(_SIGNIN_CSS)
         v = QtWidgets.QVBoxLayout(self)
         v.setContentsMargins(30, 22, 30, 16)
         v.setSpacing(6)
@@ -577,15 +707,16 @@ class SignInDialog(QtWidgets.QDialog):
         f.setBold(True)
         title.setFont(f)
         v.addWidget(title, 0, QtCore.Qt.AlignmentFlag.AlignHCenter)
-        sub = QtWidgets.QLabel("Your quests and charts are kept under your name.", objectName="sub")
-        v.addWidget(sub, 0, QtCore.Qt.AlignmentFlag.AlignHCenter)
+        v.addWidget(_label("Your quests and charts are kept under your UW NetID.", "sub"),
+                    0, QtCore.Qt.AlignmentFlag.AlignHCenter)
         v.addSpacing(14)
         grid = QtWidgets.QGridLayout()
         grid.setSpacing(12)
         known = [p for p in people(QtCore.QSettings(ORG, APP)) if p["name"] != INSTRUCTOR][:11]
-        tiles = [_Tile(p["name"], _progress(p["name"]), look_of(p["name"])) for p in known]
+        tiles = [_Tile(p["name"], _progress(p["name"]), look_of(p["name"]), old=needs_netid(p["name"]))
+                 for p in known]
         for t in tiles:
-            t.clicked.connect(lambda _=False, n=t.name: self._pick(n))
+            t.clicked.connect(lambda _=False, n=t.name: self._card(n))
         add = _Tile("Add me", "", None)
         add.clicked.connect(self._add_me)
         for i, t in enumerate([*tiles, add]):
@@ -593,50 +724,96 @@ class SignInDialog(QtWidgets.QDialog):
         v.addLayout(grid)
         grid.setAlignment(QtCore.Qt.AlignmentFlag.AlignHCenter)
         self.new_row = QtWidgets.QWidget()
-        row = QtWidgets.QHBoxLayout(self.new_row)
-        row.setContentsMargins(0, 10, 0, 0)
-        self.edit = QtWidgets.QLineEdit(placeholderText="Your name")
-        self.edit.returnPressed.connect(self._typed)
-        go = QtWidgets.QPushButton("Start", objectName="go")
-        go.clicked.connect(self._typed)
-        row.addWidget(self.edit, 1)
-        row.addWidget(go)
+        nv = QtWidgets.QVBoxLayout(self.new_row)
+        nv.setContentsMargins(0, 10, 0, 0)
+        nv.setSpacing(8)
+        self.field = NetIdField("Start")
+        self.field.submitted.connect(self._typed)
+        nv.addWidget(self.field)
+        if RECORDS:
+            nv.addWidget(_label(RECORDS_NOTE, "rec", True))
         v.addWidget(self.new_row)
-        self.new_row.setVisible(not known)          # nobody yet: the name box straight away
-        guest = QtWidgets.QPushButton("Use as guest", objectName="guest")
-        guest.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
-        guest.setToolTip("Starts fresh and keeps nothing")
-        guest.clicked.connect(lambda: self._pick(GUEST))
+        self.new_row.setVisible(not known)          # nobody yet: the NetID box straight away
         v.addSpacing(8)
-        v.addWidget(guest, 0, QtCore.Qt.AlignmentFlag.AlignHCenter)
-        teacher = QtWidgets.QPushButton("Instructor sign-in", objectName="guest")
-        teacher.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
-        teacher.setToolTip("Needs the instructor password")
-        teacher.clicked.connect(lambda: self._pick(INSTRUCTOR))
-        v.addWidget(teacher, 0, QtCore.Qt.AlignmentFlag.AlignHCenter)
+        v.addWidget(_link("Use as guest", "Starts fresh and keeps nothing", lambda: self._pick(GUEST)),
+                    0, QtCore.Qt.AlignmentFlag.AlignHCenter)
+        v.addWidget(_link("Instructor sign-in", "Needs the instructor password", lambda: self._pick(INSTRUCTOR)),
+                    0, QtCore.Qt.AlignmentFlag.AlignHCenter)
         v.addSpacing(10)
-        note = QtWidgets.QLabel("Not a password: anyone here can pick any name. "
-                                "Switch later from your card at the top right.", objectName="note")
-        v.addWidget(note, 0, QtCore.Qt.AlignmentFlag.AlignHCenter)
+        v.addWidget(_label("Not a password: use your own NetID. Switch later from your card at the top right.",
+                           "note"), 0, QtCore.Qt.AlignmentFlag.AlignHCenter)
         if not known:
-            self.edit.setFocus()
+            self.field.setFocus()
 
     def _add_me(self) -> None:
         self.new_row.show()
-        self.edit.setFocus()
+        self.field.setFocus()
 
-    def _typed(self) -> None:
-        name = " ".join(self.edit.text().split())
-        if name.lower() == INSTRUCTOR.lower():
-            QtWidgets.QMessageBox.information(self, "Newt", f"{INSTRUCTOR} is kept for the instructor: "
-                                              "use Instructor sign-in, or pick another name.")
-            return
-        if name:
-            known = {p["name"].lower(): p["name"] for p in people(QtCore.QSettings(ORG, APP))}
-            self._pick(known.get(name.lower(), name))
+    def _typed(self, netid: str) -> None:
+        known = {p["name"].lower(): p["name"] for p in people(QtCore.QSettings(ORG, APP))}
+        self._pick(known.get(netid, netid))       # a NetID with a card here opens that card
+
+    def _card(self, name: str) -> None:
+        if not needs_netid(name):
+            return self._pick(name)
+        d = MoveToNetId(name, self)
+        if d.exec() == QtWidgets.QDialog.DialogCode.Accepted and d.name:
+            self._pick(d.name)
 
     def _pick(self, name: str) -> None:
         self.name = name
+        self.accept()
+
+
+class MoveToNetId(QtWidgets.QDialog):
+    """Which NetID is yours? Asked once of a card from before NetIDs: its quests, charts,
+    windows and look move to the NetID (rename_person). .name: the card to open, or None."""
+
+    def __init__(self, old: str, parent=None):
+        super().__init__(parent)
+        self.old, self.name = old, None
+        self.setWindowTitle("Newt")
+        self.setObjectName("signin")
+        self.setStyleSheet(_SIGNIN_CSS)
+        self.setMinimumWidth(440)
+        v = QtWidgets.QVBoxLayout(self)
+        v.setContentsMargins(30, 22, 30, 16)
+        v.setSpacing(6)
+        title = QtWidgets.QLabel(f"Which NetID is yours, {old}?")
+        f = title.font()
+        f.setPointSizeF(19)
+        f.setBold(True)
+        title.setFont(f)
+        v.addWidget(title, 0, QtCore.Qt.AlignmentFlag.AlignHCenter)
+        sub = _label("Newt now keeps everyone under their UW NetID.\nYour quests, charts and windows move with you.",
+                     "sub")
+        sub.setAlignment(QtCore.Qt.AlignmentFlag.AlignHCenter)
+        v.addWidget(sub, 0, QtCore.Qt.AlignmentFlag.AlignHCenter)
+        v.addSpacing(10)
+        self.field = NetIdField("Move to my NetID")
+        self.field.submitted.connect(self._move)
+        v.addWidget(self.field)
+        if RECORDS:
+            v.addSpacing(4)
+            v.addWidget(_label(RECORDS_NOTE, "rec", True))
+        v.addSpacing(6)
+        v.addWidget(_link("Not me", "Back to the cards", self.reject), 0, QtCore.Qt.AlignmentFlag.AlignHCenter)
+        self.field.setFocus()
+
+    def _move(self, netid: str) -> None:
+        there = next((p["name"] for p in people(QtCore.QSettings(ORG, APP)) if p["name"].lower() == netid), None)
+        if there:
+            if QtWidgets.QMessageBox.question(
+                    self, "Newt", f"{there} is already here. Use that card?\n\n"
+                    f"{self.old}'s quests stay on {self.old}'s card.") != QtWidgets.QMessageBox.StandardButton.Yes:
+                return
+            self.name = there
+            return self.accept()
+        problem = rename_person(self.old, netid)
+        if problem:
+            QtWidgets.QMessageBox.information(self, "Newt", problem)
+            return
+        self.name = netid
         self.accept()
 
 
@@ -896,7 +1073,7 @@ class ManageUsers(QtWidgets.QDialog):
                 it.widget().deleteLater()
         everyone = [p for p in people(QtCore.QSettings(ORG, APP)) if p["name"] != INSTRUCTOR]
         if not everyone:
-            self.list.addWidget(QtWidgets.QLabel("Nobody yet: names are added at sign-in.", objectName="dim"))
+            self.list.addWidget(QtWidgets.QLabel("Nobody yet: NetIDs are added at sign-in.", objectName="dim"))
         for p in everyone:
             self.list.addWidget(self._row(p))
         self.list.addStretch(1)
@@ -917,7 +1094,8 @@ class ManageUsers(QtWidgets.QDialog):
         f.setBold(True)
         nm.setFont(f)
         nm.setStyleSheet("border: 0;")
-        sub = QtWidgets.QLabel(f"{_progress(name)} · last signed in {_when(float(p.get('used', 0)))}", objectName="dim")
+        sub = QtWidgets.QLabel(f"{_progress(name)} · last signed in {_when(float(p.get('used', 0)))}"
+                               + (" · needs NetID" if needs_netid(name) else ""), objectName="dim")
         sub.setStyleSheet("border: 0;")
         text.addWidget(nm)
         text.addWidget(sub)
@@ -936,10 +1114,13 @@ class ManageUsers(QtWidgets.QDialog):
         return w
 
     def _rename(self, name: str) -> None:
-        new, ok = QtWidgets.QInputDialog.getText(self, "Rename", f"New name for {name}:", text=name)
-        if not ok or new.strip() == name:
+        new, ok = QtWidgets.QInputDialog.getText(self, "Rename", f"{name}'s UW NetID:",
+                                                 text="" if needs_netid(name) else name)
+        new = tidy_netid(new)
+        if not ok or new == name:
             return
-        problem = rename_person(name, new, self.settings)
+        problem = None if is_netid(new) else NETID_RULE
+        problem = problem or rename_person(name, new, self.settings)
         if problem:
             QtWidgets.QMessageBox.information(self, "Rename", problem)
         if self.me == name and getattr(self.settings, "user", name) != name:

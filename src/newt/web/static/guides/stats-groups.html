@@ -39,7 +39,7 @@
 <p>So do it. Shuffle the labels, work out the difference between the two "groups", and repeat thousands of times.
   That shows every difference chance alone can make from your numbers. Then ask how often chance did as well as
   your real experiment. That fraction is the <b>p value</b>.</p>
-<figure class="fig" id="f-shuf">
+<figure class="fig" data-title="Shuffling the labels" id="f-shuf">
   <div class="ctl">
     <label>What the drug truly does <input type="range" id="sh-d" min="0" max="6" step="0.5" value="3"></label><output id="sh-d-o"></output>
     <label>How much cells vary (SD) <input type="range" id="sh-s" min="1" max="6" step="0.5" value="3"></label><output id="sh-s-o"></output>
@@ -52,7 +52,7 @@
   <div class="read"><span>Difference of the means <b id="sh-diff"></b></span><span>Shuffle test <b id="sh-p"></b></span>
     <span>t-test <b id="sh-t"></b></span></div>
   <figcaption>Left: each dot is a cell; the bar is the group's mean ± SEM. Right: the differences that 2,000 shuffles of
-    the labels made. The line is your experiment's difference; the orange bars are shuffles that did at least as well.</figcaption>
+    the labels made. The line is your experiment's difference; the teal bars are shuffles that did at least as well.</figcaption>
 </figure>
 <p>Things to try:</p>
 <ul>
@@ -107,7 +107,7 @@
 </div>
 <p>Pairing is powerful because cells differ from each other far more than a drug usually changes any one of them. A
   paired test looks only at each cell's <b>change</b>, so the differences between cells drop out.</p>
-<figure class="fig" id="f-pair">
+<figure class="fig" data-title="The same cells, before and after" id="f-pair">
   <div class="ctl">
     <label>How much the cells differ from each other <input type="range" id="pr-s" min="0.5" max="8" step="0.5" value="5"></label>
     <button id="pr-new">New cells</button>
@@ -142,7 +142,7 @@
   <i>proportions</i> differ between the groups.</p>
 <p>The <b>chi-square test</b> (χ²) works out the counts you'd <b>expect</b> if the drug made no difference (the same
   proportion firing in both rows) and measures how far your counts are from those. Change the counts:</p>
-<figure class="fig" id="f-count">
+<figure class="fig" data-title="Counts, and their test" id="f-count">
   <table class="count">
     <tr><th></th><th>Fired</th><th>Didn't fire</th><th>Fraction that fired</th></tr>
     <tr><th>Control</th><td><input type="number" min="0" max="500" id="c-a" value="12"><small id="c-ea"></small></td>
@@ -263,6 +263,7 @@ const pText = (node, p) => { node.textContent = Stats.pLabel(p); node.className 
     Fig.clear(svg);
     // left: the cells
     const L = {x: 44, y: 14, w: 230, h: 196}, YR = [-8, 34], m = Fig.map(L, [0, 1], YR);
+    Fig.area(svg, L);
     const clip = v => Math.max(YR[0], Math.min(YR[1], v));
     for (const y of [0, 10, 20, 30]) {
       Fig.el(svg, 'line', {class: 'ax', x1: L.x, x2: L.x + L.w, y1: m.y(y), y2: m.y(y)});
@@ -282,6 +283,7 @@ const pText = (node, p) => { node.textContent = Stats.pLabel(p); node.className 
     const count = new Array(NB).fill(0);
     for (const v of sh.diffs) count[Math.min(NB - 1, Math.max(0, Math.floor((v + R) / w)))]++;
     const H = {x: 330, y: 30, w: 294, h: 180}, top = Math.max(...count), hm = Fig.map(H, [-R, R], [0, top * 1.05]);
+    Fig.area(svg, H);
     Fig.el(svg, 'text', {class: 'lab', x: H.x, y: 16}, 'The differences chance makes: 2,000 shuffles');
     count.forEach((c, k) => {
       const mid = -R + (k + 0.5) * w;
@@ -314,6 +316,7 @@ const pText = (node, p) => { node.textContent = Stats.pLabel(p); node.className 
     const before = zb.map((z, i) => 20 + s * z + 0.6 * e1[i]), after = zb.map((z, i) => 22 + s * z + 0.6 * e2[i]);
     Fig.clear(svg);
     const L = {x: 44, y: 14, w: 290, h: 178}, YR = [0, 42], m = Fig.map(L, [0, 1], YR);
+    Fig.area(svg, L);
     const clip = v => Math.max(YR[0], Math.min(YR[1], v));
     for (const y of [0, 10, 20, 30, 40]) {
       Fig.el(svg, 'line', {class: 'ax', x1: L.x, x2: L.x + L.w, y1: m.y(y), y2: m.y(y)});
@@ -329,6 +332,7 @@ const pText = (node, p) => { node.textContent = Stats.pLabel(p); node.className 
     Fig.el(svg, 'text', {class: 'lab', x: m.x(0.75), y: L.y + L.h + 20, 'text-anchor': 'middle'}, 'After');
     // right: each cell's change
     const D = {x: 440, y: 14, w: 180, h: 178}, dm = Fig.map(D, [0, 1], [-3, 7]), diff = after.map((v, i) => v - before[i]);
+    Fig.area(svg, D);
     for (const y of [-2, 0, 2, 4, 6]) {
       Fig.el(svg, 'line', {class: 'ax', x1: D.x, x2: D.x + D.w, y1: dm.y(y), y2: dm.y(y)});
       Fig.el(svg, 'text', {x: D.x - 6, y: dm.y(y) + 4, 'text-anchor': 'end'}, (y > 0 ? '+' : '') + y);
@@ -374,5 +378,6 @@ const pText = (node, p) => { node.textContent = Stats.pLabel(p); node.className 
   draw();
 })();
 </script>
+<script src="../feedback.js" data-kind="guide"></script>
 </body>
 </html>

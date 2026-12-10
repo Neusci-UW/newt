@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guides restyle A: lab manual</title>
+<style>
+/* A · Lab manual: a printed handout. White paper, black type, one spot color (Newt's teal). Hanging section
+   numbers, notes in the margin, figures as numbered plates between rules, no boxes. */
+:root{--ink:#111;--muted:#555;--rule:#111;--hair:#c9c9c9;--spot:#0d6b7c;
+  --sans:"IBM Plex Sans","Helvetica Neue",Arial,sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:#fff;color:var(--ink);font:15.5px/1.55 var(--sans)}
+.run{display:flex;justify-content:space-between;gap:20px;font:500 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;
+  padding:14px 40px 10px;border-bottom:1.5px solid var(--rule)}
+.run b{color:var(--spot);font-weight:600}
+.cols{display:grid;grid-template-columns:200px minmax(0,1fr);gap:0 56px;padding:0 40px 80px;max-width:1240px}
+.contents{position:sticky;top:0;align-self:start;padding-top:34px;font-size:13px}
+.contents h4{font:600 10.5px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;margin:0 0 8px;color:var(--muted)}
+.contents ol{list-style:none;margin:0 0 22px;padding:0;counter-reset:c}
+.contents li{counter-increment:c;padding:4px 0;border-top:1px solid var(--hair)}
+.contents li::before{content:"5." counter(c) "  ";font-family:var(--mono);font-size:11.5px;color:var(--muted)}
+.contents li.here{font-weight:600}.contents li.here::before{color:var(--spot)}
+.contents a{color:inherit;text-decoration:none}
+.contents .toc li::before{content:counter(c) "  "}
+.gmain{padding:34px 250px 0 0;max-width:960px;counter-reset:sec fig;position:relative}
+.gmain h1{font-size:34px;line-height:1.1;font-weight:700;letter-spacing:-.015em;margin:0 0 12px}
+.gmain h1::before{content:"Guide 5.1";display:block;font:600 11px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--spot);margin-bottom:10px}
+.lede{font-size:17px;line-height:1.5;margin:0 0 30px;max-width:60ch}
+.gmain h2{counter-increment:sec;position:relative;font-size:19px;font-weight:700;margin:40px 0 12px;padding-top:10px;border-top:1.5px solid var(--rule)}
+.gmain h2::before{content:counter(sec);position:absolute;left:-44px;top:9px;font:600 19px/1.3 var(--mono);color:var(--spot)}
+.gmain h3{font:600 12px/1.3 var(--mono);letter-spacing:.08em;text-transform:uppercase;margin:0 0 6px}
+.gmain p,.gmain li{max-width:64ch}
+.gmain p{margin:0 0 12px}
+.gmain ul{margin:0 0 14px;padding-left:20px}
+.gmain li{margin:4px 0}
+.gmain li::marker{content:"–  "}
+.ui{font-weight:600}
+code{font:13.5px var(--mono);color:var(--spot)}
+/* notes in the margin */
+.note,.warn{float:right;clear:right;width:200px;margin:4px -250px 10px 0;font-size:13px;line-height:1.45;padding-top:6px;border-top:2px solid var(--spot)}
+.warn{border-top-color:var(--rule)}
+.note .nh,.warn .nh{display:block;font:600 10.5px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;margin:0 0 6px;color:var(--spot)}
+.warn .nh{color:var(--ink)}
+.note p,.warn p{margin:0}
+/* figures: a numbered plate between rules */
+figure.fig{counter-increment:fig;margin:22px -250px 22px 0;padding:0 0 10px;border-bottom:1px solid var(--rule);display:flex;flex-direction:column}
+figure.fig::before{content:"Figure " counter(fig) "   " attr(data-title);white-space:pre;font:600 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;
+  padding:8px 0 8px;border-top:1.5px solid var(--rule);border-bottom:1px solid var(--hair)}
+figure.fig svg{display:block;width:100%;max-width:760px;height:auto;margin:6px 0 2px}
+.ctl{order:3;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:4px 26px;padding:8px 0;border-top:1px solid var(--hair);font-size:13px;align-items:center}
+.ctl label{display:flex;flex-direction:column;gap:2px}
+.ctl label span{font:500 10.5px/1.2 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.ctl input[type=range]{accent-color:var(--spot);width:100%;margin:2px 0 0}
+.ctl output{font:13px var(--mono);margin-top:-4px}
+.ctl button{justify-self:start;font:600 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;background:#fff;color:var(--ink);
+  border:1.5px solid var(--ink);border-radius:0;padding:7px 10px;cursor:pointer}
+.ctl button:hover{background:var(--ink);color:#fff}
+.read{order:2;display:flex;flex-wrap:wrap;gap:0;font:13px var(--mono);padding:2px 0 8px}
+.read span{padding-right:14px;margin-right:14px;border-right:1px solid var(--hair)}
+.read span:last-child{border:0}
+.read b{font-weight:600;color:var(--spot)}
+.read b.no{color:var(--muted);font-weight:400}
+figcaption{order:4;font-size:12.5px;line-height:1.45;color:var(--muted);max-width:90ch;margin-top:4px}
+/* things to try: boxes to tick */
+ul.try{list-style:none;padding:0}
+ul.try li{position:relative;padding-left:26px}
+ul.try li::before{content:"";position:absolute;left:2px;top:5px;width:11px;height:11px;border:1.5px solid var(--ink)}
+/* unpaired / paired: two columns under one rule */
+.two{display:grid;grid-template-columns:1fr 1fr;margin:4px 0 18px;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.two .card{padding:10px 18px 4px 0}
+.two .card+.card{padding-left:18px;border-left:1px solid var(--hair)}
+.two p{font-size:14.5px}
+/* steps: hanging numerals */
+.aside-k{color:var(--muted);font-size:13px}
+ol.steps{list-style:none;counter-reset:st;padding:0;margin:0 0 16px}
+ol.steps>li{counter-increment:st;position:relative;padding:8px 0 2px 44px;border-top:1px solid var(--hair);max-width:none}
+ol.steps>li::before{content:counter(st,decimal-leading-zero);position:absolute;left:0;top:7px;font:600 18px/1.3 var(--mono);color:var(--spot)}
+ol.steps>li>b{display:block}
+ol.steps p{margin:2px 0 8px}
+/* the index row */
+.idx{border-top:1.5px solid var(--rule);margin:56px 0 0;padding:14px 0 0;display:grid;grid-template-columns:160px 1fr;gap:20px;max-width:960px}
+.idx .num{font:600 11px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--spot)}
+.idx h2{font-size:22px;margin:6px 0 2px}
+.idx .sub{font-size:13px;color:var(--muted);margin:0}
+.gcards{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
+.gcard{color:inherit;text-decoration:none;display:flex;flex-direction:column}
+.gthumb{display:block;border:1px solid var(--ink);aspect-ratio:16/9}
+.gthumb svg{display:block;width:100%;height:auto}
+.gcard b{margin:9px 0 2px;font-size:15px}
+.gcard:hover b{color:var(--spot)}
+.gcard .what{font-size:13px;color:var(--muted);line-height:1.45}
+.mkfoot{margin-top:46px;font:12px var(--mono);color:var(--muted)}
+@media (max-width:1100px){.gmain{padding-right:0}.note,.warn{float:none;width:auto;margin:0 0 14px;max-width:64ch}figure.fig{margin-right:0}}
+@media (max-width:820px){.cols{grid-template-columns:1fr;padding:0 20px 40px}.contents{display:none}.gmain h2::before{position:static;margin-right:10px}
+  .idx{grid-template-columns:1fr}.gcards{grid-template-columns:1fr 1fr}}
+/* figure marks */
+svg text{font-family:var(--mono);font-size:11px;fill:var(--muted)}
+svg .lab{font-family:var(--sans);font-size:12.5px;font-weight:600;fill:var(--ink)}
+svg .phead{font-family:var(--sans);font-size:11.5px;font-weight:600;fill:var(--ink)}
+svg .axis{stroke:var(--ink);stroke-width:1}
+svg .ptA{fill:#fff;stroke:var(--ink);stroke-width:1.2}
+svg .ptB{fill:var(--spot)}
+svg .mean{stroke:var(--ink);stroke-width:2.2}
+svg .mean.err{stroke-width:1.2}
+svg .bar{fill:#fff;stroke:var(--ink);stroke-width:.8}
+svg .bar.hit{fill:var(--spot);stroke:var(--spot)}
+svg .obs{stroke:var(--spot);stroke-width:2}
+svg .pair{stroke:#999;stroke-width:1}
+svg .zero{stroke:var(--ink);stroke-width:.8;stroke-dasharray:3 3}
+.gthumb .t-ax{stroke:var(--ink);stroke-width:1;fill:none}
+.gthumb .t-ax.dash{stroke-dasharray:3 3;stroke:#888}
+.gthumb .t-a{fill:#fff;stroke:var(--ink);stroke-width:1}
+.gthumb .t-b{fill:var(--spot)}
+.gthumb .t-k{stroke:var(--ink);stroke-width:2;fill:none}
+.gthumb .t-line{stroke:var(--spot);stroke-width:1.8;fill:none}
+.gthumb .t-fill{fill:var(--spot);fill-opacity:.12}
+.gthumb .t-bar{fill:#fff;stroke:var(--ink);stroke-width:1}
+</style>
+</head>
+<body>
+<nav style="font:12px/1 ui-monospace,Menlo,monospace;background:#000;color:#fff;padding:8px 14px;display:flex;gap:16px;align-items:center"><span style="opacity:.6">Guides restyle mock-up</span><a href="guides_restyle_manual_mockup.html" style="color:#fff;font-weight:700;text-decoration:underline">A · Lab manual</a> <a href="guides_restyle_paper_mockup.html" style="color:#fff;opacity:.7;text-decoration:none">B · Journal figure</a> <a href="guides_restyle_app_mockup.html" style="color:#fff;opacity:.7;text-decoration:none">C · Newt app</a></nav>
+<header class="run"><span>Newt · Guides · <b>5 Conclude</b></span><span>Comparing groups</span><span>Statistics, 1 of 3</span></header>
+<div class="cols">
+<nav class="contents">
+  <h4>Conclude</h4>
+  <ol><li class="here"><a href="#">Comparing groups</a></li><li><a href="#">Trends and relationships</a></li><li><a href="#">Parametric or non-parametric?</a></li></ol>
+  <h4>On this page</h4>
+  <ol class="toc"><li><a href="#vary">Every measurement varies</a></li><li><a href="#question">The question a test asks</a></li>
+    <li><a href="#paired">Paired or unpaired?</a></li><li><a href="#steps">In the DataPad</a></li></ol>
+</nav>
+<main class="gmain">
+<h1>Comparing groups</h1>
+<p class="lede">You recorded with and without a drug, and the averages differ. Is that the drug, or luck? This page is
+  about experiments where what you changed is a <b>category</b>: control or drug, before or after, one genotype or
+  another. No statistics class needed.</p>
+
+<h2 id="vary">Every measurement varies</h2>
+<p>Record the same response from eight cells and you get eight different numbers. Cells differ, electrodes differ,
+  and the same cell differs from minute to minute. So two sets of cells treated <i>exactly alike</i> will still have
+  different averages. A difference between two averages is, by itself, evidence of nothing.</p>
+<p>Whether a difference means something depends on three things:</p>
+<ul>
+  <li><b>How big it is.</b> The difference between the two means.</li>
+  <li><b>How much the values vary.</b> Their <b>standard deviation</b> (SD): roughly, how far a typical value sits
+    from the mean.</li>
+  <li><b>How many values you have.</b> The <b>n</b>. An average of 20 cells wobbles less than an average of 3.</li>
+</ul>
+<p>The last two combine into the <b>standard error of the mean</b>, SEM = SD ÷ √n. The SD describes the cells; the
+  SEM describes how well you know their mean. In Newt, the DataPad's table, with Rows set to
+  <span class="ui">each group</span>, shows each group's mean with its SD, SEM or 95% confidence interval.</p>
+
+<h2 id="question">The question a test asks</h2>
+<p>A statistical test starts by supposing the boring thing is true: <b>the drug does nothing</b>. This is called the
+  <b>null hypothesis</b>. If it's true, the labels "control" and "drug" mean nothing, and you could shuffle them
+  among the cells without changing anything that matters.</p>
+<div class="note"><span class="nh">What p is</span><p><b>p</b> is how often chance alone would give a difference at
+  least as big as yours, <i>if there were truly no difference</i>.</p></div>
+<p>So do it. Shuffle the labels, work out the difference between the two "groups", and repeat thousands of times.
+  That shows every difference chance alone can make from your numbers. Then ask how often chance did as well as
+  your real experiment. That fraction is the <b>p value</b>.</p>
+<figure class="fig" id="f-shuf" data-title="Shuffling the labels">
+  <div class="ctl">
+    <label><span>What the drug truly does</span><input type="range" id="sh-d" min="0" max="6" step="0.5" value="3"></label><output id="sh-d-o"></output>
+    <label><span>How much cells vary (SD)</span><input type="range" id="sh-s" min="1" max="6" step="0.5" value="3"></label><output id="sh-s-o"></output>
+    <label><span>Cells in each group (n)</span><input type="range" id="sh-n" min="3" max="30" step="1" value="8"></label><output id="sh-n-o"></output>
+    <button id="sh-new">New experiment</button>
+  </div>
+  <svg viewBox="0 0 640 250" aria-label="Two groups of values, and the differences made by shuffling their labels"></svg>
+  <div class="read"><span>Difference of the means <b id="sh-diff"></b></span><span>Shuffle test <b id="sh-p"></b></span>
+    <span>Welch's t-test <b id="sh-t"></b></span></div>
+  <figcaption>Left: each dot is a cell; the bar is the group's mean ± SEM. Right: the differences that 2,000 shuffles of
+    the labels made. The line is your experiment's difference; the marked bars are shuffles that did at least as well.</figcaption>
+</figure>
+<p>Things to try:</p>
+<ul class="try">
+  <li>Set "what the drug truly does" to 0 and press <span class="ui">New experiment</span> twenty times. The drug
+    does nothing, yet the means always differ a little, and about one time in twenty p comes out below 0.05.</li>
+  <li>Give the drug a real effect of 3 mV with n = 4, and press New experiment several times. A real effect, often
+    missed. Now raise n to 20.</li>
+  <li>Keep the effect and raise the SD. The same difference becomes less and less convincing.</li>
+</ul>
+
+<h2 id="paired">Paired or unpaired?</h2>
+<p>There are two ways to run a control-and-drug experiment, and they need different tests.</p>
+<div class="two">
+  <div class="card"><h3>Unpaired</h3><p>Different cells in each group: eight in control saline, eight others in the
+    drug. Each value is compared with the other group as a whole.</p></div>
+  <div class="card"><h3>Paired</h3><p>The same cells measured twice: each cell before the drug and after. Each cell is
+    compared with itself.</p></div>
+</div>
+<p>Pairing is powerful because cells differ from each other far more than a drug usually changes any one of them. A
+  paired test looks only at each cell's <b>change</b>, so the differences between cells drop out.</p>
+<figure class="fig" id="f-pair" data-title="The same cells, before and after">
+  <div class="ctl">
+    <label><span>How much the cells differ from each other</span><input type="range" id="pr-s" min="0.5" max="8" step="0.5" value="5"></label><output id="pr-s-o"></output>
+    <button id="pr-new">New cells</button>
+  </div>
+  <svg viewBox="0 0 640 230" aria-label="Six cells before and after a drug, and each cell's change"></svg>
+  <div class="read"><span>Treated as unpaired <b id="pr-u"></b></span><span>Paired t-test <b id="pr-p"></b></span></div>
+  <figcaption>Six cells, each raised about 2 mV by the drug. Left: each line is one cell. Right: the same data as each
+    cell's change.</figcaption>
+</figure>
+<div class="warn"><span class="nh">Careful</span><p>Pairing has to be real: the same cell, the same nerve, the same
+  animal. Lining up two unrelated groups in a spreadsheet and calling them pairs is wrong.</p></div>
+
+<h2 id="steps">In the DataPad</h2>
+<p class="aside-k">Numbered steps, as the recipes write them:</p>
+<ol class="steps">
+  <li><b>Pick the trials</b><p>In the Trials panel, tick the protocol's trials: each is a row.</p></li>
+  <li><b>Measure the baseline</b><p><span class="ui">+ › Measure › Statistics › Mean</span>. Set
+    <span class="ui">Channel</span> to V<sub>m</sub>, and its window to segment <span class="ui">A</span>,
+    <span class="ui">Last</span> 50 ms. Name it <code>V_base</code>, which shows as V<sub>base</sub>.</p></li>
+  <li><b>Group the rows</b><p>Set Rows to <span class="ui">each group</span>: each Stimulus in each Series, shown as
+    mean ± SD.</p></li>
+</ol>
+
+<section class="idx" aria-label="The index's Conclude row">
+  <div class="idx-h"><div class="num">Step 5</div><h2>Conclude</h2><p class="sub">Say what your numbers show.</p></div>
+  <div class="gcards">
+    <a class="gcard" href="#"><span class="gthumb" data-th="groups"></span><b>Comparing groups</b>
+      <span class="what">Control or drug, before or after: is the difference real? p values, t-tests, pairing, counts, and what n is.</span></a>
+    <a class="gcard" href="#"><span class="gthumb" data-th="rel"></span><b>Trends and relationships</b>
+      <span class="what">When what you changed is a number: correlation, the line of best fit, and what can fool you.</span></a>
+    <a class="gcard" href="#"><span class="gthumb" data-th="tests"></span><b>Parametric or non-parametric?</b>
+      <span class="what">Tests that trust a bell curve and tests that use ranks, compared, and how to choose.</span></a>
+  </div>
+</section>
+
+</main>
+</div>
+<script>const SKIN = {axes: 'rule', gap: 0, tick: 5, ytitle: false, letters: false, histY: false, obsLabel: false,
+  r: 3.4, meanW: 16, caps: false, thumb: 'plate', thumbR: 2.6};</script>
+<script>
+'use strict';
+/* Shared by the three restyle mock-ups: the numbers, the two figures and the thumbnails.
+   Each mock-up sets SKIN (how axes are drawn) and styles the SVG classes in its own CSS. */
+const $ = id => document.getElementById(id);
+const NS = 'http://www.w3.org/2000/svg';
+function el(p, tag, a, text) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in a) e.setAttribute(k, a[k]);
+  if (text != null) e.textContent = text;
+  p.append(e); return e;
+}
+function clear(s) { while (s.firstChild) s.firstChild.remove(); }
+function map(b, xr, yr) {
+  return {x: v => b.x + (v - xr[0]) / (xr[1] - xr[0]) * b.w, y: v => b.y + b.h - (v - yr[0]) / (yr[1] - yr[0]) * b.h};
+}
+// numbers
+function rng(seed) { let s = (seed * 2654435761) >>> 0 || 1;
+  return () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; }
+function normals(n, r) { const o = []; while (o.length < n) { const u = r() || 1e-9, v = r();
+  o.push(Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v)); } return o; }
+const mean = a => a.reduce((s, v) => s + v, 0) / a.length;
+const sd = a => { const m = mean(a); return Math.sqrt(a.reduce((s, v) => s + (v - m) ** 2, 0) / (a.length - 1)); };
+const sem = a => sd(a) / Math.sqrt(a.length);
+function shuffleTest(A, B, N, r) {
+  const all = A.concat(B), n = A.length, obs = Math.abs(mean(B) - mean(A)), diffs = []; let hit = 0;
+  for (let k = 0; k < N; k++) {
+    const p = all.slice();
+    for (let i = p.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [p[i], p[j]] = [p[j], p[i]]; }
+    const d = mean(p.slice(n)) - mean(p.slice(0, n)); diffs.push(d); if (Math.abs(d) >= obs - 1e-12) hit++;
+  }
+  return {diffs, p: (hit + 1) / (N + 1)};
+}
+function lgamma(x) { const c = [76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155,
+  0.1208650973866179e-2, -0.5395239384953e-5]; let y = x, t = x + 5.5; t -= (x + .5) * Math.log(t);
+  let s = 1.000000000190015; for (const k of c) s += k / ++y; return -t + Math.log(2.5066282746310005 * s / x); }
+function betacf(a, b, x) { const T = 1e-30, f = v => Math.abs(v) < T ? T : v;
+  let c = 1, d = 1 / f(1 - (a + b) * x / (a + 1)), h = d;
+  for (let m = 1; m <= 200; m++) { const m2 = 2 * m;
+    let aa = m * (b - m) * x / ((a - 1 + m2) * (a + m2)); d = 1 / f(1 + aa * d); c = f(1 + aa / c); h *= d * c;
+    aa = -(a + m) * (a + b + m) * x / ((a + m2) * (a + 1 + m2)); d = 1 / f(1 + aa * d); c = f(1 + aa / c);
+    const del = d * c; h *= del; if (Math.abs(del - 1) < 3e-7) break; }
+  return h; }
+function ibeta(a, b, x) { if (x <= 0) return 0; if (x >= 1) return 1;
+  const bt = Math.exp(lgamma(a + b) - lgamma(a) - lgamma(b) + a * Math.log(x) + b * Math.log(1 - x));
+  return x < (a + 1) / (a + b + 2) ? bt * betacf(a, b, x) / a : 1 - bt * betacf(b, a, 1 - x) / b; }
+const tP = (t, df) => ibeta(df / 2, .5, df / (df + t * t));
+function welch(A, B) { const va = sd(A) ** 2 / A.length, vb = sd(B) ** 2 / B.length, t = (mean(B) - mean(A)) / Math.sqrt(va + vb);
+  const df = (va + vb) ** 2 / (va * va / (A.length - 1) + vb * vb / (B.length - 1)); return {t, df, p: tP(t, df)}; }
+function pairedT(A, B) { const d = B.map((v, i) => v - A[i]), t = mean(d) / sem(d), df = d.length - 1; return {t, df, p: tP(t, df)}; }
+const fp = p => p < 0.001 ? '<i>p</i> &lt; 0.001' : '<i>p</i> = ' + (p < 0.01 ? p.toFixed(3) : p.toFixed(2));
+const ft = r => `<i>t</i>(${Number.isInteger(r.df) ? r.df : r.df.toFixed(1)}) = ${r.t.toFixed(2)}, ` + fp(r.p);
+function put(b, html, p) { b.innerHTML = html; b.classList.toggle('no', p >= 0.05); }
+
+/* Axes, the skin's way. SKIN.axes: 'grid' (a plot area with a grid, as the app's charts), 'L' (two spines with
+   ticks, as a journal figure), 'rule' (one y spine, ticks in, as a lab manual's plate). */
+function yAxis(svg, b, m, ticks, title) {
+  const S = SKIN, lo = ticks[0], hi = ticks[ticks.length - 1];
+  if (S.axes === 'grid') {
+    el(svg, 'rect', {class: 'pbg', x: b.x, y: b.y, width: b.w, height: b.h});
+    for (const t of ticks) el(svg, 'line', {class: 'grid', x1: b.x, x2: b.x + b.w, y1: m.y(t), y2: m.y(t)});
+    el(svg, 'rect', {class: 'frame', x: b.x, y: b.y, width: b.w, height: b.h});
+  } else {
+    const x = b.x - S.gap;
+    el(svg, 'line', {class: 'axis', x1: x, x2: x, y1: m.y(lo), y2: m.y(hi)});
+    for (const t of ticks) el(svg, 'line', {class: 'axis', x1: x, x2: x + S.tick, y1: m.y(t), y2: m.y(t)});
+  }
+  const lx = b.x - S.gap - (S.tick < 0 ? 7 : 5);
+  for (const t of ticks) el(svg, 'text', {class: 'tk', x: lx, y: m.y(t) + 4, 'text-anchor': 'end'}, String(t).replace(/^-/, '−'));
+  if (S.ytitle) el(svg, 'text', {class: 'ttl', transform: `translate(${b.x - S.gap - 34} ${b.y + b.h / 2}) rotate(-90)`,
+    'text-anchor': 'middle'}, title);
+  else el(svg, 'text', {class: 'tk', x: lx, y: b.y - 8, 'text-anchor': 'end'}, 'mV');
+}
+function xBase(svg, b) {
+  if (SKIN.axes === 'L') el(svg, 'line', {class: 'axis', x1: b.x - SKIN.gap, x2: b.x + b.w, y1: b.y + b.h + SKIN.gap, y2: b.y + b.h + SKIN.gap});
+  else if (SKIN.axes === 'rule') el(svg, 'line', {class: 'axis', x1: b.x, x2: b.x + b.w, y1: b.y + b.h, y2: b.y + b.h});
+}
+function letter(svg, x, y, t) { if (SKIN.letters) el(svg, 'text', {class: 'plab', x, y}, t); }
+function head(svg, x, y, t) { if (!SKIN.letters) el(svg, 'text', {class: 'phead', x, y}, t); }
+function dot(svg, cx, cy, cls) { el(svg, 'circle', {class: cls, cx, cy, r: SKIN.r}); }
+function meanSem(svg, m, cx, g) {
+  const mu = mean(g), se = sem(g), w = SKIN.meanW;
+  el(svg, 'line', {class: 'mean', x1: m.x(cx) - w, x2: m.x(cx) + w, y1: m.y(mu), y2: m.y(mu)});
+  el(svg, 'line', {class: 'mean err', x1: m.x(cx), x2: m.x(cx), y1: m.y(mu - se), y2: m.y(mu + se)});
+  if (SKIN.caps) for (const v of [mu - se, mu + se])
+    el(svg, 'line', {class: 'mean err', x1: m.x(cx) - 4, x2: m.x(cx) + 4, y1: m.y(v), y2: m.y(v)});
+}
+
+function drawShuffle(svg, A, B, sh, jit) {
+  clear(svg);
+  const L = {x: 62, y: 26, w: 200, h: 172}, YR = [-8, 34], m = map(L, [0, 1], YR), clip = v => Math.max(YR[0], Math.min(YR[1], v));
+  letter(svg, 4, 16, 'A'); head(svg, L.x, 12, 'Each dot is a cell');
+  yAxis(svg, L, m, [-5, 5, 15, 25], 'Response (mV)');
+  xBase(svg, L);
+  [[A, .28, 'ptA', 'Control'], [B, .72, 'ptB', 'Drug']].forEach(([g, cx, cls, name], gi) => {
+    g.forEach((v, i) => dot(svg, m.x(cx + jit[gi * 30 + i] * .22), m.y(clip(v)), cls));
+    meanSem(svg, m, cx, g);
+    el(svg, 'text', {class: 'lab', x: m.x(cx), y: L.y + L.h + 20, 'text-anchor': 'middle'}, name);
+  });
+  const obs = mean(B) - mean(A), R = Math.max(Math.abs(obs) * 1.25, ...sh.diffs.map(Math.abs)) * 1.04, NB = 41, w = 2 * R / NB;
+  const count = new Array(NB).fill(0);
+  for (const v of sh.diffs) count[Math.min(NB - 1, Math.max(0, Math.floor((v + R) / w)))]++;
+  const H = {x: 356, y: 26, w: 268, h: 172}, top = Math.max(...count), hm = map(H, [-R, R], [0, top * 1.08]);
+  letter(svg, 300, 16, 'B'); head(svg, H.x, 12, 'The differences chance makes: 2,000 shuffles');
+  if (SKIN.axes === 'grid') {
+    el(svg, 'rect', {class: 'pbg', x: H.x, y: H.y, width: H.w, height: H.h});
+    for (const f of [.25, .5, .75]) el(svg, 'line', {class: 'grid', x1: H.x + H.w * f, x2: H.x + H.w * f, y1: H.y, y2: H.y + H.h});
+    for (const f of [.25, .5, .75]) el(svg, 'line', {class: 'grid', x1: H.x, x2: H.x + H.w, y1: H.y + H.h * f, y2: H.y + H.h * f});
+  }
+  if (SKIN.histY) { const st = [5, 10, 20, 25, 50, 100, 200, 250, 500].find(v => v >= top / 2.2) || 500;
+    yAxis(svg, H, hm, [0, st, 2 * st].filter(v => v <= top * 1.08), 'Shuffles'); }
+  count.forEach((c, k) => {
+    const mid = -R + (k + .5) * w;
+    if (c) el(svg, 'rect', {class: 'bar' + (Math.abs(mid) >= Math.abs(obs) - w / 2 ? ' hit' : ''),
+      x: hm.x(-R + k * w) + .5, y: hm.y(c), width: H.w / NB - 1, height: H.y + H.h - hm.y(c)});
+  });
+  if (SKIN.axes === 'grid') el(svg, 'rect', {class: 'frame', x: H.x, y: H.y, width: H.w, height: H.h});
+  else xBase(svg, H);
+  el(svg, 'line', {class: 'obs', x1: hm.x(obs), x2: hm.x(obs), y1: H.y + 2, y2: H.y + H.h});
+  if (SKIN.obsLabel) el(svg, 'text', {class: 'tk', x: hm.x(obs) + 4, y: H.y + 8}, 'observed');
+  const xt = [-R, 0, R], ty = H.y + H.h + (SKIN.axes === 'L' ? SKIN.gap : 0);
+  for (const v of xt) {
+    if (SKIN.axes === 'L') el(svg, 'line', {class: 'axis', x1: hm.x(v), x2: hm.x(v), y1: ty, y2: ty - SKIN.tick});
+    el(svg, 'text', {class: 'tk', x: hm.x(v), y: ty + 14, 'text-anchor': v < 0 ? 'start' : v > 0 ? 'end' : 'middle'},
+      (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1));
+  }
+  el(svg, 'text', {class: SKIN.ytitle ? 'ttl' : 'tk', x: H.x + H.w / 2, y: ty + (SKIN.ytitle ? 32 : 28), 'text-anchor': 'middle'},
+    'Difference of the means (mV)');
+  return obs;
+}
+
+function drawPaired(svg, before, after) {
+  clear(svg);
+  const L = {x: 62, y: 26, w: 250, h: 160}, YR = [0, 42], m = map(L, [0, 1], YR), clip = v => Math.max(YR[0], Math.min(YR[1], v));
+  letter(svg, 4, 16, 'A'); head(svg, L.x, 12, 'Each line is one cell');
+  yAxis(svg, L, m, [0, 10, 20, 30, 40], 'Response (mV)');
+  xBase(svg, L);
+  before.forEach((b, i) => {
+    el(svg, 'line', {class: 'pair', x1: m.x(.25), x2: m.x(.75), y1: m.y(clip(b)), y2: m.y(clip(after[i]))});
+    dot(svg, m.x(.25), m.y(clip(b)), 'ptA'); dot(svg, m.x(.75), m.y(clip(after[i])), 'ptB');
+  });
+  el(svg, 'text', {class: 'lab', x: m.x(.25), y: L.y + L.h + 20, 'text-anchor': 'middle'}, 'Before');
+  el(svg, 'text', {class: 'lab', x: m.x(.75), y: L.y + L.h + 20, 'text-anchor': 'middle'}, 'After');
+  const d = after.map((v, i) => v - before[i]);
+  const R = {x: 432, y: 26, w: 120, h: 160}, RY = [-4, 8], rm = map(R, [0, 1], RY);
+  letter(svg, 376, 16, 'B'); head(svg, R.x, 12, 'Each cell’s change');
+  yAxis(svg, R, rm, [-4, 0, 4, 8], 'Change (mV)');
+  if (SKIN.axes !== 'grid') xBase(svg, R);
+  el(svg, 'line', {class: 'zero', x1: R.x, x2: R.x + R.w, y1: rm.y(0), y2: rm.y(0)});
+  const jr = rng(5);
+  d.forEach(v => dot(svg, rm.x(.5 + (jr() - .5) * .35), rm.y(Math.max(RY[0], Math.min(RY[1], v))), 'ptB'));
+  meanSem(svg, rm, .5, d);
+  el(svg, 'text', {class: 'lab', x: rm.x(.5), y: R.y + R.h + 20, 'text-anchor': 'middle'}, 'After − Before');
+}
+
+/* Thumbnails, 160 × 90: the three Conclude guides. SKIN.thumb: 'plate' | 'L' | 'grid' */
+function thumb(kind) {
+  const T = SKIN.thumb, s = [], B = {x: 20, y: 12, w: 128, h: 62};
+  const add = x => s.push(x);
+  if (T === 'grid') { add(`<rect class="t-bg" x="${B.x}" y="${B.y}" width="${B.w}" height="${B.h}"/>`);
+    for (const f of [.25, .5, .75]) add(`<path class="t-grid" d="M${B.x + B.w * f} ${B.y}V${B.y + B.h}M${B.x} ${B.y + B.h * f}H${B.x + B.w}"/>`);
+    add(`<rect class="t-frame" x="${B.x}" y="${B.y}" width="${B.w}" height="${B.h}"/>`); }
+  if (T === 'L') { add(`<path class="t-ax" d="M${B.x - 4} ${B.y}V${B.y + B.h + 4}H${B.x + B.w}"/>`);
+    for (const f of [0, .5, 1]) add(`<path class="t-ax" d="M${B.x - 4} ${B.y + B.h * f}h-3"/>`);
+    for (const f of [0, .5, 1]) add(`<path class="t-ax" d="M${B.x + B.w * f} ${B.y + B.h + 4}v3"/>`); }
+  if (T === 'plate') add(`<path class="t-ax" d="M${B.x} ${B.y + B.h}H${B.x + B.w}"/>`);
+  const r = SKIN.thumbR;
+  if (kind === 'groups') { const rnd = rng(3);
+    [[52, 56, 'a'], [114, 34, 'b']].forEach(([cx, cy, k]) => {
+      for (let i = 0; i < 9; i++) add(`<circle class="t-${k}" cx="${(cx + (rnd() - .5) * 22).toFixed(1)}" cy="${(cy + (rnd() - .5) * 24).toFixed(1)}" r="${r}"/>`);
+      add(`<path class="t-k" d="M${cx - 15} ${cy}H${cx + 15}"/>`); });
+  }
+  if (kind === 'rel') { const rnd = rng(9);
+    for (let i = 0; i < 14; i++) { const x = 28 + i * 8.6;
+      add(`<circle class="t-a" cx="${x.toFixed(1)}" cy="${(68 - .36 * (x - 28) + (rnd() - .5) * 16).toFixed(1)}" r="${r}"/>`); }
+    add(`<path class="t-line" d="M26 69 L146 24"/>`);
+  }
+  if (kind === 'tests') { let d = '';
+    for (let i = 0; i <= 50; i++) { const x = 22 + i * 1.2, y = 74 - 50 * Math.exp(-((x - 52) ** 2) / (2 * 10 ** 2)); d += (i ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1); }
+    add(`<path class="t-fill" d="${d}L82 74L22 74Z"/><path class="t-line" d="${d}"/>`);
+    add(`<path class="t-ax dash" d="M88 20V74"/>`);
+    for (let i = 0; i < 6; i++) { const h = 8 + i * 9; add(`<rect class="t-bar" x="${95 + i * 9}" y="${74 - h}" width="6" height="${h}"/>`); }
+  }
+  return `<svg viewBox="0 0 160 90" aria-hidden="true">${s.join('')}</svg>`;
+}
+
+/* wiring */
+(function shuffle() {
+  const svg = document.querySelector('#f-shuf svg'), dS = $('sh-d'), sS = $('sh-s'), nS = $('sh-n');
+  let seed = 112, zA, zB, jit;
+  function deal() { const r = rng(seed); zA = normals(30, r); zB = normals(30, r); jit = Array.from({length: 60}, () => r() - .5); }
+  function draw() {
+    const d = +dS.value, s = +sS.value, n = +nS.value;
+    $('sh-d-o').textContent = d ? '+' + d.toFixed(1) + ' mV' : 'nothing';
+    $('sh-s-o').textContent = s.toFixed(1) + ' mV'; $('sh-n-o').textContent = n;
+    const A = zA.slice(0, n).map(z => 10 + s * z), B = zB.slice(0, n).map(z => 10 + d + s * z);
+    const sh = shuffleTest(A, B, 2000, rng(seed * 31 + n)), obs = drawShuffle(svg, A, B, sh, jit), w = welch(A, B);
+    $('sh-diff').textContent = (obs >= 0 ? '+' : '−') + Math.abs(obs).toFixed(2) + ' mV';
+    put($('sh-p'), fp(sh.p), sh.p); put($('sh-t'), ft(w), w.p);
+  }
+  for (const s of [dS, sS, nS]) s.addEventListener('input', draw);
+  $('sh-new').onclick = () => { seed++; deal(); draw(); };
+  deal(); draw();
+})();
+(function paired() {
+  const svg = document.querySelector('#f-pair svg'), sS = $('pr-s'), N = 6; let seed = 12, zb, e1, e2;
+  function deal() { const r = rng(seed); zb = normals(N, r); e1 = normals(N, r); e2 = normals(N, r); }
+  function draw() {
+    const s = +sS.value; $('pr-s-o').textContent = s.toFixed(1) + ' mV';
+    const before = zb.map((z, i) => 20 + s * z + .6 * e1[i]), after = zb.map((z, i) => 22 + s * z + .6 * e2[i]);
+    drawPaired(svg, before, after);
+    const u = welch(before, after), p = pairedT(before, after);
+    put($('pr-u'), ft(u), u.p); put($('pr-p'), ft(p), p.p);
+  }
+  sS.addEventListener('input', draw); $('pr-new').onclick = () => { seed++; deal(); draw(); };
+  deal(); draw();
+})();
+for (const t of document.querySelectorAll('[data-th]')) t.innerHTML = thumb(t.dataset.th);
+
+</script>
+</body>
+</html>

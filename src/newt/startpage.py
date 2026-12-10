@@ -31,7 +31,8 @@ GUIDES = (                          # the same steps as guides/index.html and gu
                 ("signal-size.html", "Signal size and the USB-6003"))),
     ("Analyze", (("filtering.html", "Low-pass and high-pass filters"), ("spikes.html", "Finding and sorting spikes"),
                  ("responses.html", "Responses to a stimulus"))),
-    ("Measure", (("recipes.html", "DataPad recipes"), ("plots.html", "Plots and figures"))),
+    ("Measure", (("recipes.html", "DataPad recipes"), ("windows.html", "Where to measure"),
+                 ("plots.html", "Plots and figures"))),
     ("Conclude", (("stats-groups.html", "Comparing groups"), ("stats-relationships.html", "Trends and relationships"),
                   ("stats-tests.html", "Parametric or non-parametric?"))),
 )

@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mock-up: sign in with a UW NetID</title>
+<style>
+  body { margin: 0; padding: 28px; background: #e9ecf1; font: 14px/1.4 -apple-system, "Segoe UI", sans-serif; color: #1f2328; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .lead { color: #5c6370; margin: 0 0 22px; max-width: 980px; }
+  .row { display: flex; gap: 26px; align-items: flex-start; flex-wrap: wrap; }
+  .state { width: 470px; }
+  .state h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: #5c6370; margin: 0 0 8px; }
+  .win { background: #fff; border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,.18); overflow: hidden; }
+  .bar { height: 28px; background: #ececec; border-bottom: 1px solid #d6d6d6; display: flex; align-items: center; padding: 0 10px; gap: 7px; }
+  .bar i { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+  .bar i:nth-child(1) { background: #ff5f57; } .bar i:nth-child(2) { background: #febc2e; } .bar i:nth-child(3) { background: #28c840; }
+  .bar span { flex: 1; text-align: center; font-size: 13px; color: #555; margin-right: 50px; }
+  .body { padding: 22px 30px 16px; text-align: center; }
+  .logo { width: 54px; height: 54px; border-radius: 50%; background: #e8f0e0; color: #3f7d2a; font-weight: 700; display: grid; place-items: center; margin: 0 auto 6px; font-size: 13px; }
+  .title { font-size: 22px; font-weight: 700; margin: 0; }
+  .sub { color: #5c6370; margin: 2px 0 14px; }
+  .tiles { display: grid; grid-template-columns: repeat(3, 128px); gap: 12px; justify-content: center; }
+  .tile { height: 132px; border: 1px solid #dde1e7; border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; position: relative; }
+  .tile.add { border-style: dashed; color: #5c6370; }
+  .av { width: 52px; height: 52px; border-radius: 50%; color: #fff; font-weight: 700; font-size: 20px; display: grid; place-items: center; }
+  .nm { font-weight: 600; }
+  .lv { font-size: 12px; color: #8a9099; }
+  .tag { position: absolute; top: 7px; right: 7px; font-size: 10.5px; background: #fff4d6; color: #9a6700; border-radius: 6px; padding: 1px 6px; }
+  .field { display: flex; gap: 8px; margin-top: 12px; text-align: left; }
+  .input { flex: 1; display: flex; align-items: center; border: 1px solid #c9ced6; border-radius: 8px; padding: 0 10px; height: 36px; }
+  .input.focus { border-color: #1a5fd0; box-shadow: 0 0 0 3px rgba(26,95,208,.15); }
+  .input.bad { border-color: #b42318; }
+  .input b { font-weight: 400; }
+  .input .ph { color: #9aa1ab; }
+  .input .at { color: #9aa1ab; margin-left: auto; }
+  .go { background: #1a5fd0; color: #fff; border-radius: 8px; padding: 0 18px; font-weight: 600; display: grid; place-items: center; }
+  .go.off { background: #a9c1ea; }
+  .lab { text-align: left; font-size: 12.5px; font-weight: 600; margin-top: 14px; }
+  .help { text-align: left; font-size: 12.5px; color: #5c6370; margin-top: 5px; }
+  .err { text-align: left; font-size: 12.5px; color: #b42318; margin-top: 5px; }
+  .link { color: #1a5fb4; margin-top: 8px; }
+  .note { color: #8a9099; font-size: 12.5px; margin-top: 10px; }
+  .rec { text-align: left; background: #f4f6f9; border-radius: 8px; padding: 9px 12px; font-size: 12.5px; color: #3d434c; margin-top: 12px; }
+  .move { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 6px 0 2px; }
+  .arrow { color: #8a9099; font-size: 20px; }
+  .why { background: #fffbe6; border: 1px solid #f0e2a8; border-radius: 10px; padding: 14px 16px; margin-top: 22px; max-width: 968px; }
+  .why h3 { margin: 0 0 6px; font-size: 14px; }
+  .why ul { margin: 0; padding-left: 18px; }
+  .why li { margin: 3px 0; }
+</style>
+</head>
+<body>
+<h1>Mock-up: sign in with a UW NetID</h1>
+<p class="lead">The Who's using Newt? window, changed so every student is known by their UW NetID. Still no password.
+  The rest stays as it is: the cards, Use as guest, Instructor sign-in, and the shared computer settings.</p>
+
+<div class="row">
+
+  <!-- 1: the usual start: cards, one of them an old typed name -->
+  <div class="state">
+    <h2>1 · Cards: NetIDs, and one old name</h2>
+    <div class="win">
+      <div class="bar"><i></i><i></i><i></i><span>Newt</span></div>
+      <div class="body">
+        <div class="logo">newt</div>
+        <p class="title">Who's using Newt?</p>
+        <p class="sub">Your quests and charts are kept under your UW NetID.</p>
+        <div class="tiles">
+          <div class="tile"><div class="av" style="background:#2f7d5b">A</div><div class="nm">annlee</div><div class="lv">Apprentice · 3 quests</div></div>
+          <div class="tile"><div class="av" style="background:#7b4bd6">J</div><div class="nm">jkim22</div><div class="lv">Builder · 5 quests</div></div>
+          <div class="tile"><span class="tag">needs NetID</span><div class="av" style="background:#c0571f">B</div><div class="nm">Bonnie</div><div class="lv">Apprentice · 2 quests</div></div>
+          <div class="tile add"><div style="font-size:28px">+</div><div>Add me</div></div>
+        </div>
+        <div class="link">Use as guest</div>
+        <div class="link" style="margin-top:2px">Instructor sign-in</div>
+        <div class="note">Not a password: use your own NetID. Switch later from your card at the top right.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2: Add me -->
+  <div class="state">
+    <h2>2 · Add me: the NetID box</h2>
+    <div class="win">
+      <div class="bar"><i></i><i></i><i></i><span>Newt</span></div>
+      <div class="body">
+        <div class="logo">newt</div>
+        <p class="title">Who's using Newt?</p>
+        <p class="sub">Your quests and charts are kept under your UW NetID.</p>
+        <div class="lab">Your UW NetID</div>
+        <div class="field">
+          <div class="input focus"><b>bo3</b><span class="at">@uw.edu</span></div>
+          <div class="go">Start</div>
+        </div>
+        <div class="help">The part of your UW email before @uw.edu. Typing the whole email works too.</div>
+        <div class="rec">Newt records what you do in it (pages, your answers and what you write in them, analysis steps)
+          for your instructor. Not your data or files.</div>
+        <div class="link">Use as guest</div>
+        <div class="note">Not a password: use your own NetID.</div>
+      </div>
+    </div>
+    <h2 style="margin-top:18px">2b · Something that isn't a NetID</h2>
+    <div class="win">
+      <div class="body" style="padding-top:16px">
+        <div class="lab" style="margin-top:0">Your UW NetID</div>
+        <div class="field">
+          <div class="input bad"><b>Bo Lee</b><span class="at">@uw.edu</span></div>
+          <div class="go off">Start</div>
+        </div>
+        <div class="err">A NetID is 1–8 letters and digits, with no spaces: the part of your UW email before @uw.edu.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3: an old typed name moves to a NetID, once -->
+  <div class="state">
+    <h2>3 · An old name moves to a NetID (once)</h2>
+    <div class="win">
+      <div class="bar"><i></i><i></i><i></i><span>Newt</span></div>
+      <div class="body">
+        <p class="title" style="font-size:19px">Which NetID is yours, Bonnie?</p>
+        <p class="sub">Newt now keeps everyone under their UW NetID.<br>Your quests, charts and windows move with you.</p>
+        <div class="move">
+          <div class="tile" style="width:110px;height:112px"><div class="av" style="background:#c0571f">B</div><div class="nm">Bonnie</div></div>
+          <div class="arrow">→</div>
+          <div class="tile" style="width:110px;height:112px"><div class="av" style="background:#c0571f">B</div><div class="nm">bwalsh</div></div>
+        </div>
+        <div class="lab">Your UW NetID</div>
+        <div class="field">
+          <div class="input focus"><b>bwalsh</b><span class="at">@uw.edu</span></div>
+          <div class="go">Move to my NetID</div>
+        </div>
+        <div class="rec">Newt records what you do in it (pages, your answers and what you write in them, analysis steps)
+          for your instructor. Not your data or files.</div>
+        <div class="link">Not me</div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<div class="why">
+  <h3>How it behaves</h3>
+  <ul>
+    <li><b>Tidied as you type:</b> capitals become lowercase, and a pasted <code>bo3@uw.edu</code> becomes <code>bo3</code>. Start stays off until it's 1–8 letters and digits.</li>
+    <li><b>Someone already here:</b> typing a NetID that has a card opens that card, as typing a known name does now.</li>
+    <li><b>Old typed names</b> show a "needs NetID" tag. Clicking one asks once for the NetID, then renames the card (quests, charts, windows, the card's look) with the rename Manage Users already uses. "Not me" goes back to the cards.</li>
+    <li><b>Moving to a NetID that already has a card</b> asks first: "jkim22 is already here. Use that card? Bonnie's quests stay on Bonnie's card." Nothing is merged.</li>
+    <li><b>Guest</b> is unchanged, and is logged as <code>guest</code>. <b>Instructor sign-in</b> is unchanged.</li>
+    <li><b>What's recorded</b> is said where a student first gives their NetID (2 and 3), not every time they pick their card.</li>
+    <li><b>Manage Users</b> (instructor only) lists NetIDs, with old names tagged until they move.</li>
+  </ul>
+</div>
+</body>
+</html>

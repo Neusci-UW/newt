@@ -63,7 +63,7 @@
 <p>Give the circuit a step of current. The voltage rises fast at first, then more slowly, then not at all: it sits on
   a <b>flat top</b>. On the flat top the capacitor takes no current, so the voltage there is the resistor's alone,
   set by Ohm's law. That level is <b>V<sub>max</sub></b>.</p>
-<figure class="fig" id="f-rc">
+<figure class="fig" data-title="A 100 ms pulse into R and C" id="f-rc">
   <div class="ctl">
     <label>R<sub>s</sub> <input type="range" id="rc-rs" min="4.3" max="7" step="0.05" value="6"> <output id="rc-rs-o"></output></label>
     <label>R <input type="range" id="rc-r" min="3.3" max="4.3" step="0.025" value="4"> <output id="rc-r-o"></output></label>
@@ -124,6 +124,7 @@
     document.getElementById('rc-c-o').textContent = si(c, 'F');
     const vmax = V * r / (r + rs), tau = c * r * rs / (r + rs), ir = I0 * r;
     Fig.clear(svg);
+    Fig.area(svg, box);
     if (4 * tau < WIDTH)
       Fig.el(svg, 'rect', {x: m.x(4 * tau), y: box.y, width: m.x(WIDTH) - m.x(4 * tau), height: box.h,
                            fill: 'rgba(245,166,35,.13)'});
@@ -157,5 +158,6 @@
   draw();
 })();
 </script>
+<script src="../feedback.js" data-kind="guide"></script>
 </body>
 </html>

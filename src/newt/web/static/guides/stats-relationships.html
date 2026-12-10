@@ -31,7 +31,7 @@
 <p><b>Pearson's r</b> measures how closely the points follow a straight line. It runs from −1 (a perfect line
   sloping down) through 0 (no straight-line trend) to +1 (a perfect line sloping up). Its square, <b>r²</b>, is the
   fraction of the variation in y that the line accounts for: r = 0.8 means the line explains 64% of it.</p>
-<figure class="fig" id="f-corr">
+<figure class="fig" data-title="A line of best fit" id="f-corr">
   <div class="ctl">
     <label>The true relationship <select id="co-shape"><option value="line">A straight line</option>
       <option value="sat">Rises, then levels off</option><option value="none">None</option></select></label>
@@ -198,6 +198,7 @@
     if (out.checked) { x.push(FAR[shape.value][0]); y.push(FAR[shape.value][1]); }
     Fig.clear(svg);
     const B = {x: 44, y: 12, w: 580, h: 226}, XR = [0, 14], YR = [-6, 26], m = Fig.map(B, XR, YR);
+    Fig.area(svg, B);
     const clip = v => Math.max(YR[0], Math.min(YR[1], v));
     for (const v of [0, 10, 20]) {
       Fig.el(svg, 'line', {class: 'ax', x1: B.x, x2: B.x + B.w, y1: m.y(v), y2: m.y(v)});
@@ -224,5 +225,6 @@
   deal(); draw();
 })();
 </script>
+<script src="../feedback.js" data-kind="guide"></script>
 </body>
 </html>

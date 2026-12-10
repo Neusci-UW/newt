@@ -33,7 +33,7 @@
 <p>The cut-offs here are the 1700's switch settings, and the filters are the same kind: two-pole, 40 dB per decade.
   Above is 400 ms of a made-up nerve recording; below, one spike from it, close up. The dashed line is the
   unfiltered signal.</p>
-<figure class="fig" id="f-filt">
+<figure class="fig" data-title="A recording, filtered" id="f-filt">
   <div class="ctl">
     <label>Low cut-off (high-pass) <select id="f-hp"></select></label>
     <label>High cut-off (low-pass) <select id="f-lp"></select></label>
@@ -209,6 +209,7 @@ lowpass(Nerve, 3000, 2)         a last number sets the poles (4 if left out)</co
   function panel(svg, t0, t1, yr, before, after, label) {
     Fig.clear(svg);
     const H = svg.viewBox.baseVal.height, box = {x: 52, y: 10, w: 572, h: H - 34}, m = Fig.map(box, [t0, t1], yr);
+    Fig.area(svg, box);
     Fig.el(svg, 'line', {class: 'ax', x1: box.x, x2: box.x + box.w, y1: m.y(0), y2: m.y(0)});
     for (const y of [yr[0], 0, yr[1]]) Fig.el(svg, 'text', {x: box.x - 6, y: m.y(y) + 4, 'text-anchor': 'end'}, +y.toFixed(1));
     Fig.el(svg, 'text', {x: box.x - 6, y: 8, 'text-anchor': 'end'}, 'mV');
@@ -240,5 +241,6 @@ lowpass(Nerve, 3000, 2)         a last number sets the poles (4 if left out)</co
   draw();
 })();
 </script>
+<script src="../feedback.js" data-kind="guide"></script>
 </body>
 </html>

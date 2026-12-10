@@ -85,6 +85,21 @@
       ],
       "url": "http://127.0.0.1:18580",
       "port": 18580
+    },
+    {
+      "name": "guides-web",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "18475",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "src/newt"
+      ],
+      "url": "http://localhost:18475",
+      "port": 18475
     }
   ]
 }

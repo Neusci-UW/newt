@@ -34,7 +34,7 @@
 <h2 id="shape">What a bell curve looks like, and what doesn't</h2>
 <p>A histogram shows a set of values' shape: how many fall in each range. Here are 500 made-up values of two
   kinds.</p>
-<figure class="fig" id="f-shape">
+<figure class="fig" data-title="Bell-shaped or skewed" id="f-shape">
   <svg viewBox="0 0 640 200" aria-label="A bell-shaped histogram and a skewed one"></svg>
   <figcaption>Left: bell-shaped, the same on both sides of its middle; the mean and the median agree. Right: skewed,
     piled up at one end with a long tail; the tail pulls the mean away from the median.</figcaption>
@@ -51,7 +51,7 @@
 <h2 id="ranks">What a rank test sees</h2>
 <p>Here are two groups of eight cells. The slider moves just one value, the drug group's largest. Watch both
   tests.</p>
-<figure class="fig" id="f-out">
+<figure class="fig" data-title="Values and their ranks" id="f-out">
   <div class="ctl">
     <label>The drug group's largest value <input type="range" id="o-x" min="9.2" max="40" step="0.2" value="9.2"></label><output id="o-x-o"></output>
   </div>
@@ -193,6 +193,7 @@ const $ = id => document.getElementById(id);
     const B = {x: x0, y: 26, w: 250, h: 140}, NB = 30, w = (xr[1] - xr[0]) / NB, count = new Array(NB).fill(0);
     for (const a of v) if (a >= xr[0] && a < xr[1]) count[Math.floor((a - xr[0]) / w)]++;
     const m = Fig.map(B, xr, [0, Math.max(...count) * 1.1]);
+    Fig.area(svg, B);
     count.forEach((c, k) => { if (c) Fig.el(svg, 'rect', {class: 'bar', x: m.x(xr[0] + k * w) + 0.5, y: m.y(c),
       width: B.w / NB - 1, height: B.y + B.h - m.y(c)}); });
     Fig.el(svg, 'line', {class: 'ax', x1: B.x, x2: B.x + B.w, y1: B.y + B.h, y2: B.y + B.h});
@@ -218,6 +219,7 @@ const $ = id => document.getElementById(id);
     $('o-x-o').textContent = far.toFixed(1) + ' mV';
     Fig.clear(svg);
     const L = {x: 44, y: 14, w: 270, h: 196}, YR = [0, 42], m = Fig.map(L, [0, 1], YR);
+    Fig.area(svg, L);
     for (const y of [0, 10, 20, 30, 40]) {
       Fig.el(svg, 'line', {class: 'ax', x1: L.x, x2: L.x + L.w, y1: m.y(y), y2: m.y(y)});
       Fig.el(svg, 'text', {x: L.x - 6, y: m.y(y) + 4, 'text-anchor': 'end'}, y);
@@ -254,5 +256,6 @@ const $ = id => document.getElementById(id);
   draw();
 })();
 </script>
+<script src="../feedback.js" data-kind="guide"></script>
 </body>
 </html>

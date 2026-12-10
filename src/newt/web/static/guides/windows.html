@@ -1,0 +1,439 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Where to measure</title>
+<link rel="stylesheet" href="../newt.css">
+<link rel="stylesheet" href="guide.css">
+</head>
+<body>
+<div class="gwrap">
+<aside class="gside"></aside>
+<main class="gmain">
+<h1>Where to measure</h1>
+<p class="lede">Every number in the DataPad is a measurement taken over a <b>window</b>, a stretch of each trial.
+  <a href="recipes.html#measures">DataPad recipes</a> says how to set one. This guide is about which one to pick:
+  where a baseline, a level, a peak or a time should come from, and which windows put an error in every row that
+  the table won't show you.</p>
+
+<h2 id="idea">A measurement and a window</h2>
+<p>A column is two choices: <b>what</b> to work out (a mean, a maximum, a time) and <b>where</b> (its window). The
+  table shows only the answer, so a number from the wrong window looks just as sure as one from the right window. Before
+  you add a column, answer three questions:</p>
+<ol>
+  <li><b>What do I want to know?</b> The level the trace settles at, the size of a change, the top of a peak, or when
+    something happens.</li>
+  <li><b>Where in the trial is that, and only that?</b> Not the edge of the step, not the stimulus artifact, not the
+    part where the trace is still moving.</li>
+  <li><b>Will the window find the same place in every trial?</b> A segment letter follows the stimulus wherever it
+    falls; a time in ms doesn't (<a href="recipes.html#tutorial">why measure by segment</a>).</li>
+</ol>
+<p>Then check it. Click a few rows, including the biggest response and the smallest, and look at the shaded window on
+  the preview. One row that measures the wrong thing drags its group's mean with it.</p>
+
+<h2 id="try">Try it: one step, many windows</h2>
+<p>A cell in current clamp, with 20 trials of the same −0.12 nA step in segment B. Segment A is the baseline before
+  the step and C is the time after it. The cell's resistance is 100 MΩ and its τ is 20 ms. Its baseline
+  wanders a little from trial to trial, as real baselines do, and each edge of the step has a brief stimulus artifact.
+  To set the window, drag across the trace, click a segment's letter for the whole segment, or click the trace for a
+  single moment. Under the trace, every dot is the same column measured on one of the 20 trials, set against the
+  level the trace settles at.</p>
+<figure class="fig" data-title="One step, many windows" id="f-win">
+  <div class="ctl">
+    <span>Measure</span>
+    <span class="seg" id="w-key"><button aria-pressed="true" data-k="mean">Mean</button><button aria-pressed="false" data-k="max">Max</button><button aria-pressed="false" data-k="min">Min</button><button aria-pressed="false" data-k="amp">Peak amplitude</button></span>
+    <label><input type="checkbox" id="w-base"> minus each trial's baseline, <code>mean(Vm, A, last 50 ms)</code></label>
+    <button id="w-next">Another trial</button>
+  </div>
+  <svg id="w-trace" class="drag" viewBox="0 0 640 232" aria-label="One trial: the step, with the window shaded"></svg>
+  <svg id="w-strip" viewBox="0 0 640 78" aria-label="The same column on all 20 trials"></svg>
+  <div class="read" id="w-read"></div>
+</figure>
+<p>Things to try:</p>
+<ul>
+  <li>Measure the Mean over all of B, then drag across only its last 50 ms. Which is closer to the settled level? Is the
+    other one off in a random direction, or always the same one?</li>
+  <li>Keep the last 50 ms and switch to Max, then Min. Why is neither one at the settled level?</li>
+  <li>Click the trace once, on the flat part. Compare that moment's 20 values with the 20 means over the last 50 ms.</li>
+  <li>Tick <span class="ui">minus each trial's baseline</span>. What happens to the spread of the 20 dots, and what
+    stays the same?</li>
+  <li>Measure the Peak amplitude over all of B, then over a window that starts 2 ms after B does.</li>
+</ul>
+
+<h2 id="baseline">Baselines</h2>
+<p>A level measured on its own mixes two things: where the trace started and what the stimulus did to it. If you
+  subtract each trial's own baseline, the wander from trial to trial drops out. Add a column
+  <code>mean(Vm, A, last 50 ms)</code>, then a formula <code>= Vss - Vbase</code>, as in the
+  <a href="recipes.html#tutorial">recipes tutorial</a>.</p>
+<ul>
+  <li><b>Measure just before the stimulus:</b> at the end of A, not its start. The previous trial's response may still be
+    settling when A starts.</li>
+  <li><b>Make it long enough to average the noise down.</b> The noise left in a mean falls with the square root of how
+    much it averages: 50 ms of fast noise leaves half what 12.5 ms leaves.</li>
+  <li><b>Use a whole number of hum cycles.</b> Mains hum at 60 Hz repeats every 16.7 ms. A 50 ms window is three whole
+    cycles, so the hum's ups and downs cancel; 20 ms is 1.2 cycles and leaves the extra fifth in. (With 50 Hz mains, a
+    cycle lasts 20 ms.)</li>
+  <li><b>Measure a second baseline after the response</b> (the last part of C). If it differs from A's, the baseline
+    moved during the trial, by drift or because the stimulus changed something that lasted. If the difference grows
+    over the experiment, the preparation is changing, and every ΔV is measured from a floor that moves.</li>
+</ul>
+
+<h2 id="levels">Levels: wait for the flat part</h2>
+<p>The level a trace settles at is the mean over the part where it has settled, and over nothing else. After a step, a
+  membrane (or an R ∥ C circuit) closes 63% of the remaining gap in each τ: 95% of it by 3 τ and 99% by 5 τ.</p>
+<ul>
+  <li><b>Start the window at least 3 τ into the step,</b> or 5 τ to get within 1%. With τ = 20 ms, the last 50 ms of a
+    160 ms step starts 110 ms in: 5.5 τ.</li>
+  <li><b>Stop it before the step ends.</b> The artifact and the fall at B's end aren't part of the level. Here the
+    artifact lasts a sample or two, so <code>last 50 ms</code> is fine. If yours lasts longer, give a part that stops
+    short: <code>+100 to +158 ms</code>.</li>
+  <li><b>Record a step long enough to have a flat part.</b> If the trace is still moving at B's end, no window can give
+    the settled level, so record again with a longer step. A level measured too early comes out too small, and more
+    so in a cell with a longer τ.</li>
+  <li><b>Use the Mean, not a moment.</b> A moment is a single sample, with all of that sample's noise and hum.</li>
+</ul>
+<div class="note"><p>To check that a window is flat, compare the mean of its first half with the mean of its second
+  half. On a flat part they agree to within the noise.</p></div>
+
+<h2 id="peaks">Peaks: Max, Min and Peak amplitude</h2>
+<p>Max and Min report the single most extreme sample in the window, and noise always supplies a few extreme samples. On
+  a flat part, the Max sits two to three noise SDs above the level. The longer the window, the further above it goes,
+  because more samples give more chances of a big one: of 1,000 samples of noise, the largest is about 3.2 SD above
+  their mean.</p>
+<ul>
+  <li><b>For a level, use the Mean</b> (above), not the Max or Min.</li>
+  <li><b>For a real peak,</b> such as a synaptic potential or an action potential, the Max (or Min) is the right
+    measurement. Keep the window short, just around the peak, and measure on a low-passed copy of the channel
+    (<a href="filtering.html#newt">an analysis channel</a>, <code>lowpass(Vm, 1000)</code>), so that the number is the
+    peak rather than a noise spike. Keep the cut-off well above the peak's own speed or it shrinks the peak, and use
+    the same filter for every trial and condition.</li>
+  <li><b>Check the direction.</b> A hyperpolarizing step's level is a Min and a depolarizing one's is a Max. A Max
+    over the whole of a hyperpolarizing step picks up the baseline at the step's start instead.</li>
+  <li><b>Peak amplitude</b> (<code>amp</code>) measures from the window's first sample, so that one sample's noise is in
+    every answer, and a window that starts on an artifact uses the artifact as its zero. For a careful size, subtract a
+    baseline Mean from a Mean over the response.</li>
+</ul>
+
+<h2 id="timing">Timings: when the trace gets there</h2>
+<p><span class="ui">Time to reach value</span> (<code>when</code>) is the ms from the window's start until the trace
+  reaches a value you give. <span class="ui">Time of max</span> and <span class="ui">Time of min</span>
+  (<code>tmax</code>, <code>tmin</code>) give when the largest or smallest sample comes. A time is decided by one
+  moment of the trace rather than an average of many, so noise moves it more than it moves a level.</p>
+<p>τ is the time a step takes to get 63% of the way to its level. Measure it as a column after Vbase and dV:</p>
+<pre class="code"><code>when(Vm, B, value=Vbase + 0.63 * dV)</code></pre>
+<p>The figure measures τ on the same 20 trials. Change the size of the step; the noise stays the same. The dashed
+  vertical line is the cell's true τ, and the dot is where this trial was timed.</p>
+<figure class="fig" data-title="Timing the rise" id="f-when">
+  <div class="ctl">
+    <label>Current step <input type="range" id="t-step" min="0" max="7" step="1" value="6"> <output id="t-step-out"></output></label>
+    <label><input type="checkbox" id="t-lp"> measure on <code>Vm_lp</code>, an analysis channel <code>lowpass(Vm, 500)</code></label>
+    <button id="t-next">Another trial</button>
+  </div>
+  <svg id="t-trace" viewBox="0 0 640 200" aria-label="The start of the step, with the 63% level and where it was timed"></svg>
+  <svg id="t-strip" viewBox="0 0 640 78" aria-label="The time measured on all 20 trials"></svg>
+  <div class="read" id="t-read"></div>
+</figure>
+<p>Things to try:</p>
+<ul>
+  <li>Start at −0.12 nA, then make the step smaller and smaller. What happens to the 20 times: their spread, and their
+    mean?</li>
+  <li>At −0.02 nA, tick the low-pass. What changes, and what doesn't? Then try −0.005 nA.</li>
+</ul>
+<p>Time to reach value finds the crossing the way a Schmitt trigger does. It waits until the trace is past the value
+  by a band of three times the noise (and at most half the distance from the window's start to the value). Then it
+  goes back to the last sample that was short of the value by the band, and fits a line from there to find where the
+  value was crossed. A single noise spike can't set it off.</p>
+<ul>
+  <li><b>Time of max on a flat top</b> is wherever the noise put the highest sample, so it tells you nothing. Use it
+    only on a sharp peak.</li>
+  <li><b>A window that starts on an artifact</b> can be timed at 0. Start the window just after the artifact and add
+    that bit back: a window of <code>+1 to +160 ms</code> times from 1 ms in.</li>
+  <li><b>Say what you timed to.</b> A latency "to 10% of the peak" and one "to 50%" are different numbers. Put the
+    level in the column's Name (<code>t_63</code>) and in your methods.</li>
+</ul>
+
+<h2 id="report">Saying where you measured</h2>
+<p>A reader can't check or repeat a number without knowing its window. The fx line is the exact recipe. In a report,
+  say it in words:</p>
+<div class="note"><p>Steady-state voltage was the mean over the last 50 ms of each 160 ms current step, minus the mean
+  over the 50 ms before the step. τ was the time from the start of the step to 63% of that change, measured on the
+  trace low-passed at 500 Hz (4-pole Butterworth, forwards and backwards).</p></div>
+<p>Keep the recipe with the data as well (<span class="ui">Recipe ▾ › Export recipe…</span>): it records every
+  window exactly.</p>
+
+<h2 id="problems">When a number looks wrong</h2>
+<table class="ref">
+  <tr><th>You see</th><th>Check</th></tr>
+  <tr><td>Levels that wander with trial number</td><td>The baseline wanders. Subtract each trial's own baseline.</td></tr>
+  <tr><td>Every level a little short of what the trace shows</td><td>The window takes in some of the rise. Start it
+    later, or record a longer step.</td></tr>
+  <tr><td>A Max or Min a little past the level in every trial</td><td>That is the noise's extremes. Use a Mean for a
+    level; for a peak, use a short window on a low-passed channel.</td></tr>
+  <tr><td>A Peak amplitude that jumps from trial to trial</td><td>Its zero is a single sample, or the window starts on an
+    artifact. Subtract a baseline Mean instead.</td></tr>
+  <tr><td>A time of 0</td><td>The window starts on an artifact, or the trace is already past the value at its
+    start.</td></tr>
+  <tr><td>A blank time</td><td>The trace never got past the value by the band. Either the change is smaller than the
+    noise, or the trace never reaches that value (check the sign in the formula).</td></tr>
+  <tr><td>One row far from the rest</td><td>Click it and look at the preview: an artifact, a spike, a bad trial?
+    Untick it only for a reason you would write in your methods.</td></tr>
+</table>
+</main>
+</div>
+<script src="quiz.js"></script>
+<script src="guide.js"></script>
+<script>
+'use strict';
+/* The cell both figures measure: a membrane of 100 MΩ and τ = 20 ms, a baseline near −65 mV that wanders from
+   trial to trial, 0.5 mV of noise and 0.3 mV of 60 Hz hum, sampled at 10 kHz. Segment A is
+   0–80 ms, B (the step) 80–240 ms, C 240–300 ms. Each trial has its own seed, so the noise is the same whatever
+   the step. */
+const Cell = (() => {
+  const FS = 10, T = 300, N = T * FS;                   // samples per ms; ms
+  const SEG = {A: [0, 80], B: [80, 240], C: [240, 300]};
+  const R = 100, TAU = 20, SD = 0.5, HUM = 0.3;         // MΩ, ms, mV, mV
+  let seed = 1;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const gauss = () => Math.sqrt(-2 * Math.log(rnd())) * Math.cos(2 * Math.PI * rnd());
+  const cache = new Map();
+  function trial(k, nA) {
+    const key = k + ' ' + nA;
+    if (cache.has(key)) return cache.get(key);
+    seed = 1000 + 7919 * k;
+    for (let i = 0; i < 12; i++) rnd();
+    const base = -65 + 1.5 * gauss(), ph = 2 * Math.PI * rnd(), dv = nA * R, art = 33 * nA;
+    const [b0, b1] = SEG.B, top = dv * (1 - Math.exp(-(b1 - b0) / TAU));
+    const v = new Float64Array(N);
+    for (let i = 0; i < N; i++) {
+      const t = i / FS;
+      let x = base + HUM * Math.sin(2 * Math.PI * 0.06 * t + ph) + SD * gauss();
+      if (t >= b0) x += t < b1 ? dv * (1 - Math.exp(-(t - b0) / TAU)) : top * Math.exp(-(t - b1) / TAU);
+      if (t >= b0) x += art * Math.exp(-(t - b0) / 0.4);     // the stimulus artifact at each edge
+      if (t >= b1) x -= art * Math.exp(-(t - b1) / 0.4);
+      v[i] = x;
+    }
+    const out = {v, base, dv, settled: base + top};
+    cache.set(key, out);
+    return out;
+  }
+  const idx = t => Math.max(0, Math.min(N - 1, Math.round(t * FS)));
+  const slice = (v, t0, t1) => { const i = idx(t0); return v.subarray(i, Math.max(i + 1, Math.min(N, Math.round(t1 * FS)))); };
+  const mean = y => { let s = 0; for (const x of y) s += x; return s / y.length; };
+  const median = a => { const s = Float64Array.from(a).sort(), n = s.length; return n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2; };
+  function measure(key, y) {                            // as the DataPad works them out
+    if (key === 'mean') return mean(y);
+    let lo = Infinity, hi = -Infinity, amp = 0;
+    for (const x of y) {
+      lo = Math.min(lo, x); hi = Math.max(hi, x);
+      if (Math.abs(x - y[0]) > Math.abs(amp)) amp = x - y[0];
+    }
+    return key === 'max' ? hi : key === 'min' ? lo : amp;
+  }
+  // Time to reach value, in ms from y's first sample: the DataPad's Schmitt trigger (datapad._when)
+  function when(y, value) {
+    if (!isFinite(value) || y.length < 2) return NaN;
+    const start = median(y.subarray(0, Math.max(1, Math.min(Math.floor(y.length / 20), 25))));
+    const side = Math.sign(value - start);
+    if (!side) return 0;
+    const d = Array.from(y, x => side * (x - value)), steps = [];
+    for (let i = 1; i < y.length; i++) steps.push(Math.abs(y[i] - y[i - 1]));
+    const band = Math.min(3 * median(steps) / (0.6745 * Math.SQRT2), 0.5 * Math.abs(value - start));
+    const k = d.findIndex(x => x >= band);
+    if (k < 0) return NaN;
+    if (k === 0) return 0;
+    let j = 0;
+    for (let i = k - 1; i >= 0; i--) if (d[i] <= -band) { j = i; break; }
+    let tc = NaN;
+    if (k - j >= 2) {
+      let sx = 0, sy = 0, sxx = 0, sxy = 0;
+      const n = k - j + 1;
+      for (let i = j; i <= k; i++) { const x = i - j; sx += x; sy += y[i]; sxx += x * x; sxy += x * y[i]; }
+      const slope = (n * sxy - sx * sy) / (n * sxx - sx * sx), at0 = (sy - slope * sx) / n;
+      if (side * slope > 0) tc = j + (value - at0) / slope;
+    }
+    if (!isFinite(tc)) tc = j + d[j] / (d[j] - d[k]) * (k - j);
+    return Math.min(Math.max(tc, j), k) / FS;
+  }
+  // a 4-pole Butterworth low-pass, forwards then backwards, as Newt filters a recording
+  function lowpass(v, hz) {
+    const w = 2 * Math.PI * hz / (FS * 1000), c = Math.cos(w), s = Math.sin(w), y = Float64Array.from(v);
+    const pass = () => {
+      for (const q of [0.5412, 1.3066]) {
+        const al = s / (2 * q), a0 = 1 + al, b0 = (1 - c) / 2 / a0, b1 = (1 - c) / a0, a1 = -2 * c / a0, a2 = (1 - al) / a0;
+        let x1 = y[0], x2 = y[0], y1 = y[0], y2 = y[0];
+        for (let i = 0; i < y.length; i++) {
+          const o = b0 * y[i] + b1 * x1 + b0 * x2 - a1 * y1 - a2 * y2;
+          x2 = x1; x1 = y[i]; y2 = y1; y1 = o; y[i] = o;
+        }
+      }
+    };
+    pass(); y.reverse(); pass(); y.reverse();
+    return y;
+  }
+  return {FS, T, SEG, TAU, R, trial, slice, mean, measure, when, lowpass};
+})();
+
+// small helpers for both figures
+const mv = (x, d = 1) => (x < 0 ? '−' : '') + Math.abs(x).toFixed(d);
+const sdOf = a => { const m = Cell.mean(a); return Math.sqrt(a.reduce((s, x) => s + (x - m) ** 2, 0) / (a.length - 1)); };
+function traceD(m, v, t0, t1, lo, hi) {                 // each pixel's lowest and highest sample, so noise shows
+  const i0 = Math.round(t0 * Cell.FS), i1 = Math.round(t1 * Cell.FS), step = Math.max(1, Math.floor((i1 - i0) / 700));
+  const clip = x => Math.max(lo, Math.min(hi, x)), xs = [], ys = [];
+  for (let i = i0; i < i1; i += step) {
+    let a = v[i], b = v[i];
+    for (let j = i + 1; j < Math.min(i + step, i1); j++) { a = Math.min(a, v[j]); b = Math.max(b, v[j]); }
+    xs.push(i / Cell.FS); ys.push(clip(a));
+    if (step > 1) { xs.push((i + step / 2) / Cell.FS); ys.push(clip(b)); }
+  }
+  return Fig.path(m, xs, ys);
+}
+function ticks(lo, hi) {
+  const span = hi - lo, raw = span / 5, p = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 5, 10].map(k => k * p).find(s => s >= raw), out = [];
+  for (let x = Math.ceil(lo / step) * step; x <= hi + 1e-9; x += step) out.push(+x.toFixed(6));
+  return out;
+}
+// the same column on the 20 trials: a dot each (this trial's in the accent), the value it should be dashed
+function stripOf(svg, vals, shown, target, tlabel, unit) {
+  Fig.clear(svg);
+  const box = {x: 52, y: 20, w: 572, h: 34}, ok = vals.filter(isFinite);
+  let lo = Math.min(target, ...ok), hi = Math.max(target, ...ok);
+  const pad = Math.max((hi - lo) * 0.12, 0.5);
+  lo -= pad; hi += pad;
+  const m = Fig.map(box, [lo, hi], [0, 1]);
+  Fig.area(svg, box);
+  for (const x of ticks(lo, hi)) {
+    Fig.el(svg, 'line', {class: 'ax', x1: m.x(x), x2: m.x(x), y1: box.y + box.h, y2: box.y + box.h + 4});
+    Fig.el(svg, 'text', {x: m.x(x), y: box.y + box.h + 16, 'text-anchor': 'middle'}, mv(x, Math.abs(x) % 1 ? 1 : 0));
+  }
+  Fig.el(svg, 'text', {x: box.x - 6, y: box.y + box.h / 2 + 4, 'text-anchor': 'end'}, '20 ×');
+  Fig.el(svg, 'text', {x: box.x + box.w, y: box.y + box.h + 16, 'text-anchor': 'end'}, unit);
+  const tx = m.x(target);
+  Fig.el(svg, 'line', {class: 'tr true', x1: tx, x2: tx, y1: box.y - 4, y2: box.y + box.h});
+  const anchor = tx < box.x + 80 ? 'start' : tx > box.x + box.w - 80 ? 'end' : 'middle';
+  Fig.el(svg, 'text', {x: tx, y: box.y - 7, 'text-anchor': anchor}, tlabel);
+  vals.forEach((v, k) => {
+    if (!isFinite(v) || k === shown) return;
+    Fig.el(svg, 'circle', {class: 'pt b', cx: m.x(v), cy: box.y + box.h / 2 + ((k % 5) - 2) * 5.5, r: 3});
+  });
+  if (isFinite(vals[shown]))
+    Fig.el(svg, 'circle', {class: 'pt', cx: m.x(vals[shown]), cy: box.y + box.h / 2 + ((shown % 5) - 2) * 5.5, r: 4.5});
+}
+const readOut = (el, items) => { el.innerHTML = items.map(([k, v]) => `<span>${k} <b>${v}</b></span>`).join(''); };
+function press(group, on) { for (const b of group.children) b.setAttribute('aria-pressed', b === on); }
+
+(function windows() {
+  const svg = document.getElementById('w-trace'), strip = document.getElementById('w-strip');
+  const read = document.getElementById('w-read'), baseBox = document.getElementById('w-base');
+  const STEP = -0.12, trials = Array.from({length: 20}, (_, k) => Cell.trial(k, STEP));
+  const box = {x: 52, y: 10, w: 572, h: 168}, YR = [-84, -58], m = Fig.map(box, [0, Cell.T], YR);
+  const SY = box.y + box.h + 8, SH = 20;                // the segment strip
+  let key = 'mean', shown = 0, win = {seg: 'B'};
+
+  const span = w => w.seg ? Cell.SEG[w.seg] : w.at != null ? [w.at, w.at + 1 / Cell.FS] : [w.t0, w.t1];
+  const where = w => w.seg || (w.at != null ? `at ${w.at.toFixed(1)} ms` : `${w.t0.toFixed(0)}-${w.t1.toFixed(0)} ms`);
+  const valueOf = tr => {
+    const [t0, t1] = span(win), v = Cell.measure(key, Cell.slice(tr.v, t0, t1));
+    return key !== 'amp' && baseBox.checked ? v - Cell.mean(Cell.slice(tr.v, 30, 80)) : v;
+  };
+
+  function draw() {
+    Fig.clear(svg);
+    Fig.area(svg, box);
+    const [t0, t1] = span(win);
+    Fig.el(svg, 'rect', {class: 'win', x: m.x(t0), y: box.y, width: Math.max(1.5, m.x(t1) - m.x(t0)), height: box.h});
+    for (const y of [-80, -70, -60]) Fig.el(svg, 'text', {x: box.x - 6, y: m.y(y) + 4, 'text-anchor': 'end'}, mv(y, 0));
+    Fig.el(svg, 'text', {x: box.x - 6, y: box.y + box.h + 22, 'text-anchor': 'end'}, 'mV');
+    for (const t of [0, 100, 200, 300])
+      Fig.el(svg, 'text', {x: m.x(t), y: SY + SH + 16, 'text-anchor': t ? (t === 300 ? 'end' : 'middle') : 'start'}, t + (t === 300 ? ' ms' : ''));
+    Fig.el(svg, 'path', {class: 'tr', d: traceD(m, trials[shown].v, 0, Cell.T, YR[0], YR[1])});
+    for (const [s, [a, b]] of Object.entries(Cell.SEG)) {
+      const r = Fig.el(svg, 'rect', {class: 'segbox' + (win.seg === s ? ' on' : ''), x: m.x(a) + 1, y: SY, width: m.x(b) - m.x(a) - 2,
+        height: SH, rx: 3, tabindex: 0, role: 'button', 'aria-label': 'Measure all of segment ' + s});
+      r.addEventListener('pointerdown', e => { e.stopPropagation(); win = {seg: s}; draw(); });
+      r.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); win = {seg: s}; draw(); } });
+      Fig.el(svg, 'text', {class: 'segname', x: (m.x(a) + m.x(b)) / 2, y: SY + 14, 'text-anchor': 'middle'}, s);
+    }
+    const vals = trials.map(valueOf), ok = vals.filter(isFinite);
+    const rel = key === 'amp' || baseBox.checked;
+    const target = rel ? trials[0].dv * (1 - Math.exp(-(Cell.SEG.B[1] - Cell.SEG.B[0]) / Cell.TAU)) : Cell.mean(trials.map(t => t.settled));
+    stripOf(strip, vals, shown, target, rel ? `the change it settles at, ${mv(target)}` : `where they settle, on average, ${mv(target)}`, 'mV');
+    const fx = `${key}(Vm, ${where(win)})` + (rel && key !== 'amp' ? ' − Vbase' : '');
+    readOut(read, [['fx', fx], [`trial ${shown + 1}`, mv(vals[shown], 2) + ' mV'],
+                   ['20 trials', `${mv(Cell.mean(ok), 2)} ± ${sdOf(ok).toFixed(2)} mV (mean ± SD)`]]);
+  }
+
+  const toT = e => {
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+    return Math.max(0, Math.min(Cell.T - 0.1, (p.x - box.x) / box.w * Cell.T));
+  };
+  let drag = null;
+  const place = t => { win = Math.abs(t - drag) < 1.5 ? {at: drag} : {t0: Math.min(t, drag), t1: Math.max(t, drag)}; draw(); };
+  svg.addEventListener('pointerdown', e => { drag = toT(e); svg.setPointerCapture(e.pointerId); place(drag); });
+  svg.addEventListener('pointermove', e => { if (drag != null) place(toT(e)); });
+  svg.addEventListener('pointerup', e => { if (drag != null) { place(toT(e)); drag = null; } });
+  svg.addEventListener('pointercancel', () => { drag = null; });
+
+  for (const b of document.querySelectorAll('#w-key button'))
+    b.onclick = () => {
+      key = b.dataset.k; press(b.parentNode, b);
+      baseBox.disabled = key === 'amp';
+      baseBox.parentNode.title = key === 'amp' ? 'Peak amplitude already measures from the window’s first sample' : '';
+      draw();
+    };
+  baseBox.onchange = draw;
+  document.getElementById('w-next').onclick = () => { shown = (shown + 1) % trials.length; draw(); };
+  draw();
+})();
+
+(function timing() {
+  const STEPS = [-0.005, -0.01, -0.02, -0.03, -0.05, -0.08, -0.12, -0.15];
+  const svg = document.getElementById('t-trace'), strip = document.getElementById('t-strip'), read = document.getElementById('t-read');
+  const slider = document.getElementById('t-step'), out = document.getElementById('t-step-out'), lp = document.getElementById('t-lp');
+  const box = {x: 52, y: 10, w: 572, h: 160}, T0 = 60, T1 = 180;
+  let shown = 0;
+
+  function timed(k, nA) {
+    const tr = Cell.trial(k, nA), v = lp.checked ? Cell.lowpass(tr.v, 500) : tr.v;
+    const base = Cell.mean(Cell.slice(v, 30, 80)), dV = Cell.mean(Cell.slice(v, 190, 240)) - base, value = base + 0.63 * dV;
+    return {raw: tr.v, v, base, dV, value, t: Cell.when(Cell.slice(v, 80, 240), value)};
+  }
+  function draw() {
+    const nA = STEPS[+slider.value];
+    out.value = `${mv(nA, 3)} nA`;
+    const all = Array.from({length: 20}, (_, k) => timed(k, nA)), s = all[shown];
+    // the y range: this trial's samples in view, whichever trace is drawn
+    let lo = Infinity, hi = -Infinity;
+    for (const x of Cell.slice(s.raw, T0, T1)) { lo = Math.min(lo, x); hi = Math.max(hi, x); }
+    const pad = (hi - lo) * 0.08;
+    lo -= pad; hi += pad;
+    const m = Fig.map(box, [T0, T1], [lo, hi]);
+    Fig.clear(svg);
+    Fig.area(svg, box);
+    for (const y of [lo + pad, hi - pad]) Fig.el(svg, 'text', {x: box.x - 6, y: m.y(y) + 4, 'text-anchor': 'end'}, mv(y));
+    Fig.el(svg, 'text', {x: box.x - 6, y: box.y + box.h + 16, 'text-anchor': 'end'}, 'mV');
+    for (const t of [T0, 80, 100, 140, T1])
+      Fig.el(svg, 'text', {x: m.x(t), y: box.y + box.h + 16, 'text-anchor': t === T1 ? 'end' : t === T0 ? 'start' : 'middle'},
+        t === 80 ? 'B starts' : t === 100 ? 'τ' : t === T1 ? t + ' ms' : t);
+    Fig.el(svg, 'line', {class: 'tr true', x1: m.x(100), x2: m.x(100), y1: box.y, y2: box.y + box.h});
+    if (lp.checked) Fig.el(svg, 'path', {class: 'tr faint', d: traceD(m, s.raw, T0, T1, lo, hi)});
+    Fig.el(svg, 'path', {class: lp.checked ? 'tr acc' : 'tr', d: traceD(m, s.v, T0, T1, lo, hi)});
+    Fig.el(svg, 'line', {class: 'lvl', x1: box.x, x2: box.x + box.w, y1: m.y(s.value), y2: m.y(s.value)});
+    Fig.el(svg, 'text', {x: box.x + box.w - 4, y: m.y(s.value) - 5, 'text-anchor': 'end'}, '63% of the change');
+    if (isFinite(s.t)) Fig.el(svg, 'circle', {class: 'pt', cx: m.x(80 + s.t), cy: m.y(s.value), r: 4.5});
+    const ts = all.map(a => a.t), ok = ts.filter(isFinite), never = ts.length - ok.length;
+    stripOf(strip, ts, shown, Cell.TAU, `τ = ${Cell.TAU} ms`, 'ms');
+    readOut(read, [['fx', `when(${lp.checked ? 'Vm_lp' : 'Vm'}, B, value=Vbase + 0.63 * dV)`],
+                   [`trial ${shown + 1}`, isFinite(s.t) ? s.t.toFixed(1) + ' ms' : 'blank'],
+                   ['20 trials', ok.length > 1 ? `${Cell.mean(ok).toFixed(1)} ± ${sdOf(ok).toFixed(1)} ms (mean ± SD)` : '—']]
+                  .concat(never ? [['blank', `${never} of 20`]] : []));
+  }
+  slider.oninput = lp.onchange = draw;
+  document.getElementById('t-next').onclick = () => { shown = (shown + 1) % 20; draw(); };
+  draw();
+})();
+</script>
+<script src="../feedback.js" data-kind="guide"></script>
+</body>
+</html>

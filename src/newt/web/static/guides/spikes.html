@@ -111,7 +111,7 @@ svg path.x{fill:none;stroke:var(--ink);stroke-width:2}
   threshold uses the median of their noise, so every trial gets the same level.</p>
 <p>Below, 300 ms of a made-up nerve recording with two cells, a big one and a small one, and two artifacts. Filled
   dots are spikes found; red rings are things counted that aren't spikes; grey rings are spikes missed.</p>
-<figure class="fig" id="f-find">
+<figure class="fig" data-title="A threshold, and the spikes it finds" id="f-find">
   <div class="ctl">
     <label>Threshold <input type="range" id="t-sd" min="2" max="10" step="0.5" value="5"></label><output id="t-sd-o"></output>
     <span>Direction</span>
@@ -150,7 +150,7 @@ svg path.x{fill:none;stroke:var(--ink);stroke-width:2}
   sets it for you, from the size of every peak in the trace. Noise makes many small peaks; spikes make a few big ones.
   When the sizes form two piles, Bimodal puts the threshold in the valley between them. When they don't, it says so
   under the panel and uses the Threshold's number of SDs instead (5 SD if the box holds a level).</p>
-<figure class="fig" id="f-bi">
+<figure class="fig" data-title="Peak sizes, and the Bimodal threshold" id="f-bi">
   <div class="ctl">
     <label>How big the spikes are <input type="range" id="b-size" min="3" max="12" step="0.5" value="8"></label><output id="b-size-o"></output>
   </div>
@@ -195,7 +195,7 @@ svg path.x{fill:none;stroke:var(--ink);stroke-width:2}
 <p><b>k-means</b> then groups the points into k units. It puts k centers among the points (the × marks below), gives
   each point to its nearest center, moves each center to the middle of its points, and repeats until nothing
   moves.</p>
-<figure class="fig" id="f-sort">
+<figure class="fig" data-title="Sorting spikes into units" id="f-sort">
   <div class="ctl">
     <span>Units</span>
     <span class="seg" id="k-units"><button aria-pressed="true" data-k="auto">Auto</button><button aria-pressed="false" data-k="1">1</button><button aria-pressed="false" data-k="2">2</button><button aria-pressed="false" data-k="3">3</button><button aria-pressed="false" data-k="4">4</button></span>
@@ -257,7 +257,7 @@ svg path.x{fill:none;stroke:var(--ink);stroke-width:2}
   visible: the upstroke is a tall positive peak, the fall a negative trough. Put V across and dV/dt up, and time drops
   out: the spike becomes a loop, a <b>phase plot</b>. Newt's Waveforms chart draws V and dV/dt against time; the phase
   plot, drawn here from the same numbers, is how spike shapes are often compared in papers.</p>
-<figure class="fig" id="f-shape">
+<figure class="fig" data-title="Voltage and slope" id="f-shape">
   <div class="ctl">
     <span>Show</span>
     <span class="seg" id="w-show"><button aria-pressed="true" data-k="v">V</button><button aria-pressed="false" data-k="d">dV/dt</button><button aria-pressed="false" data-k="p">V against dV/dt</button></span>
@@ -406,6 +406,7 @@ svg path.x{fill:none;stroke:var(--ink);stroke-width:2}
       const missed = truth.filter(e => e.kind === 'spike' && !got.has(e.t));
       Fig.clear(svg);
       const box = {x: 52, y: 10, w: 572, h: 180}, yr = [-145, 95], m = Fig.map(box, [0, 300], yr);
+      Fig.area(svg, box);
       const clip = v => Math.max(yr[0], Math.min(yr[1], v));
       Fig.el(svg, 'line', {class: 'ax', x1: box.x, x2: box.x + box.w, y1: m.y(0), y2: m.y(0)});
       for (const v of [-100, 0, 50]) axisText(svg, box.x - 6, m.y(v) + 4, fmt(v));
@@ -490,6 +491,7 @@ svg path.x{fill:none;stroke:var(--ink);stroke-width:2}
       const L0 = Math.log10(8), L1 = Math.log10(250), NB = 40, counts = new Array(NB).fill(0);
       for (const v of sizes) { const b = Math.floor((Math.log10(v) - L0) / (L1 - L0) * NB); if (b >= 0 && b < NB) counts[b]++; }
       const top = Math.max(...counts), box = {x: 52, y: 10, w: 572, h: 176}, m = Fig.map(box, [L0, L1], [0, top * 1.05]);
+      Fig.area(svg, box);
       counts.forEach((c, b) => {
         if (!c) return;
         const x0 = m.x(L0 + (L1 - L0) * b / NB), x1 = m.x(L0 + (L1 - L0) * (b + 1) / NB), lo = 10 ** (L0 + (L1 - L0) * (b + 0.5) / NB);
@@ -624,6 +626,7 @@ svg path.x{fill:none;stroke:var(--ink);stroke-width:2}
       const sv = document.getElementById('k-waves');
       Fig.clear(sv);
       const bw = {x: 40, y: 10, w: 270, h: 225}, mw = Fig.map(bw, [-1, 2], [-150, 75]);
+      Fig.area(sv, bw);
       Fig.el(sv, 'line', {class: 'ax', x1: bw.x, x2: bw.x + bw.w, y1: mw.y(0), y2: mw.y(0)});
       for (const v of [-100, 0, 50]) axisText(sv, bw.x - 5, mw.y(v) + 4, fmt(v));
       axisText(sv, bw.x - 5, 9, 'µV');
@@ -643,6 +646,7 @@ svg path.x{fill:none;stroke:var(--ink);stroke-width:2}
       const bm = {x: 62, y: 10, w: 225, h: 225}, xs = res.X.map(p => p[0]), ys = res.X.map(p => p[1]);
       const fit = a => { const lo = Math.min(...a), hi = Math.max(...a), pad = 0.08 * (hi - lo || 1); return [lo - pad, hi + pad]; };
       const mm = Fig.map(bm, fit(xs), fit(ys));
+      Fig.area(sm, bm);
       Fig.el(sm, 'rect', {x: bm.x, y: bm.y, width: bm.w, height: bm.h, fill: 'none', class: 'ax'});
       res.X.forEach((p, i) => Fig.el(sm, 'circle', {class: 'd ' + cls(res.lab[i]), cx: mm.x(p[0]), cy: mm.y(p[1]), r: 3}));
       if (nu > 1) for (let u = 0; u < nu; u++) {
@@ -690,6 +694,7 @@ svg path.x{fill:none;stroke:var(--ink);stroke-width:2}
       const dr = [Math.min(...dAvg) * 1.35, Math.max(...dAvg) * 1.2], vr = [-18, 125];
       const phase = how === 'p', box = phase ? {x: 210, y: 10, w: 240, h: 240} : {x: 56, y: 10, w: 568, h: 240};
       const m = phase ? Fig.map(box, vr, dr) : Fig.map(box, [-2, 5], how === 'v' ? vr : dr);
+      Fig.area(svg, box);
       const yr = phase ? dr : how === 'v' ? vr : dr, cl = v => Math.max(yr[0], Math.min(yr[1], v));
       Fig.el(svg, 'line', {class: 'ax', x1: box.x, x2: box.x + box.w, y1: m.y(0), y2: m.y(0)});
       if (phase) Fig.el(svg, 'line', {class: 'ax', x1: m.x(0), x2: m.x(0), y1: box.y, y2: box.y + box.h});
@@ -716,5 +721,6 @@ svg path.x{fill:none;stroke:var(--ink);stroke-width:2}
   })();
 })();
 </script>
+<script src="../feedback.js" data-kind="guide"></script>
 </body>
 </html>

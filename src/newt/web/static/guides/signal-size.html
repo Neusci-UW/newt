@@ -33,7 +33,7 @@
 <p>Here's an extracellular spike about 1.5 mV tall, with a little noise, as the DAQ would record it through an
   amplifier at each gain. Newt shows it divided by the gain again, at its size at the electrode. The shaded bands are
   beyond ±10 V at the DAQ.</p>
-<figure class="fig" id="f-gain">
+<figure class="fig" data-title="One spike at different gains" id="f-gain">
   <div class="ctl">
     <span>Amplifier gain</span>
     <span class="seg" id="g-seg"></span>
@@ -126,6 +126,7 @@
   }
   function draw() {
     Fig.clear(svg);
+    Fig.area(svg, box);
     const lim = 10 / gain * 1000;                 // ±10 V at the DAQ, in mV at the electrode
     if (lim < YR[1]) {
       Fig.el(svg, 'rect', {class: 'clip', x: box.x, y: box.y, width: box.w, height: m.y(lim) - box.y});
@@ -157,5 +158,6 @@
   draw();
 })();
 </script>
+<script src="../feedback.js" data-kind="guide"></script>
 </body>
 </html>

@@ -2,7 +2,8 @@
 
 One set of drawings for both fronts. The Qt Guide tab renders svg() here; the HTML index fills its cards from
 web/static/guides/thumbs.js, which this module writes:  python -m newt.guidethumbs
-The colors are read from web/static/newt.css, so a thumbnail matches the page it leads to."""
+The colors are read from web/static/newt.css as guides/guide.css sets them for the guides, so a thumbnail matches
+the page it leads to. A thumbnail of a plot is drawn on a plot area, as the app's charts are."""
 from __future__ import annotations
 
 import json
@@ -38,6 +39,8 @@ RULES = (
     ("fill-a", "fill:{accent};fill-opacity:.14"),
     ("bar-o", "fill:{dim};fill-opacity:.75"),
     ("rec", "fill:{bad}"),
+    ("well", "fill:{well};stroke:{field};stroke-width:1"),
+    ("grid", "stroke:{ink};stroke-opacity:.08;fill:none"),
     ("trial", "fill:{accent};fill-opacity:.35"),
     ("knob", "fill:{surface};stroke:{ink};stroke-width:1.5"),
     ("cell", "stroke:{ink};stroke-width:2;stroke-linecap:round;opacity:.55"),
@@ -45,7 +48,7 @@ RULES = (
     ("cell.a", "stroke:{accent};opacity:1"),
 )
 TEXT = "font-family:{font};font-size:9px;font-weight:600;fill:{muted}"
-TOKENS = ("bg", "surface", "ink", "muted", "line", "accent", "bad", "dim")
+TOKENS = ("bg", "surface", "ink", "muted", "line", "accent", "bad", "dim", "well", "field")
 
 
 # -- drawing --------------------------------------------------------------------------------------------------
@@ -207,6 +210,24 @@ def _recipes() -> str:
     return s
 
 
+def _windows() -> str:
+    """A step settling: the baseline before it and its flat part shaded, each one's mean drawn over it."""
+    rnd = _Rnd(19)
+
+    def v(x: float) -> float:
+        if x < 50:
+            return 26
+        if x < 134:
+            return 26 + 36 * (1 - math.exp(-(x - 50) / 11))
+        return 26 + 36 * math.exp(-(x - 134) / 6)
+
+    pts = [(x, v(x) + (rnd() - .5) * 3.2) for x in _range(10, 150, 141)]
+    return ('<rect x="24" y="12" width="24" height="66" class="fill-a"/>'
+            '<rect x="102" y="12" width="30" height="66" class="fill-a"/>'
+            f'<path d="{_P(pts)}" class="m"/>'
+            '<path d="M24 26 H48 M102 62 H132" class="a thick"/>')
+
+
 def _plots() -> str:
     """A figure: A, points and a fitted curve; B, means with a band."""
     rnd = _Rnd(5)
@@ -256,32 +277,46 @@ DRAW = {                                    # by guide file, without .html
     "breadboard": _breadboard, "circuits": _circuits, "amplifiers": _amplifiers,
     "recording": _recording, "sampling": _sampling, "signal-size": _signal_size,
     "filtering": _filtering, "spikes": _spikes, "responses": _responses,
-    "recipes": _recipes, "plots": _plots,
+    "recipes": _recipes, "windows": _windows, "plots": _plots,
     "stats-groups": _stats_groups, "stats-relationships": _stats_relationships, "stats-tests": _stats_tests,
 }
+
+
+PLOTS = {"recording", "sampling", "signal-size", "filtering", "spikes", "responses", "plots",
+         "stats-groups", "stats-relationships", "stats-tests"}          # the guides whose thumbnail is a plot
+
+
+def _area() -> str:
+    """The plot area the app's charts draw on: a well with a frame and a light grid."""
+    grid = "".join(f"M{W * k / 4:g} .5 V{H - .5:g}" for k in (1, 2, 3)) + "".join(f"M.5 {H * k / 3:g} H{W - .5:g}" for k in (1, 2))
+    return f'<rect x=".5" y=".5" width="{W - 1}" height="{H - 1}" class="well"/><path d="{grid}" class="grid"/>'
 
 
 @lru_cache(maxsize=None)
 def body(name: str) -> str:
     """The drawing's marks, without the <svg> around them; "" for a guide with none."""
-    draw = DRAW.get(name.removesuffix(".html"))
-    return draw() if draw else ""
+    key = name.removesuffix(".html")
+    draw = DRAW.get(key)
+    return ((_area() if key in PLOTS else "") + draw()) if draw else ""
 
 
 # -- colors and output ----------------------------------------------------------------------------------------
 
 @lru_cache(maxsize=None)
 def palette(dark: bool = False) -> dict:
-    """newt.css's colors and body font, light or dark."""
-    css = (STATIC / "newt.css").read_text(encoding="utf-8")
+    """The guides' colors and body font, light or dark: newt.css's, as guide.css sets them for the guides."""
+    sheets = [(STATIC / f).read_text(encoding="utf-8") for f in ("newt.css", "guides/guide.css")]
 
-    def block(selector: str) -> dict:
+    def block(css: str, selector: str) -> dict:
         i = css.index("{", css.index(selector))
         return {k: v.strip() for k, v in re.findall(r"--([\w-]+):\s*([^;]+);", css[i:css.index("}", i)])}
 
-    p = block(":root{")
+    p = {}
+    for css in sheets:
+        p.update(block(css, ":root{"))
     if dark:
-        p.update(block(':root[data-theme="dark"]{'))
+        for css in sheets:
+            p.update(block(css, ':root[data-theme="dark"]{'))
     out = {k: p[k] for k in TOKENS}
     out["font"] = p["font-body"]
     return out

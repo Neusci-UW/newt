@@ -121,6 +121,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self._bounds: list[tuple[float, str]] = []   # live: where acquisitions and trials start
         self._sent_bars: list = []           # live: (time, lines, exact) of trials sent but not saved yet
         self._run_window: float | None = None    # live: Window while a run of a known length goes on
+        self._run_keep_s: float | None = None    # live: seconds the buffer keeps for that run (until the next Start)
         self._overlay_sel: list[int] = []    # blocks overlaid on the review plots (2 or more)
         self._mirrors: list = []             # other channels' copies in the first plot (Overlay channels)
         self._calcs: list = []               # (Calculation, Formula or None, problem) for the plots shown

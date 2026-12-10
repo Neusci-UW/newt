@@ -559,12 +559,14 @@ class LiveMixin:
             self._draw_overlay()                 # the overlaid trials match it
 
     def _alloc_buffers(self, trim: bool = True):
-        """Size the live display's ring buffer to Window (but never under KEEP_S). trim=False (stopped) only
+        """Size the live display's ring buffer to Window (but never under KEEP_S, or a known run). trim=False (stopped) only
         grows it, so zooming in and back out doesn't lose the trace on screen."""
         n = len(self.cfg.channels)
         # At least the last minute, whatever Window shows, so zooming in and back out
-        # always finds it (float32: about 10 MB per channel at 20 kHz).
-        self.cap = max(2, int(max(self.window_box.value(), KEEP_S) * self.cfg.sample_rate))
+        # always finds it (float32: about 10 MB per channel at 20 kHz), and all of a run of a
+        # known length (up to the longest Window), so it's all there once it stops.
+        keep = max(KEEP_S, min(self._run_keep_s or 0.0, WINDOW_MAX))
+        self.cap = max(2, int(max(self.window_box.value(), keep) * self.cfg.sample_rate))
         ring = getattr(self, "ring", None)
         if ring is None or ring.n != n:
             self.ring = RingBuffer(n, self.cap, np.float32)   # half the memory; plenty for 16-bit DAQ readings
@@ -822,10 +824,11 @@ class LiveMixin:
             tp = getattr(self, "trials_page", None)
             protocol = (self.settings.value("record_stim", "none") == "complex" and tp is not None
                         and tp.varying and self.stim_out is not None)   # it saves each stimulus's window
-            self._run_window = self._known_run_s()      # Window: this run's length, when it's known
+            # Window: this run's length, when it's known; the buffer holds all of it
+            self._run_window = self._run_keep_s = self._known_run_s()
             if not self.resume_acquiring(record=getattr(self, "_start_records", True)   # the plot starts empty at 0 s
                                          and not windows and not protocol):
-                self._run_window = None
+                self._run_window = self._run_keep_s = None
                 return
             if windows:                          # each stimulus saved as a trial of its own
                 sp = self.simple_page
@@ -893,11 +896,21 @@ class LiveMixin:
 
     def _known_run_s(self) -> float | None:
         """About how long the run Start is beginning will take, when that's known: Simple
-        Stimulus on the run bar sending a set number of stimuli, then stopping by itself.
-        None when it runs until Stop, or sends something else."""
+        Stimulus on the run bar sending a set number of stimuli, then stopping by itself, or
+        Complex Stimulus running its protocol. None when it runs until Stop, or sends
+        something else."""
+        if self.stim_out is None or getattr(self, "_starting_for_stim", False):
+            return None
+        mode = self.settings.value("record_stim", "none")
+        if mode == "complex":
+            tp = getattr(self, "trials_page", None)
+            if tp is None or not tp.varying or tp.chk is None or not tp.chk.ok:
+                return None
+            # every trial a gap apart (the last one's gap covering its After window), sent
+            # 0.2 s after Start (ProtocolsPage.run_protocol)
+            return 0.2 + tp.chk.duration_s + STIM_LATENCY_S + 2 * self.timer.interval() / 1000.0
         sp = getattr(self, "simple_page", None)
-        if (sp is None or self.stim_out is None or getattr(self, "_starting_for_stim", False)
-                or self.settings.value("record_stim", "none") != "simple"):
+        if sp is None or mode != "simple":
             return None
         n = sp.run_repeats()
         if not n:

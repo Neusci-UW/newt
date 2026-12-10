@@ -348,6 +348,22 @@ class StimulatorMixin:
                 out.append((phys, phys, True, f"Wire {self.cfg.stim_output} to {phys}{pair}, and AO GND to AI GND"))
         return out
 
+    def fill_monitor_combo(self, combo, skip=()) -> None:
+        """Fill `combo` with the inputs the stimulus can be recorded on, the current one picked,
+        leaving out `skip` (inputs a simulator page has recording a neuron)."""
+        combo.blockSignals(True)
+        combo.clear()
+        for label, phys, enabled, tip in self.monitor_choices():
+            if phys and phys in skip and phys != self.cfg.stim_monitor:
+                continue
+            combo.addItem(label, phys)
+            i = combo.count() - 1
+            combo.setItemData(i, tip, QtCore.Qt.ItemDataRole.ToolTipRole)
+            if not enabled:
+                combo.model().item(i).setEnabled(False)
+        combo.setCurrentIndex(max(0, combo.findData(self.cfg.stim_monitor)))
+        combo.blockSignals(False)
+
     def spare_input(self) -> str:
         """An input no channel is using, to record the stimulus on by itself ("" if every
         input is taken). Never one that's recording something: it would stop recording it."""

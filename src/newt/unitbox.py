@@ -30,6 +30,8 @@ def symbol_field(edit: QtWidgets.QLineEdit, unit: bool = False) -> QtWidgets.QLi
 
 
 # Prefixes a field may show, by base unit, smallest first. Others get µ, m and none.
+# Units that take SI prefixes; any other (mmHg, a.u., %, °C) is shown as typed, never prefixed.
+_SI = {"V", "A", "Ω", "Hz", "F", "S", "s", "m", "g", "N", "Pa", "W", "J", "C", "T", "H", "L", "M", "mol", "K"}
 _SHOW_PREFIXES = {"Hz": ("", "k"), "A": ("p", "n", "µ", "m", ""), "Ω": ("", "k", "M"), "F": ("p", "n", "µ", "m", ""),
                   "×": ("",), "": ("",)}
 
@@ -74,6 +76,10 @@ class UnitSpinBox(QtWidgets.QDoubleSpinBox):
         if fam is None or v == 0:
             return self.shown
         base = fam[1:] if len(fam) > 1 and fam[0] in _PREFIX else fam
+        if base not in _SI and base not in _SHOW_PREFIXES:
+            if fam not in _SI and fam not in _SHOW_PREFIXES:
+                return self.shown             # mmHg isn't milli-mHg; a.u. takes no prefix
+            base = fam
         options = [u for u in (p + base for p in _SHOW_PREFIXES.get(base, ("µ", "m", ""))) if self._convert(u)]
         if not options:                       # a unit without prefixes (mmHg, /min, none)
             return self.shown

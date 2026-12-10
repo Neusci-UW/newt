@@ -50,6 +50,8 @@ class StimUnitsDialog(QtWidgets.QDialog):
         self.unit.setEditable(True)
         symbol_field(self.unit.lineEdit(), unit=True)
         self.unit.addItems(SU.SUGGESTED)
+        self.unit.setInsertPolicy(QtWidgets.QComboBox.InsertPolicy.NoInsert)   # a typed unit isn't added to the list
+        self.unit.completer().setCaseSensitivity(QtCore.Qt.CaseSensitivity.CaseSensitive)   # Pa stays Pa, not pA
         self.unit.setMinimumWidth(80)
         self.unit.setToolTip("Pick or type any units. V is volts and Ω is ohms: an answer that is a voltage, or a "
                              "current (an Ω in it), is converted to a unit of its kind (V / R in µA); otherwise it "
@@ -63,7 +65,7 @@ class StimUnitsDialog(QtWidgets.QDialog):
         row.addWidget(self.unit)
         iv.addLayout(row)
         hint = self._muted("V is the stimulator’s output, in volts. Use the symbols below, numbers (10k, 1 MΩ), "
-                           "+ − × ÷ and brackets.")
+                           "+ − × ÷ and brackets. Pick units, or type any (µm, mN, mmHg).")
         hint.setContentsMargins(110, 0, 0, 0)
         iv.addWidget(hint)
         sect = self._muted("<b>VARIABLES</b>")

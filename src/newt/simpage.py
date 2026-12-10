@@ -85,15 +85,17 @@ class SimPage(QtWidgets.QWidget):
         v.addLayout(self.stim_grid)
         self.stim_boxes: list[tuple[QtWidgets.QCheckBox, UnitSpinBox]] = []
         self._strength: dict[int, float] = {}      # the last strength of an unticked cell
-        wire = QtWidgets.QHBoxLayout()
         self.stim_wire = QtWidgets.QLabel()
         self.stim_wire.setWordWrap(True)
-        self.btn_record_stim = QtWidgets.QPushButton()
-        self.btn_record_stim.setToolTip("Record the stimulus on a spare input (a channel named Stim). "
-                                        "Protocols needs it to line the responses up with each stimulus")
+        v.addWidget(self.stim_wire)
+        wire = QtWidgets.QHBoxLayout()
+        wire.addWidget(QtWidgets.QLabel("Recorded on"))
+        self.stim_input = QtWidgets.QComboBox()
+        self.stim_input.setToolTip("The input that records the stimulus: Protocols needs one to line the responses up with "
+                                  "each stimulus. A spare input becomes a new channel named Stim; a channel "
+                                  "already recording becomes the stimulus channel")
         self.btn_open_stim = QtWidgets.QPushButton("Open the Stimulator")
-        wire.addWidget(self.stim_wire, 1)
-        wire.addWidget(self.btn_record_stim)
+        wire.addWidget(self.stim_input, 1)
         wire.addWidget(self.btn_open_stim)
         v.addLayout(wire)
         left.addWidget(box)
@@ -170,7 +172,7 @@ class SimPage(QtWidgets.QWidget):
         self.syn.itemChanged.connect(self._changed)
         self.recs.itemChanged.connect(self._changed)
         self.btn_reset.clicked.connect(self._reset)
-        self.btn_record_stim.clicked.connect(self._record_stimulus)
+        self.stim_input.currentIndexChanged.connect(self._stim_input_picked)
         self.btn_open_stim.clicked.connect(lambda: self.main.tabs.show_tab("stim"))
         self._timer = QtCore.QTimer(self, interval=1000, timeout=self._show_rates)
         self._timer.start()
@@ -274,28 +276,18 @@ class SimPage(QtWidgets.QWidget):
 
     def _show_wire(self) -> None:
         cfg = self.main.cfg
-        ch = next((c for c in cfg.channels if c.physical == cfg.stim_monitor), None) if cfg.stim_monitor else None
         driven = [i + 1 for i, c in enumerate(self.net.cells) if c.stimulus]
         drives = (f"The stimulus drives cell{'s' if len(driven) > 1 else ''} "
                   f"{', '.join(map(str, driven))}." if driven else
                   "<span style='color:#e0524f'>No cell is ticked: stimuli won't affect the network.</span>")
-        if ch is not None:
-            self.stim_wire.setText(f"{drives} It's recorded on {ch.physical} ({ch.name}).")
-            self.btn_record_stim.setVisible(False)
-        else:
-            spare = self._spare_input()
-            self.stim_wire.setText(f"{drives} It isn't recorded on an input yet: Protocols needs that.")
-            self.btn_record_stim.setText(f"Record it on {spare}" if spare else "No spare input")
-            self.btn_record_stim.setEnabled(bool(spare))
-            self.btn_record_stim.setVisible(True)
+        self.stim_wire.setText(drives if cfg.stim_monitor else
+                               f"{drives} It isn't recorded on an input yet: Protocols needs that.")
+        self.main.fill_monitor_combo(self.stim_input, skip={r.physical for r in self.net.recordings})
 
-    def _spare_input(self) -> str:
-        return self.main.spare_input()                   # never an input that's recording a cell
-
-    def _record_stimulus(self) -> None:
-        spare = self._spare_input()
-        if spare and self.main.set_stim_monitor(spare):      # syncs this tab too
-            self._show_message(f"The stimulus is now recorded on {spare}, as a channel named Stim.")
+    def _stim_input_picked(self, *_) -> None:
+        """Record the stimulus on the input picked (syncs this tab too); if refused, the status bar says why."""
+        if not self.main.set_stim_monitor(self.stim_input.currentData() or ""):
+            self._show_wire()
 
     def _stimulus_edited(self, i: int) -> None:
         """A tick or strength changed: write it into the cells table, which drives the network."""

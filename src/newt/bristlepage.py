@@ -89,18 +89,19 @@ class BristlePage(QtWidgets.QWidget):
         self.travel = QtWidgets.QDoubleSpinBox(minimum=0.1, maximum=1000, decimals=1, singleStep=1, suffix=" µm per V")
         self.travel.setToolTip("How far the rod extends for each volt from the stimulator")
         f.addRow("Travel", self.travel)
-        v.addLayout(f)
         wire = QtWidgets.QHBoxLayout()
-        self.stim_wire = QtWidgets.QLabel()
-        self.stim_wire.setWordWrap(True)
-        self.btn_record_stim = QtWidgets.QPushButton()
-        self.btn_record_stim.setToolTip("Record the stimulus on a spare input (a channel named Stim). "
-                                        "Protocols needs it to line the responses up with each stimulus")
+        self.stim_input = QtWidgets.QComboBox()
+        self.stim_input.setToolTip("The input that records the stimulus: Protocols needs one to line the responses up with "
+                                  "each stimulus. A spare input becomes a new channel named Stim; a channel "
+                                  "already recording becomes the stimulus channel")
         self.btn_open_stim = QtWidgets.QPushButton("Open the Stimulator")
-        wire.addWidget(self.stim_wire, 1)
-        wire.addWidget(self.btn_record_stim)
+        wire.addWidget(self.stim_input, 1)
         wire.addWidget(self.btn_open_stim)
-        v.addLayout(wire)
+        f.addRow("Recorded on", wire)
+        v.addLayout(f)
+        self.stim_wire = QtWidgets.QLabel("The stimulus isn't recorded on an input yet: Protocols needs that.")
+        self.stim_wire.setWordWrap(True)
+        v.addWidget(self.stim_wire)
         left.addWidget(box)
 
         box = QtWidgets.QGroupBox("Recording: the input that records the neuron")
@@ -156,7 +157,7 @@ class BristlePage(QtWidgets.QWidget):
             w.valueChanged.connect(self._changed)
         self.input.currentIndexChanged.connect(self._changed)
         self.btn_reset.clicked.connect(self._reset)
-        self.btn_record_stim.clicked.connect(self._record_stimulus)
+        self.stim_input.currentIndexChanged.connect(self._stim_input_picked)
         self.btn_open_stim.clicked.connect(lambda: self.main.tabs.show_tab("stim"))
         self.apply_theme(style.LIGHT)
 
@@ -193,16 +194,8 @@ class BristlePage(QtWidgets.QWidget):
         b, cfg = self.bristle, self.main.cfg
         ratio = b.length_um / b.arm_um
         self.lever.setText(f"movement ÷ {ratio:.4g}, force × {ratio:.4g}")
-        ch = next((c for c in cfg.channels if c.physical == cfg.stim_monitor), None) if cfg.stim_monitor else None
-        if ch is not None:
-            self.stim_wire.setText(f"The stimulus is recorded on {ch.physical} ({ch.name}).")
-            self.btn_record_stim.setVisible(False)
-        else:
-            spare = self.main.spare_input()
-            self.stim_wire.setText("The stimulus isn't recorded on an input yet: Protocols needs that.")
-            self.btn_record_stim.setText(f"Record it on {spare}" if spare else "No spare input")
-            self.btn_record_stim.setEnabled(bool(spare))
-            self.btn_record_stim.setVisible(True)
+        self.main.fill_monitor_combo(self.stim_input, skip={b.input} if b.input else ())
+        self.stim_wire.setVisible(not cfg.stim_monitor)
         if b.input and self.main.cfg.sim_breadboard.probe_on(b.input) is not None:
             self._show_message(f"A Breadboard probe is set to {b.input} too: it's the bristle's neuron that {b.input} records.")
         self.no_input_note.setStyleSheet(f"color: {style.tokens(self._mode)['error']}")
@@ -234,10 +227,10 @@ class BristlePage(QtWidgets.QWidget):
         self._show_message("")
         self.load()
 
-    def _record_stimulus(self) -> None:
-        spare = self.main.spare_input()
-        if spare and self.main.set_stim_monitor(spare):      # syncs this tab too
-            self._show_message(f"The stimulus is now recorded on {spare}, as a channel named Stim.")
+    def _stim_input_picked(self, *_) -> None:
+        """Record the stimulus on the input picked (syncs this tab too); if refused, the status bar says why."""
+        if not self.main.set_stim_monitor(self.stim_input.currentData() or ""):
+            self._refresh()
 
     def _show_message(self, text: str, error: bool = False) -> None:
         t = style.tokens(self._mode)

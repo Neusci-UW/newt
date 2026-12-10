@@ -16,6 +16,7 @@ const GUIDES = [              // the same steps as index.html's cards
     ['responses.html', 'Responses to a stimulus']]],
   ['Measure', [
     ['recipes.html', 'DataPad recipes'],
+    ['windows.html', 'Where to measure'],
     ['plots.html', 'Plots and figures']]],
   ['Conclude', [
     ['stats-groups.html', 'Comparing groups'],
@@ -73,4 +74,11 @@ const Fig = {
     return d;
   },
   clear(svg) { while (svg.firstChild) svg.firstChild.remove(); },
+  // a plot area as the app's charts draw one: a well with a frame, behind everything already drawn
+  area(svg, box) {
+    const r = document.createElementNS(Fig.NS, 'rect');
+    for (const [k, v] of Object.entries({class: 'area', x: box.x, y: box.y, width: box.w, height: box.h})) r.setAttribute(k, v);
+    svg.prepend(r);
+    return r;
+  },
 };

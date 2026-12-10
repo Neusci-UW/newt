@@ -36,7 +36,7 @@ svg .ring{fill:none;stroke:var(--line);stroke-width:1}
 <p>Average the trials of one group and you have a <b>stimulus-triggered average</b>. Noise is random: in one trial
   it's up, in the next down, so it cancels in the average. The response comes at the same time after every stimulus,
   so it stays. Try it:</p>
-<figure class="fig" id="f-avg">
+<figure class="fig" data-title="Trials and their average" id="f-avg">
   <div class="ctl">
     <label>Trials averaged <input type="range" id="a-n" min="1" max="64" step="1" value="4"></label>
     <output id="a-n-out"></output>
@@ -136,7 +136,7 @@ rate(C, +0 to +20 ms)</code></pre>
   and how long a bin is. The result is the <b>stimulus-triggered rate</b>, in spikes per second: how firing changes
   after a stimulus. It is also called a peri-stimulus time histogram, or PSTH.</p>
 <p>The bin width is the choice that matters. On top, each row is one stimulus and each tick a spike; below, the rate.</p>
-<figure class="fig" id="f-rate">
+<figure class="fig" data-title="Spikes after each stimulus" id="f-rate">
   <div class="ctl">
     <label>Bin width <input type="range" id="r-bin" min="1" max="50" step="1" value="5"></label>
     <output id="r-bin-out"></output>
@@ -176,7 +176,7 @@ rate(C, +0 to +20 ms)</code></pre>
 <p>Working out a slope means taking the difference between neighboring samples. Noise changes a lot from one sample
   to the next, so a derivative turns small noise into large spikes of its own. The fix is to average the trace over
   a short time first, but averaging also blunts the fastest changes, which is what you came to measure.</p>
-<figure class="fig" id="f-dvdt">
+<figure class="fig" data-title="Smoothing before the slope" id="f-dvdt">
   <div class="ctl">
     <label>Smooth for d/dt <input type="range" id="d-s" min="0" max="1" step="0.05" value="0.2"></label>
     <output id="d-s-out"></output>
@@ -233,7 +233,7 @@ rate(C, +0 to +20 ms)</code></pre>
   every spike is at the same phase, the arrows all point the same way and their average is just as long: 1. If the
   spikes are spread evenly around the cycle, the arrows point every way, cancel, and their average is near 0. Where
   the average arrow points is the phase the spikes gather at.</p>
-<figure class="fig" id="f-vs">
+<figure class="fig" data-title="Spikes by phase" id="f-vs">
   <div class="ctl">
     <label>Timing jitter <input type="range" id="v-j" min="0" max="150" step="5" value="30"></label>
     <output id="v-j-out"></output>
@@ -275,7 +275,7 @@ return abs(np.mean(np.exp(1j * ph)))    # the length of the average arrow</code>
   Driven by a sine-wave current, the capacitor has to charge before the voltage can change, so the voltage lags the
   current, more at higher frequencies. Here the membrane's time constant is 10 ms. On the left, two cycles of the
   stimulus (dashed) and the response; on the right, the response against the stimulus:</p>
-<figure class="fig" id="f-loop">
+<figure class="fig" data-title="Stimulus and response" id="f-loop">
   <div class="ctl">
     <label>Frequency <input type="range" id="l-f" min="0" max="100" step="1" value="50"></label>
     <output id="l-f-out"></output>
@@ -404,6 +404,7 @@ function axes(svg, box, m, xt, yt, xl, yl, y0 = null) {
     }
     Fig.clear(svg);
     const box = {x: 48, y: 14, w: 576, h: 180}, m = Fig.map(box, [-20, 80], [-6, 9]);
+    Fig.area(svg, box);
     axes(svg, box, m, [-20, 0, 20, 40, 60, 80], [-5, 0, 5], 'ms from the stimulus', 'mV', 0);
     Fig.el(svg, 'line', {class: 'stim', x1: m.x(0), x2: m.x(0), y1: box.y, y2: box.y + box.h});
     const clip = v => Math.max(-6, Math.min(9, v));
@@ -445,6 +446,7 @@ function axes(svg, box, m, xt, yt, xl, yl, y0 = null) {
     $('r-n-out').textContent = n;
     Fig.clear(svg);
     const top = {x: 52, y: 6, w: 572, h: 96}, mt = Fig.map(top, [-50, 150], [0, n]);
+    Fig.area(svg, top);
     for (let k = 0; k < n; k++)
       for (const t of trains[k]) Fig.el(svg, 'line', {class: 'tick', x1: mt.x(t).toFixed(1), x2: mt.x(t).toFixed(1),
         y1: mt.y(n - k).toFixed(1), y2: (mt.y(n - k) + Math.max(1, 0.8 * top.h / n)).toFixed(1)});
@@ -460,6 +462,7 @@ function axes(svg, box, m, xt, yt, xl, yl, y0 = null) {
     const rates = counts.map(c => c / (n * w / 1000)), peak = Math.max(...rates);
     const ymax = peak <= 100 ? 100 : peak <= 200 ? 200 : peak <= 500 ? 500 : peak <= 1000 ? 1000 : 2000;
     const box = {x: 52, y: 128, w: 572, h: 108}, m = Fig.map(box, [-50, 150], [0, ymax]);
+    Fig.area(svg, box);
     axes(svg, box, m, [-50, 0, 50, 100, 150], [0, ymax / 2, ymax], 'ms from the stimulus', 'spikes/s', 0);
     let d = `M${m.x(-50).toFixed(1)} ${m.y(0).toFixed(1)}`;
     edges.forEach((e, i) => { d += `V${m.y(rates[i]).toFixed(1)}H${m.x(e + w).toFixed(1)}`; });
@@ -501,11 +504,13 @@ function axes(svg, box, m, xt, yt, xl, yl, y0 = null) {
     const sv = $('d-v'), sd = $('d-d');
     Fig.clear(sv); Fig.clear(sd);
     let box = {x: 52, y: 10, w: 572, h: 106}, m = Fig.map(box, [0, 8], [-80, 45]);
+    Fig.area(sv, box);
     axes(sv, box, m, [], [-80, -40, 0, 40], '', 'mV');
     Fig.el(sv, 'path', {class: 'tr', d: Fig.path(m, T, y)});
     box = {x: 52, y: 12, w: 572, h: 118};
     const yr = [-150, 350], clip = v => Math.max(yr[0], Math.min(yr[1], v));
     m = Fig.map(box, [0, 8], yr);
+    Fig.area(sd, box);
     axes(sd, box, m, [0, 2, 4, 6, 8], [-100, 0, 100, 200, 300], 'ms', 'V/s', 0);
     Fig.el(sd, 'path', {class: 'tr true', d: Fig.path(m, Td, trueD.map(clip))});
     Fig.el(sd, 'path', {class: 'tr acc', d: Fig.path(m, Td, d.map(clip))});
@@ -530,6 +535,7 @@ function axes(svg, box, m, xt, yt, xl, yl, y0 = null) {
     for (const p of ph) counts[Math.min(11, Math.floor(p / 30))]++;
     const per = counts.map(c => c / CYCLES), top = Math.max(1, Math.ceil(Math.max(...per) * 2) / 2);
     const box = {x: 52, y: 14, w: 330, h: 176}, m = Fig.map(box, [0, 360], [0, top]);
+    Fig.area(svg, box);
     axes(svg, box, m, [0, 90, 180, 270, 360], [0, top / 2, top], 'phase (°)', 'spikes per cycle', 0);
     per.forEach((v, i) => Fig.el(svg, 'rect', {class: 'hist', x: m.x(i * 30) + 1, y: m.y(v), width: m.x(30) - m.x(0) - 2,
       height: Math.max(0, m.y(0) - m.y(v))}));
@@ -573,6 +579,7 @@ function axes(svg, box, m, xt, yt, xl, yl, y0 = null) {
       resp.push(g * Math.sin(2 * Math.PI * c - phi));
     }
     const box = {x: 40, y: 14, w: 360, h: 176}, m = Fig.map(box, [0, 2], [-1.2, 1.2]);
+    Fig.area(svg, box);
     axes(svg, box, m, [], [], 'ms', '', 0);
     for (const c of [0, 1, 2])                              // the time axis in ms: two cycles of this frequency
       Fig.el(svg, 'text', {x: m.x(c), y: box.y + box.h + 15, 'text-anchor': 'middle'}, +(c * 1000 / f).toPrecision(3));
@@ -580,6 +587,7 @@ function axes(svg, box, m, xt, yt, xl, yl, y0 = null) {
     Fig.el(svg, 'path', {class: 'tr acc', d: Fig.path(m, cyc, resp)});
     // the response against the stimulus: a square plot
     const sq = {x: 448, y: 14, w: 176, h: 176}, q = Fig.map(sq, [-1.2, 1.2], [-1.2, 1.2]);
+    Fig.area(svg, sq);
     Fig.el(svg, 'rect', {class: 'ring', x: sq.x, y: sq.y, width: sq.w, height: sq.h});
     Fig.el(svg, 'line', {class: 'ax', x1: sq.x, x2: sq.x + sq.w, y1: q.y(0), y2: q.y(0)});
     Fig.el(svg, 'line', {class: 'ax', x1: q.x(0), x2: q.x(0), y1: sq.y, y2: sq.y + sq.h});
@@ -594,5 +602,6 @@ function axes(svg, box, m, xt, yt, xl, yl, y0 = null) {
   draw();
 })();
 </script>
+<script src="../feedback.js" data-kind="guide"></script>
 </body>
 </html>

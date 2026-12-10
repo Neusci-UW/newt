@@ -286,7 +286,7 @@ def test_hardware_shows_simulators_with_banner(app, tmp_path):
 def test_simulation_tab_shows_and_sets_what_the_stimulator_drives(app, win):
     page = win.sim_page
     assert [t.isChecked() for t, _ in page.stim_boxes] == [True, False, False]   # the default chain
-    assert "drives cell 1" in page.stim_wire.text() and page.btn_record_stim.isVisible() is not None
+    assert "drives cell 1" in page.stim_wire.text() and page.stim_input.currentData() == ""
     tick, strength = page.stim_boxes[1]
     tick.setChecked(True)                                            # cell 2 too
     strength.setValue(15)
@@ -299,8 +299,10 @@ def test_simulation_tab_shows_and_sets_what_the_stimulator_drives(app, win):
     page.cells.item(2, col).setText("5 mV")                          # the table and the box agree
     assert page.stim_boxes[2][0].isChecked() and page.stim_boxes[2][1].value() == 5
     assert not win.cfg.stim_monitor
-    page.btn_record_stim.click()                                     # record the stimulus for Trials
-    assert win.cfg.stim_monitor and "recorded on" in page.stim_wire.text()
+    spare = win.spare_input()
+    page.stim_input.setCurrentIndex(page.stim_input.findData(spare))  # record the stimulus for Trials
+    assert win.cfg.stim_monitor == spare and page.stim_input.currentData() == spare
+    assert "isn't recorded" not in page.stim_wire.text()
     win.stim_page._show_sim_note()
     assert "cell 1 (25 mV), cell 2 (15 mV), cell 3 (5 mV)" in win.stim_page.sim_note.text()
 

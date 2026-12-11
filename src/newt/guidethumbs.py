@@ -90,6 +90,16 @@ def _breadboard() -> str:
                 '<path d="M124 59 L138 84" class="a"/><circle cx="124" cy="59" r="2.8" class="dot-a"/>')
 
 
+def _electricity() -> str:
+    """Two resistors in series, and two in parallel."""
+    def zig(x0: float, x1: float, y: float) -> str:
+        pts = [(x0, y)] + [(x0 + 3 + i * (x1 - x0 - 6) / 5, y + (-6 if i % 2 else 6)) for i in range(6)] + [(x1, y)]
+        return f'<path d="{_P(pts)}" class="k"/>'
+    s = '<path d="M8 45 H16 M44 45 H52 M80 45 H86" class="k"/>' + zig(16, 44, 45) + zig(52, 80, 45)
+    s += '<path d="M90 45 H100 M100 26 V64 M148 26 V64 M148 45 H156 M100 26 H108 M140 26 H148 M100 64 H108 M140 64 H148" class="k"/>'
+    return s + zig(108, 140, 26) + zig(108, 140, 64)
+
+
 def _circuits() -> str:
     s = '<path d="M18 18 H66 M18 72 H66" class="k"/>'
     z = [(30, 18), (30, 32)] + [(24 if i % 2 else 36, 34 + i * 4.3) for i in range(6)] + [(30, 58), (30, 72)]
@@ -274,7 +284,7 @@ def _stats_tests() -> str:
 
 
 DRAW = {                                    # by guide file, without .html
-    "breadboard": _breadboard, "circuits": _circuits, "amplifiers": _amplifiers,
+    "electricity": _electricity, "breadboard": _breadboard, "circuits": _circuits, "amplifiers": _amplifiers,
     "recording": _recording, "sampling": _sampling, "signal-size": _signal_size,
     "filtering": _filtering, "spikes": _spikes, "responses": _responses,
     "recipes": _recipes, "windows": _windows, "plots": _plots,

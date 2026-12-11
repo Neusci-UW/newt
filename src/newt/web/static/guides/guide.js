@@ -3,6 +3,7 @@
 'use strict';
 const GUIDES = [              // the same steps as index.html's cards
   ['Build', [
+    ['electricity.html', 'Electricity basics'],
     ['breadboard.html', 'The Breadboard simulator'],
     ['circuits.html', 'Circuits on the breadboard'],
     ['amplifiers.html', 'A-M Systems 1600 and 1700']]],

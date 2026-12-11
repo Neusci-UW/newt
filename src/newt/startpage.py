@@ -25,7 +25,7 @@ from .users import is_admin
 # The guides: tutorials and background, as pages (shared with the HTML front end)
 GUIDE_PAGES = Path(__file__).with_name("web") / "static" / "guides"
 GUIDES = (                          # the same steps as guides/index.html and guide.js
-    ("Build", (("breadboard.html", "The Breadboard simulator"), ("circuits.html", "Circuits on the breadboard"),
+    ("Build", (("electricity.html", "Electricity basics"), ("breadboard.html", "The Breadboard simulator"), ("circuits.html", "Circuits on the breadboard"),
                ("amplifiers.html", "A-M Systems 1600 and 1700"))),
     ("Record", (("recording.html", "Recording"), ("sampling.html", "Choosing a sampling rate"),
                 ("signal-size.html", "Signal size and the USB-6003"))),

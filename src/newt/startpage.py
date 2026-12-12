@@ -35,8 +35,8 @@ GUIDES = (                          # the same steps as guides/index.html and gu
                  ("responses.html", "Responses to a stimulus"))),
     ("Measure", (("recipes.html", "DataPad recipes"), ("windows.html", "Where to measure"),
                  ("plots.html", "Plots and figures"))),
-    ("Test", (("stats-groups.html", "Comparing groups"), ("stats-relationships.html", "Trends and relationships"),
-                  ("stats-tests.html", "Parametric or non-parametric?"))),
+    ("Test", (("sample-size.html", "How many is enough?"), ("stats-groups.html", "Comparing groups"),
+              ("stats-relationships.html", "Trends and relationships"), ("stats-tests.html", "Parametric or non-parametric?"))),
 )
 
 

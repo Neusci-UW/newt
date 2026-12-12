@@ -283,11 +283,24 @@ def _stats_tests() -> str:
     return s
 
 
+def _sample_size() -> str:
+    """Estimates from bigger and bigger samples closing in on the population's value: the √n funnel."""
+    rnd = _Rnd(5)
+    mid, half = 45, (lambda x: min(36.0, 30 / math.sqrt((x - 8) / 12)))
+    s = _band(_range(16, 152, 40), lambda x: mid, half) + f'<path d="M10 {mid} H152" class="k"/>'
+    for x in (20, 40, 64, 94, 126, 148):
+        for _ in range(5):
+            y = mid + (rnd() + rnd() + rnd() - 1.5) * half(x) * 1.1
+            s += f'<circle cx="{x + (rnd() - .5) * 6:.1f}" cy="{max(8, min(82, y)):.1f}" r="2.4" class="dot-a"/>'
+    return s
+
+
 DRAW = {                                    # by guide file, without .html
     "electricity": _electricity, "breadboard": _breadboard, "circuits": _circuits, "amplifiers": _amplifiers,
     "recording": _recording, "sampling": _sampling, "signal-size": _signal_size,
     "filtering": _filtering, "spikes": _spikes, "responses": _responses,
     "recipes": _recipes, "windows": _windows, "plots": _plots,
+    "sample-size": _sample_size,
     "stats-groups": _stats_groups, "stats-relationships": _stats_relationships, "stats-tests": _stats_tests,
 }
 
@@ -307,7 +320,7 @@ OWN = {"instructor-guide": _instructor}     # Newt's own pages, not the guides' 
 
 
 PLOTS = {"recording", "sampling", "signal-size", "filtering", "spikes", "responses", "plots",
-         "stats-groups", "stats-relationships", "stats-tests"}          # the guides whose thumbnail is a plot
+         "sample-size", "stats-groups", "stats-relationships", "stats-tests"}          # the guides whose thumbnail is a plot
 
 
 def _area() -> str:

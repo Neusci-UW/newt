@@ -21,16 +21,17 @@ from .helpview import add_help, guide_button
 from .plotzoom import add_buttons
 from .viewkit import View, show_scale_bar, shrink_combos, style_plot, with_slider
 from . import chartstyle as CS
+from . import livefig as LF
 from .chartstyle import LOOK  # noqa: F401  (its look: one record, read by the chart and its figure)
 
 
-def _family(item) -> None:
-    """A text item in the figure's face (Arial), at the size it has."""
+def _family(item, family: str = CS.FAMILY) -> None:
+    """A text item in the figure's face (Font in Single Plot; Arial), at the size it has."""
     if item is None:
         return
     f = item.font()
-    if f.family() != CS.FAMILY:
-        f.setFamily(CS.FAMILY)
+    if f.family() != family:
+        f.setFamily(family)
         item.setFont(f)
 
 
@@ -565,14 +566,22 @@ class Chart(View):
         lab_pt, tick_pt, title_pt = CS.fonts(L, scale, preview)
         if preview and main_w is not None and hasattr(main_w, "logicalDpiX"):
             k = k * CS.LINE_PT * scale * main_w.logicalDpiX() / 72.0     # a plain line: Lines pt on the figure
+        fig = L.get("fig") or {}                  # the figure's own look (Single Plot), drawn here too
+        fam, bold = fig.get("family") or CS.FAMILY, fig.get("bold") or "none"
+        px_pt = scale * main_w.logicalDpiX() / 72.0 if preview and main_w is not None \
+            and hasattr(main_w, "logicalDpiX") else CS.PT_PX      # screen px per pt of the figure
+        P = CS.fig_px(L, px_pt)
+        grid_px = max(1.0, LF.GRID_PT * px_pt)    # the grid's own width, as the figure's
+        ink = QtGui.QColor(pis[m].getAxis("left").textPen().color()) if pis else QtGui.QColor("#333")
         tf = QtGui.QFont(main_w.font()) if main_w is not None and hasattr(main_w, "font") else QtGui.QFont()
-        tf.setFamily(CS.FAMILY)                   # the figure's face, so text keeps its proportions
+        tf.setFamily(fam)                         # the figure's face, so text keeps its proportions
         if tick_pt:
             tf.setPointSizeF(tick_pt)
         mpx = CS.marker_px(L)
         for n, pi in enumerate(pis):
             if not L["grid"]:
                 pi.showGrid(x=False, y=False)     # on: the chart draws its own grid
+            lined = []                            # its lines, each with the width its chart drew it
             for item in pi.listDataItems():
                 pen = item.opts.get("pen") if isinstance(item, pg.PlotDataItem) else None
                 if pen is None or getattr(item, "_own_width", False):    # (Single Plot's fit: its own pt)
@@ -583,10 +592,16 @@ class Chart(View):
                 base = getattr(item, "_base_width", None)
                 if base is None or getattr(item, "_set_width", None) != pen.widthF():   # drawn again since
                     base = item._base_width = pen.widthF() or 1.0
-                item._pt_width = base * float(L["thick"]) * CS.LINE_PT   # its width on the figure, in pt
-                if pen.widthF() == base * k and getattr(item, "_set_width", None) == pen.widthF():
+                lined.append((item, pen, base))
+            # Line width is what a plain line prints at (the most common width here, as on the Canvas:
+            # figspec._base_px); lines the chart drew thicker keep their ratio to it
+            plain = float(np.median([b_ for _, _, b_ in lined])) if lined else 1.0
+            for item, pen, base in lined:
+                item._pt_width = base / plain * float(L["thick"]) * CS.LINE_PT   # its width on the figure, in pt
+                want = base / plain * k if preview else base * k
+                if pen.widthF() == want and getattr(item, "_set_width", None) == pen.widthF():
                     continue                      # as it is: no restyle (a repaint of every trace)
-                pen.setWidthF(base * k)
+                pen.setWidthF(want)
                 item._set_width = pen.widthF()
                 item.setPen(pen)
             for side in ("left", "bottom"):
@@ -601,20 +616,17 @@ class Chart(View):
                     text, units = CS.html_sub(L["xlabel"]), ""
                 if (text or units) and (lab_pt or text != ax.labelText or units != ax.labelUnits):
                     ax.setLabel(text, units, **({"font-size": f"{lab_pt}pt"} if lab_pt else {}))
-                _family(ax.label)
-                bare = (L.get("fig") or {}).get("box") == "none"      # None: no axis lines, the values stay
-                if bare != getattr(ax, "_bare", False):
-                    if not hasattr(ax, "_line_pen"):
-                        ax._line_pen = pg.mkPen(ax.pen())
-                        ax.setTextPen(pg.mkPen(ax.textPen()))
-                    ax.setPen(pg.mkPen(None) if bare else ax._line_pen)
-                    ax._bare = bare
+                _family(ax.label, fam)
+                LF.label_bold(ax, bold == "labels")
+                LF.axis_pen(ax, P["axw"], fig.get("box") == "none", grid_px)   # Frame None: no lines, the values stay
+                LF.axis_numbers(ax, P["nticks"], P["xrot"] if side == "bottom" else 0.0)
             for side in ("top", "right"):
                 if L.get("despine", True):
                     pi.hideAxis(side)
                 else:
                     pi.showAxis(side)
                     pi.getAxis(side).setStyle(showValues=False)
+                    LF.axis_pen(pi.getAxis(side), P["axw"], False)
             if bool(L.get("xlog")) != pi.ctrl.logXCheck.isChecked() or bool(L.get("ylog")) != pi.ctrl.logYCheck.isChecked():
                 pi.setLogMode(x=bool(L.get("xlog")), y=bool(L.get("ylog")))
             zero = getattr(pi, "_look_zero", None)
@@ -632,8 +644,18 @@ class Chart(View):
                 for it in pi.items:
                     if isinstance(it, pg.ScatterPlotItem) and len(it.data):
                         it.setSize(mpx)
+            LF.paint_points(pi, P["fill"], P["edge"], P["edge_w"], ink)
+            bg = main_w.backgroundBrush().color() if hasattr(main_w, "backgroundBrush") else QtGui.QColor("white")
+            LF.legend_frame(pi, bool(fig.get("legend_frame")), ink, bg)
         if pis and L.get("title"):
             pis[m].setTitle(CS.html_sub(L["title"]), **({"size": f"{title_pt}pt"} if title_pt else {}))
+        if pis and (fig.get("colorbar") or "off") != "off" or getattr(pis[m] if pis else None, "_color_key", None):
+            from .figspec import _chart_key
+            kf = QtGui.QFont(tf)
+            if lab_pt:
+                kf.setPointSizeF(lab_pt * 0.85)
+            LF.color_bar(pis[m], fig, _chart_key(self) if (fig.get("colorbar") or "off") != "off" else [],
+                         kf, ink, P["axw"])
         if lab_pt:                                # every other text on it follows the size too
             lf = QtGui.QFont()
             lf.setPointSizeF(lab_pt * 0.85)
@@ -655,20 +677,22 @@ class Chart(View):
                         [c for c in it.childItems() if isinstance(c, pg.TextItem)] if isinstance(it, pg.InfiniteLine) else []
                     for t_ in texts:
                         t_.setFont(lf)
-                leg = getattr(pi, "legend", None)
-                if leg is not None:
-                    for _, lab in getattr(leg, "items", []):
-                        lab.setText(lab.text, size=f"{lab_pt * 0.85}pt")
-        for pi in pis:                            # every text in the figure's face, Arial, on any OS
+        leg_pt = float(fig.get("font_legend") or 0) * scale or (lab_pt * 0.85 if lab_pt else 0)
+        for pi in pis:                            # every text in the figure's face (Arial unless you pick one)
             if getattr(pi, "titleLabel", None) is not None:
-                _family(pi.titleLabel.item)
+                tb = bold in ("title", "labels")  # Bold: Title, or All
+                if pi.titleLabel.text and pi.titleLabel.opts.get("bold", False) != tb:
+                    pi.titleLabel.setText(pi.titleLabel.text, bold=tb)
+                _family(pi.titleLabel.item, fam)
             for it in pi.items:
                 for t_ in [it] if isinstance(it, pg.TextItem) else \
                         [c for c in it.childItems() if isinstance(c, pg.TextItem)] if isinstance(it, pg.InfiniteLine) else []:
-                    _family(t_.textItem)
+                    _family(t_.textItem, fam)
             leg = getattr(pi, "legend", None)
             for _, lab in (getattr(leg, "items", []) if leg is not None else []):
-                _family(lab.item)
+                if leg_pt and lab.opts.get("size") != f"{leg_pt}pt":    # Legend text size, else the labels'
+                    lab.setText(lab.text, size=f"{leg_pt}pt")
+                _family(lab.item, fam)
         if plots:
             self._apply_ranges(pis[m].vb)
         apply_texts(self)

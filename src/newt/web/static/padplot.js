@@ -52,6 +52,7 @@ function shown(color, dark) {
   }
   return toHex(...c);
 }
+const LIGHT = 0.35;                 // a Light fill: this much of the drawn opacity (figspec.LIGHT)
 function rgba(color, a) {
   if (!color) return 'rgba(0,0,0,0)';
   if (color.startsWith('rgb')) return color;
@@ -92,6 +93,23 @@ function tickText(splits, incr) {
   while (dec < 10 && Math.abs(inc * 10 ** dec - Math.round(inc * 10 ** dec)) > 1e-6 * Math.max(1, inc * 10 ** dec)) dec++;
   return splits.map((v) => (finite(v) ? minus((Math.abs(v) < inc * 1e-6 ? 0 : v).toFixed(dec)) : ''));
 }
+// Number of ticks (chartstyle.nice_step): the round step (1, 2, 2.5 or 5 × 10^k) whose numbers
+// from lo to hi come closest to n of them (a tie: the fewer), and those numbers
+function niceTicks(lo, hi, n) {
+  if (lo > hi) [lo, hi] = [hi, lo];
+  const span = hi - lo;
+  if (n < 2 || !(span > 0) || !finite(span)) return null;
+  const p = 10 ** Math.floor(Math.log10(span / n));
+  let best = null;
+  for (const m of [0.5, 1, 2, 2.5, 5, 10, 20, 25, 50]) {
+    const step = m * p, a = Math.ceil(lo / step - 1e-9), b = Math.floor(hi / step + 1e-9);
+    const off = Math.abs(b - a + 1 - n);
+    if (!best || off < best.off || (off === best.off && step > best.step)) best = {off, step, a, b};
+  }
+  const splits = [];
+  for (let i = best.a; i <= best.b; i++) splits.push(i * best.step);
+  return {splits, inc: best.step};
+}
 function logText(splits) {
   return splits.map((v) => {
     if (!(v > 0)) return '';
@@ -120,12 +138,16 @@ function symbol(ctx, s, x, y, r) {
     ctx.arc(x, y, r, 0, 2 * Math.PI);
   }
 }
-function swatchSVG(e, dark, ink) {
+function swatchSVG(e, dark, ink, P = {}) {
   const c = shown(e.color || e.patch || e.line, dark);
   if (e.patch) return `<svg class="sw line" viewBox="0 0 14 14"><rect x="1" y="2" width="12" height="10" rx="2.5" fill="${rgba(c, 0.35)}" stroke="${c}" stroke-width="1.5"/></svg>`;
   if (e.line) return `<svg class="sw line" viewBox="0 0 14 14"><line x1="0" y1="7" x2="14" y2="7" stroke="${c}" stroke-width="2" stroke-linecap="round"${e.dash ? ' stroke-dasharray="3 2.5"' : ''}/></svg>`;
-  const fill = e.filled === false ? 'none' : c, edge = e.edge === 'ink' ? ink : (e.edge ? shown(e.edge, dark) : 'none');
-  const m = e.marker || 'o', at = 'fill="' + fill + '" stroke="' + edge + '" stroke-width="1.2"';
+  // Fill and Outline from Single Plot, as on the plot's markers
+  const pFill = P.fill || 'solid', pEdge = P.edge === 'none' && pFill === 'none' ? 'same' : (P.edge || 'none');
+  const fill = e.filled === false || pFill === 'none' ? 'none' : rgba(c, pFill === 'light' ? LIGHT : 1);
+  const edge = pEdge === 'dark' ? ink : pEdge === 'same' ? c
+    : e.edge === 'ink' ? ink : (e.edge ? shown(e.edge, dark) : 'none');
+  const m = e.marker || 'o', at = 'fill="' + fill + '" stroke="' + edge + '" stroke-width="' + (pEdge !== 'none' ? P.edge_w || 1.2 : 1.2) + '"';
   const shape = m === 's' ? `<rect x="2.6" y="2.6" width="8.8" height="8.8" ${at}/>`
     : m === 't1' ? `<path d="M7 1.4 L12.8 11.2 L1.2 11.2 Z" ${at}/>`
     : m === 'd' ? `<path d="M7 1 L13 7 L7 13 L1 7 Z" ${at}/>`
@@ -342,7 +364,9 @@ class PadPlot {
     const longest = (values || []).reduce((a, v) => (v && v.length > a.length ? v : a), '');
     if (longest) {
       self.ctx.font = axis.font[0];
-      size += self.ctx.measureText(longest).width / (uPlot.pxRatio || devicePixelRatio);
+      const w = self.ctx.measureText(longest).width / (uPlot.pxRatio || devicePixelRatio);
+      const rot = i === 0 ? (this.px.xrot || 0) * Math.PI / 180 : 0;   // the x numbers turned: their reach down
+      size += rot ? w * Math.sin(rot) + (this.px.tick || 11) * Math.cos(rot) + 2 : w;
     }
     return Math.ceil(size);
   }
@@ -351,12 +375,20 @@ class PadPlot {
     const S = this.scene, L = this.look, P = this.px, C = this._colors();
     const tickPx = P.tick || 11, face = getComputedStyle(this.root).getPropertyValue('--face');
     const font = `${tickPx}px ${face}`;
-    const grid = L.grid !== false, tickLen = P.tick_len || 4;
+    const grid = L.grid !== false, tickLen = P.tick_len || 4, axW = P.axw || 1;
+    // Number of ticks (Single Plot): about nticks along each axis (niceTicks), else as it likes
+    const nt = P.nticks > 1 ? P.nticks : 0;
+    const about = (axis) => {                          // its numbers, and their text by the step they keep
+      let inc = 1;
+      axis.splits = (u, i, lo, hi) => { const t = niceTicks(lo, hi, nt); inc = t ? t.inc : 1; return t ? t.splits : []; };
+      axis.values = (u, s) => tickText(s, inc);
+    };
     const xr = this.range('x'), yr = this.range('y');
     const box = this.plotEl.getBoundingClientRect();
     const xAxis = {
       scale: 'x', stroke: C.ink3, font, gap: 4, space: 64, ...(L.xlog ? {} : {incrs: INCRS}),
-      ticks: {show: !S.xcat, stroke: C.axis, width: 1, size: tickLen},
+      ...(P.xrot ? {rotate: P.xrot} : {}),       // turned (uPlot ends each at its tick)
+      ticks: {show: !S.xcat, stroke: C.axis, width: axW, size: tickLen},
       grid: {show: grid && S.grid !== 'y' && !S.xcat, stroke: C.grid, width: 1},
       values: S.xcat ? () => (S.xticks_text || []) : (L.xlog ? (u, s) => logText(s) : (u, s, a, sp, inc) => tickText(s, inc)),
       size: (self, values, i, cycle) => this._axisSize(self, values, i, cycle) - 2,
@@ -364,17 +396,19 @@ class PadPlot {
     if (S.xcat) xAxis.splits = () => (S.xticks || []);
     const yAxis = {
       scale: 'y', stroke: C.ink3, font, gap: 5, space: 34, ...(L.ylog ? {} : {incrs: INCRS}),
-      ticks: {show: true, stroke: C.axis, width: 1, size: tickLen},
+      ticks: {show: true, stroke: C.axis, width: axW, size: tickLen},
       grid: {show: grid, stroke: C.grid, width: 1},
       values: L.ylog ? (u, s) => logText(s) : (u, s, a, sp, inc) => tickText(s, inc),
       size: (self, values, i, cycle) => this._axisSize(self, values, i, cycle),
     };
+    if (nt && !L.xlog && !S.xcat) about(xAxis);
+    if (nt && !L.ylog) about(yAxis);
     const axes = [xAxis, yAxis];
     if (S.y2) {                                        // a second unit, up the right
       let inc = 1;
       axes.push({
         scale: 'y', side: 1, stroke: C.ink3, font, gap: 5, space: 34,
-        ticks: {show: true, stroke: C.axis, width: 1, size: tickLen},
+        ticks: {show: true, stroke: C.axis, width: axW, size: tickLen},
         grid: {show: false},
         splits: (u, i, lo, hi) => {
           const t = twinSplits(S.y2, lo, hi, u.bbox.height / (uPlot.pxRatio || devicePixelRatio), 34);
@@ -485,7 +519,11 @@ class PadPlot {
       ctx.closePath();
       ctx.fillStyle = rgba(this._color(p.color, C), p.alpha);
       ctx.fill();
-      if (p.edge && p.width) {
+      if (P.edge && P.edge !== 'none') {            // Outline from Single Plot, as the figure draws it
+        ctx.strokeStyle = P.edge === 'dark' ? C.markInk : this._color(p.edge || p.color, C);
+        ctx.lineWidth = (P.edge_w || 1) * dpr;
+        ctx.stroke();
+      } else if (p.edge && p.width) {
         ctx.strokeStyle = this._color(p.edge, C);
         ctx.lineWidth = p.width * lw * dpr;
         ctx.stroke();
@@ -503,13 +541,18 @@ class PadPlot {
     const fit = this.state.fit;
     if (fit && fit.x && fit.x.length) this._curve(ctx, fit, X, Y, C, dpr, 1);
     const ms = P.ms;
+    // Fill and Outline from Single Plot (as the figure paints them): none keeps each as drawn
+    const pFill = P.fill || 'solid', pEdge = P.edge === 'none' && pFill === 'none' ? 'same' : (P.edge || 'none');
+    const pEdgeW = (P.edge_w || 1) * dpr;
     for (const m of S.marks || []) {
       const r = ((ms || m.size || 8) / 2) * dpr;
       for (let i = 0; i < m.x.length; i++) {
         const x = X(m.x[i]), y = Y(m.y[i]);
         if (!finite(x) || !finite(y)) continue;
-        const filled = m.filled ? m.filled[i] !== false : true;
-        const color = this._color(m.colors[i], C), edge = m.edges && m.edges[i] ? this._color(m.edges[i], C) : '';
+        const filled = (m.filled ? m.filled[i] !== false : true) && pFill !== 'none';
+        const color = this._color(m.colors[i] || (m.edges && m.edges[i]) || 'ink', C);
+        const edge = pEdge === 'dark' ? C.markInk : pEdge === 'same' ? color
+          : (m.edges && m.edges[i] ? this._color(m.edges[i], C) : '');
         const s = (m.symbols && m.symbols[i]) || 'o';
         if (filled && m.ring !== false) {              // a ring in the plot's own color: overlaps stay readable
           symbol(ctx, s, x, y, r);
@@ -519,7 +562,7 @@ class PadPlot {
         }
         symbol(ctx, s, x, y, r);
         if (filled) {
-          ctx.fillStyle = rgba(color, m.alpha ? m.alpha[i] : 1);
+          ctx.fillStyle = rgba(color, (m.alpha ? m.alpha[i] : 1) * (pFill === 'light' ? LIGHT : 1));
           ctx.fill();
         } else {
           ctx.fillStyle = rgba(C.bg, 0.6);
@@ -527,7 +570,7 @@ class PadPlot {
         }
         if (edge || !filled) {
           ctx.strokeStyle = edge || color;
-          ctx.lineWidth = (filled ? 1 : 1.5) * dpr;
+          ctx.lineWidth = pEdge !== 'none' ? pEdgeW : (filled ? 1 : 1.5) * dpr;
           ctx.stroke();
         }
         if (m.tips && m.tips[i]) {
@@ -547,7 +590,7 @@ class PadPlot {
     // the axes' lines: left and bottom (all four once the look turns despine off)
     ctx.save();
     ctx.strokeStyle = C.axis;
-    ctx.lineWidth = dpr;
+    ctx.lineWidth = (P.axw || 1) * dpr;                // Axis width (Single Plot)
     ctx.beginPath();
     const l = Math.round(left) + 0.5 * dpr, b = Math.round(top + height) - 0.5 * dpr;
     ctx.moveTo(l, top); ctx.lineTo(l, b); ctx.lineTo(left + width, b);
@@ -679,7 +722,7 @@ class PadPlot {
     el.style.gridTemplateRows = `repeat(${per}, auto)`;
     el.style.gridAutoFlow = 'column';
     el.innerHTML = items.map((e) =>
-      `<div class="e" data-k="${esc(e.key)}">${swatchSVG(e, C.dark, C.markInk)}` +
+      `<div class="e" data-k="${esc(e.key)}">${swatchSVG(e, C.dark, C.markInk, this.px)}` +
       `<span class="nm" data-key="0:legend:${esc(e.key)}" data-plain="${esc(e.name)}">${sub(e.name)}</span>` +
       `<span class="x" title="Take this entry off the legend">×</span></div>`).join('') +
       '<div class="grip" title="Drag sideways for more or fewer columns"></div>';

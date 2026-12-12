@@ -29,6 +29,7 @@ import warnings
 import numpy as np
 
 from . import fitting
+from .chartstyle import LINE_PT, MARK_PT
 
 PALETTE = ["#1f5fbf", "#d1495b", "#2a9d8f", "#e9a03b", "#6a4c93", "#8a8a8a", "#3d348b", "#00798c"]
 STYLES = {"markers": "Markers", "line": "Line", "both": "Line and markers"}
@@ -54,7 +55,9 @@ PALETTES = {"": None,                                         # the groups' own 
             "gray": ["#111111", "#6e6e6e", "#a8a8a8", "#3c3c3c", "#8c8c8c", "#cfcfcf"],
             "viridis": ["#440154", "#3b528b", "#21918c", "#5ec962", "#fde725"],
             "bold": ["#d62728", "#1f77b4", "#2ca02c", "#9467bd", "#ff7f0e", "#17becf"]}
-# how a figure looks, beyond its sizes: what each key is when a figure doesn't say (as before them)
+# how a figure looks, beyond its sizes: what each key is when a figure doesn't say (as before them).
+# A chart on screen draws these too (chartstyle.fig_px: padplot.js, livefig), all but cap, err_style
+# and palette: only a figure's own series and bars have them, and Single Plot shows them only there
 LOOK_DEFAULTS = {"family": "Arial", "font_legend": 0.0, "bold": "none", "axw": 0.8, "marker": "circle",
                  "fill": "solid", "edge": "none", "edge_w": 0.75, "cap": 0.0, "err_style": "bars", "nticks": 0, "xrot": 0, "palette": "", "legend_frame": False,
                  "smooth": 0, "smooth_unit": "points", "smooth_method": "mean", "colorbar": "off", "colorbar_labels": "auto", "colorbar_text": "",
@@ -235,7 +238,7 @@ def new_spec(x: str = "", y: str = "", kind: str = "xy") -> dict:
     return {"kind": kind, "series": [new_series(x, y)] if y else [], "title": "", "xlabel": "", "ylabel": "",
             "xlim": [None, None], "ylim": [None, None], "xlog": False, "ylog": False,
             "font": 9.0, "font_ticks": 0.0, "font_title": 0.0, "ticks": "out", "tick_len": 3.5,
-            "lw": 1.2, "ms": 4.0, "grid": False, "legend": "best", "despine": True,
+            "lw": LINE_PT, "ms": MARK_PT, "grid": False, "legend": "best", "despine": True,
             "zero": False, "fit": "", "fit_degree": 1, "fit_line": 0, "fit_vs": -1, "fit_line_name": "", "fit_vs_name": "",
             "fit_x": [None, None],
             **{k: list(v) if isinstance(v, list) else v for k, v in FIT_LOOK.items()},
@@ -394,10 +397,11 @@ def on_page(spec: dict, data: dict | None = None) -> dict:
     for key in TEXT_KEYS + ("tick_len",):
         if spec.get(key):
             spec[key] = round(float(spec[key]) * k, 2)
-    lw = float(spec.get("lw", 1.2) or 1.2)
+    lw = float(spec.get("lw", LINE_PT) or LINE_PT)
     if data and data.get("curves") and any(c.get("width_px") for c in data["curves"]):
-        lw = _base_px(data) * float(data.get("pt_px", 0.35)) * lw / float(data.get("lw0", lw) or lw)
-    spec["lw"] = round(lw * k, 2)
+        # as its lines are drawn on screen, at the size it has on the page
+        lw = _base_px(data) * float(data.get("pt_px", 0.35)) * lw / float(data.get("lw0", lw) or lw) * k
+    spec["lw"] = round(lw, 2)                     # (no lines to measure, a scatter: Line width as it's set)
     spec["on_page"] = True
     return spec
 
@@ -484,7 +488,7 @@ def _scaled(spec: dict, data: dict) -> tuple[dict, dict, float]:
 
 
 def _draw(ax, spec: dict, data: dict, frame=None, pad_pt: float = 10.8) -> None:
-    lw, ms = float(spec.get("lw", 1.2)), float(spec.get("ms", 4.0))
+    lw, ms = float(spec.get("lw", LINE_PT)), float(spec.get("ms", MARK_PT))
     colors = data.get("colors") or {}
     k = 0
     series = spec.get("series", [])
@@ -592,10 +596,9 @@ def _draw(ax, spec: dict, data: dict, frame=None, pad_pt: float = 10.8) -> None:
             if len(vals) >= 2:
                 axis_.set_ticks(_ticks_that_fit(ax, vals, key == "xticks"))
     if spec.get("nticks"):                                # about this many numbers along each axis
-        from matplotlib.ticker import MaxNLocator
         for axis_, log in ((ax.xaxis, spec.get("xlog")), (ax.yaxis, spec.get("ylog"))):
             if not log and not (spec.get("kind") == "bar" and axis_ is ax.xaxis):
-                axis_.set_major_locator(MaxNLocator(nbins=max(1, int(spec["nticks"]) - 1), min_n_ticks=2))
+                axis_.set_major_locator(_about_ticks(int(spec["nticks"])))
     rot = float(spec.get("xrot") or 0)
     if rot:                                               # the x tick labels turned, each ending at its tick
         ax.xaxis.set_tick_params(labelrotation=rot)
@@ -614,6 +617,21 @@ def _draw(ax, spec: dict, data: dict, frame=None, pad_pt: float = 10.8) -> None:
     _color_bar(ax, spec, data)
     _twin_axis(ax, spec, data)
     _legend(ax, spec, frame, pad_pt, data.get("legend"))
+
+
+def _about_ticks(n: int):
+    """A matplotlib locator for Number of ticks: the numbers chartstyle.nice_ticks puts across the
+    axis as it's shown, the same ones the chart on screen has."""
+    from matplotlib.ticker import Locator
+    from .chartstyle import nice_ticks
+
+    class About(Locator):
+        def __call__(self):
+            return self.tick_values(*self.axis.get_view_interval())
+
+        def tick_values(self, vmin, vmax):
+            return np.array(nice_ticks(vmin, vmax, n) or sorted((vmin, vmax)))
+    return About()
 
 
 def _twin_axis(ax, spec: dict, data: dict) -> None:
@@ -642,8 +660,8 @@ def _legend_handles(entries: list[dict], spec: dict) -> list:
     """A chart's own legend entries (padscene.legend_entries) as matplotlib handles: a marker, a line or a patch."""
     from matplotlib.lines import Line2D
     from matplotlib.patches import Patch
-    ms = float(spec.get("ms") or 4.0) * 1.2
-    lw = float(spec.get("lw") or 1.2)
+    ms = float(spec.get("ms") or MARK_PT) * 1.2
+    lw = float(spec.get("lw") or LINE_PT)
     out = []
     for e in entries:
         if e.get("patch"):
@@ -1393,7 +1411,7 @@ def from_chart(chart, max_points: int = 4000, view: bool = True, plot: int | Non
             pass
     data = {"curves": curves, "fills": fills, "marks": marks, "bands": bands, **data_ticks, "lines": lines, "xlabel": label(bottom), "ylabel": label(left),
             "chart": getattr(chart, "name", ""), "kx": kx, "ky": ky, "plot": pis.index(item),
-            "pt_px": pt_px, "lw0": float(spec.get("lw", 1.2))}
+            "pt_px": pt_px, "lw0": float(spec.get("lw", LINE_PT))}
     key = _chart_key(chart)
     if key:
         data["key"] = key                              # what its colors stand for (the color bar)

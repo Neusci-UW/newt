@@ -816,6 +816,9 @@ class PlotCanvasPage(QtWidgets.QWidget):
         self.ann_bold = tool_button("bold", "Bold", "Bold labels")
         self.ann_bold.setCheckable(True)
         rail.addSpacing(10)
+        self.draw_title = QtWidgets.QLabel("Drawing")     # (not the figures': those are set in Single Plot)
+        self.draw_title.setToolTip("The lines, shapes and labels you draw on the page with the tools above")
+        rail.addWidget(self.draw_title)
         for lab, w in (("Color", self.btn_color), ("Line width", self.ann_width), ("Font size", self.ann_size)):
             rail.addWidget(QtWidgets.QLabel(lab))
             rail.addWidget(w)
@@ -825,6 +828,10 @@ class PlotCanvasPage(QtWidgets.QWidget):
         bl = QtWidgets.QGridLayout(self.pick_box)
         bl.setContentsMargins(0, 10, 0, 0)
         self.pick_title = QtWidgets.QLabel("Artboard")
+        for head in (self.draw_title, self.pick_title):   # the rail's two headings
+            f = head.font()
+            f.setBold(True)
+            head.setFont(f)
         bl.addWidget(self.pick_title, 0, 0, 1, 2)
         self.board_cols = QtWidgets.QComboBox()           # an artboard's width as a journal's figure
         self.board_cols.addItem("Custom width", 0.0)

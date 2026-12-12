@@ -479,24 +479,25 @@ class SinglePlotPage(QtWidgets.QWidget):
         t.addRow("Bold", self.bold)
         ln = card("Lines and markers", sl)
         self._ms_cell, self._cap_cell = PK.cell("Marker size", self.ms), PK.cell("Error bar caps", self.cap)
-        ln.addRow(PK.grid(PK.cell("Line width", self.lw), PK.cell("Axis width", self.axw), self._ms_cell, self._cap_cell))
+        ln.addRow(PK.grid(PK.cell("Line width", self.lw), self._ms_cell, self._cap_cell))
         ln.addRow("Marker", self.marker)
         ln.addRow("Fill", self.fill)
-        ln.addRow("Line", self.edge)
-        ln.addRow("Line width", self.edge_w)
+        ln.addRow("Outline", self.edge)
+        ln.addRow("Outline width", self.edge_w)
         ln.addRow("Join points", self.join_pts)
         ln.addRow("Error bars", self.err_style)
         ax_ = card("Ticks and frame", sl)
         ax_.addRow("Frame", self.box)
         ax_.addRow("Ticks", self.ticks)
-        ax_.addRow(PK.grid(PK.cell("Tick length", self.tick_len), PK.cell("Number of ticks", self.nticks)))
-        ax_.addRow("X labels", self.xrot)
+        ax_.addRow(PK.grid(PK.cell("Axis width", self.axw), PK.cell("Tick length", self.tick_len),
+                           PK.cell("Number of ticks", self.nticks)))
+        ax_.addRow("X tick labels", self.xrot)
         ax_.addRow("Grid", self.grid)
         ax_.addRow(self.zero)
         ax_.addRow(self.points)
         self._lines_form, self._axes_form = ln, ax_
-        co = card("Colors", sl, open_=False)
-        co.addRow("Palette", self.palette)
+        co = card("Figure colors", sl)                    # (add_colors_tab moves it to the Colors tab: colors' one place)
+        co.addRow("Colors from", self.palette)
         lg = card("Legend", sl, open_=False)
         lg.addRow("Position", self.legend)
         lg.addRow(self.legend_frame)
@@ -537,6 +538,7 @@ class SinglePlotPage(QtWidgets.QWidget):
             lambda *_: self.cbar_text.setEnabled(self.cbar_labels.currentData() == "own"))
         self.ticks.currentIndexChanged.connect(self._edited)
         self.xrot.currentIndexChanged.connect(self._edited)
+        self.edge.currentIndexChanged.connect(self._outline_row)
         for w in (self.font, self.font_ticks, self.font_title, self.font_legend, self.tick_len, self.lw, self.axw,
                   self.ms, self.cap, self.nticks, self.smooth, self.w_mm, self.h_mm, self.edge_w):
             w.valueChanged.connect(self._edited)
@@ -629,16 +631,29 @@ class SinglePlotPage(QtWidgets.QWidget):
         L.setRowVisible(self.join_pts, pad == "Scatter")
         L.setRowVisible(self.err_style, own)
         self._cap_cell.setVisible(own or bool(self.data.get("errorbars")))
-        self._ms_cell.setVisible(pad != "Histogram")
+        # a quick chart of lines alone has no markers to size, fill or outline: those rows go
+        d = self.data or {}
+        points = own or bool(pad) or bool(d.get("marks") or d.get("errorbars")) \
+            or any(c.get("points") for c in d.get("curves") or [])
+        self._paints = points or bool(d.get("fills") or d.get("bands"))
+        self._ms_cell.setVisible(points and pad != "Histogram")
+        L.setRowVisible(self.fill, self._paints)
+        L.setRowVisible(self.edge, self._paints)
+        self._outline_row()
         self._axis_form.setRowVisible(self._xrange_row, not cats)
         self._axes_form.setRowVisible(self.zero, pad not in ("Groups", "Histogram"))
         self._axes_form.setRowVisible(self.points, bar)
-        self._na = {title for title, on in (("Colors", own), ("Color bar", own or bool(self.data.get("key"))),
+        self._na = {title for title, on in (("Figure colors", own), ("Color bar", own or len(self.data.get("key") or []) > 1),
                                             ("Plotted", not live),
                                             ("Smoothing", xy or (s["kind"] == "curves" and not pad))) if not on}
         self._find_setting()
         self.right.setTabVisible(self.right.indexOf(self._fit_page),
                                  not bar and pad not in ("Groups", "Histogram"))
+
+    def _outline_row(self, *_) -> None:
+        """Outline width shows only with an outline to set it for."""
+        self._lines_form.setRowVisible(self.edge_w, getattr(self, "_paints", True)
+                                       and self.edge.currentData() != "none")
 
     def _fill_series(self) -> None:
         while self.series_box.count():
@@ -785,7 +800,7 @@ class SinglePlotPage(QtWidgets.QWidget):
                     edge_w=self.edge_w.value(), cap=self.cap.value(), err_style=self.err_style.currentData(),
                     smooth=self.smooth.value(), smooth_unit=self.smooth_unit.currentData(),
                     smooth_method=self.smooth_method.currentData(), connect=self.join_pts.currentData() == "on",
-                    box=box, despine=box == "open", ticks=self.ticks.currentData(), tick_len=self.tick_len.value(),
+                    box=box, despine=box != "closed", ticks=self.ticks.currentData(), tick_len=self.tick_len.value(),
                     nticks=self.nticks.value(), xrot=self.xrot.currentData(), grid={"none": False, "y": "y", "xy": True}[grid],
                     zero=self.zero.isChecked(), palette=self.palette.currentData(),
                     legend=self.legend.currentData(), legend_frame=self.legend_frame.isChecked(),
@@ -800,6 +815,8 @@ class SinglePlotPage(QtWidgets.QWidget):
         v = QtWidgets.QVBoxLayout(w)
         v.setContentsMargins(10, 8, 10, 12)
         v.setSpacing(8)
+        if "Figure colors" in self._cards:                # a figure of DataPad columns: where its colors come from
+            v.addWidget(self._cards["Figure colors"])
         c = PK.Card("Colors")
         v.addWidget(c)
         for label, box in rows:
@@ -853,6 +870,8 @@ class SinglePlotPage(QtWidgets.QWidget):
             if k in v:
                 w.setText(str(v[k] or ""))
         self.cbar_text.setEnabled(self.cbar_labels.currentData() == "own")
+        if hasattr(self, "_lines_form"):
+            self._outline_row()
 
     def _apply_look(self, look: dict) -> None:
         """A preset, or a copied look, on this figure: one redraw for all of it."""
@@ -1001,7 +1020,7 @@ class SinglePlotPage(QtWidgets.QWidget):
                     for g in scene.get("ids") or []:
                         marks[g or NO_GROUP] = PAD_MARKS[v]
                 again = True
-            elif k in F.LOOK_DEFAULTS:            # the figure's own: the chart on screen doesn't draw it
+            elif k in F.LOOK_DEFAULTS:            # the figure's own; the chart on screen draws it too (CS.fig_px)
                 L.setdefault("fig", {})[k] = v
             elif k in self._LOOK_KEYS:
                 L[k] = list(v) if isinstance(v, list) else v
@@ -1905,10 +1924,10 @@ TOOLS = (("select", "Select", "Drag the legend or the fit's numbers to move them
          ("zoom", "Zoom box", "Drag a box to zoom to it (Ctrl/⌘-click: back a zoom)"))
 # what each card holds, as figure-spec keys: its dot (changed) and its Reset
 SECTION_KEYS = {"Labels": ("title", "xlabel", "ylabel"), "Ranges": ("xlim", "ylim", "xlog", "ylog"),
-                "Text": F.SECTIONS["text"], "Lines and markers": (*(k for k in F.SECTIONS["lines"] if not k.startswith("smooth")), "connect"),
+                "Text": F.SECTIONS["text"], "Lines and markers": (*(k for k in F.SECTIONS["lines"] if not k.startswith("smooth") and k != "axw"), "connect"),
                 "Smoothing": ("smooth", "smooth_unit", "smooth_method"),
-                "Ticks and frame": ("box", "ticks", "tick_len", "nticks", "xrot", "grid", "zero"),
-                "Colors": F.SECTIONS["colors"], "Legend": F.SECTIONS["legend"],
+                "Ticks and frame": ("box", "ticks", "axw", "tick_len", "nticks", "xrot", "grid", "zero"),
+                "Figure colors": F.SECTIONS["colors"], "Legend": F.SECTIONS["legend"],
                 "Color bar": ("colorbar", "colorbar_labels", "colorbar_text", "colorbar_title")}
 
 

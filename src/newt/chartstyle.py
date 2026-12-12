@@ -15,6 +15,8 @@ Units are converted in this file and nowhere else:
 """
 from __future__ import annotations
 
+import math
+
 LOOK = {"thick": 1.0, "grid": True, "x": [None, None], "y": [None, None],
         "texts": {},                       # text you edited or deleted on it: key -> text ("" deleted)
         "title": "", "xlabel": "", "ylabel": "", "xlog": False, "ylog": False,
@@ -31,7 +33,8 @@ LOOK = {"thick": 1.0, "grid": True, "x": [None, None], "y": [None, None],
         "fit_span": "plot", "fit_digits": 4,
         "fig": {}}
 
-LINE_PT = 1.2          # a figure line, in pt, at thick 1.0
+LINE_PT = 0.5          # a figure line, in pt, at thick 1.0 (the default line width)
+MARK_PT = 3.5          # a figure marker's diameter, in pt, when you set none: what the DataPad's 8 px dots are (MARK_PX)
 FONT_PT = 9.0          # a figure's label size when the chart's own is kept
 PT_PX = 1.33           # screen px per pt (tick marks)
 MARK_PX = 2.25         # screen px of marker diameter per pt
@@ -100,7 +103,7 @@ def tick_px(look: dict) -> int:
 
 def print_ms(look: dict) -> float:
     """A marker's diameter on the figure, in pt (figspec's own when you set none)."""
-    return float(look.get("ms") or 4.0)
+    return float(look.get("ms") or MARK_PT)
 
 
 def marker_px(look: dict) -> float | None:
@@ -121,7 +124,48 @@ def screen_px(look: dict, wpx: float, dpi: float, preview: bool = False, base: f
             "legend": float(leg) * screen_scale(look, wpx, dpi) * k if leg else None,
             "tick_len": float(look.get("tick_len", 3.5)) * PT_PX,
             "ms": print_ms(look) * px_per_pt(look, wpx) if preview else marker_px(look),
-            "lw": line_pt(look) * px_per_pt(look, wpx) / (base or 1.0) if preview else float(look.get("thick", 1.0))}
+            "lw": line_pt(look) * px_per_pt(look, wpx) / (base or 1.0) if preview else float(look.get("thick", 1.0)),
+            **fig_px(look, px_per_pt(look, wpx) if preview else PT_PX)}
+
+
+def fig_px(look: dict, px_pt: float) -> dict:
+    """The figure's own keys Single Plot sets (figspec.LOOK_DEFAULTS) that a chart on screen
+    draws too, its sizes in px (px_pt: px per pt): the markers' fill (solid | light | none) and
+    outline (edge: none | same | dark, edge_w), the axis lines' width (axw), about how many
+    numbers along each axis (nticks, 0: as it likes) and the x numbers' turn (xrot, degrees)."""
+    from .figspec import LOOK_DEFAULTS as D
+    fig = {**D, **(look.get("fig") or {})}
+    return {"fill": fig["fill"] or "solid", "edge": fig["edge"] or "none",
+            "edge_w": float(fig["edge_w"] or D["edge_w"]) * px_pt,
+            "axw": float(fig["axw"] or D["axw"]) * px_pt,
+            "nticks": int(fig["nticks"] or 0), "xrot": float(fig["xrot"] or 0)}
+
+
+def nice_step(lo: float, hi: float, n: int) -> float:
+    """Number of ticks, on every chart and its figure: the round step (1, 2, 2.5 or 5 × 10ᵏ)
+    whose numbers from lo to hi come closest to n of them (a tie: the fewer). 0.0: no span."""
+    lo, hi = sorted((float(lo), float(hi)))
+    span = hi - lo
+    if n < 2 or not (span > 0 and math.isfinite(span)):
+        return 0.0
+    p = 10.0 ** math.floor(math.log10(span / n))
+    best = None
+    for m in (0.5, 1.0, 2.0, 2.5, 5.0, 10.0, 20.0, 25.0, 50.0):
+        step = m * p
+        count = math.floor(hi / step + 1e-9) - math.ceil(lo / step - 1e-9) + 1
+        key = (abs(count - n), -step)
+        if best is None or key < best[0]:
+            best = (key, step)
+    return best[1]
+
+
+def nice_ticks(lo: float, hi: float, n: int) -> list[float]:
+    """The numbers nice_step puts from lo to hi ([] when there's no span)."""
+    lo, hi = sorted((float(lo), float(hi)))
+    step = nice_step(lo, hi, n)
+    if not step:
+        return []
+    return [i * step for i in range(math.ceil(lo / step - 1e-9), math.floor(hi / step + 1e-9) + 1)]
 
 
 def figure_keys(look: dict, kx: float = 1.0, ky: float = 1.0) -> dict:

@@ -1,3 +1,6 @@
 [submodule "src/neusci_daq/lessons"]
 	path = src/newt/lessons
 	url = https://github.com/Neusci-UW/lessons.git
+[submodule "src/newt/web/static/guides"]
+	path = src/newt/web/static/guides
+	url = https://github.com/Neusci-UW/guides.git

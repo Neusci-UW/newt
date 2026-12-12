@@ -30,4 +30,4 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 newt = ["fonts/*.ttf", "fonts/OFL.txt", "icons/*.png", "icons/*.ico", "icons/*.svg", "lessons/*.html", "lessons/*.js", "lessons/questions/*.js", "lessons/quizzes/*.json", "suggest_token", "lessons/vendor/mathjax/*.js",
-              "web/static/*.html", "web/static/*.js", "web/static/*.css", "web/static/guides/*", "web/static/fonts/*", "web/static/vendor/*"]
+              "web/static/*.html", "web/static/*.js", "web/static/*.css", "web/static/guides/*", "web/static/guides/fonts/*", "web/static/fonts/*", "web/static/vendor/*"]

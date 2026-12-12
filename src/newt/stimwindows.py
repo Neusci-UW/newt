@@ -126,6 +126,8 @@ class StimWindows:
         if label:
             attrs["label"] = label
         path = session.next_block_path(folder())
+        # a stimulus's own note, as Send logs it ("Stim: …"): the plots draw its line but no label
+        note = desc if desc.startswith(("Stim: ", "Stimulus ")) else f"Stim: {desc}"
         recorder.write_block(path, self.source.backend, r.raw, rate, attrs,
-                             [{"t": at, "sample_index": int(round(at * rate)), "text": desc}])
+                             [{"t": at, "sample_index": int(round(at * rate)), "text": note}])
         return path

@@ -14,7 +14,7 @@ from pyqtgraph.Qt import QtCore, QtWidgets
 from . import session
 from . import style
 from . import dsp
-from .channels import CalcStrip, ChannelRow, ChannelRowWidget, ChannelStrip, format_y
+from .channels import CalcStrip, ChannelRow, ChannelRowWidget, ChannelStrip, ColorButton, PlotMenuBox, format_y
 from .config import Channel, valid_inputs
 from .plotzoom import MultiAxis, TraceCurve, light_grid
 from .stim import Stimulus
@@ -321,25 +321,34 @@ class LiveMixin:
     # -- calculated channels (dsp.py) ---------------------------------------------------------
     def _add_calc_rows(self, names: list[str], fs: float, live: bool) -> None:
         """A row for each calculated channel, below the channels' rows."""
+        self.calc_color_btns = []                        # their color bars, when they have no strips
         self._chain = dsp.Chain(self.cfg.calculations, names, fs)   # each may use the ones above it
         self._calcs = [(c, f, f"Can't calculate: {why}" if why else "")
                        for c, f, why in zip(self._chain.calcs, self._chain.formulas, self._chain.problems)]
         for k, (c, f, problem) in enumerate(self._calcs):
-            color = colors.PALETTE[(len(names) + k) % len(colors.PALETTE)]
-            pw = self._new_plot(c.name, c.unit, color, 1.0)
+            color = c.color or colors.PALETTE[(len(names) + k) % len(colors.PALETTE)]
+            pw = self._new_plot(c.name, c.unit, color, c.width)
+            # its right-click menu as an acquisition channel's: Line, Max, Min, Auto-scale
+            box = PlotMenuBox(c.width, lambda w, k=k: self.set_calc_width(k, w))
+            p = pw.getPlotItem()
+            box.attach(p.vb, c.unit, False, on_hold=lambda p=p: self._unfitted.discard(p))
+            pw.plot_menu_box = box                                # kept with its plot
             if live or getattr(self, "review_strips", None):     # lined up under the channels' strips
                 row = ChannelRowWidget(CalcStrip(c.name, c.formula, problem,
-                                                 lambda *_, k=k: self.analysis_channel_dialog(k)), pw)
+                                                 lambda *_, k=k: self.analysis_channel_dialog(k), color,
+                                                 lambda col, k=k: self.set_calc_color(k, col)), pw)
                 row.set_compact(self._compact_strips)
                 self.row_widgets.append(row)
             else:
                 row = QtWidgets.QWidget()
                 h = QtWidgets.QHBoxLayout(row)
                 h.setContentsMargins(0, 0, 0, 0)
-                pad = QtWidgets.QLabel("ƒ")
-                pad.setToolTip(f"{c.name} = {c.formula}" + (f"\n{problem}" if problem else ""))
-                pad.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-                pad.setFixedWidth(self.review_color_btns[0].sizeHint().width() if self.review_color_btns else 24)
+                # its color bar, as the recorded channels' have
+                pad = ColorButton(color, lambda col, k=k: self.set_calc_color(k, col),
+                                  tooltip=f"Change the color of {c.name} = {c.formula}"
+                                  + (f"\n{problem}" if problem else ""))
+                pad.calc_name = c.name
+                self.calc_color_btns.append(pad)
                 h.addWidget(pad, 0)
                 h.addWidget(pw, 1)
             if problem:
@@ -427,12 +436,37 @@ class LiveMixin:
             del calcs[k]
         else:
             old, calcs[k] = calcs[k], dlg.calculation()
+            calcs[k].width, calcs[k].color = old.width, old.color
             if old.name in self.overlay_out and calcs[k].name != old.name:   # renamed: still on its own
                 self.overlay_out.discard(old.name)
                 self.overlay_out.add(calcs[k].name)
         self.settings.setValue("overlay_excluded", "\n".join(sorted(self.overlay_out)))
         self.set_calculations(calcs)
         return True
+
+    def set_calc_width(self, k: int, width: float) -> None:
+        """Line thickness of analysis channel k (display only; allowed while recording)."""
+        from .channels import LINE_MAX, LINE_MIN
+        width = min(LINE_MAX, max(LINE_MIN, float(width)))
+        self.cfg.calculations[k].width = width
+        i = len(self._plot_names) - len(self._calcs) + k        # its curve: after the channels'
+        if 0 <= i < len(self.curves):
+            self.curve_widths[i] = width
+            self._set_curve_color(i, self.curve_colors[i])
+
+    def set_calc_color(self, k: int, color: str) -> None:
+        """Color of analysis channel k (display only; allowed while recording)."""
+        self.cfg.calculations[k].color = color
+        i = len(self._plot_names) - len(self._calcs) + k        # its curve: after the channels'
+        if 0 <= i < len(self.curves):
+            self._set_curve_color(i, color)
+        for rw in self.row_widgets:                              # its strip's bar
+            st = getattr(rw, "strip", None)
+            if isinstance(st, CalcStrip) and st.calc_name == self.cfg.calculations[k].name:
+                st.color_btn.set_color(color)
+        for btn in getattr(self, "calc_color_btns", []):         # no strips (review): its bar by the plot
+            if btn.calc_name == self.cfg.calculations[k].name:
+                btn.set_color(color)
 
     def set_calculations(self, calcs: list) -> None:
         self.cfg.calculations = list(calcs)
@@ -1451,6 +1485,22 @@ class LiveMixin:
             label.setVisible(bool(text))           # no samples there: no readout at all
             shown = shown or bool(text)
         return shown
+
+    def step_readout(self, d: int) -> bool:
+        """← / → on the Record page: the click cursor moves d samples along the data.
+        True if there was a cursor to move."""
+        if self._readout_at is None or self._readout_at[1] is not None:
+            return False
+        x0 = self._readout_at[0]
+        for curve in self.curves:
+            x, _ = curve.getOriginalDataset()
+            if x is None or len(x) < 2:
+                continue
+            i = int(np.clip(np.searchsorted(x, x0), 1, len(x) - 1))
+            i = i - 1 if abs(x[i - 1] - x0) <= abs(x[i] - x0) else i
+            self._readout(float(x[int(np.clip(i + d, 0, len(x) - 1))]), None, False)
+            return True
+        return False
 
     def clear_readout(self) -> bool:
         """Take the cursor or highlight away. True if there was one."""

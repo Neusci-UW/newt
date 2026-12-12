@@ -548,7 +548,9 @@ class ChartCanvas(QtWidgets.QWidget):
         """Another of this chart, with its settings, the same size, beside it."""
         new = self.add(chart.kind, chart)
         name = new.name
-        new.restore({**chart.state(), "name": name})
+        state = chart.state()
+        state["look"] = {k: v for k, v in (state.get("look") or {}).items() if k != "title"}   # its own name
+        new.restore({**state, "name": name})
         new.channels_changed()
         new.show_title()
         new.refresh()
@@ -619,7 +621,8 @@ class ChartCanvas(QtWidgets.QWidget):
     def _merge_why(self) -> str:
         picked = self.picked()
         if len(picked) < 2:
-            return "Pick two charts or more (shift-click them) that plot the same thing against the same axes"
+            return ("Pick two charts or more (shift-click them) of one kind, against the same X. A second "
+                    "unit goes up a right axis")
         first = picked[0]
         if not hasattr(first, "merge_why"):
             return f"{first.kind} charts don't merge: Scatter, Groups and Histogram do"

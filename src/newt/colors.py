@@ -152,15 +152,14 @@ def along(style: str, f: float, looks: dict):
 
 def page_color(g: int, names: list[str], looks: dict, values: dict | None = None) -> str:
     """Group g's color ("#rrggbb") among `names`, the groups in order: the one you gave it; else
-    along the Groups setting, by Color groups by's measure (`values`: {group: its value}, when
-    one is picked) or by its place among the groups left showing; else (Palette) from the
+    along the Groups setting, by `values` ({group: its value}, a sent family's sizes) or by its place among the groups left showing; else (Palette) from the
     groups' palette. `looks` is the session's (groupsfile.load). The Qt Analysis tab and the
     HTML front end both color groups with this."""
     name = names[g] if g < len(names) else None
     if looks["colors"].get(name):
         return looks["colors"][name]
     way, values = looks["page_map"], values or {}
-    if name in values:                             # Color groups by: along a measure
+    if name in values:                             # along a value (a sent family's size)
         left = [n for n in names if n in values and n not in looks["hidden_groups"]] or [name]
         lo, hi = min(values[n] for n in left), max(values[n] for n in left)
         return along(way, (values[name] - lo) / (hi - lo) if hi > lo else 0.5, looks).name()

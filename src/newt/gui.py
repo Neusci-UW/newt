@@ -300,7 +300,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         QtGui.QShortcut(QtGui.QKeySequence("Ctrl+F"), self, activated=lambda: self.fire_stimulus())
         QtGui.QShortcut(QtGui.QKeySequence("Esc"), self, activated=self._escape)
         # Text boxes keep their own arrow keys (Qt lets them claim the key first).
-        # ← → step Analysis's block; ↑ ↓ step through the Acquisition Blocks panel
+        # ← → step Analysis's block (on Record, the click cursor one sample); ↑ ↓ step through the Acquisition Blocks panel
         # (the DataPad's table claims ↑ ↓ for its rows while it has focus: PadView.eventFilter).
         QtGui.QShortcut(QtGui.QKeySequence("Left"), self, activated=lambda: self.analysis_step(-1))
         QtGui.QShortcut(QtGui.QKeySequence("Right"), self, activated=lambda: self.analysis_step(1))
@@ -451,7 +451,6 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self.blocks_panel.label_changed.connect(self.set_trial_label)
         self.blocks_panel.step_requested.connect(self.step_trials)
         self.blocks_panel.step_extend_requested.connect(lambda d: self.step_trials(d, extend=True))
-        self.blocks_panel.regroup_requested.connect(self.regroup)
         self.blocks_panel.delete_requested.connect(
             lambda idx: self.delete_trials([p for i, p in enumerate(self._panel_paths()) if i in idx]))
         self.blocks_panel.split_requested.connect(
@@ -1502,6 +1501,7 @@ def run(cfg: Config, config_path: str | Path | None = None, open_path: str | Non
     settings = sign_in()                               # who's using Newt: their own quests, charts, windows
     if settings is None:
         os._exit(0)
+    open_path = open_path or settings.load_path        # Load previous session, if picked
     splash = QtWidgets.QSplashScreen(QtGui.QPixmap(str(ICON_DIR / "logo.png")).scaledToWidth(
         420, QtCore.Qt.TransformationMode.SmoothTransformation))
     splash.setAttribute(QtCore.Qt.WidgetAttribute.WA_TranslucentBackground)

@@ -36,9 +36,11 @@ import pyqtgraph as pg
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 from . import datapad as D
+from . import fitting as FIT
 from . import padmodel as P
 from . import padscene as PS
 from . import style
+from . import plotpicker as PK
 from .helpview import guide_button
 from .simplestim import DIM
 from .unitbox import symbol_field
@@ -755,8 +757,8 @@ class Preview(QtWidgets.QWidget):
                     c.hide()
                     continue
                 x, y, bold = pieces[k]
-                c.setPen(pg.mkPen(t["wave"], width=2) if bold else pg.mkPen(mid if bold is None else faint,
-                                                                             width=1.5 if bold is None else 1))
+                # whole-pixel pens only: a 1.5 px pen made Qt stroke each dense trace for seconds
+                c.setPen(pg.mkPen(t["wave"], width=2) if bold else pg.mkPen(mid if bold is None else faint, width=1))
                 c.setZValue(10 if bold else 5 if bold is None else 1)
                 c.setData(x, y)
                 c.show()
@@ -896,6 +898,9 @@ class Preview(QtWidgets.QWidget):
         self._drag.setRegion(None)
 
 
+PLOT_TEAL, PLOT_TEAL_HOVER, PLOT_TEAL_DOWN = PK.TEAL, "#0b5c6b", "#094d59"   # the Lessons' teal
+
+
 class _SideBtn(QtWidgets.QPushButton):
     """One of the side panel's buttons: its label on the left, and a ▾ on the right edge when
     it drops a menu or panel. Its menu drops from a click, not setMenu: a button with a menu
@@ -1001,14 +1006,49 @@ def measure_label(c: P.Column) -> str:
                 return f"{group} › {label}"
     if c.kind == "info" and c.key in P.INFO:          # one the menu no longer offers (Row start)
         return f"Trial › {P.INFO[c.key][0]}"
+    if c.kind == "measure" and c.key == "fit":
+        return "Fit"
     if c.kind == "measure" and c.key in D.MEASUREMENTS:     # one the menu no longer offers (Slope): still measured
         return D.MEASUREMENTS[c.key][0]
     return "Choose…"
 
 
-def measure_menu(parent: QtWidgets.QWidget, pick, guide=None) -> QtWidgets.QMenu:
+FIT_TIP = ("Fit a curve through each row's window of a channel, with the models of Single Plot's Fit "
+           "(a line, a polynomial, an exponential, a Boltzmann, a power or a log law), and give one of its "
+           "numbers: a parameter, its SE or p, R² or r")
+
+
+def fit_name(gives: str) -> str:
+    """A Fit column's formula name, from what it gives: tau, slope, x_half, SE_tau, p_k, R2, r."""
+    what, _, p = gives.rpartition(":")
+    p = {"τ": "tau", "x½": "x_half", "r2": "R2"}.get(p, p)
+    return f"{'SE' if what == 'se' else what}_{p}" if what else p
+
+
+def fit_menu(parent: QtWidgets.QWidget, pick) -> QtWidgets.QMenu:
+    """Fit ▸ a model (Single Plot's) ▸ what the column shows: a parameter, its SE or p, R² or r.
+    pick(model, degree, gives) gets the one chosen. A polynomial is a parabola here (degree 2)."""
+    menu = QtWidgets.QMenu("Fit", parent)
+    menu.setToolTipsVisible(True)
+    menu.menuAction().setToolTip(FIT_TIP)
+    for model, label in FIT.MODELS.items():
+        degree = 2 if model == "poly" else 1
+        sub = menu.addMenu(label)
+        sub.setToolTipsVisible(True)
+        last = None
+        for key, text in D.fit_gives(model, degree).items():
+            part = key.split(":")[0] if ":" in key else "fit" if key in ("r2", "r") else "param"
+            if last is not None and part != last:
+                sub.addSeparator()             # the parameters, their SEs, their p-values, then R² and r
+            last = part
+            sub.addAction(text, lambda m=model, d=degree, k=key: pick(m, d, k))
+    return menu
+
+
+def measure_menu(parent: QtWidgets.QWidget, pick, guide=None, fit: bool = True) -> QtWidgets.QMenu:
     """A menu with a submenu for each group; pick(kind, key) gets the one chosen. guide: what
-    opens a guide's section (MainWindow.open_guide), for the entry that explains them."""
+    opens a guide's section (MainWindow.open_guide), for the entry that explains them. fit: Fit
+    at its end (+ Column has Fit beside Measure instead)."""
     menu = QtWidgets.QMenu(parent)
     menu.setToolTipsVisible(True)
     for group, items in measure_tree():
@@ -1028,6 +1068,8 @@ def measure_menu(parent: QtWidgets.QWidget, pick, guide=None) -> QtWidgets.QMenu
                     a.setToolTip(f"{D.MEASUREMENTS[k][2]}, of the trace's {name} ("
                                  + ("its rate of change, per ms" if n == 1 else "how fast its rate of change changes, per ms²")
                                  + "). Set Smoothing in its settings: each derivative makes noise bigger")
+    if fit:
+        menu.addAction("Fit", lambda: pick("measure", "fit")).setToolTip(FIT_TIP)
     if guide is not None:
         menu.addSeparator()
         menu.addAction("Guide: The measurements", lambda: guide("recipes.html#measures"))
@@ -1219,6 +1261,8 @@ class ColumnEditor(QtWidgets.QDialog):
                 val.textChanged.connect(lambda t: (setattr(c, "expr", t.strip()), self._timer.start()))
                 body.addRow("Formula", val)
                 body.addRow("", self._inserts(val))
+            if c.key == "fit":                        # the model and what it gives, as Single Plot's Fit has them
+                self._fit_rows(body)
             if c.deriv:                               # a derivative's smoothing, first: noise grows with each one
                 sm = QtWidgets.QDoubleSpinBox(decimals=2, minimum=0.0, maximum=1000.0, singleStep=0.1, suffix=" ms")
                 sm.setSpecialValueText("None")
@@ -1279,6 +1323,47 @@ class ColumnEditor(QtWidgets.QDialog):
         self.lay.addLayout(fx_row)
         if self.isVisible():                      # grew or shrank: fit again, where you put it
             QtCore.QTimer.singleShot(0, lambda: self.place(self.pos()))
+
+    def _fit_rows(self, body: QtWidgets.QFormLayout) -> None:
+        """Model (fitting.MODELS: Single Plot's), Degree for a polynomial, the model's equation, and
+        Gives: which of its numbers the column holds. x is ms from the trial's start."""
+        c = self.c
+        model = QtWidgets.QComboBox()
+        for k, lab in FIT.MODELS.items():
+            model.addItem(lab, k)
+        model.setCurrentIndex(max(0, model.findData(c.fit)))
+        model.setToolTip("The curve fitted through each row's window: y is the channel, x the time (ms, from "
+                         "the trial's start). The same models as Single Plot's Fit")
+        deg = QtWidgets.QSpinBox(minimum=1, maximum=9, value=int(c.fit_degree))
+        deg.setKeyboardTracking(False)
+        deg.setEnabled(c.fit == "poly")
+        deg.setToolTip("A polynomial's degree: 2, a parabola")
+        eq = QtWidgets.QLabel(f'{FIT.MODEL_HTML.get(c.fit, "")}<br><a href="plots.html#fits">How each model works</a>',
+                              wordWrap=True)          # as Single Plot's Fit has it, right under Model
+        eq.setTextFormat(QtCore.Qt.TextFormat.RichText)
+        eq.setToolTip("The model's equation; the link opens the Plots guide's Fitting curves")
+        eq.linkActivated.connect(self._guide)
+        gives = QtWidgets.QComboBox()
+        for k, lab in D.fit_gives(c.fit, c.fit_degree).items():
+            gives.addItem(lab, k)
+        gives.setCurrentIndex(max(0, gives.findData(c.fit_get)))
+        gives.setToolTip("Which number of each row's fit the column holds: a parameter, its standard error, its "
+                         "p-value (is it different from 0?), R² (how much of the variance the curve explains), "
+                         "or r (for a line: the correlation, signed as the slope) or R (√R²)")
+
+        def refit(**ch) -> None:
+            m, d = ch.get("fit", c.fit), ch.get("fit_degree", c.fit_degree)
+            ok = D.fit_gives(m, d)
+            if c.fit_get not in ok:                   # a number this model hasn't: its first (an exponential: τ)
+                ch["fit_get"] = "τ" if m == "exp" else next(iter(ok))
+            self._set(rebuild=True, **ch)
+        model.currentIndexChanged.connect(lambda *_: refit(fit=model.currentData()))
+        deg.valueChanged.connect(lambda v: refit(fit_degree=int(v)))
+        gives.currentIndexChanged.connect(lambda *_: self._set(fit_get=gives.currentData()))
+        body.addRow("Model", model)
+        body.addRow("", eq)
+        body.addRow("Degree", deg)
+        body.addRow("Gives", gives)
 
     def _inserts(self, target) -> QtWidgets.QWidget:
         w = QtWidgets.QWidget()
@@ -1355,10 +1440,10 @@ class ColumnEditor(QtWidgets.QDialog):
 
     def _measure_picked(self, key: str) -> None:
         c = self.c
-        base_of = lambda k: ("rate" if k == "rate" else "n") if k in D.SPIKE_KEYS else "t" if k == "when" else "V"
+        base_of = lambda k: ("rate" if k == "rate" else "n") if k in D.SPIKE_KEYS else "t" if k == "when" else "tau" if k == "fit" else "V"
         was = c.key
         c.key = key
-        if base_of(key) != base_of(was) and not c.title and re.fullmatch(r"(V|y|n|rate|t)\d*", c.name):
+        if base_of(key) != base_of(was) and not c.title and re.fullmatch(r"(V|y|n|rate|t|tau)\d*", c.name):
             new = P.free_name(base_of(key), [n for n in self.view.pad.names() if n != c.name])
             self.view.rename(c, new)               # a default name follows what it measures
         else:
@@ -1573,16 +1658,18 @@ class PadView(QtWidgets.QWidget):
 
         # what + Column adds: a measurement, a formula or Python
         self.btn_col = _SideBtn("+ Column")
-        self.btn_col.setToolTip("Add a column: something measured in each trial, a formula of other columns, "
-                                "or Python")
+        self.btn_col.setToolTip("Add a column: something measured in each trial, a curve fitted in each trial, "
+                                "a formula of other columns, or Python")
         self.col_menu = QtWidgets.QMenu(self)
-        meas = measure_menu(self.col_menu, lambda kind, key: self.add_column(kind, key), self.page.main.open_guide)
+        meas = measure_menu(self.col_menu, lambda kind, key: self.add_column(kind, key), self.page.main.open_guide,
+                            fit=False)
         meas.setTitle("Measure")
         self.col_menu.addMenu(meas)
+        self.col_menu.addMenu(fit_menu(self.col_menu, lambda m, d, g: self.add_column("measure", "fit", (m, d, g))))
         self.col_menu.addAction("Formula", lambda: self.add_column("formula"))
         self.col_menu.addAction("Python", lambda: self.add_column("python"))
         self.btn_col.drop_menu(self.col_menu)
-        self.btn_plot = _SideBtn("Plot…", drops=False)
+        self.btn_plot = _SideBtn("Plot", drops=False)
         self.btn_plot.setToolTip("Plot columns in a live chart: a Scatter (Y against X), group by group as bars, "
                                  "boxes, violins or dots (Groups), or how one column's values are spread in bins "
                                  "(Histogram). Click a column's name for X, then another's for Y, and they're "
@@ -1681,6 +1768,9 @@ class PadView(QtWidgets.QWidget):
                 w.setObjectName("padBtn")
                 w.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Fixed)
                 side.addWidget(w, r, j, 1, 2 // len(ws))
+        self.btn_plot.setObjectName("padPlot")             # the panel's main action: big, solid teal, its own look
+        self.btn_plot.setIcon(QtGui.QIcon(str(style.ICON_DIR / "plot.svg")))
+        self.btn_plot.setIconSize(QtCore.QSize(22, 22))
         side.addWidget(self.preview.chips, len(grid), 0, 1, 2)
         side.setRowStretch(len(grid) + 1, 1)
         self.table = QtWidgets.QTableWidget()
@@ -1775,6 +1865,11 @@ class PadView(QtWidgets.QWidget):
                            f"QPushButton#padBtn:hover, QComboBox#padBtn:hover {{ border-color: {t['focus']}; }}"
                            f"QPushButton#padBtn[on=\"true\"] {{ border-color: {t['focus']}; color: {t['focus']}; }}"
                            f"QPushButton#padBtn[drops=\"true\"] {{ padding-right: 22px; }}"   # room for its ▾
+                           f"QPushButton#padPlot {{ min-height: 64px; max-height: 64px; font-size: 17px;"
+                           f" font-weight: 600; border: 0; border-radius: 8px; background: {PLOT_TEAL};"
+                           f" color: #ffffff; text-align: center; }}"
+                           f"QPushButton#padPlot:hover {{ background: {PLOT_TEAL_HOVER}; }}"
+                           f"QPushButton#padPlot:pressed {{ background: {PLOT_TEAL_DOWN}; }}"
                            f"QPushButton#padBtn::menu-indicator {{ image: none; width: 0; }}"
                            f"QComboBox#padBtn::drop-down {{ border: 0; width: 0; }}"
                            f"QComboBox#padBtn::down-arrow {{ image: none; }}"
@@ -2386,7 +2481,8 @@ class PadView(QtWidgets.QWidget):
         return float(got[1]) if got is not None and got[1] else None
 
     # -- columns ----------------------------------------------------------------------------
-    def add_column(self, kind: str, key: str = "") -> None:
+    def add_column(self, kind: str, key: str = "", fit: tuple | None = None) -> None:
+        """fit: (model, degree, gives) for a Fit column, as picked from + Column ▸ Fit."""
         if kind == "python" and self.pad.code_held and not self.ask_code():
             return                               # the file's Python columns aren't to run: a new one wouldn't either
         names = self.pad.names()
@@ -2407,6 +2503,9 @@ class PadView(QtWidgets.QWidget):
         c = P.new_column(kind, key, names, sel, over, resp, self.src.unit(resp), self.src.spike_channel(),
                          self.src.stim_units()[0])
         c.deriv = n
+        if fit is not None:
+            c.fit, c.fit_degree, c.fit_get = fit
+            c.name = P.free_name(fit_name(fit[2]), names)
         self.pad.columns.append(c)
         self.picked = len(self.pad.columns) - 1
         self._quick_on = False
@@ -2453,7 +2552,7 @@ class PadView(QtWidgets.QWidget):
     def _header_clicked(self, idx: int) -> None:
         """Pick a column (its settings window shows it) and fill Plot's X, then Y: the first number
         column clicked is X, the next Y. One clicked again is unpicked; with both filled,
-        another clicked becomes Y and X stays. Nothing is plotted until Plot… is asked for."""
+        another clicked becomes Y and X stays. Nothing is plotted until Plot is asked for."""
         if not self.first_col <= idx < self.first_col + len(self.pad.columns):
             return
         k = idx - self.first_col
@@ -2495,7 +2594,7 @@ class PadView(QtWidgets.QWidget):
         menu = QtWidgets.QMenu(self)
         if 0 <= k < len(self.pad.columns):
             menu.addAction("Edit column…", lambda: self.edit_column(k))
-        menu.addAction("Plot…", self.plot_dialog)
+        menu.addAction("Plot", self.plot_dialog)
         menu.addSeparator()
         if key:
             menu.addAction("Sort ascending", lambda: self.sort_rows([(key, False)]))
@@ -3480,6 +3579,15 @@ class PadView(QtWidgets.QWidget):
                 csv.writer(f).writerows(self._out_rows())
 
     # -- plotting ---------------------------------------------------------------------------
+    def _series_colors(self, names: list[str]) -> dict[str, str]:
+        """Each series' (or a column's word's) color, as the Colors tab colors groups: its own
+        color if one was given that name, else along the Groups setting, else the palette."""
+        from . import colors as C
+        looks = getattr(self.page, "_looks", None)
+        if not looks:
+            return {n: PS.SERIES[i % len(PS.SERIES)] for i, n in enumerate(names)}
+        return {n: C.page_color(i, names, looks) for i, n in enumerate(names)}
+
     def snapshot(self, cols: list[str], spec: str = "") -> dict:
         """The numbers a figure plots: these columns of the ticked rows, their groups and the
         groups' colors and opacity. spec (a combine_spec): the rows grouped as the table groups
@@ -3491,9 +3599,7 @@ class PadView(QtWidgets.QWidget):
             keys = ([P.ALL_ROWS_NAME] * len(tab.rows) if by == P.ALL_ROWS or (by == "key" and not isinstance(words, list))
                     else [str(w) for w in words] if by == "key"       # a column's words: Series, Stimulus or typed
                     else [self.src.series(r.trial) for r in tab.rows])
-            groups, colors = keys, {}
-            for k in dict.fromkeys(keys):
-                colors[k] = PS.SERIES[len(colors) % len(PS.SERIES)]
+            groups, colors = keys, self._series_colors(list(dict.fromkeys(keys)))
         else:
             groups = [self.src.group(r.trial)[0] for r in tab.rows]
             names = [n for n, _ in self.src.groups()]
@@ -3503,7 +3609,8 @@ class PadView(QtWidgets.QWidget):
             ser = self.series_of(list(range(1, len(names) + 1)))
             order = list(dict.fromkeys(ser))
             if len(order) > 1:                        # a color for each series, its groups all in it (one: the list's)
-                colors = {n: PS.SERIES[order.index(s) % len(PS.SERIES)] for n, s in zip(names, ser)}
+                of = self._series_colors(order)
+                colors = {n: of[s] for n, s in zip(names, ser)}
         out = {"rows": [r.trial + 1 for r in tab.rows], "groups": groups, "colors": colors,
                "alpha": self.page.trial_opacity() or 1.0,       # the Groups' Opacity (Auto: solid)
                "cols": {c: [float(v) for v in tab.column(c)] for c in cols if c in tab.values},
@@ -3521,44 +3628,43 @@ class PadView(QtWidgets.QWidget):
             QtWidgets.QMessageBox.information(self, "Plot", "Nothing to plot yet. Add a column of numbers "
                                               "first: + Column, then Measure.")
             return
+        t = style.tokens(getattr(self, "_mode", style.LIGHT))
         dlg = QtWidgets.QDialog(self)
         dlg.setWindowTitle("Plot")
-        f = QtWidgets.QFormLayout(dlg)
-        kind = QtWidgets.QComboBox()
-        kind.addItem("Scatter (Y against X)", "xy")
-        kind.addItem("Groups (bars, boxes, violins or dots)", "bar")
-        kind.addItem("Histogram (rows in each bin of X)", "hist")
+        v = QtWidgets.QVBoxLayout(dlg)
+        v.setContentsMargins(18, 16, 18, 14)
+        v.setSpacing(12)
+        # the kind, as a tile with its picture; then, for Groups, how to show them (nothing chosen for you)
+        kind = PK.Tiles([PK.KindTile("xy", "Scatter", "Y against X", t),
+                         PK.KindTile("bar", "Groups", "do conditions differ?", t),
+                         PK.KindTile("hist", "Histogram", "how values spread", t)])
+        v.addWidget(kind)
+        show = PK.Tiles([PK.ShowTile(k, n, t) for k, n in PS.SHOWS.items()])
+        v.addWidget(show)
+        f = QtWidgets.QFormLayout()
+        f.setLabelAlignment(QtCore.Qt.AlignmentFlag.AlignRight)
+        v.addLayout(f)
         x = QtWidgets.QComboBox()
         x.addItem("Row order", "")
         names = list(PS.INFO_KEYS) + names          # each row's Trial, Series, Stimulus, then the columns
         for n in names:
             x.addItem(PS.INFO_KEYS.get(n) or self._shown_name(n), n)
-        ys = QtWidgets.QListWidget()
-        for n in names:
-            it = QtWidgets.QListWidgetItem(PS.INFO_KEYS.get(n) or self._shown_name(n))
-            it.setData(QtCore.Qt.ItemDataRole.UserRole, n)
-            it.setFlags(it.flags() | QtCore.Qt.ItemFlag.ItemIsUserCheckable)
-            it.setCheckState(QtCore.Qt.CheckState.Unchecked)
-            ys.addItem(it)
-        for box in (kind, x):                       # nothing chosen for you: you choose what to plot
-            box.setPlaceholderText("Choose…")
-            box.setCurrentIndex(-1)
+        x.setPlaceholderText("Choose…")
+        x.setCurrentIndex(-1)
+        ys = PK.Chips([(n, PS.INFO_KEYS.get(n) or self._shown_name(n)) for n in names], t)
         px, py = self._plot_names()                 # ...by clicking columns' names: X, then Y
         if px:
             x.setCurrentIndex(x.findData(px))
-        for k in range(ys.count()):
-            if py and ys.item(k).data(QtCore.Qt.ItemDataRole.UserRole) == py:
-                ys.item(k).setCheckState(QtCore.Qt.CheckState.Checked)
+        if py:
+            ys.tick(py)
         if px and py:
-            kind.setCurrentIndex(kind.findData("xy"))
-        ys.setMaximumHeight(160)
+            kind.set_current("xy")
         hist_y = QtWidgets.QComboBox()              # a histogram's Y: what each bar's height is
         hist_y.addItem("Count (rows in each bin)", "count")
         hist_y.addItem("Percent (of the rows)", "percent")
         hist_y.addItem("Probability (share of the rows, 0 to 1)", "fraction")
         hist_y.setPlaceholderText("Choose…")
         hist_y.setCurrentIndex(-1)
-        f.addRow("Kind", kind)
         f.addRow("X", x)
         f.addRow("Y", ys)
         f.addRow("Y", hist_y)
@@ -3570,53 +3676,58 @@ class PadView(QtWidgets.QWidget):
                                     "plots a point for each, a Groups chart a bar, box or violin for each. For a "
                                     "point per trial, set Rows to each trial first.")
             said.setWordWrap(True)
-            f.addRow(said)
+            v.addWidget(said)
         bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Ok
                                         | QtWidgets.QDialogButtonBox.StandardButton.Cancel)
         ok = bb.button(QtWidgets.QDialogButtonBox.StandardButton.Ok)
-        ok.setText("Open chart")
+        ok.setText("Plot")
+        ok.setStyleSheet(f"QPushButton {{ background: {PK.TEAL}; color: #ffffff; border: 0; border-radius: 6px;"
+                         f" padding: 5px 16px; }} QPushButton:disabled {{ background: {t['disabled']};"
+                         f" color: {t['disabled_ink']}; }}")
         todo = QtWidgets.QLabel()                   # what is still to choose (never what to choose)
         todo.setObjectName("fxError")
 
         def ready(*_) -> None:
             """Open only once the kind, the Y columns and (for Y against X) the X are chosen."""
-            hist = kind.currentData() == "hist"       # a histogram counts X's values: its Y is how
-            x.setEnabled(kind.currentData() != "bar")  # many fall in each bin (count, percent, probability)
+            k = kind.current()
+            hist = k == "hist"                       # a histogram counts X's values: its Y is how
+            show.setVisible(k == "bar")              # many fall in each bin (count, percent, probability)
+            f.setRowVisible(x, k != "bar")
             f.setRowVisible(ys, not hist)
             f.setRowVisible(hist_y, hist)
-            ticked = any(ys.item(k).checkState() == QtCore.Qt.CheckState.Checked for k in range(ys.count()))
-            left = (["Kind"] if kind.currentIndex() < 0 else []) \
-                + (["X"] if kind.currentData() != "bar" and x.currentIndex() < 0 else []) \
+            left = (["Kind"] if k is None else []) \
+                + (["Show as"] if k == "bar" and show.current() is None else []) \
+                + (["X"] if k not in ("bar", None) and x.currentIndex() < 0 else []) \
                 + (["X (a column: a histogram can't count the row order)"]
                    if hist and x.currentIndex() >= 0 and not x.currentData() else []) \
-                + ([] if ticked or hist else ["Y (tick one or more)"]) \
+                + ([] if ys.ticked() or hist else ["Y (one or more)"]) \
                 + (["Y"] if hist and hist_y.currentIndex() < 0 else [])
             todo.setText("Still to choose: " + ", ".join(left) if left else "")
             ok.setEnabled(not left)
+            dlg.adjustSize()
 
-        kind.currentIndexChanged.connect(ready)
+        kind.changed.connect(ready)
+        show.changed.connect(ready)
         x.currentIndexChanged.connect(ready)
-        ys.itemChanged.connect(ready)
+        ys.changed.connect(ready)
         hist_y.currentIndexChanged.connect(ready)
         ready()
         bb.accepted.connect(dlg.accept)
         bb.rejected.connect(dlg.reject)
-        f.addRow(todo)
-        f.addRow(bb)
+        v.addWidget(todo)
+        v.addWidget(bb)
         if not dlg.exec():
             return
-        if kind.currentData() == "hist":
+        if kind.current() == "hist":
             self._open_chart("Histogram", x.currentData(), hist_y.currentData())   # bins: Auto, then its settings
             return
-        picked = [ys.item(k).data(QtCore.Qt.ItemDataRole.UserRole) for k in range(ys.count())
-                  if ys.item(k).checkState() == QtCore.Qt.CheckState.Checked]
+        picked = ys.ticked()
         if not picked:
             return
-        if kind.currentData() == "bar":
-            self._open_chart("Groups", picked, "", spec)     # how to show them is chosen in its settings
+        if kind.current() == "bar":
+            self._open_chart("Groups", picked, show.current() or "", spec)
         else:
             self._open_chart("Scatter", x.currentData(), picked, spec)
-
 
 
 _rename = P.rename_in

@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Figure Canvas: multi-panel figures mockup</title>
+<style>
+:root{--bg:#f3f4f1;--surface:#fff;--ink:#1c2220;--muted:#5b6662;--line:#d6dcd8;--soft:#eef1ee;--accent:#0d6b7c;--accent-soft:#e3f0f2;
+  --pick:#1a5fd0;--guide:#e0338a;--warn:#b26a00;--sans:"IBM Plex Sans","Helvetica Neue",Arial,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:13.5px/1.45 var(--sans)}
+header{display:flex;align-items:center;gap:14px;padding:14px 18px 0}
+header h1{font-size:16px;margin:0;font-weight:600}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden;background:#fff}
+.seg button{font:inherit;font-size:12.5px;border:0;border-right:1px solid var(--line);background:#fff;padding:4px 12px;cursor:pointer}
+.seg button:last-child{border-right:0}
+.seg button.on{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.wrap{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:18px;padding:14px 18px 18px;align-items:start}
+.app{background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.bar{display:flex;align-items:center;gap:6px;padding:8px 12px;border-bottom:1px solid var(--line);position:relative}
+.bar .b{font:inherit;font-size:12.5px;border:1px solid var(--line);background:#fff;border-radius:6px;padding:4px 9px;white-space:nowrap}
+.bar .b.new{border-color:var(--accent);color:var(--accent)}
+.bar .sp{flex:1}
+.chip{font-size:12px;border-radius:12px;padding:2px 9px;background:var(--soft);color:var(--muted);white-space:nowrap}
+.chip.warn{background:#fff3e0;color:var(--warn)}
+.chip.ok{background:var(--accent-soft);color:var(--accent)}
+.body{display:grid;grid-template-columns:96px minmax(0,1fr)}
+.rail{border-right:1px solid var(--line);padding:8px 8px;display:flex;flex-direction:column;gap:4px;font-size:12px}
+.tools{display:grid;grid-template-columns:1fr 1fr;gap:3px}
+.tools span{border:1px solid var(--line);border-radius:5px;height:30px;display:grid;place-items:center;color:var(--muted);font-size:14px}
+.tools span.on{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
+.rail label{color:var(--muted);margin-top:4px}
+.rail .num{display:flex;align-items:center;border:1px solid var(--line);border-radius:5px;background:#fff}
+.rail .num input{border:0;width:100%;padding:3px 4px;font:inherit;font-size:12px;min-width:0}
+.rail .num em{font-style:normal;color:var(--muted);padding:0 4px;font-size:11px}
+.rail .box{margin-top:8px;padding-top:6px;border-top:1px solid var(--line);display:grid;grid-template-columns:14px 1fr;gap:3px 4px;align-items:center}
+.rail .box b{grid-column:1/-1;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.rail .box select{grid-column:1/-1;font:inherit;font-size:12px;border:1px solid var(--line);border-radius:5px;padding:2px}
+.rail .new{outline:1.5px dashed var(--accent);outline-offset:3px;border-radius:4px}
+.view{background:#d9dce1;position:relative;height:640px;overflow:hidden}
+.view svg{width:100%;height:100%}
+.menu{position:absolute;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.12);
+  padding:6px 0;font-size:12.5px;z-index:5;min-width:210px}
+.menu div{padding:4px 14px}
+.menu hr{border:0;border-top:1px solid var(--line);margin:5px 0}
+.menu .grid{display:grid;grid-template-columns:auto 70px;gap:5px 10px;padding:6px 14px;align-items:center}
+.menu .grid input{font:inherit;font-size:12px;width:100%;border:1px solid var(--line);border-radius:5px;padding:2px 5px}
+.menu .go{margin:6px 14px 4px;font:inherit;font-size:12.5px;background:var(--accent);color:#fff;border:0;border-radius:6px;padding:4px 12px}
+.menu .dim{color:#9aa4a0}
+.notes{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:13px}
+.notes h2{font-size:11.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin:4px 0 8px}
+.notes ol{padding-left:20px;margin:0 0 10px}
+.notes li{margin-bottom:8px}
+.notes .tag{font-size:11px;border-radius:9px;padding:0 6px;margin-left:4px;background:var(--soft);color:var(--muted)}
+.notes .tag.bug{background:#fdecea;color:#b3261e}
+.notes .tag.fixed{background:#e6f4ea;color:#1e7a3a}
+.proposed-only{display:none}
+body.proposed .proposed-only{display:block}
+body.proposed .now-only{display:none}
+.now-only{display:block}
+</style></head>
+<body class="proposed">
+<header>
+  <h1>Figure Canvas · a figure of four panels</h1>
+  <div class="seg" id="mode"><button data-m="now">Now</button><button data-m="proposed" class="on">Proposed</button></div>
+  <span style="color:var(--muted);font-size:12.5px">The same four figures from four charts, Same on every figure ▸ Text on.</span>
+</header>
+<div class="wrap">
+  <div class="app">
+    <div class="bar">
+      <span class="b">Page: Slide 16:9, 338 × 190 mm ▾</span>
+      <span class="b">Open its chart</span>
+      <span class="b">Align ▾</span>
+      <span class="b new proposed-only" style="display:none" id="arrBtn">Arrange ▾</span>
+      <span class="sp"></span>
+      <span class="chip warn now-only" style="display:none" id="chipNow">Text: 12, 6, 11 and 8 pt</span>
+      <span class="chip ok proposed-only" style="display:none" id="chipPro">Text 8 pt · Lines 0.75 pt on every figure</span>
+      <span class="b">Add image…</span>
+      <span class="b">− 100% +</span>
+      <span class="b">Fit page</span>
+      <span class="b" id="expBtn">Export…</span>
+      <div class="menu proposed-only" id="arrMenu" style="left:236px;top:36px;display:none">
+        <div><b>Grid</b> <span class="dim">· the 4 figures picked</span></div>
+        <div class="grid">
+          <span>Columns</span><input value="2">
+          <span>Gap</span><input value="6 mm">
+          <span>Fill</span><input value="Figure 2" title="the artboard they're in">
+        </div>
+        <div class="grid" style="grid-template-columns:auto">
+          <label><input type="checkbox" checked> Plots the same size</label>
+          <label><input type="checkbox" checked> Line up by plot area</label>
+        </div>
+        <button class="go">Arrange</button>
+        <hr>
+        <div>Same plot size</div>
+        <div>Same width</div>
+        <div>Same height</div>
+        <hr>
+        <div>Duplicate <span class="dim">⌘D</span></div>
+        <div>Bring to front · Send to back</div>
+      </div>
+    </div>
+    <div class="body">
+      <div class="rail">
+        <div class="tools">
+          <span class="on" title="Select">↖</span><span title="Text">T</span>
+          <span title="Line">╱</span><span title="Arrow">→</span>
+          <span title="Rectangle">▭</span><span title="Ellipse">◯</span>
+          <span title="Artboard">⬚</span>
+        </div>
+        <label>Color</label><span class="num" style="height:22px"><em style="width:14px;height:14px;background:#000;border-radius:3px;margin:3px"></em></span>
+        <label>Line width</label><span class="num"><input value="1.0"><em>pt</em></span>
+        <label>Font size</label><span class="num"><input value="10"><em>pt</em></span>
+        <div class="box new proposed-only" style="display:none" id="figBox">
+          <b>Figure B</b>
+          <span>x</span><span class="num"><input value="99"><em>mm</em></span>
+          <span>y</span><span class="num"><input value="18"><em>mm</em></span>
+          <span>w</span><span class="num"><input value="84"><em>mm</em></span>
+          <span>h</span><span class="num"><input value="53"><em>mm</em></span>
+          <label style="grid-column:1/-1;margin:2px 0 0;color:var(--ink)"><input type="checkbox"> Keep its shape</label>
+        </div>
+        <div class="box">
+          <b>Artboard</b>
+          <select class="proposed-only" style="display:none" id="colSel"><option>2 columns (174 mm)</option><option>1.5 columns (114 mm)</option><option>1 column (85 mm)</option><option>Custom</option></select>
+          <span>x</span><span class="num"><input value="8"><em>mm</em></span>
+          <span>w</span><span class="num"><input value="174"><em>mm</em></span>
+        </div>
+      </div>
+      <div class="view"><svg id="page" viewBox="0 0 196 140" preserveAspectRatio="xMidYMid meet"></svg></div>
+    </div>
+  </div>
+  <div class="notes">
+    <h2>What's different</h2>
+    <ol>
+      <li><b>One text size on every figure.</b> Today a corner drag scales a figure's text like a picture (8 → 12 pt),
+        and figures from charts skip Same on every figure, on arriving and when sent back. Proposed: a figure's box
+        resizes, its text and lines stay their pt; the linked sections hold for every figure.
+        <span class="tag bug">bug</span></li>
+      <li><b>Plots the same size.</b> Two 85 × 64 mm figures had plots 65.8 and 62.2 mm wide: the wider tick
+        numbers took the room. Arrange ▸ Same plot size sets each figure's width and height so the plots match; with
+        Line up by plot area, the axes form one grid.</li>
+      <li><b>Arrange ▸ Grid.</b> Columns and a gap in mm, into the artboard they're in. Align and Distribute stay as
+        they are.</li>
+      <li><b>A figure's place and size typed</b> in the rail, as an artboard's are now. Edge handles change one side;
+        corners keep the shape.</li>
+      <li><b>Panel letters stay typed by students</b>, but a label dropped near a figure's corner catches on it
+        (the dot) and moves with its figure.</li>
+      <li><b>Journal widths</b> for an artboard: 85, 114 and 174 mm.</li>
+      <li><b>Export ▸ The picked figure…</b> for one figure on its own, beside the page and the picked artboard.</li>
+      <li>An artboard's labels move with it; an artboard export has only its own labels; SVG and PDF text stays text.
+        <span class="tag fixed">fixed</span></li>
+    </ol>
+    <h2>Export menu</h2>
+    <div class="menu" style="position:static;box-shadow:none">
+      <div>The page…</div>
+      <div>The picked artboard… <span class="dim">Figure 2</span></div>
+      <div>The picked figure… <span class="dim">B</span></div>
+      <hr><div class="dim">PDF · SVG · PNG, 300 dpi</div>
+    </div>
+  </div>
+</div>
+<script>
+const PT = 25.4 / 72, NS = "http://www.w3.org/2000/svg";
+const svg = document.getElementById("page");
+function el(tag, at, parent, text) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in at) e.setAttribute(k, at[k]);
+  if (text !== undefined) e.textContent = text;
+  (parent || svg).appendChild(e);
+  return e;
+}
+const rnd = (s => () => (s = (s * 16807) % 2147483647) / 2147483647)(7);
+const trace = Array.from({length: 160}, (_, i) => { const t = i / 159 * 50;
+  return [t, t > 10 && t < 11.5 ? -65 + 100 * Math.sin((t - 10) / 1.5 * Math.PI) : -65 + 12 * (1 - Math.exp(-Math.max(0, t - 11.5) / 8)) * (t > 11.5) - 4 * Math.exp(-Math.max(0, t - 12) / 3) * (t > 12)]; });
+const iv = Array.from({length: 11}, (_, i) => { const v = -100 + i * 15; return [v, 0.0042 * (v + 70) + (rnd() - .5) * .05]; });
+const PANELS = [
+  {L: "A", xl: "Time (ms)", yl: "V_m (mV)", xr: [0, 50], yr: [-80, 40], xt: [0, 25, 50], yt: [-80, -40, 0, 40], kind: "line", d: trace, nowFont: 12},
+  {L: "B", xl: "V (mV)", yl: "I (nA)", xr: [-100, 50], yr: [-0.2, 0.6], xt: [-100, -50, 0, 50], yt: [-0.2, 0, 0.2, 0.4, 0.6], kind: "iv", d: iv, nowFont: 6},
+  {L: "C", xl: "", yl: "R_in (MΩ)", xr: [0, 3], yr: [0, 150], xt: [], yt: [0, 50, 100, 150], kind: "bar", d: [[0.5, 92, "Ctrl"], [1.5, 131, "TTX"], [2.5, 64, "Cs⁺"]], nowFont: 11},
+  {L: "D", xl: "ISI (ms)", yl: "Count", xr: [0, 100], yr: [0, 30], xt: [0, 50, 100], yt: [0, 10, 20, 30], kind: "hist", d: [3, 9, 18, 26, 21, 14, 9, 6, 4, 2], nowFont: 8},
+];
+function sub(t, parent, at) {               // V_m → V with a true subscript
+  const e = el("text", at, parent);
+  t.split(/(_\w+)/).forEach(part => {
+    const s = el("tspan", part.startsWith("_") ? {"baseline-shift": "sub", "font-size": "70%"} : {}, e, part.replace(/^_/, ""));
+  });
+  return e;
+}
+function needLeft(p, font) {                 // room for the y label and the widest tick number, mm
+  const tf = font * 0.9 * PT, w = Math.max(...p.yt.map(v => String(v).replace("-", "−").length));
+  return font * PT * 1.2 + 1.2 + w * tf * 0.56 + 1.6;
+}
+function panel(g, box, p, font, left, opt) {
+  const f = font * PT, tf = f * 0.9, lw = (opt.lw || 0.75) * PT;
+  const L = box.x + left, R = box.x + box.w - 2.5, T = box.y + 4.5, B = box.y + box.h - (tf + f * 1.2 + 3.2);
+  const X = v => L + (v - p.xr[0]) / (p.xr[1] - p.xr[0]) * (R - L), Y = v => B - (v - p.yr[0]) / (p.yr[1] - p.yr[0]) * (B - T);
+  el("rect", {x: box.x, y: box.y, width: box.w, height: box.h, fill: "#fff"}, g);
+  if (opt.plotBox) el("rect", {x: L, y: T, width: R - L, height: B - T, fill: "none", stroke: "#e0338a", "stroke-width": .25, "stroke-dasharray": "1 1"}, g);
+  const ax = {stroke: "#111", "stroke-width": lw, fill: "none"};
+  el("path", {d: `M${L},${T}V${B}H${R}`, ...ax}, g);
+  const txt = (x, y, s, size, anchor, extra) => el("text", {x, y, "font-size": size, "text-anchor": anchor, "font-family": "Arial", ...extra}, g, s);
+  p.yt.forEach(v => { el("path", {d: `M${L},${Y(v)}h-1`, ...ax}, g); txt(L - 1.6, Y(v) + tf * .35, String(v).replace("-", "−"), tf, "end"); });
+  p.xt.forEach(v => { el("path", {d: `M${X(v)},${B}v1`, ...ax}, g); txt(X(v), B + 1.6 + tf * .8, String(v).replace("-", "−"), tf, "middle"); });
+  if (p.xl) txt((L + R) / 2, B + 2.6 + tf + f * .9, p.xl, f, "middle");
+  const ylab = sub(p.yl, g, {x: 0, y: 0, "font-size": f, "text-anchor": "middle", "font-family": "Arial",
+    transform: `translate(${box.x + f * 0.9},${(T + B) / 2}) rotate(-90)`});
+  const c = "#1f5fbf";
+  if (p.kind === "line") el("polyline", {points: p.d.map(([x, y]) => `${X(x)},${Y(y)}`).join(" "), fill: "none", stroke: c, "stroke-width": lw * 1.3}, g);
+  if (p.kind === "iv") {
+    el("path", {d: `M${X(-100)},${Y(0.0042 * -30)}L${X(50)},${Y(0.0042 * 120)}`, stroke: "#c62828", "stroke-width": lw, "stroke-dasharray": "2 1"}, g);
+    p.d.forEach(([x, y]) => el("circle", {cx: X(x), cy: Y(y), r: 0.9, fill: c}, g));
+  }
+  if (p.kind === "bar") p.d.forEach(([x, y, n], i) => {
+    el("rect", {x: X(x) - 4, y: Y(y), width: 8, height: B - Y(y), fill: ["#1f5fbf", "#d1495b", "#2a9d8f"][i]}, g);
+    txt(X(x), B + 1.6 + tf * .8, n, tf, "middle");
+  });
+  if (p.kind === "hist") p.d.forEach((n, i) => el("rect", {x: X(i * 10) + .2, y: Y(n), width: X(10) - X(0) - .4, height: B - Y(n), fill: c, opacity: .85}, g));
+  return {L, R, T, B};
+}
+function render(mode) {
+  svg.innerHTML = "";
+  el("rect", {x: 0, y: 0, width: 196, height: 140, fill: "#d9dce1"});
+  const ab = {x: 8, y: 10, w: 174, h: 118};
+  el("rect", {x: ab.x, y: ab.y, width: ab.w, height: ab.h, fill: "#fff", stroke: "#2f7de1", "stroke-width": .3, "stroke-dasharray": "1.5 1"});
+  el("text", {x: ab.x + .8, y: ab.y - 1.2, "font-size": 2.6, fill: "#2f7de1", "font-family": "IBM Plex Sans, Arial"}, svg, "Figure 2 · 174 × 118 mm");
+  const pro = mode === "proposed", gap = 6, w = (ab.w - 6 - gap) / 2, h = (ab.h - 8 - gap) / 2;
+  const boxes = PANELS.map((p, i) => pro
+    ? {x: ab.x + 3 + (i % 2) * (w + gap), y: ab.y + 4 + Math.floor(i / 2) * (h + gap), w, h}
+    : [{x: 12, y: 13, w: 90, h: 60}, {x: 104, y: 16, w: 72, h: 50}, {x: 13, y: 74, w: 84, h: 52}, {x: 100, y: 70, w: 78, h: 55}][i]);
+  const common = Math.max(...PANELS.map(p => needLeft(p, 8)));
+  const plots = PANELS.map((p, i) => {
+    const font = pro ? 8 : p.nowFont, g = el("g", {});
+    const r = panel(g, boxes[i], p, font, pro ? common : needLeft(p, font), {plotBox: pro && false});
+    const lf = pro ? 10 * PT : [13, 8, 10, 9][i] * PT;     // the letter: typed by the student either way
+    const lx = boxes[i].x + (pro ? 0.6 : [1.5, 0.2, 3.1, -1.8][i]), ly = boxes[i].y + (pro ? lf * .85 : [2.6, 3.4, 4.8, 3.1][i]);
+    el("text", {x: lx, y: ly, "font-size": lf, "font-weight": "bold", "font-family": "Arial"}, g, p.L);
+    if (pro) el("circle", {cx: boxes[i].x, cy: boxes[i].y, r: .7, fill: "#0d6b7c"}, g);
+    return r;
+  });
+  if (pro) {                                  // the plots' shared edges, as the snapping guides show them
+    const G = {stroke: "#e0338a", "stroke-width": .25, "stroke-dasharray": "1.2 .8"};
+    [plots[0].L, plots[1].L].forEach(x => el("path", {d: `M${x},${ab.y}V${ab.y + ab.h}`, ...G}));
+    [plots[0].B, plots[2].B].forEach(y => el("path", {d: `M${ab.x},${y}H${ab.x + ab.w}`, ...G}));
+    const b = boxes[1];                       // B picked: corners keep the shape, edges change one side
+    el("rect", {x: b.x, y: b.y, width: b.w, height: b.h, fill: "none", stroke: "#1a5fd0", "stroke-width": .35, "stroke-dasharray": "1.4 .9"});
+    [[0, 0], [.5, 0], [1, 0], [0, .5], [1, .5], [0, 1], [.5, 1], [1, 1]].forEach(([u, v]) =>
+      el("rect", {x: b.x + u * b.w - .9, y: b.y + v * b.h - .9, width: 1.8, height: 1.8, fill: (u === .5 || v === .5) ? "#fff" : "#1a5fd0", stroke: "#1a5fd0", "stroke-width": .25}));
+    const tip = el("g", {});
+    el("rect", {x: b.x + b.w - 52, y: b.y + b.h + 1.4, width: 52, height: 5.2, rx: 1, fill: "#1c2220", opacity: .88}, tip);
+    el("text", {x: b.x + b.w - 50.5, y: b.y + b.h + 4.8, "font-size": 2.5, fill: "#fff", "font-family": "IBM Plex Sans, Arial"}, tip, "84 × 53 mm · its text stays 8 pt");
+  } else {
+    const w2 = plots.map(r => (r.R - r.L).toFixed(1));
+    el("text", {x: 100, y: 135, "font-size": 2.6, fill: "#b26a00", "font-family": "IBM Plex Sans, Arial", "text-anchor": "middle"}, svg,
+      `plot widths ${w2.join(", ")} mm · text 12, 6, 11, 8 pt · letters placed by eye`);
+  }
+}
+function setMode(m) {
+  document.body.className = m;
+  document.querySelectorAll("#mode button").forEach(b => b.classList.toggle("on", b.dataset.m === m));
+  document.querySelectorAll(".proposed-only").forEach(e => e.style.display = m === "proposed" ? "" : "none");
+  document.querySelectorAll(".now-only").forEach(e => e.style.display = m === "now" ? "" : "none");
+  document.getElementById("expBtn").textContent = m === "proposed" ? "Export ▾" : "Export…";
+  render(m);
+}
+document.querySelectorAll("#mode button").forEach(b => b.onclick = () => setMode(b.dataset.m));
+setMode("proposed");
+</script>
+</body></html>

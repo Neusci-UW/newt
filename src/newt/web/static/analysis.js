@@ -38,7 +38,6 @@ $('trials').innerHTML = `
 
     <div class="foot">
       <button id="tickall">Tick all</button><button id="untickall">Untick all</button><span class="spacer"></span>
-      <button id="regroup" title="Sort every trial into groups again from scratch: each stimulus is measured again. Names and moves stay">Regroup</button>
       <button id="reset" title="Forget the group names you gave and the trials you moved">Reset…</button>
     </div>
     <p class="caption" id="summary"></p>
@@ -321,7 +320,6 @@ $('newgo').onclick = () => moveTo($('newgroup').value.trim());
 $('newgroup').onkeydown = (e) => { if (e.key === 'Enter') moveTo($('newgroup').value.trim()); };
 $('tickall').onclick = () => cmd({cmd: 'tick_all', on: true});
 $('untickall').onclick = () => cmd({cmd: 'tick_all', on: false});
-$('regroup').onclick = () => cmd({cmd: 'regroup'}, 'Measuring every stimulus again…');
 let resetTimer = 0;
 $('reset').onclick = (e) => {                              // asks once, on the button itself
   const b = e.currentTarget;

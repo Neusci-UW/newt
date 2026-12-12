@@ -135,7 +135,9 @@ def load(path: str | Path) -> Config:
         sim_breadboard=breadboard.from_toml(sim),
         sim_bristle=bristle.from_toml(sim),
         calculations=[Calculation(str(c.get("name", "")).strip(), str(c.get("formula", "")).strip(),
-                                  str(c.get("unit", "")).strip()) for c in raw.get("calculations", [])],
+                                  str(c.get("unit", "")).strip(), float(c.get("width", 1.0)),
+                                  str(c.get("color", "")).strip())
+                      for c in raw.get("calculations", [])],
     ).with_channels(chans)
     validate(cfg)
     return cfg
@@ -255,7 +257,8 @@ def dumps(cfg: Config) -> str:
                 f"{{ name = {_s(x['name'])}, symbol = {_s(x['sym'])}, value = {x['value']:.10g}, unit = {_s(x['unit'])} }}"
                 for x in cfg.stim_vars) + "]")
     for c in cfg.calculations:
-        lines += ["", "[[calculations]]", f"name = {_s(c.name)}", f"formula = {_s(c.formula)}", f"unit = {_s(c.unit)}"]
+        lines += ["", "[[calculations]]", f"name = {_s(c.name)}", f"formula = {_s(c.formula)}", f"unit = {_s(c.unit)}",
+                  f"width = {float(c.width):g}"] + ([f"color = {_s(c.color)}"] if c.color else [])
     if cfg.sim_network != simulation.default_network():      # only when it's been changed
         lines += ["", "[simulated]"] + simulation.to_toml_lines(cfg.sim_network)
     if cfg.sim_breadboard != breadboard.default_board():

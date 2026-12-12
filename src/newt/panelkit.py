@@ -141,6 +141,11 @@ class Segmented(QtWidgets.QWidget):
             b.style().unpolish(b)
             b.style().polish(b)
 
+    def setItemVisible(self, i: int, on: bool) -> None:
+        b = self._group.button(i)
+        if b is not None:
+            b.setVisible(on)
+
     def setItemToolTip(self, i: int, tip: str) -> None:
         self._group.button(i).setToolTip(tip)
 
@@ -253,3 +258,65 @@ def link_button(text: str, tip: str = "") -> QtWidgets.QToolButton:
     if tip:
         b.setToolTip(tip)
     return b
+
+
+class FlowLayout(QtWidgets.QLayout):
+    """Lays its widgets left to right, wrapping to a new line when the width runs out; each line's
+    widgets centered on it."""
+
+    def __init__(self, parent: QtWidgets.QWidget | None, gap: int):
+        super().__init__(parent)
+        self.items: list[QtWidgets.QLayoutItem] = []
+        self.gap = gap
+        self.setContentsMargins(0, 0, 0, 0)
+
+    def addItem(self, item) -> None:
+        self.items.append(item)
+
+    def count(self) -> int:
+        return len(self.items)
+
+    def itemAt(self, i):
+        return self.items[i] if 0 <= i < len(self.items) else None
+
+    def takeAt(self, i):
+        return self.items.pop(i) if 0 <= i < len(self.items) else None
+
+    def hasHeightForWidth(self) -> bool:
+        return True
+
+    def heightForWidth(self, w: int) -> int:
+        return self._place(QtCore.QRect(0, 0, w, 0), False)
+
+    def setGeometry(self, r) -> None:
+        super().setGeometry(r)
+        self._place(r, True)
+
+    def sizeHint(self):
+        return self.minimumSize()
+
+    def minimumSize(self):
+        s = QtCore.QSize()
+        for it in self.items:
+            s = s.expandedTo(it.minimumSize())
+        return s
+
+    def _place(self, r: QtCore.QRect, move: bool) -> int:
+        lines, row, x = [], [], r.x()
+        for it in self.items:
+            hint = it.sizeHint()
+            if row and x + hint.width() > r.right() + 1:
+                lines.append(row)
+                row, x = [], r.x()
+            row.append((it, x, hint))
+            x += hint.width() + self.gap
+        if row:
+            lines.append(row)
+        y = r.y()
+        for row in lines:
+            line = max(h.height() for _, _, h in row)
+            if move:
+                for it, x, h in row:
+                    it.setGeometry(QtCore.QRect(QtCore.QPoint(x, y + (line - h.height()) // 2), h))
+            y += line + self.gap
+        return max(0, y - self.gap - r.y())

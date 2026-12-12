@@ -30,6 +30,7 @@ import numpy as np
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 from . import chartstyle as CS
+from . import colors
 from . import padmodel as P
 from . import padscene as PS
 from . import style
@@ -318,6 +319,9 @@ class PadChart(Chart):
             data["xticks"] = list(t["x"])
         if t.get("y"):
             data["yticks"] = list(t["y"])
+        if S.get("y2"):                                       # a second unit, up the right
+            data["y2"] = {**S["y2"], "label": texts.get("0:right", S["y2"].get("label", "")),
+                          "ticks": list(t.get("y2") or [])}
         if S.get("points"):
             data["points"] = [dict(p) for p in S["points"]]
         # a plain line prints at Lines pt (as Single Plot previews it): figspec.on_page makes its
@@ -490,7 +494,8 @@ class PadChart(Chart):
         return "Choose what it plots first"
 
     def y_units(self) -> set[str]:
-        """The units up its Y axis: charts merge only when they share one."""
+        """The units up its Y axis: charts merge when they have two at most (the second up a
+        right axis)."""
         pad = getattr(self.page, "pad_view", None)
         ticked = self.state()["fields"].get(self.list_key)
         if pad is None or not isinstance(ticked, list):
@@ -509,8 +514,11 @@ class PadChart(Chart):
                 return f"{c.name} draws nothing yet"
         if self.merge_key() != other.merge_key():
             return self.merge_unlike
-        if len(self.y_units() | other.y_units()) > 1:
-            return "Their Y axes have different units"
+        units = self.y_units() | other.y_units()
+        if len(units) > 2:
+            return "Their Y axes have three units or more: a chart has two at most, one up each side"
+        if len(units) == 2 and (self.look.get("ylog") or other.look.get("ylog")):
+            return "Their Y axes have different units: a second axis needs Y on a linear scale, not log"
         return ""
 
     merge_unlike = "They don't plot the same thing against the same X"
@@ -796,11 +804,17 @@ class ScatterChart(PadChart):
             names = list(dict.fromkeys(ys + [xk, spec.get("by", "")]))
             rows = pad.combined_rows(spec)
             series = pad.series_of([g for g, _n, _s in rows]) if spec.get("by") == "group" else None
+            # one Y: its series take the session's group colors, listed (and picked) in the Colors tab
+            order = [s for s in dict.fromkeys(series or []) if s] if len(ys) == 1 else []
+            looks = getattr(self.page, "_looks", None)
+            self._series_order = order
+            tint = {s: colors.page_color(j, order, looks) for j, s in enumerate(order)} if looks else None
             self._set_scene(PS.scatter_groups_scene(rows, spec=spec, x=xk, ys=ys,
                                                     err=OWN_SPREAD, shown=self._shown(names),
                                                     units=pad.tab.units, look=self.look, size=size, series=series,
-                                                    skip=self.skip))
+                                                    skip=self.skip, series_colors=tint))
             return
+        self._series_order = []
         snap = pad.snapshot([c for c in ys + [xk] if c != ROW_ORDER])
         self._set_scene(PS.scatter_scene(snap, x=xk, ys=ys, shown=self._shown(ys + [xk]), look=self.look, size=size,
                                          typed=self.typed, removed=self._still_out()))
@@ -827,7 +841,7 @@ class GroupsChart(PadChart):
         self.show_as.setCurrentIndex(-1)
         self.show_as.setToolTip("Bars: each group's mean, with an error bar. Box: its median and quartiles, with "
                                 "whiskers to the furthest value within 1.5 × the box's height (the interquartile "
-                                "range). Violin: the shape of its spread. Dots: every row. Beside a box, violin or "
+                                "range). Violin: the shape of its spread, beside its dots. Dots: every row. Beside a box or "
                                 "the dots: the mean and its error bar")
         self.field("show", "Show as", self.show_as, self._show_changed)
         self.kernel = NumberBox("Auto", "How wide each value's bump is in a violin, in the column's own unit (the "
@@ -843,7 +857,7 @@ class GroupsChart(PadChart):
                               "mean beside it)")
         self.field("error", guide_label("Error bars", self._guide, "plots.html#sure",
                                         "SD, SEM and the 95% confidence interval"), self.error)
-        self.each = QtWidgets.QCheckBox("Show each row")
+        self.each = QtWidgets.QCheckBox("Show data points")
         self.each.setChecked(True)
         self.each.setToolTip("Each row's value as a dot over its group's bar, box or violin")
         self.field("each", "", self.each)
@@ -889,7 +903,7 @@ class GroupsChart(PadChart):
 
     def _show_changed(self, draw: bool = True) -> None:
         how = self.show_as.currentData()
-        self.error.setEnabled(bool(how))
+        self.error.setEnabled(bool(how) and how != "violin")      # a violin draws no mean or error bar
         self.form.setRowVisible(self.kernel, how == "violin")
         self.each.setEnabled(how in ("bars", "box", "violin"))
         if draw:

@@ -91,7 +91,6 @@ class AnalysisPage(QtWidgets.QWidget):
         self.blocks_panel.step_extend_requested.connect(lambda d: self.step_list(d, extend=True))
         self.blocks_panel.activated.connect(self._block_clicked)
         self.blocks_panel.organize_picked.connect(lambda k: self.main.set_organize(k, self._folder()))
-        self.blocks_panel.regroup_requested.connect(self.main.regroup)
         self.blocks_panel.delete_requested.connect(
             lambda idx: self.main.delete_trials([p for i, p in enumerate(self._paths) if i in idx]))
         self.blocks_panel.split_requested.connect(
@@ -113,7 +112,6 @@ class AnalysisPage(QtWidgets.QWidget):
         self._stim_label: dict[int, str] = {}          # block -> its stimulus group's label
         self._kinds: dict[str, str] = {}               # groups holding several stimuli: "alike" or "combined"
         self._map: dict | None = None                  # Group alike stimuli's map (stimmeasures.alike_map)
-        self._page_values: dict[str, float] = {}       # what each group is colored along (Color groups by)
         self._family: dict[str, float] = {}            # a sent family's groups: their size (grouping.family_values)
         self._shape_cache: tuple = (None, None)        # (the stimuli compared, how alike in shape)
         self.blocks_panel.rename_requested.connect(self.main._rename_dialog)
@@ -226,11 +224,6 @@ class AnalysisPage(QtWidgets.QWidget):
         self.single_plot = SinglePlotPage(self)
         self._baseline_boxes: list = []
         self.baseline_on, self.baseline_sel = False, None
-        self.single_plot._fbar2.insertWidget(0, self.baseline_box())
-        gains2 = QtWidgets.QPushButton("Amplifier gain…")          # beside the Baseline here too
-        gains2.setToolTip("The gain of the amplifier on each channel: every analysis divides the channel by it")
-        gains2.clicked.connect(lambda: self.gains_dialog())
-        self.single_plot._fbar2.insertWidget(1, gains2)
         self.plot_canvas = PlotCanvasPage(self)
         self.pad_view.table_changed.connect(self.single_plot.data_changed)
         self.pad_view.table_changed.connect(self.plot_canvas.data_changed)
@@ -279,11 +272,10 @@ class AnalysisPage(QtWidgets.QWidget):
         extras.insertWidget(extras.indexOf(self.blocks_panel.btn_reset), self.alike)
         self.alike.changed.connect(self.set_alike)
         self.alike.keep_requested.connect(self.keep_alike)
-        self.alike.color_by_picked.connect(lambda v: self._set_look("color_by", v))
         self.alike.avg_each_picked.connect(lambda v: self._set_look("avg_each", v))
         # every way of coloring the groups: in Single Plot's Colors tab (one place)
         self.single_plot.add_colors_tab([("Groups", self.page_map), ("", self.color_btns),
-                                         ("Color groups by", self.alike.color_by), ("Trials", self.trial_map),
+                                         ("Trials", self.trial_map),
                                          ("Opacity", op)], self.group_colors)
         self.blocks_panel.btn_groups.clicked.connect(lambda: self.open_panel("groups"))
         self.rail = Rail()
@@ -1114,7 +1106,6 @@ class AnalysisPage(QtWidgets.QWidget):
         shown = self.arranged(groupsfile.apply(auto, stems, d), self._paths, how, d) if stems else []
         self.groups = shown if auto or changed else []
         self.shown = shown
-        self._page_values = self._values_of(shown, how)
         self._family = self.family_of(shown, self.blocks)
         labels = {i: (stem, f"{b['duration_s']:.1f} s" if b is not None else "?", *self._stimuli_note(b),
                       *self._label_note(i))
@@ -1205,19 +1196,6 @@ class AnalysisPage(QtWidgets.QWidget):
             return m
         return measure
 
-    def _values_of(self, shown: list, how: str) -> dict[str, float]:
-        """{group: the value it's colored along} (Color groups by); {} for the Groups setting."""
-        key = self._looks.get("color_by")
-        if not key:
-            return {}
-        measure = self._page_measures(self._paths, how)
-        out = {}
-        for name, blocks in shown:
-            v = measure(blocks).get(key)
-            if v is not None and v == v:
-                out[name] = float(v)
-        return out
-
     def _shapes(self, points: list, how: str) -> np.ndarray:
         """How alike in shape each stimulus group is (its first trial's), worked out again only
         when the stimuli change."""
@@ -1279,7 +1257,7 @@ class AnalysisPage(QtWidgets.QWidget):
                "Tick a measure to place each stimulus on a map" if not a["feats"] else
                "The measures ticked are the same for every stimulus")
         self.alike.show_state({"feats": a["feats"], "by": a["by"], "n": a["n"], "close": a["close"], "stimuli": n,
-                               "map": drawn, "why": why, "color_by": self._looks.get("color_by", ""),
+                               "map": drawn, "why": why,
                                "avg_each": bool(self._looks.get("avg_each")),
                                "can_keep": "alike" in self._kinds.values()})
 
@@ -1434,9 +1412,7 @@ class AnalysisPage(QtWidgets.QWidget):
         HTML front end colors groups with too."""
         names = [n for n, _ in self.shown] if names is None else names
         looks = self._looks if looks is None else looks
-        if looks.get("color_by"):                   # Color groups by: along that measure
-            values = self._page_values
-        elif looks.get("page_map"):                 # a Groups setting you picked
+        if looks.get("page_map"):                 # a Groups setting you picked
             values = {}
         else:                                       # neither: a sent family along its size
             values = self._family if family is None else family

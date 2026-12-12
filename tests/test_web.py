@@ -178,7 +178,7 @@ def test_groups_are_colored_by_the_one_function_both_front_ends_use():
     assert colors.page_color(1, names, {**two, "colors": {"b": "#123456"}}) == "#123456"    # its own color
     hidden = {**two, "hidden_groups": ["b"]}                       # the groups left showing take the ends
     assert [colors.page_color(g, names, hidden) for g in (0, 2)] == ["#ff0000", "#0000ff"]
-    by = {"a": 0.0, "b": 10.0, "c": 5.0}                           # Color groups by: along a measure
+    by = {"a": 0.0, "b": 10.0, "c": 5.0}                           # along a value (a sent family's size)
     assert [colors.page_color(g, names, two, by) for g in (0, 1)] == ["#ff0000", "#0000ff"]
     assert colors.page_color(0, names, {**looks, "page_map": colors.ONE, "base_color": "#00ff00"}) == "#00ff00"
 

@@ -273,6 +273,9 @@ class Column:
     places: bool = False       # … or, with places, this many decimal places
     deriv: int = 0             # measure: of the trace (0), or of its 1st or 2nd derivative (per ms, per ms²)
     smooth_ms: float = 0.0     # … the trace smoothed over this long first (a moving average; 0: not smoothed)
+    fit: str = "exp"           # measure "fit": the model (fitting.MODELS), as Single Plot's Fit
+    fit_degree: int = 1        # … a polynomial's degree
+    fit_get: str = "τ"         # … what it gives: a number of the fit ("τ"), its SE ("se:τ"), p ("p:τ"), "r2", "r"
 
     def fmt(self, v: float) -> str:
         if self.kind == "measure" and self.key == "spikes" and not self.places \
@@ -293,6 +296,9 @@ class Column:
                 return f"{self.key}({where}{who})"
             if self.key == "when":
                 return f"when({self.channel}, {where}, value={self.expr})"
+            if self.key == "fit":
+                deg = f", degree={self.fit_degree}" if self.fit == "poly" else ""
+                return f"fit({self.channel}, {where}, model={self.fit}{deg}, gives={self.fit_get})"
             return f"{self.key}({self.channel}, {where})"
         if self.kind == "level":
             return f"level({self.sel.first or '?'})"
@@ -355,7 +361,8 @@ def parse_selection(text: str) -> Selection:
 # the fx bar's argument names, and other names students may reach for
 _ARG = {"channel": "channel", "ch": "channel", "of": "channel",
         "window": "window", "over": "window", "where": "window", "in": "window", "segment": "window",
-        "seg": "window", "part": "part", "units": "units", "unit": "units", "which": "which", "value": "value"}
+        "seg": "window", "part": "part", "units": "units", "unit": "units", "which": "which", "value": "value",
+        "model": "model", "gives": "gives", "degree": "degree"}
 
 
 def _args(body: str) -> tuple[list[str], dict[str, str]]:
@@ -385,7 +392,8 @@ def _args(body: str) -> tuple[list[str], dict[str, str]]:
         if m and not re.match(r"^\d", m[1]):
             key = _ARG.get(m[1].lower())
             if key is None:
-                raise ValueError(f"Unknown argument {m[1]}=: use channel=, window=, part=, units= or value=")
+                raise ValueError(f"Unknown argument {m[1]}=: use channel=, window=, part=, units=, value=, "
+                             "model=, degree= or gives=")
             if key in named:
                 raise ValueError(f"{m[1]}= is given twice")
             named[key] = m[2].strip().strip("\"'")
@@ -465,7 +473,8 @@ def parse_recipe(text: str, c: Column, channels: list[str]) -> Column:
         _where(out, got["window"], got.get("part"))
         return out
     if fn in D.MEASUREMENTS:
-        got = _bind(fn, pos, named, ("channel", "window", "value") if fn == "when" else ("channel", "window", "part"))
+        got = _bind(fn, pos, named, ("channel", "window", "value") if fn == "when" else
+                    ("channel", "window", "model", "gives", "degree", "part") if fn == "fit" else ("channel", "window", "part"))
         if "channel" not in got or "window" not in got:
             ex = channels[0] if channels else "Vm"
             raise ValueError(f"{fn} needs a channel and where: {fn}({ex}, B) or {fn}(channel={ex}, window=B)")
@@ -474,6 +483,18 @@ def parse_recipe(text: str, c: Column, channels: list[str]) -> Column:
         out.kind, out.key, out.channel = "measure", fn, got["channel"]
         if fn == "when":
             out.expr = got.get("value", "").strip()
+        if fn == "fit":
+            model = got.get("model", out.fit).strip()
+            if model not in fitting.MODELS:
+                raise ValueError(f"fit's model is one of {', '.join(fitting.MODELS)}")
+            try:
+                degree = int(got.get("degree", out.fit_degree))
+            except ValueError:
+                raise ValueError("fit's degree is a whole number: degree=2") from None
+            gives = got.get("gives", out.fit_get).strip()
+            if gives not in D.fit_gives(model, degree):
+                raise ValueError(f"fit({model}) gives one of {', '.join(D.fit_gives(model, degree))}")
+            out.fit, out.fit_degree, out.fit_get = model, degree, gives
         _where(out, got["window"], got.get("part"))
         return out
     if fn == "level":
@@ -556,6 +577,9 @@ def auto_title(c: Column, unit: str) -> str:
             return f"{q} {c.sel.label()}"             # a moment's mean is its value: V at 5 ms
         if c.key == "value":
             return q
+        if c.key == "fit":
+            return f"{D.fit_gives(c.fit, c.fit_degree).get(c.fit_get, c.fit_get)} of {q} " \
+                   f"({fitting.MODELS.get(c.fit, c.fit).lower()} fit)"
         return f"{WORDS.get(c.key, D.MEASUREMENTS[c.key][0])} {q}".strip()
     if c.kind == "level":
         return "Stimulus Level"
@@ -616,7 +640,7 @@ def new_column(kind: str, key: str, taken: list[str], sel: Selection, over: str,
     if kind == "measure":
         key = key or "mean"
         spiky = key in D.SPIKE_KEYS
-        base = ("rate" if key == "rate" else "n") if spiky else "t" if key == "when" else \
+        base = ("rate" if key == "rate" else "n") if spiky else "t" if key == "when" else "tau" if key == "fit" else \
             ("V" if unit in ("V", "mV") else "y")
         return Column(free_name(base, taken), "measure", key, spike_channel if spiky else channel, sel, over=over,
                       digits=MEASURE_DIGITS)
@@ -1284,6 +1308,7 @@ class Pad:
             sts: dict = {}                           # each trial's spikes, asked for once
             vals = self._when_values(c, tab) if c.key == "when" else np.full(len(rows), np.nan)
             when = c.key == "when"
+            fit = (c.fit, c.fit_degree, c.fit_get) if c.key == "fit" else None
             for k, r in enumerate(rows):
                 w = self._window(c, r, row_segments(segs[r.trial], r))
                 wins.append(w)
@@ -1294,7 +1319,7 @@ class Pad:
                     sts[r.trial] = src.spikes(r.trial, c.units)
                 st = sts.get(r.trial)
                 found = found or st is not None
-                v = float(vals[k]) if when and np.isfinite(vals[k]) else None   # (NaN: never a cache hit)
+                v = float(vals[k]) if when and np.isfinite(vals[k]) else fit   # (NaN: never a cache hit)
                 if c.over == "window" and c.sel.is_phase():
                     out[k] = measure_phase(src, r.trial, channel, c.key, c.sel, row_segments(segs[r.trial], r), st, v)
                 elif st is not None:                 # (spikes can be found again: not kept)
@@ -1318,7 +1343,8 @@ class Pad:
             if missing:
                 tab.errors[c.name] = f"{missing} row(s) have no {c.sel.label()}: " + _no_window(c)
             tab.windows[c.name] = wins
-            tab.units[c.name] = deriv_unit(D.unit_of(c.key, src.unit(channel)), c) if channel else ""
+            tab.units[c.name] = (D.fit_unit(c.fit, c.fit_degree, c.fit_get, src.unit(channel)) if c.key == "fit"
+                                 else deriv_unit(D.unit_of(c.key, src.unit(channel)), c)) if channel else ""
         elif c.kind in ("level", "duration"):
             units, per_v = src.stim_units()
             for k, r in enumerate(rows):

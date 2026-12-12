@@ -9,8 +9,11 @@ Pick several and the panel changes them together.
 """
 from __future__ import annotations
 
+import json
+
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
+from . import padmodel as P
 from . import style
 from .channels import ColorButton
 from .unitbox import UnitSpinBox
@@ -163,6 +166,7 @@ class GroupColors(QtWidgets.QWidget):
         self.lay.setContentsMargins(0, 0, 0, 28)       # room under the last row to drop a group last
         self.lay.setSpacing(2)
         self.rows: list[tuple[QtWidgets.QWidget, int]] = []   # (row, its place in page.shown)
+        self.on_title = None                                    # f(title): the card it sits in
         self.setAcceptDrops(True)
         self.mark = QtWidgets.QFrame(self)                      # where a dragged row will land
         self.mark.setFixedHeight(2)
@@ -206,13 +210,55 @@ class GroupColors(QtWidgets.QWidget):
         if name in names and at not in (names.index(name), names.index(name) + 1):
             QtCore.QTimer.singleShot(0, lambda: self.page.move_group(name, at))   # after the drag ends
 
+    def _series_shown(self) -> list[str]:
+        """The series (or a column's words) the chart open in Single Plot groups its rows by, in
+        order; [] when it groups by the Trials list's groups, or no DataPad chart is open."""
+        chart = getattr(getattr(self.page, "single_plot", None), "focus_chart", None)
+        if getattr(chart, "_series_order", None):        # a Scatter of groups, a line per series
+            return list(chart._series_order)
+        spec = getattr(chart, "group", "") if chart is not None and hasattr(chart, "_groups") else ""
+        try:
+            by = json.loads(spec).get("by") if spec else None
+        except (ValueError, AttributeError):
+            by = None
+        if by not in ("series", "key", P.ALL_ROWS):
+            return []
+        return [g for g in chart._groups() if g]
+
+    def refill_if_changed(self) -> None:
+        """Fill again only when what the list should show changed (a chart redraws often)."""
+        now = self._series_shown()
+        if now != getattr(self, "_last_series", None):
+            self._last_series = now
+            self.fill()
+
     def fill(self) -> None:
+        self._last_series = self._series_shown()
         self.rows = []
         while self.lay.count():
             w = self.lay.takeAt(0).widget()
             if w is not None:
                 w.deleteLater()
         page = self.page
+        series = self._series_shown()
+        if self.on_title is not None:                  # its card: Each series, or Each group
+            self.on_title("Each series" if series else "Each group")
+        if series:                             # the focused chart groups by Series (or a column's words)
+            from . import colors as C
+            for g, name in enumerate(series):
+                row = QtWidgets.QWidget()
+                h = QtWidgets.QHBoxLayout(row)
+                h.setContentsMargins(0, 0, 0, 0)
+                label = QtWidgets.QLabel(name)
+                label.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Fixed)
+                label.setMinimumWidth(60)
+                pick = ColorButton(C.page_color(g, series, page._looks), lambda c, n=name: page.set_page_color(n, c),
+                                   f"Pick {name}'s color, used in every chart")
+                pick.setFixedWidth(34)
+                h.addWidget(label, 1)
+                h.addWidget(pick)
+                self.lay.addWidget(row)
+            return
         hidden = set(page._looks["hidden_groups"])
         if not page.shown:
             note = QtWidgets.QLabel("No groups yet: pick the stimulus channel in Channels.")

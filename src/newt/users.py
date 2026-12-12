@@ -819,6 +819,71 @@ class MoveToNetId(QtWidgets.QDialog):
         self.accept()
 
 
+def previous_session(settings) -> str | None:
+    """The session this person had last: the newer of their most recent saved or opened session
+    and their last unsaved recording, if either is still there."""
+    from pathlib import Path
+    from . import newtfile, session
+    recent = settings.value("recent_sessions", [])
+    recent = [recent] if isinstance(recent, str) else list(recent or [])
+    found = []
+    for p in [str(settings.value("last_live_session", "") or ""), *recent[:1]]:
+        if not p:
+            continue
+        there = Path(p).is_file() if (newtfile.is_session_file(p) or p.lower().endswith(".mat")) \
+            else session.is_session(p)
+        if there:
+            found.append((Path(p).stat().st_mtime, p))
+    return max(found)[1] if found else None
+
+
+class SessionChoice(QtWidgets.QDialog):
+    """After the card: pick up the last session, or start a new one. .path: the one to load."""
+
+    def __init__(self, name: str, previous: str, parent=None):
+        super().__init__(parent)
+        from pathlib import Path
+        self.path: str | None = None
+        self.setWindowTitle("Newt")
+        self.setObjectName("signin")
+        self.setStyleSheet(_SIGNIN_CSS + """
+    #signin QPushButton#new { background: #fff; color: #1a5fd0; border: 1px solid #c9ced6;
+                              border-radius: 8px; padding: 8px 18px; font-weight: 600; }
+    #signin QPushButton#new:hover { border-color: #1a5fd0; }""")
+        self.setMinimumWidth(420)
+        v = QtWidgets.QVBoxLayout(self)
+        v.setContentsMargins(30, 22, 30, 18)
+        v.setSpacing(6)
+        title = QtWidgets.QLabel(f"Welcome back, {name}")
+        f = title.font()
+        f.setPointSizeF(19)
+        f.setBold(True)
+        title.setFont(f)
+        v.addWidget(title, 0, QtCore.Qt.AlignmentFlag.AlignHCenter)
+        when = time.strftime("%-d %b, %-I:%M %p", time.localtime(Path(previous).stat().st_mtime))
+        sub = _label(f"Last session: {Path(previous).name}, {when}", "sub")
+        sub.setToolTip(previous)
+        v.addWidget(sub, 0, QtCore.Qt.AlignmentFlag.AlignHCenter)
+        v.addSpacing(12)
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(10)
+        load = QtWidgets.QPushButton("Load previous session", objectName="go")
+        load.setToolTip(previous)
+        load.clicked.connect(lambda: self._done(previous))
+        new = QtWidgets.QPushButton("Start new session", objectName="new")
+        new.clicked.connect(lambda: self._done(None))
+        for b in (load, new):
+            b.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+            row.addWidget(b, 1)
+        v.addLayout(row)
+        load.setDefault(True)
+        load.setFocus()
+
+    def _done(self, path: str | None) -> None:
+        self.path = path
+        self.accept()
+
+
 def sign_in(parent=None) -> UserSettings | None:
     """Ask who's using Newt (unless Switch User already did); None if the window was closed."""
     name = os.environ.pop(ENV, None)
@@ -835,8 +900,15 @@ def sign_in(parent=None) -> UserSettings | None:
     s.admin = name == INSTRUCTOR
     if s.admin:
         ranks.save_done(s, set())    # each sign-in starts with no quest done: Quest Testing sets them
+    s.load_path = None         # the session to open at start (SessionChoice), if any
     if name != GUEST:
         _used(s, name)
+        previous = previous_session(s)
+        if previous:
+            d = SessionChoice(name, previous, parent)
+            if d.exec() != QtWidgets.QDialog.DialogCode.Accepted:
+                return None
+            s.load_path = d.path
     return s
 
 

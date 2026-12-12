@@ -19,7 +19,7 @@ A scene, every list optional:
   hits      [[trial, column]]  a row's dot (ids ["row", k]) is its trial
 
 Colors are hex, or "ink" (the text color: error bars, whiskers) and "surface" (the plot's own
-background: a dot's ring, a violin's median); the screen and the figure each say what those are.
+background: a dot's ring); the screen and the figure each say what those are.
 ids name what a click on a point is: ["row", k, trial], ["hollow", k, trial] (a row left out,
 k in the chart's removed list), ["typed", k] (k in its typed list), or None.
 """
@@ -205,6 +205,57 @@ def _mark_of(look: dict, key: str, default: str = "o") -> str:
 
 
 # -- Scatter ---------------------------------------------------------------------------------
+# -- a second Y axis -------------------------------------------------------------------------
+# Columns of two units on one chart (charts merged): the first unit up the left axis, the second
+# up a right one. What's drawn in the second unit is mapped onto the left axis (left = a·v + b),
+# so everything draws on one scale; the scene's y2 says how to number the right axis from it:
+#   y2   {label, a, b}   a right-axis value v is drawn at a·v + b
+def twin_split(cols: list[str], units: dict, ylog: bool = False) -> tuple[list[str], list[str]]:
+    """(the columns up the left axis, those up the right): all left unless they have exactly
+    two units (and Y isn't on a log scale)."""
+    order = list(dict.fromkeys(units.get(c, "") for c in cols))
+    if len(order) != 2 or ylog:
+        return list(cols), []
+    return [c for c in cols if units.get(c, "") == order[0]], [c for c in cols if units.get(c, "") == order[1]]
+
+
+def _twin_map(left: list, right: list, zero: bool) -> tuple[float, float]:
+    """(a, b): the right values' span laid over the left's (zero: through 0, as bars stand on it)."""
+    L = np.asarray([v for v in left if v is not None], float)
+    R = np.asarray([v for v in right if v is not None], float)
+    L, R = L[np.isfinite(L)], R[np.isfinite(R)]
+    if not L.size or not R.size:
+        return 1.0, 0.0
+    if zero:
+        lm, rm = float(np.max(np.abs(L))), float(np.max(np.abs(R)))
+        return (lm / rm if lm > 0 and rm > 0 else 1.0), 0.0
+    l0, l1, r0, r1 = float(L.min()), float(L.max()), float(R.min()), float(R.max())
+    a = (l1 - l0) / (r1 - r0) if l1 > l0 and r1 > r0 else 1.0
+    return a, (l0 + l1) / 2 - a * (r0 + r1) / 2
+
+
+def _drawn_so_far(S: dict, marks: list[dict]) -> dict:
+    return {k: len(S.get(k) or []) for k in ("rects", "polys", "curves", "notes")} | \
+           {"marks": [len(m["y"]) for m in marks]}
+
+
+def _onto_left(S: dict, since: dict, marks: list[dict], a: float, b: float) -> None:
+    """What was drawn since `since` (a right-axis column's), moved onto the left axis's scale."""
+    f = lambda vs: [float(a * v + b) if v is not None else None for v in vs]    # (NaN stays NaN)
+    for r in (S.get("rects") or [])[since["rects"]:]:
+        r["y0"], r["y1"] = f(r["y0"]), f(r["y1"])
+    for k in ("polys", "curves"):
+        for p in (S.get(k) or [])[since[k]:]:
+            p["y"] = f(p["y"])
+    for n in (S.get("notes") or [])[since["notes"]:]:
+        n["y"] = float(a * n["y"] + b)
+    for m, n0 in zip(marks, since["marks"]):
+        m["y"][n0:] = f(m["y"][n0:])
+
+
+RIGHT = " (right)"                 # after the name of what's drawn against the right axis
+
+
 def scatter_scene(snap: dict, *, x: str, ys: list[str], shown: dict, look: dict, size: float,
                   typed: list[dict] = (), removed: list[dict] = ()) -> dict:
     """Y columns against X (or the row order), a point per row. Rows left out from here stay as
@@ -215,12 +266,20 @@ def scatter_scene(snap: dict, *, x: str, ys: list[str], shown: dict, look: dict,
     xname = "row" if x == ROW_ORDER else INFO_KEYS.get(x) or shown.get(x, x)
     words = (snap.get("words") or {}).get(x)         # Series or Stimulus: each row's name, xv its place
     yname = ", ".join(shown.get(c, c) for c in ys)
-    units = {snap["units"].get(c, "") for c in ys}
     xl = with_unit(xname, "" if x == ROW_ORDER else snap["units"].get(x, ""))
-    yl = with_unit(yname, units.pop() if len(units) == 1 else "")
     xlog, ylog = bool(look.get("xlog")), bool(look.get("ylog"))
+    left, right = twin_split(ys, snap["units"], ylog)
+    units = {snap["units"].get(c, "") for c in left}
+    yl = with_unit(", ".join(shown.get(c, c) for c in left), units.pop() if len(units) == 1 else "")
     S = {"kind": "scatter", "title": f"{yname} against {xname}", "xlabel": xl, "ylabel": yl, "aspect": 1.0,
          "grid": "both", "rects": [], "polys": [], "curves": [], "legend": [], "points": [], "hits": [], "ids": []}
+    a, b = 1.0, 0.0
+    if right:
+        col = lambda cs: [v for c in cs for v in snap["cols"].get(c, [])]
+        a, b = _twin_map(col(left), col(right), False)
+        S["y2"] = {"label": with_unit(", ".join(shown.get(c, c) for c in right), snap["units"].get(right[0], "")),
+                   "a": a, "b": b}
+    up = lambda c, v: a * v + b if c in right else v              # a value where it's drawn
     if words is not None:
         xlog = False                                 # names have no log scale
         at = {}
@@ -236,6 +295,7 @@ def scatter_scene(snap: dict, *, x: str, ys: list[str], shown: dict, look: dict,
     for c in ys:
         name = shown.get(c, c)
         mark = _mark_of(look, name)
+        since = _drawn_so_far(S, [dots])
         y = np.asarray(snap["cols"].get(c, [np.nan] * len(rows)), float)
         keep = np.isfinite(xv) & np.isfinite(y)
         if xlog:
@@ -247,24 +307,28 @@ def scatter_scene(snap: dict, *, x: str, ys: list[str], shown: dict, look: dict,
         if look.get("connect") and len(idx) > 1:      # a line through them, left to right
             o = idx[np.argsort(xv[idx], kind="stable")]
             S["curves"].append(_curve(xv[o], y[o], color_of[c], 1.5))
-        S["points"].append({"name": plain_name(name), "x": [float(v) for v in xv[idx]] + [t["x"] for t in mine],
-                            "y": [float(v) for v in y[idx]] + [t["y"] for t in mine]})
+        if c not in right:                            # (a fit draws against the left axis)
+            S["points"].append({"name": plain_name(name), "x": [float(v) for v in xv[idx]] + [t["x"] for t in mine],
+                                "y": [float(v) for v in y[idx]] + [t["y"] for t in mine]})
         yu = snap["units"].get(c, "")
         for i in idx:
             S["hits"].append([rows[i], c])
             _add(dots, xv[i], y[i], color_of[c], symbol=mark, id_=["row", len(S["hits"]) - 1, rows[i]],
                  tip=f"Trial {rows[i]}\n{name} {_num(y[i], yu)}\n{xname} "
                      + (words[i] if words is not None else _num(xv[i], xu)))
-        S["legend"].append({"key": name, "name": name, "marker": mark, "color": color_of[c], "filled": True, "id": c})
+        if c in right:
+            _onto_left(S, since, [dots], a, b)
+        S["legend"].append({"key": name, "name": name + (RIGHT if c in right else ""), "marker": mark,
+                            "color": color_of[c], "filled": True, "id": c})
         S["ids"].append(c)
     for k, e in enumerate(removed):
         if e.get("xcol") == x and e["col"] in ys:
-            _add(hollow, e["x"], e["y"], "", edge=color_of[e["col"]], filled=False,
+            _add(hollow, e["x"], up(e["col"], e["y"]), "", edge=color_of[e["col"]], filled=False,
                  id_=["hollow", k, e["trial"] + 1], tip=f"Trial {e['trial'] + 1}, left out")
     ink_mark = _mark_of(look, "typed in", "d")
     for k, t in enumerate(typed):
         if t.get("xcol") == x and t["col"] in ys:
-            _add(hand, t["x"], t["y"], color_of[t["col"]], symbol=ink_mark, edge="ink", id_=["typed", k],
+            _add(hand, t["x"], up(t["col"], t["y"]), color_of[t["col"]], symbol=ink_mark, edge="ink", id_=["typed", k],
                  tip="Typed in by hand")
     if hand["x"]:
         S["legend"].append({"key": "typed in", "name": "typed in", "marker": ink_mark, "color": "", "filled": False,
@@ -276,7 +340,8 @@ def scatter_scene(snap: dict, *, x: str, ys: list[str], shown: dict, look: dict,
 
 
 def scatter_groups_scene(got: list[tuple], *, spec: dict, x: str, ys: list[str], err: str, shown: dict,
-                         units: dict, look: dict, size: float, series: list | None = None, skip=()) -> dict:
+                         units: dict, look: dict, size: float, series: list | None = None, skip=(),
+                         series_colors: dict | None = None) -> dict:
     """One point per group of Combine by (as it was when chosen): each Y column's mean (or
     median) there, against X's (X being what it combines by: its own value in the group), with
     err, that Y column's own SD (or MAD) in the group above and below it (never another
@@ -305,14 +370,27 @@ def scatter_groups_scene(got: list[tuple], *, spec: dict, x: str, ys: list[str],
     xname = "group" if x == ROW_ORDER else INFO_KEYS[x] if x in INFO_KEYS \
         else shown.get(x, x) if x == by else f"{shown.get(x, x)} {center}"
     yname = ", ".join(f"{shown.get(c, c)} {center}" for c in ys)
-    yu = {units.get(c, "") for c in ys}
+    left, right = twin_split(ys, units, bool(look.get("ylog")))
+    yu = {units.get(c, "") for c in left}
     what = {"group": "group", "series": "series"}.get(by) or ("row" if by == P.ALL_ROWS else shown.get(by, by))
     S = {"kind": "scatter", "aspect": 1.0, "grid": "both",
          "title": f"{yname} against {xname}, each {what}" + (f" ± {spread}" if err else ""),
          "xlabel": with_unit(xname, "" if x == ROW_ORDER else units.get(x, "")),
-         "ylabel": with_unit(yname, yu.pop() if len(yu) == 1 else ""),
+         "ylabel": with_unit(", ".join(f"{shown.get(c, c)} {center}" for c in left), yu.pop() if len(yu) == 1 else ""),
          "rects": [], "polys": [], "curves": [], "legend": [], "points": [], "hits": [], "ids": []}
     xlog, ylog = bool(look.get("xlog")), bool(look.get("ylog"))
+    a, b = 1.0, 0.0
+    if right:
+        def span(cs):                                 # each center, and ± its spread
+            out = []
+            for c in cs:
+                m, e = of(c), (of(c, 1) if err else np.zeros(len(got)))
+                e = np.where(np.isfinite(e), e, 0.0)
+                out += list(m - e) + list(m + e)
+            return out
+        a, b = _twin_map(span(left), span(right), False)
+        S["y2"] = {"label": with_unit(", ".join(f"{shown.get(c, c)} {center}" for c in right),
+                                      units.get(right[0], "")), "a": a, "b": b}
     if x in (SERIES_KEY, STIM_KEY):                   # each group in its place, named under it
         xlog = False
         S.update(xcat=True, xticks=[float(v) for v in xv], xticks_text=[str(g) for g, _n, _s in got])
@@ -329,6 +407,8 @@ def scatter_groups_scene(got: list[tuple], *, spec: dict, x: str, ys: list[str],
             if eid in skip:
                 continue
             color = SERIES[(k * len(order) + j) % len(SERIES)]
+            if s is not None and len(ys) == 1 and (series_colors or {}).get(s):
+                color = series_colors[s]                  # one Y: each series in its color (the Colors tab's)
             name = f"{shown.get(c, c)} {center}" + (f" · {s}" if s is not None and len(ys) > 1 else "")
             name = s if s is not None and len(ys) == 1 else name
             mark = _mark_of(look, name)
@@ -340,15 +420,18 @@ def scatter_groups_scene(got: list[tuple], *, spec: dict, x: str, ys: list[str],
             if ylog:
                 keep &= y > 0
             idx = np.flatnonzero(keep)
-            S["points"].append({"name": plain_name(name), "x": [float(v) for v in xv[idx]],
-                                "y": [float(v) for v in y[idx]]})
+            since = _drawn_so_far(S, [dots])
+            if c not in right:                        # (a fit draws against the left axis)
+                S["points"].append({"name": plain_name(name), "x": [float(v) for v in xv[idx]],
+                                    "y": [float(v) for v in y[idx]]})
             for i in idx:
                 g = got[i][0]
                 tip = (f"{s}\n" if s is not None else "") + f"{what} {g}\n{shown.get(c, c)} {center} {_num(y[i], units.get(c, ''))}"
                 if e is not None and np.isfinite(e[i]):
                     tip += f" ± {_num(e[i])} ({spread})"
                 _add(dots, xv[i], y[i], color, symbol=mark, tip=tip)
-            S["legend"].append({"key": name, "name": name, "marker": mark, "color": color, "filled": True, "id": eid})
+            S["legend"].append({"key": name, "name": name + (RIGHT if c in right else ""), "marker": mark,
+                                "color": color, "filled": True, "id": eid})
             S["ids"].append(eid)
             if s is not None and idx.size > 1:            # a series' groups joined, in X's order
                 o = idx[np.argsort(xv[idx])]
@@ -364,6 +447,8 @@ def scatter_groups_scene(got: list[tuple], *, spec: dict, x: str, ys: list[str],
                 bx, by_ = _bars_err(xv[idx], y[idx], e[idx], cap)
                 if bx:
                     S["curves"].append(_curve(bx, by_, color, 1.5))
+            if c in right:
+                _onto_left(S, since, [dots], a, b)
     S["marks"] = [dots] if dots["x"] else []
     if not got:
         S["empty"] = "No points: no rows are ticked, or the filter leaves none"
@@ -406,17 +491,25 @@ def groups_scene(snap: dict, *, cols: list[str], show: str, error: str, each: bo
     mean). Each row's dot over it, unless that's turned off. kernel: a violin's kernel width, in
     the column's unit (None: Silverman's rule, for each group's values)."""
     rows, groups = snap["rows"], snap["groups"]
+    if show == "violin":                                # a violin shows the spread alone: no mean, no error bar
+        error = ""
     order = group_order(snap)
     G = max(1, len(order))
-    units = {snap["units"].get(c, "") for c in cols}
+    left, right = twin_split(cols, snap["units"], bool(look.get("ylog")))
+    units = {snap["units"].get(c, "") for c in left}
     yname = ", ".join(shown.get(c, c) for c in cols)
     S = {"kind": "groups", "title": yname if len(order) <= 1 else f"{yname} by group", "xlabel": "", "aspect": None, "grid": "y", "xcat": True,
-         "ylabel": with_unit(yname, units.pop() if len(units) == 1 else ""), "rects": [], "polys": [],
-         "curves": [], "legend": [], "hits": [], "xticks": [], "xticks_text": []}
+         "ylabel": with_unit(", ".join(shown.get(c, c) for c in left), units.pop() if len(units) == 1 else ""),
+         "rects": [], "polys": [], "curves": [], "legend": [], "hits": [], "xticks": [], "xticks_text": []}
+    a, b = 1.0, 0.0
+    if right:
+        col = lambda cs: [v for c in cs for v in snap["cols"].get(c, [])] + [t["y"] for t in typed if t["col"] in cs]
+        a, b = _twin_map(col(left), col(right), show == "bars")          # bars stand on 0, on both axes
+        S["y2"] = {"label": with_unit(", ".join(shown.get(c, c) for c in right), snap["units"].get(right[0], "")),
+                   "a": a, "b": b}
     dots = _marks(size)
     hollow = _marks(size, ring=False)
     hand = _marks(size + 3)
-    centers = _marks(size + 1)                          # a violin's median: a light dot ringed in ink
     ink_mark = _mark_of(look, "typed in", "d")
     rows_shown = each or show == "dots"
     drew = False
@@ -424,6 +517,7 @@ def groups_scene(snap: dict, *, cols: list[str], show: str, error: str, each: bo
         y = np.asarray(snap["cols"].get(c, [np.nan] * len(rows)), float)
         cu = snap["units"].get(c, "")
         name = shown.get(c, c)
+        since = _drawn_so_far(S, [hollow, dots, hand])
         for k, g in enumerate(order):
             at = float(j * (G + 1) + k)
             color = group_color(snap, g, order)
@@ -448,10 +542,10 @@ def groups_scene(snap: dict, *, cols: list[str], show: str, error: str, each: bo
             else:
                 outl = set()
             half = {"bars": 0.26, "box": 0.18, "violin": 0.0, "dots": 0.3}.get(show, 0.26)
-            if show == "violin":                      # narrower with a mean beside it, clear of the next group
-                half = _violin(S, centers, at, vals, color, 0.34 if error else 0.4,
-                               bw=kernel if kernel and kernel > 0 else None, unit=cu)
-            if show in ("bars", "dots") or (error and show in ("box", "violin")):
+            if show == "violin":                      # a half violin just right of the dots
+                _violin(S, at + 0.04, vals, color, 0.30, bw=kernel if kernel and kernel > 0 else None)
+                half = 0.12
+            if show in ("bars", "dots") or (error and show == "box"):
                 mean = float(np.mean(vals))
                 e = spread_of(vals, error)
                 if show == "bars":
@@ -461,17 +555,22 @@ def groups_scene(snap: dict, *, cols: list[str], show: str, error: str, each: bo
                     S["curves"].append(_curve([at - 0.35, at + 0.35], [mean, mean], color, 2.0))
                     if e > 0:
                         bx, by_ = _bars_err([at], [mean], [e], 0.12)
-                        S["curves"].append(_curve(bx, by_, "ink", 1.5))
+                        S["curves"].append(_curve(bx, by_, color, 1.5))       # in the bar's own color
                 else:                                   # mean and error bar just right of the dots, box or violin
-                    x0 = at + {"dots": 0.24, "box": 0.31, "violin": 0.40}[show]
-                    S["curves"].append(_curve([x0, x0 + 0.16], [mean, mean], "ink", 2.0))
+                    x0 = at + {"dots": 0.24, "box": 0.31}[show]
+                    ink = color if show == "dots" else "ink"    # beside dots: in the dots' own color
+                    S["curves"].append(_curve([x0, x0 + 0.16], [mean, mean], ink, 2.0))
                     if e > 0:
                         bx, by_ = _bars_err([x0 + 0.08], [mean], [e], 0.06)
-                        S["curves"].append(_curve(bx, by_, "ink", 1.5))
-            mid = at - 0.08 if show == "dots" else at
+                        S["curves"].append(_curve(bx, by_, ink, 1.5))
+            mid = {"dots": at - 0.08, "violin": at - 0.12}.get(show, at)
             if show == "dots":
                 half = 0.22
-            spread_x = sina(vals, mid, half) if half > 0 else np.full(len(vals), at)
+            if show == "violin":                      # Gaussian x jitter, seeded so a redraw keeps each dot put
+                jit = np.random.default_rng(k * 7919 + j).normal(0, half / 2.5, len(vals))
+                spread_x = mid + np.clip(jit, -half, half)
+            else:
+                spread_x = sina(vals, mid, half) if half > 0 else np.full(len(vals), at)
             for m, (n, t) in enumerate(mine):
                 _add(hand, spread_x[len(idx) + m], t["y"], color, symbol=ink_mark, edge="ink", id_=["typed", n],
                      tip=f"{gname}: typed in by hand\n{name} {_num(t['y'], cu)}")
@@ -484,11 +583,13 @@ def groups_scene(snap: dict, *, cols: list[str], show: str, error: str, each: bo
                     _add(dots, at, y[i], "", edge=color, filled=False, id_=["row", len(S["hits"]) - 1, rows[i]],
                          tip=tip)
                 else:
-                    _add(dots, spread_x[m], y[i], color, alpha=0.9, id_=["row", len(S["hits"]) - 1, rows[i]],
-                         tip=tip)
+                    _add(dots, spread_x[m], y[i], color, alpha=0.9, symbol=_mark_of(look, gname),
+                         id_=["row", len(S["hits"]) - 1, rows[i]], tip=tip)
+        if c in right:
+            _onto_left(S, since, [hollow, dots, hand], a, b)
         if len(cols) > 1:
             S["xticks"].append(j * (G + 1) + (G - 1) / 2)
-            S["xticks_text"].append(plain_name(name))
+            S["xticks_text"].append(plain_name(name) + (RIGHT if c in right else ""))
     if len(cols) > 1:
         S["legend"] = [{"key": g or NO_GROUP, "name": g or NO_GROUP, "patch": group_color(snap, g, order), "id": g}
                        for g in order]
@@ -498,16 +599,16 @@ def groups_scene(snap: dict, *, cols: list[str], show: str, error: str, each: bo
     if hand["x"]:
         S["legend"].append({"key": "typed in", "name": "typed in", "marker": ink_mark, "color": "", "filled": False,
                             "edge": "ink"})
-    S["marks"] = [m for m in (hollow, dots, centers, hand) if m["x"]]
+    S["marks"] = [m for m in (hollow, dots, hand) if m["x"]]
     if not drew:
         S["empty"] = why_empty(snap, cols, shown)
     elif test:
-        _test_brackets(S, snap, cols, order, test, error, shown)
+        _test_brackets(S, snap, cols, order, test, error, shown, right, a, b)
     return S
 
 
 def _test_brackets(S: dict, snap: dict, cols: list[str], order: list[str], test: str, error: str,
-                   shown: dict) -> None:
+                   shown: dict, right=(), a: float = 1.0, b: float = 0.0) -> None:
     """A significance test of each column's groups (stats.py): a bracket over the groups it
     compares, its p above it, and the whole result said in words (S["test"]). Two groups: the
     test chosen; three or more: one test of them all at once (ANOVA, or Kruskal–Wallis for a
@@ -548,8 +649,11 @@ def _test_brackets(S: dict, snap: dict, cols: list[str], order: list[str], test:
         top, span = max(tops), max(tops) - min(lows) or 1.0
         h, leg = top + 0.08 * span, 0.03 * span
         x0, x1 = float(j * (G + 1)), float(j * (G + 1) + G - 1)
+        since = _drawn_so_far(S, [])
         S["curves"].append(_curve([x0, x0, x1, x1], [h - leg, h, h, h - leg], "ink", 1.2))
         S["notes"].append({"x": (x0 + x1) / 2, "y": h, "text": ST.p_text(r.p), "color": "ink"})
+        if c in right:                                # (over a right-axis column's groups: on its scale)
+            _onto_left(S, since, [], a, b)
 
 
 def _box(S: dict, at: float, v: np.ndarray, color: str) -> None:
@@ -564,26 +668,19 @@ def _box(S: dict, at: float, v: np.ndarray, color: str) -> None:
                                st["lo"], st["lo"]], "ink", 1.5))
 
 
-def _violin(S: dict, centers: dict, at: float, v: np.ndarray, color: str, wide: float = 0.4,
-            bw: float | None = None, unit: str = "") -> float:
-    """A violin round `at` (its widest `wide` across each way), smoothed with a Gaussian kernel bw
-    wide (None: Silverman's rule), a slim box of its quartiles and a dot at its median inside.
-    Returns how far each row's dot may spread (within the violin)."""
+def _violin(S: dict, at: float, v: np.ndarray, color: str, wide: float = 0.3,
+            bw: float | None = None) -> None:
+    """A half violin: flat at `at`, bulging right (its widest `wide`), smoothed with a Gaussian
+    kernel bw wide (None: Silverman's rule). Its shape alone; the rows' dots sit to its left."""
     if len(v) < 3 or np.ptp(v) == 0:
-        return 0.2                                       # too few to smooth: the dots alone
-    grid = np.linspace(float(v.min()), float(v.max()), 96)
+        return                                           # too few to smooth: the dots alone
     bw = bw or bandwidth(v)
+    grid = np.linspace(float(v.min()) - 2 * bw, float(v.max()) + 2 * bw, 128)   # 2 kernels past: the tips taper
     d = density(v, grid, bw)
     w = wide * d / d.max()
-    S["polys"].append({"x": list(at + w) + list((at - w)[::-1]), "y": list(grid) + list(grid[::-1]),
-                       "color": color, "alpha": 0.2, "edge": color, "width": 1.5})
-    st = box_stats(v)
-    S["polys"].append({"x": [at - 0.03, at + 0.03, at + 0.03, at - 0.03], "y": [st["q1"], st["q1"], st["q3"], st["q3"]],
-                       "color": "ink", "alpha": 0.85, "edge": "", "width": 0})
-    S["curves"].append(_curve([at, at], [st["lo"], st["hi"]], "ink", 1.2))
-    _add(centers, at, st["med"], "surface", edge="ink",
-         tip=f"Median {_num(st['med'], unit)}\nKernel width {_num(bw, unit)}")
-    return wide * 0.8
+    S["polys"].append({"x": list(at + w) + [at] * len(grid), "y": list(grid) + list(grid[::-1]),
+                       "color": color, "alpha": 0.2, "edge": "", "width": 0})
+    S["curves"].append(_curve(list(at + w), list(grid), color, 1.5))      # the curved side alone outlined
 
 
 # -- Histogram -------------------------------------------------------------------------------

@@ -340,7 +340,6 @@ class Trials:
         shown = groupsfile.arrange(groupsfile.apply(auto, stems, d), d, self._page_measure) if stems else []
         names = [n for n, _ in shown]
         hidden = chartplan.hidden_blocks(shown, stems, d)
-        values = self._values(shown, d)
         sparks = {i: self._spark(i) for _, bl in shown for i in bl}
         top = max([float(np.max(np.abs(np.r_[lo, hi]))) for s in sparks.values() if s for lo, hi in [s]] or [1.0]) or 1.0
         groups = []
@@ -353,7 +352,7 @@ class Trials:
                 trials.append({"i": i, "stem": stems[i], "dur": round(b["duration_s"], 2) if b else None,
                                "note": " · ".join(note), "off": i in hidden,
                                "spark": [np.round(s[0] / top, 3).tolist(), np.round(s[1] / top, 3).tolist()] if s else None})
-            groups.append({"name": name, "color": self.group_color(g, names, d, values), "own": name in d["colors"],
+            groups.append({"name": name, "color": self.group_color(g, names, d), "own": name in d["colors"],
                            "kind": kinds.get(name, ""), "hidden": name in d["hidden_groups"], "trials": trials})
         self._view = {"folder": self.folder, "paths": list(self.paths), "blocks": list(self.blocks), "how": self.how,
                       "shown": shown, "colors": [g["color"] for g in groups], "hidden": hidden, "looks": d,
@@ -371,7 +370,7 @@ class Trials:
             "measures": [[k, name] for k, (name, _) in SM.MEASURES.items()] + [["trials", "Number of trials"]]
                         + ([["pc1", "Place along the map"]] if self._map is not None else []),
             "looks": {k: d[k] for k in ("page_map", "trial_map", "trial_opacity", "base_color", "light_color",
-                                        "dark_color", "first_color", "last_color", "color_by", "avg_each")},
+                                        "dark_color", "first_color", "last_color", "avg_each")},
             "page_styles": list(colors.PAGE_STYLES), "trial_styles": list(colors.TRIAL_STYLES),
             "picks": [[k, PICK_NAMES[k], colors.picked(d, k)] for k in colors.PICKS.get(d["page_map"], ())],
             "changed": bool(d["moved"] or d["renamed"]),
@@ -391,17 +390,6 @@ class Trials:
         except Exception:
             label = ""
         return (label,) if label else ()
-
-    def _values(self, shown, d) -> dict:
-        key = d.get("color_by")
-        if not key:
-            return {}
-        out = {}
-        for name, bl in shown:
-            v = self._page_measure(bl).get(key)
-            if v is not None and v == v:
-                out[name] = float(v)
-        return out
 
     group_color = staticmethod(colors.page_color)      # as the Qt Analysis tab colors them
 
@@ -466,7 +454,7 @@ class Trials:
                "Tick a measure to place each stimulus on a map" if not a["feats"] else
                "The measures ticked are the same for every stimulus")
         return {"feats": a["feats"], "by": a["by"], "n": a["n"], "close": a["close"], "stimuli": n, "map": drawn,
-                "why": why, "color_by": d.get("color_by", ""), "avg_each": bool(d.get("avg_each")),
+                "why": why, "avg_each": bool(d.get("avg_each")),
                 "can_keep": "alike" in self._kinds.values(),
                 "ticks": [[SM.SHAPE, SM.SHAPE_NAME]] + [[k, name] for k, (name, _) in SM.MEASURES.items()]}
 
@@ -597,10 +585,6 @@ class Trials:
                 save_stim_channel(self.folder, self.how if self.how in self.recorded_names() else "")
                 self._state = None
                 self._averages.clear()
-            elif cmd == "regroup":
-                self.store.forget()
-                self.open(self.folder)
-                return
             elif cmd == "delete":
                 self._delete([int(i) for i in c.get("blocks", [])])
                 return
@@ -705,7 +689,7 @@ class Trials:
             if c.get("color"):
                 d["colors"][c["name"]] = c["color"]
         elif cmd == "looks":
-            for k in ("page_map", "trial_map", "color_by"):
+            for k in ("page_map", "trial_map"):
                 if k in c:
                     d[k] = str(c[k])
             for k in PICK_NAMES:                  # a color the Groups setting is made from

@@ -46,10 +46,13 @@ from scipy import signal
 
 @dataclass
 class Calculation:
-    """A calculated channel: its name, formula and unit (for the axis)."""
+    """A calculated channel: its name, formula, unit (for the axis), line thickness (px) and
+    color ("": the palette's, by its place among the plots)."""
     name: str
     formula: str
     unit: str = ""
+    width: float = 1.0
+    color: str = ""
 
 
 def _key(name: str) -> str:

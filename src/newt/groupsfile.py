@@ -29,7 +29,6 @@ What you change is kept in the session folder, in pages.json:
            "n": how many groups (0: each stimulus its own), "close": 0-100% of the
            farthest two apart}
   merged   [[stimulus labels]...]: the stimuli the map joins now (worked out from alike)
-  color_by a measure (or "pc1") the groups are colored along, "" by the Groups setting
   avg_each a combined group's average is drawn for each stimulus in it, not all at once
   organize "time": one page, every block in the order it was recorded; "" (the default): a
            page per stimulus shape
@@ -38,6 +37,7 @@ Gains and fits are applied as data is read: the recorded blocks are never change
 """
 from __future__ import annotations
 
+import functools
 import json
 from pathlib import Path
 
@@ -45,11 +45,12 @@ FILE = "pages.json"
 ALL = "All trials"                # the one group when there's nothing to group by
 ALIKE = {"feats": [], "by": "n", "n": 0, "close": 0}
 SORT_KEYS = ("first", "shape")
+SHAPE_SAME = 0.05                # shape measures this close (5%) count as the same
 SHAPE_ORDER = ("named", "pc1", "freq", "width", "count", "len", "amp")    # what "shape" sorts by, in turn
 # what the Analysis page keeps as it's set and writes back; the rest is changed in the file itself
 LOOKS = ("colors", "page_map", "trial_map", "base_color", "light_color", "dark_color", "first_color", "last_color",
          "trial_opacity", "gains",
-         "stim_fit", "hidden_groups", "hidden_trials", "shown_trials", "order", "sorts", "alike", "color_by",
+         "stim_fit", "hidden_groups", "hidden_trials", "shown_trials", "order", "sorts", "alike",
          "avg_each")
 
 
@@ -107,7 +108,7 @@ def load(folder: str | Path | None) -> dict:
            "light_color": "", "dark_color": "", "first_color": "", "last_color": "", "trial_opacity": 0,
            "gains": {}, "stim_fit": "",
            "hidden_groups": [], "hidden_trials": [], "shown_trials": [], "order": [],
-           "sorts": [], "alike": dict(ALIKE), "merged": [], "color_by": "", "avg_each": False,
+           "sorts": [], "alike": dict(ALIKE), "merged": [], "avg_each": False,
            "organize": ""}
     if folder is None:
         return out
@@ -129,7 +130,6 @@ def load(folder: str | Path | None) -> dict:
         out["alike"] = {"feats": [str(f) for f in a.get("feats", [])], "by": "close" if a.get("by") == "close" else "n",
                         "n": int(a.get("n", 0) or 0), "close": int(a.get("close", 0) or 0)}
         out["merged"] = [[str(x) for x in m] for m in d.get("merged", [])]
-        out["color_by"] = str(d.get("color_by", ""))
         out["avg_each"] = bool(d.get("avg_each", False))
         out["organize"] = "time" if d.get("organize") == "time" else ""
     except (OSError, ValueError, AttributeError, TypeError):
@@ -165,15 +165,23 @@ def arrange(shown: list[tuple[str, list[int]]], d: dict, measure) -> list[tuple[
     if sorts:
         values = {name: measure(blocks) or {} for name, blocks in shown}
 
-        def key(page):
-            out = []
+        def cmp(a, b):
             for k, way in sorts:
-                for sub in (SHAPE_ORDER if k == "shape" else (k,)):
-                    v = values[page[0]].get(sub)
-                    missing = v is None or v != v
-                    out.append((missing, 0.0 if missing else way * float(v)))
-            return out
-        return sorted(shown, key=key)
+                shape = k == "shape"
+                for sub in (SHAPE_ORDER if shape else (k,)):
+                    va, vb = values[a[0]].get(sub), values[b[0]].get(sub)
+                    ma, mb = va is None or va != va, vb is None or vb != vb
+                    if ma or mb:
+                        if ma != mb:
+                            return 1 if ma else -1                    # without that measure: last
+                        continue
+                    va, vb = float(va), float(vb)
+                    if shape and abs(va - vb) <= SHAPE_SAME * max(abs(va), abs(vb)):
+                        continue                  # the same shape, but for noise (a recording's length…)
+                    if va != vb:
+                        return -way if va < vb else way
+            return 0
+        return sorted(shown, key=functools.cmp_to_key(cmp))
     order = {name: r for r, name in enumerate(d.get("order", []))}
     return sorted(shown, key=lambda page: order.get(page[0], len(order)))
 

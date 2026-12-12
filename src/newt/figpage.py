@@ -31,6 +31,10 @@ MARGIN = 12.0                     # mm
 ROW_MM = 15.0                     # figures with tops this close sit in one row (the shortest figure is 15 mm)
 LINKS = {"text": True, "lines": True, "axes": False, "colors": False, "legend": False}   # the same on every figure
 FORMATS = {"pdf": "PDF", "svg": "SVG", "png": "PNG"}
+COLUMNS = {"1 column": 85.0, "1.5 columns": 114.0, "2 columns": 174.0}   # a journal's figure widths, mm
+# text kept as text when saved: SVG <text>, PDF TrueType (not outlines, nor Type 3, which journals
+# turn away). Read as the file is written, so it's set around savefig, not where the figure is drawn.
+VECTOR_TEXT = {"svg.fonttype": "none", "pdf.fonttype": 42, "ps.fonttype": 42}
 
 
 def page_of(paper, size=None) -> tuple[str, tuple[float, float]]:
@@ -70,7 +74,7 @@ def _drawn(spec: dict, data: dict, dpi: float) -> Figure:
     fig = Figure(figsize=(spec["w_mm"] / 25.4, spec["h_mm"] / 25.4), dpi=dpi)
     try:
         F.draw(fig, spec, data)
-        fig.tight_layout()
+        F.lay_out(fig, spec)
     except Exception as e:
         fig.clear()
         fig.text(0.5, 0.5, f"Can't draw: {e}", ha="center", va="center")
@@ -106,7 +110,7 @@ def laid_out_axes(spec: dict, data: dict):
     fig = Figure(figsize=(spec["w_mm"] / 25.4, spec["h_mm"] / 25.4))
     F.draw(fig, spec, data)
     try:
-        fig.tight_layout()
+        F.lay_out(fig, spec)
     except Exception:
         pass
     p = fig.axes[0].get_position()
@@ -176,7 +180,10 @@ def draw_annotations(fig, annotations: list[dict], W: float, H: float) -> None:
             continue
         x0, y0, x1, y1 = d["x0"] / W, 1 - d["y0"] / H, d["x1"] / W, 1 - d["y1"] / H
         lw = d["width"]
-        if d["kind"] == "line":
+        if d["kind"] == "artboard":                       # its background, under the figures; no outline
+            fig.add_artist(Rectangle((min(x0, x1), min(y0, y1)), abs(x1 - x0), abs(y1 - y0), transform=fig.transFigure,
+                                     facecolor=d.get("fill", "#ffffff"), edgecolor="none", zorder=-10))
+        elif d["kind"] == "line":
             fig.add_artist(Line2D([x0, x1], [y0, y1], transform=fig.transFigure, color=d["color"], linewidth=lw,
                                   solid_capstyle="round"))
         elif d["kind"] == "arrow":
@@ -207,7 +214,9 @@ def save_page(out, paper: tuple[float, float], panels: list, annotations: list[d
             fig.text(px / W, 1 - py / H, letter, fontsize=F.paper_font(spec) * 1.4,
                      fontweight="bold", va="top", ha="left")
     draw_annotations(fig, annotations, W, H)
-    fig.savefig(out, dpi=dpi, facecolor="white", **({"format": fmt} if fmt else {}))
+    import matplotlib as mpl
+    with mpl.rc_context(VECTOR_TEXT):
+        fig.savefig(out, dpi=dpi, facecolor="white", **({"format": fmt} if fmt else {}))
 
 
 @_one_at_a_time
@@ -215,9 +224,11 @@ def figure_bytes(spec: dict, data: dict, fmt: str, dpi: int = 300) -> bytes:
     """One figure on its own (Single Plot's Save figure…), as PDF, SVG or PNG."""
     fig = Figure(figsize=(spec.get("w_mm", 80) / 25.4, spec.get("h_mm", 60) / 25.4))
     F.draw(fig, spec, data)
-    fig.tight_layout()
+    F.lay_out(fig, spec)
     buf = io.BytesIO()
-    fig.savefig(buf, format=fmt, dpi=dpi, transparent=False, facecolor="white")
+    import matplotlib as mpl
+    with mpl.rc_context(VECTOR_TEXT):
+        fig.savefig(buf, format=fmt, dpi=dpi, transparent=False, facecolor="white")
     return buf.getvalue()
 
 
@@ -273,7 +284,7 @@ def view_png(spec: dict, data: dict, dpi: float, size: tuple[float, float]) -> t
     fig = Figure(figsize=(w_in, h_in), dpi=dpi)
     try:
         F.draw(fig, spec, data)
-        fig.tight_layout()
+        F.lay_out(fig, spec)
     except Exception as e:                      # a bad range or label: say so, don't crash
         fig.clear()
         fig.text(0.5, 0.5, f"Can't draw this: {e}", ha="center", va="center", wrap=True)

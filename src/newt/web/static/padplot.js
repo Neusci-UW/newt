@@ -69,6 +69,19 @@ function exp10(v) {                                    // 0.0002 → 2×10⁻⁴
 // tick steps of 1, 2 or 5 × a power of ten: never 2.5, whose labels need a digit more
 const INCRS = [];
 for (let e = -15; e <= 15; e++) for (const m of [1, 2, 5]) INCRS.push(+(m * 10 ** e).toPrecision(1));
+// a second Y axis (scene.y2: a right-axis value v is drawn at a·v + b): its ticks, round numbers in
+// its own unit, about `space` px apart, at their places on the left axis's scale
+function twinSplits(y2, lo, hi, px, space) {
+  const r0 = (lo - y2.b) / y2.a, r1 = (hi - y2.b) / y2.a;
+  const want = Math.max(1, px / space), raw = Math.abs(r1 - r0) / want;
+  const inc = INCRS.find((v) => v >= raw) || raw;
+  const out = [];
+  for (let v = Math.ceil(Math.min(r0, r1) / inc) * inc; v <= Math.max(r0, r1) + inc * 1e-9; v += inc) {
+    out.push(y2.a * +v.toPrecision(12) + y2.b);
+  }
+  return {splits: out, inc};
+}
+
 function tickText(splits, incr) {
   const vals = splits.filter(finite);
   if (!vals.length) return splits.map(() => '');
@@ -142,6 +155,7 @@ class PadPlot {
       '<div class="pp-box"></div><div class="pp-guide gx"></div><div class="pp-guide gy"></div>' +
       '<div class="pp-btns"><button data-z="out" title="Zoom out">−</button><button data-z="in" title="Zoom in">+</button>' +
       '<button data-z="home" title="Show all the data">⟲</button></div></div>' +
+      '<div class="pp-y2lab" data-key="0:right"></div>' +
       '<div class="pp-xlab" data-key="0:bottom"></div><div class="pp-legend"></div>';
     this.el = (s) => root.querySelector(s);
     this.plotEl = this.el('.pp-plot');
@@ -227,10 +241,10 @@ class PadPlot {
     this.root.classList.toggle('dark', this.state.theme === 'dark');
     this.root.style.setProperty('--face', `${fig.family || 'Arial'}, "Helvetica Neue", sans-serif`);
     const bold = fig.bold || 'none';
-    const title = this.el('.pp-title'), xl = this.el('.pp-xlab'), yl = this.el('.pp-ylab');
+    const title = this.el('.pp-title'), xl = this.el('.pp-xlab'), yl = this.el('.pp-ylab'), y2l = this.el('.pp-y2lab');
     title.style.fontSize = (P.title || 14) + 'px';
-    xl.style.fontSize = yl.style.fontSize = (P.lab || 13) + 'px';
-    xl.style.fontWeight = yl.style.fontWeight = (bold === 'labels' || bold === 'all') ? '600' : '';
+    xl.style.fontSize = yl.style.fontSize = y2l.style.fontSize = (P.lab || 13) + 'px';
+    xl.style.fontWeight = yl.style.fontWeight = y2l.style.fontWeight = (bold === 'labels' || bold === 'all') ? '600' : '';
     this.legendEl.style.fontSize = (P.legend || Math.max(10, (P.lab || 13) - 1)) + 'px';
     if (this.u) { this.u.destroy(); this.u = null; }
     this.hits = [];
@@ -239,7 +253,7 @@ class PadPlot {
     if (!S || S.empty) {
       empty.style.display = '';
       empty.firstChild.innerHTML = sub(S ? S.empty : '');
-      for (const e of [title, xl, yl]) { e.innerHTML = ''; e.dataset.plain = ''; }
+      for (const e of [title, xl, yl, y2l]) { e.innerHTML = ''; e.dataset.plain = ''; }
       this.legendEl.innerHTML = '';
       this.el('.pp-btns').classList.remove('on');
       return;
@@ -253,6 +267,7 @@ class PadPlot {
     put(title, '0:title', L.title || S.title || '');
     put(xl, '0:bottom', L.xlabel || S.xlabel || '');
     put(yl, '0:left', L.ylabel || S.ylabel || '');
+    put(y2l, '0:right', S.y2 ? S.y2.label || '' : '');
     this._legend();
     this._make();
     this._chrome();
@@ -354,6 +369,22 @@ class PadPlot {
       values: L.ylog ? (u, s) => logText(s) : (u, s, a, sp, inc) => tickText(s, inc),
       size: (self, values, i, cycle) => this._axisSize(self, values, i, cycle),
     };
+    const axes = [xAxis, yAxis];
+    if (S.y2) {                                        // a second unit, up the right
+      let inc = 1;
+      axes.push({
+        scale: 'y', side: 1, stroke: C.ink3, font, gap: 5, space: 34,
+        ticks: {show: true, stroke: C.axis, width: 1, size: tickLen},
+        grid: {show: false},
+        splits: (u, i, lo, hi) => {
+          const t = twinSplits(S.y2, lo, hi, u.bbox.height / (uPlot.pxRatio || devicePixelRatio), 34);
+          inc = t.inc;
+          return t.splits;
+        },
+        values: (u, s) => tickText(s.map((v) => (v - S.y2.b) / S.y2.a), inc),
+        size: (self, values, i, cycle) => this._axisSize(self, values, i, cycle),
+      });
+    }
     if (S.xcat) {                                      // long group names: as many as fit, the rest cut short
       xAxis.values = (u, splits) => {
         const names = S.xticks_text || [];
@@ -375,7 +406,7 @@ class PadPlot {
         x: {time: false, distr: L.xlog ? 3 : 1, log: 10, range: () => self.range('x')},
         y: {distr: L.ylog ? 3 : 1, log: 10, range: () => self.range('y')},
       },
-      axes: [xAxis, yAxis],
+      axes,
       series: [{}, {stroke: 'transparent', points: {show: false}, paths: () => null}],
       padding: [6, 8, 0, 0],
       hooks: {draw: [(u) => this._paint(u), (u) => this._paintXPicks(u)]},
@@ -521,6 +552,7 @@ class PadPlot {
     const l = Math.round(left) + 0.5 * dpr, b = Math.round(top + height) - 0.5 * dpr;
     ctx.moveTo(l, top); ctx.lineTo(l, b); ctx.lineTo(left + width, b);
     if (L.despine === false) { ctx.lineTo(left + width, top); ctx.lineTo(l, top); }
+    else if (S.y2) { const r = Math.round(left + width) - 0.5 * dpr; ctx.moveTo(r, b); ctx.lineTo(r, top); }
     ctx.stroke();
     ctx.restore();
     this._fitText();
@@ -593,7 +625,9 @@ class PadPlot {
       this._byHand = false;
       const sp = (i) => (u.axes[i]._splits || []).filter(finite);
       const cs = getComputedStyle(this.root), p = (k) => parseFloat(cs[k]) || 0;
+      const y2 = this.scene.y2;
       this.call('ticks', JSON.stringify({x: this.scene.xcat ? [] : sp(0), y: sp(1),
+                                         y2: y2 ? sp(2).map((v) => +((v - y2.b) / y2.a).toPrecision(12)) : [],
                                          w: u.width, h: u.height, bw: u.bbox.width / (uPlot.pxRatio || devicePixelRatio),
                                          bh: u.bbox.height / (uPlot.pxRatio || devicePixelRatio),
                                          // the chart without the room that centres a shaped plot: its figure's size

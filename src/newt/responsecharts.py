@@ -379,7 +379,7 @@ class ResponseChart(Chart):
                 mean, sd, sem, _ = A.mean_spread(Y)
                 curve = TraceCurve()
                 curve.mode = "peak"
-                curve.setPen(pg.mkPen(color, width=1.5))
+                curve.setPen(pg.mkPen(color, width=2))
                 curve.setData(np.arange(n) / fs, mean)
                 vb = multi.add(curve, label, unit, color)
                 where = p if vb is p.vb else vb
@@ -1060,7 +1060,7 @@ class StimulusCycleChart(CycleChart):
             mean, sd, sem, _ = A.mean_spread(S)              # across the cycles
             if spread:
                 draw_band(p, x, mean, sd if spread == "sd" else sem, color)
-            p.plot(x, mean, pen=pg.mkPen(color, width=1.5))
+            p.plot(x, mean, pen=pg.mkPen(color, width=2))
             total += len(S)
         lengths = np.concatenate([np.diff(c, axis=1).ravel() for c in cycles.values()])
         hz = self.data[next(iter(cycles))]["sample_rate"] / np.median(lengths)

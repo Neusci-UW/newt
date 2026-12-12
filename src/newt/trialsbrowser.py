@@ -13,7 +13,7 @@ import numpy as np
 import pyqtgraph as pg
 from pyqtgraph.Qt import QtCore, QtWidgets
 
-from . import style, theme
+from . import theme
 from .stimmeasures import MEASURES
 
 LIVE = "live"
@@ -219,7 +219,6 @@ class TrialsBrowser(QtWidgets.QWidget):
     split_requested = QtCore.Signal(list)        # block indices: make a trial of each stimulus they sent
     split_rest_requested = QtCore.Signal(list)   # block indices: cut where the stimulus goes back to 0 (asks how)
     stimuli_of = None                            # set by the owner: block index -> how many stimuli it sent
-    regroup_requested = QtCore.Signal()          # sort the trials into groups again, from scratch
     label_changed = QtCore.Signal(str)           # the label for trials recorded from now on
     reset_requested = QtCore.Signal()
     color_requested = QtCore.Signal(str)         # a page's name: pick its color
@@ -261,15 +260,7 @@ class TrialsBrowser(QtWidgets.QWidget):
                                  "the Stimulus channel. Start time: every trial in one group, in the order it was "
                                  "recorded. Remembered for this session")
         self.organize.activated.connect(lambda *_: self.organize_picked.emit(self.organize.currentData() or ""))
-        self.btn_regroup = QtWidgets.QPushButton("Regroup")
-        self.btn_regroup.setToolTip("Sort every trial into groups again from scratch (e.g. after a recording "
-                                    "finishes). Group names you gave and trials you moved stay")
-        self.btn_regroup.clicked.connect(lambda: self.later(self.regroup_requested.emit))
-        org = QtWidgets.QHBoxLayout()
-        org.setContentsMargins(0, 0, 0, 0)
-        org.addWidget(self.organize, 1)
-        org.addWidget(self.btn_regroup)
-        top.addLayout(org)
+        top.addWidget(self.organize)
         # The stimulus channel (also on the Analysis tab): it sorts the blocks into pages.
         top.addWidget(QtWidgets.QLabel("Stimulus channel"))
         self.stim_ch = QtWidgets.QComboBox()
@@ -480,7 +471,7 @@ class TrialsBrowser(QtWidgets.QWidget):
             item.setData(0, ROLE, top)
             tree.addTopLevelItem(item)
         n_blocks = 0
-        for g, (name, blocks) in enumerate(pages):
+        for name, blocks in pages:
             ticked = [i for i in blocks if i not in hidden_blocks]
             some = self.for_analysis and 0 < len(ticked) < len(blocks)
             kind = self.page_kinds.get(name, "") if self.for_analysis else ""
@@ -488,9 +479,6 @@ class TrialsBrowser(QtWidgets.QWidget):
                                                    + (f"  · {kind}" if kind else "")
                                                    + (f"  · {len(ticked)} ticked" if some else "")]))
             head.setData(0, ROLE, ("page", name))
-            # no color dot on Analysis: beside the DataPad no plot has drawn the groups in color yet
-            if (name not in hidden_pages or some) and not self.for_analysis:
-                head.setIcon(0, style.dot_icon(colors[g % len(colors)]))
             # unticked when none of its trials is (new trials start so): ticking it ticks them all
             self._tick(head, not ticked and (name in hidden_pages or bool(blocks)), True)
             if some:                              # some of its trials ticked: say so, even folded away

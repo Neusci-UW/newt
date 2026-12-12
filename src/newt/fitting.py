@@ -136,16 +136,19 @@ def fit(model: str, x, y, degree: int = 1) -> Fit:
                 cov = T @ (np.linalg.pinv(U.T @ U) * resid) @ T.T
             err = np.sqrt(np.abs(np.diag(cov)))
         names = ["intercept", "slope"] if model == "line" else [f"a{k}" for k in range(degree + 1)]
+        reach = max(np.abs(x).max(), 1e-300)             # a term this much smaller than the biggest is round-off
+        size = np.abs(coef) * reach ** np.arange(degree + 1)
+        shown = size > 1e-10 * size.max()
 
         def eq_of(sig, coef=coef):
             terms = [_g(coef[0], sig)] + [f"{_g(coef[k], sig)}·x" + (f"^{k}" if k > 1 else "")
                                           for k in range(1, degree + 1)]
-            terms = [t for k, t in enumerate(terms) if coef[k] != 0] or ["0"]
+            terms = [t for k, t in enumerate(terms) if shown[k]] or ["0"]
             return "y = " + " + ".join(reversed(terms)).replace("+ -", "− ")
 
         def html_of(sig, coef=coef):
             return _math(_sum([(coef[k], X + (f"<sup>{k}</sup>" if k > 1 else "") if k else "")
-                               for k in range(degree, -1, -1) if coef[k] != 0], sig))
+                               for k in range(degree, -1, -1) if shown[k]], sig))
 
         def predict(xx, cu=cu, x0=x0, sx=sx):            # in u, where it was fitted: no round-off
             return np.polynomial.polynomial.polyval((np.asarray(xx, float) - x0) / sx, cu)

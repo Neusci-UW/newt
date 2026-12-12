@@ -73,7 +73,7 @@ class AnalysisChannelDialog(QtWidgets.QDialog):
         self.plot.getPlotItem().showGrid(x=True, y=True, alpha=0.2)
         self.curve = TraceCurve()
         self.curve.mode = "peak"
-        self.curve.setPen(pg.mkPen("#E69F00", width=1.2))
+        self.curve.setPen(pg.mkPen("#E69F00", width=1))
         self.plot.addItem(self.curve)
         self.plot.setVisible(preview is not None)
         lay.addWidget(self.plot, 1)

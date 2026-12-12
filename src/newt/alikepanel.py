@@ -41,7 +41,6 @@ def measure_name(key: str | None) -> str:
 class AlikePanel(QtWidgets.QWidget):
     changed = QtCore.Signal(dict)            # what changed of the setting: feats, by, n, close
     keep_requested = QtCore.Signal()
-    color_by_picked = QtCore.Signal(str)     # "" the Groups setting, "pc1" along the map, or a measure
     avg_each_picked = QtCore.Signal(bool)    # a combined group's average: each stimulus's (True) or all at once
     SIZE = 230                               # the map: a square
 
@@ -104,11 +103,6 @@ class AlikePanel(QtWidgets.QWidget):
         lay.addWidget(self.map_note)
         form = QtWidgets.QFormLayout()
         form.setContentsMargins(0, 4, 0, 0)
-        self.color_by = QtWidgets.QComboBox()
-        self.color_by.setToolTip("Color the groups along a measure (or the map), lowest to highest, in the Groups "
-                                 "color map (Viridis for Palette). A color you give a group stays")
-        self.color_by.activated.connect(lambda *_: self.color_by_picked.emit(self.color_by.currentData() or ""))
-        # (Color groups by is shown in Single Plot's Colors tab, with the groups' other colors)
         self.avg = QtWidgets.QComboBox()
         self.avg.addItem("All its trials", False)
         self.avg.addItem("Each stimulus", True)
@@ -145,7 +139,7 @@ class AlikePanel(QtWidgets.QWidget):
     def show_state(self, s: dict) -> None:
         """s: feats, by, n, close (as saved); stimuli (how many); map: None or {points: [(x,
         y, color, name)], joined: [[point indices in one group]...], share, mostly};
-        why (when there's no map); color_by; avg_each; can_keep."""
+        why (when there's no map); avg_each; can_keep."""
         self._n = n = s["stimuli"]
         for key, box in self.ticks.items():
             box.blockSignals(True)
@@ -177,15 +171,6 @@ class AlikePanel(QtWidgets.QWidget):
                              + (f": mostly {measure_name(key)}" + (f", bigger {way}" if key in MEASURES else "")
                                 if key else ""))
             self.map_note.setText("Near each other = alike. " + ". ".join(parts) + ".")
-        self.color_by.blockSignals(True)
-        self.color_by.clear()
-        self.color_by.addItem("The Groups setting", "")
-        self.color_by.addItem("Along the map", "pc1")
-        self.color_by.model().item(1).setEnabled(m is not None)
-        for key, (name, _) in MEASURES.items():
-            self.color_by.addItem(name, key)
-        self.color_by.setCurrentIndex(max(0, self.color_by.findData(s["color_by"])))
-        self.color_by.blockSignals(False)
         self.avg.setCurrentIndex(1 if s["avg_each"] else 0)
 
     def _draw(self, m: dict | None) -> None:

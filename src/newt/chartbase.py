@@ -34,6 +34,55 @@ def _family(item) -> None:
         item.setFont(f)
 
 
+
+def _smooth_lines(pi, L: dict) -> None:
+    """Smoothing (Single Plot's card, in its look's figure keys) on the lines drawn now, as the
+    figure draws them: each line's own samples kept (_smooth_raw), the smoothed ones shown. New
+    data drawn since replaces what's kept; Off puts the samples back. Live streams stay as they are."""
+    from . import figspec as F
+    fig = L.get("fig") or {}
+    ax = pi.getAxis("bottom")
+    text, units = (ax.labelText or "").strip(), (ax.labelUnits or "").strip()
+    xlabel = L.get("xlabel") or (f"{text} ({units})" if units else text)
+    method = fig.get("smooth_method", "mean")
+    for it in pi.listDataItems():
+        if not isinstance(it, pg.PlotDataItem) or getattr(it, "_stream", None) is not None:
+            continue
+        pen = it.opts.get("pen")
+        if pen is None or pg.mkPen(pen).style() == pg.QtCore.Qt.PenStyle.NoPen:
+            continue                              # points on their own stay where they are
+        many = hasattr(it, "set_traces")
+        try:
+            x, y = it.getOriginalDataset()
+        except Exception:
+            continue
+        if x is None or y is None:
+            continue
+        raw = getattr(it, "_smooth_raw", None)
+        if raw is None or y is not getattr(it, "_smooth_out", None):
+            raw = it._smooth_raw = (x, y, getattr(it, "_fs", None))     # drawn afresh: these are its samples
+            it._smooth_key = None
+        n = F.smooth_points(fig, raw[0], xlabel)
+        key = (n, method) if n >= 3 else None
+        if key == getattr(it, "_smooth_key", None):
+            continue
+        rx, ry, fs = raw
+        if key is None:
+            out = ry
+        elif many:
+            out = np.array([F.smoothed(r, n, method) for r in np.atleast_2d(ry)])
+        else:
+            out = F.smoothed(ry, n, method)
+        if many:
+            it.set_traces(out, fs)
+            out = it._Y
+        else:
+            it.setData(rx, out)
+            out = it.getOriginalDataset()[1]
+        it._smooth_out, it._smooth_key = out, key
+        if key is None:
+            it._smooth_raw = it._smooth_out = None
+
 class Chart(View):
     kind = ""                      # its name in Add chart (its heading there is in canvas.GROUPS)
     y = ""                         # what runs up its y axis, shown beside its name there
@@ -553,6 +602,13 @@ class Chart(View):
                 if (text or units) and (lab_pt or text != ax.labelText or units != ax.labelUnits):
                     ax.setLabel(text, units, **({"font-size": f"{lab_pt}pt"} if lab_pt else {}))
                 _family(ax.label)
+                bare = (L.get("fig") or {}).get("box") == "none"      # None: no axis lines, the values stay
+                if bare != getattr(ax, "_bare", False):
+                    if not hasattr(ax, "_line_pen"):
+                        ax._line_pen = pg.mkPen(ax.pen())
+                        ax.setTextPen(pg.mkPen(ax.textPen()))
+                    ax.setPen(pg.mkPen(None) if bare else ax._line_pen)
+                    ax._bare = bare
             for side in ("top", "right"):
                 if L.get("despine", True):
                     pi.hideAxis(side)
@@ -571,6 +627,7 @@ class Chart(View):
                 pi._look_zero = [pg.InfiniteLine(0, angle=a, pen=pg.mkPen("#888", width=1)) for a in (0, 90)]
                 for ln in pi._look_zero:
                     pi.addItem(ln, ignoreBounds=True)
+            _smooth_lines(pi, L)
             if mpx:
                 for it in pi.items:
                     if isinstance(it, pg.ScatterPlotItem) and len(it.data):

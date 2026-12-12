@@ -486,15 +486,6 @@ class ReviewMixin:
                 "the trials into groups again from the stimulus channel?") == QtWidgets.QMessageBox.StandardButton.Yes:
             self.reset_pages()
 
-    def regroup(self) -> None:
-        """Sort every trial into groups again from scratch: what was measured of each
-        trial's stimulus is forgotten and measured again. Names and moves stay."""
-        self.store.forget()
-        self._fill_recorded()
-        self.analysis_page.source_changed()
-        n = len(self._page_state()[0]) if self._panel_paths() else 0
-        self.statusBar().showMessage(f"Regrouped: {n} group{'' if n == 1 else 's'}", 8000)
-
     def reset_pages(self) -> None:
         """Back to the automatic pages: no names given, no blocks moved."""
         folder = self._panel_folder()
@@ -641,9 +632,12 @@ class ReviewMixin:
         return list(self.review_blocks) if self.mode == REVIEW else list(self.blocks)
 
     def analysis_step(self, d: int) -> None:
-        """← / →: Analysis's highlighted block, when Analysis (or Single Plot) is showing."""
+        """← / →: Analysis's highlighted block, when Analysis (or Single Plot) is showing;
+        on the Record page, the click cursor one sample along."""
         if self._analysis_list_showing():
             self.analysis_page.step(d)
+        elif self.tabs.is_visible("acq"):
+            self.step_readout(d)
 
     def _analysis_list_showing(self) -> bool:
         """Analysis's Trials list is on screen: on Analysis, and on Single Plot beside it."""

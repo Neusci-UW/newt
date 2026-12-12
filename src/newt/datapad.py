@@ -39,6 +39,8 @@ MEASUREMENTS = {
     "end": ("Value at end", "{u}", "The last sample in the window"),
     "spikes": ("Spike count", "", "The action potentials found, in the window"),
     "rate": ("Spike rate", "spikes/s", "The firing rate: spike count ÷ window length"),
+    "fit": ("Fit", "{u}", "A curve fitted through the window's samples (the models of Single Plot's Fit), "
+                          "and one of its numbers"),
 }
 SPIKE_KEYS = ("spikes", "rate")
 TIME_KEYS = ("tmax", "tmin")           # measurements that are a moment in the trial (ms)
@@ -106,11 +108,59 @@ def measure(key: str, t: np.ndarray, y: np.ndarray, fs: float, spike_times=None,
             den = a - 2 * b + c
             k = k + (0.5 * (a - c) / den if den else 0.0)
         return float(k * fs / len(y))
+    if key == "fit":
+        return fit_value(t * 1000, y, *(value or ("exp", 1, "τ")))
     if key in ("start", "value"):
         return float(y[0])
     if key == "end":
         return float(y[-1])
     raise KeyError(key)
+
+
+def fit_params(model: str, degree: int = 1) -> list[str]:
+    """The numbers a model has, as fitting.fit names them."""
+    return {"line": ["intercept", "slope"], "exp": ["A", "τ", "C"], "boltzmann": ["bottom", "top", "x½", "k"],
+            "power": ["a", "b"], "log": ["a", "b"]}.get(model) or [f"a{k}" for k in range(int(degree) + 1)]
+
+
+def fit_gives(model: str, degree: int = 1) -> dict[str, str]:
+    """What a Fit column can give: {key: label}. Each number, its standard error, its p-value
+    (is it different from 0?), then R² and r (a straight line) or R."""
+    ps = fit_params(model, degree)
+    r = "r" if model == "line" or (model == "poly" and int(degree) == 1) else "R"
+    return {**{p: p for p in ps}, **{f"se:{p}": f"SE of {p}" for p in ps},
+            **{f"p:{p}": f"p of {p}" for p in ps}, "r2": "R²", "r": r}
+
+
+def fit_unit(model: str, degree: int, get: str, u: str) -> str:
+    """The unit of what a Fit column gives, from the trace's unit u (x is in ms)."""
+    if get in ("r2", "r") or get.startswith("p:"):
+        return ""
+    p = get.split(":", 1)[-1]
+    if model == "poly" and p[:1] == "a" and p[1:].isdigit():
+        k = int(p[1:])
+        return u if k == 0 else f"{u}/ms" if k == 1 else f"{u}/ms" + {2: "²", 3: "³"}.get(k, f"^{k}")
+    return {"slope": f"{u}/ms", "τ": "ms", "x½": "ms", "k": "ms"}.get(p, "" if model == "power" else u)
+
+
+def fit_value(x: np.ndarray, y: np.ndarray, model: str, degree: int, get: str) -> float:
+    """One number of the curve fitted through y(x) (x in ms), as Single Plot fits it (fitting.fit).
+    NaN when it can't be fitted."""
+    from . import fitting
+    try:
+        f = fitting.fit(model, x, y, int(degree))
+    except (ValueError, RuntimeError, np.linalg.LinAlgError, TypeError):
+        return float("nan")
+    if get == "r2":
+        return float(f.r2)
+    if get == "r":
+        r = float(np.sqrt(max(f.r2, 0.0)))
+        return -r if len(f.params) == 2 and model in ("line", "poly") and f.params[1] < 0 else r
+    what, _, p = get.rpartition(":")
+    if p not in f.names:
+        return float("nan")
+    k = f.names.index(p)
+    return float(f.errors[k] if what == "se" else f.pvalues()[k] if what == "p" else f.params[k])
 
 
 def _when(t: np.ndarray, y: np.ndarray, value) -> float:

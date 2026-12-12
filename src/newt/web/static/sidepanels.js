@@ -38,7 +38,6 @@ function drawAlike() {
   const close = a.by === 'close';
   const v = close ? a.close : (a.n > 0 && a.n < n ? a.n : n);
   const ticks = a.ticks.map(([k, name], j) => `<label${j === 0 ? ' class="wide"' : ''} title="${j === 0 ? 'Each stimulus slid along the other until they line up best: the same shape is alike whatever its size' : ''}"><input type="checkbox" data-feat="${k}"${a.feats.includes(k) ? ' checked' : ''}> ${esc(name)}</label>`).join('');
-  const measures = a.ticks.slice(1);
   let html = `<p class="caption">Compare stimuli by:</p><div class="ticks">${ticks}</div>
     <label class="field">Join <select id="alby" title="Pick how many groups, or how close on the map two stimuli must be to share a group">
       ${opt('n', 'Number of groups', a.by)}${opt('close', 'How close counts as alike', a.by)}</select></label>
@@ -48,9 +47,7 @@ function drawAlike() {
   html += m ? mapSvg(m) + `<p class="caption">Near each other = alike. ${m.axes.map((ax, k) =>
     `<b>${k ? 'Next' : 'Main'} difference (${ax.share}%)</b>` + (ax.mostly ? `: mostly ${esc(ax.mostly)}${ax.measure ? `, bigger ${k ? 'up' : 'to the right'}` : ''}` : '')).join('. ')}.</p>`
     : `<p class="caption">${esc(a.why)}</p>`;
-  html += `<label class="field">Color groups by <select id="colorby" title="Color the groups along a measure (or the map), lowest to highest, in the Groups color map (Viridis for Palette). A color you give a group stays">
-      ${opt('', 'The Groups setting', a.color_by)}${opt('pc1', 'Along the map', a.color_by, !m)}${measures.map(([k, name]) => opt(k, name, a.color_by)).join('')}</select></label>
-    <label class="field">Combined average <select id="avgeach" title="A group holding several stimuli (combined, or joined by the map): one average of all its trials, or an average for each stimulus in it, drawn together in its color">
+  html += `<label class="field">Combined average <select id="avgeach" title="A group holding several stimuli (combined, or joined by the map): one average of all its trials, or an average for each stimulus in it, drawn together in its color">
       ${opt(0, 'All its trials', a.avg_each ? 1 : 0)}${opt(1, 'Each stimulus', a.avg_each ? 1 : 0)}</select></label>`;
   if (box.dataset.html === html) return;
   box.dataset.html = html;
@@ -63,7 +60,6 @@ function drawAlike() {
   box.querySelector('.ticks').onchange = () => cmd({cmd: 'alike', feats: [...box.querySelectorAll('[data-feat]:checked')].map((x) => x.dataset.feat)}, 'Comparing the stimuli…');
   $('alby').onchange = (e) => cmd({cmd: 'alike', by: e.target.value});
   $('alkeep').onclick = () => cmd({cmd: 'keep_alike'});
-  $('colorby').onchange = (e) => cmd({cmd: 'looks', color_by: e.target.value});
   $('avgeach').onchange = (e) => cmd({cmd: 'looks', avg_each: e.target.value === '1'});
 }
 

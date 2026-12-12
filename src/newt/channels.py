@@ -143,6 +143,83 @@ def scale_for_units(old_units: str, old_scale: float, units: str) -> float | Non
     return k / gain
 
 
+class PlotMenuBox(QtWidgets.QWidget):
+    """Line, Max and Min, at the top of a channel plot's right-click menu: the same for an
+    acquisition channel and an analysis channel. on_width(px) is called as Line changes."""
+
+    def __init__(self, width: float, on_width=None):
+        super().__init__()
+        self._vb, self._unit, self._si, self._on_hold = None, "", False, None
+        # Line thickness: typed, 0.5-20 px. Display only, so it works while recording.
+        self.line_width = QtWidgets.QDoubleSpinBox(minimum=LINE_MIN, maximum=LINE_MAX, decimals=1, singleStep=0.5)
+        self.line_width.setSuffix(" px")
+        self.line_width.setValue(float(width))
+        self.line_width.setKeyboardTracking(False)
+        self.line_width.setToolTip(f"Line thickness ({LINE_MIN:g}–{LINE_MAX:g} px)")
+        if on_width is not None:
+            self.line_width.valueChanged.connect(lambda v: on_width(float(v)))
+        # The plot's y range: typed. Display only, so it works while recording.
+        self.y_max, self.y_min = QtWidgets.QLineEdit(), QtWidgets.QLineEdit()
+        for w, end in ((self.y_max, "top"), (self.y_min, "bottom")):
+            w.setToolTip(f"The value at the {end} of the plot. Type one (e.g. 80 mV) to set it; "
+                         "Auto-scale fits it to the data again")
+            w.editingFinished.connect(lambda w=w: self._typed_y(w))
+            w.setEnabled(False)                     # until there's a plot
+        form = QtWidgets.QFormLayout(self)
+        form.setContentsMargins(12, 6, 12, 6)
+        form.setVerticalSpacing(6)
+        form.addRow("Line", self.line_width)
+        form.addRow("Max", self.y_max)
+        form.addRow("Min", self.y_min)
+
+    def attach(self, vb, unit: str, si: bool, on_hold=None) -> None:
+        """Tie Max/Min to this plot and put the box first in its right-click menu."""
+        self._vb, self._unit, self._si, self._on_hold = vb, unit, si, on_hold
+        self.y_max.setEnabled(True)
+        self.y_min.setEnabled(True)
+        menu = getattr(vb, "own_menu", None)
+        if menu is not None:
+            act = QtWidgets.QWidgetAction(menu)
+            act.setDefaultWidget(self)
+            first = menu.actions()[0] if menu.actions() else None
+            menu.insertAction(first, act)
+            if first is not None:
+                menu.insertSeparator(first)
+        vb.sigYRangeChanged.connect(self._show_y)
+        self._show_y(vb, vb.viewRange()[1])
+
+    def _show_y(self, _vb, rng) -> None:
+        try:
+            for w, v in ((self.y_min, rng[0]), (self.y_max, rng[1])):
+                if not w.hasFocus():                # don't overwrite what's being typed
+                    w.setText(format_y(float(v), self._unit, self._si))
+        except RuntimeError:                        # the box went before its plot
+            pass
+
+    def set_y(self, lo: float, hi: float) -> None:
+        vb = self._vb
+        vb.y_free = True                            # may go past the data
+        vb.enableAutoRange(axis="y", enable=False)
+        vb.setYRange(lo, hi, padding=0)
+        vb.sigRangeChangedManually.emit([False, True])     # overlaid axes follow (MultiAxis)
+        if self._on_hold is not None:
+            self._on_hold()
+
+    def _typed_y(self, w: QtWidgets.QLineEdit) -> None:
+        if self._vb is None:
+            return
+        lo, hi = self._vb.viewRange()[1]
+        v = parse_y(w.text(), self._unit, self._si)
+        if w is self.y_max:
+            hi = v
+        else:
+            lo = v
+        if v is None or not hi > lo:
+            self._show_y(self._vb, self._vb.viewRange()[1])     # not a usable range: put it back
+            return
+        self.set_y(lo, hi)
+
+
 class ChannelStrip(QtWidgets.QFrame):
     """On/off, name, input, line thickness, color and remove controls for one channel.
 
@@ -199,12 +276,11 @@ class ChannelStrip(QtWidgets.QFrame):
         self.remove.setToolTip("Remove this channel")
         self._can_remove = can_remove
         self.remove.setEnabled(can_remove)
-        # Line thickness: typed, 0.5-20 px. Display only, so it works while recording.
-        self.line_width = QtWidgets.QDoubleSpinBox(minimum=LINE_MIN, maximum=LINE_MAX, decimals=1, singleStep=0.5)
-        self.line_width.setSuffix(" px")
-        self.line_width.setValue(float(getattr(row.ch, "width", 5.0)))
-        self.line_width.setKeyboardTracking(False)
-        self.line_width.setToolTip(f"Line thickness ({LINE_MIN:g}–{LINE_MAX:g} px)")
+        # Line, Max and Min: in the plot's right-click menu (attach_plot), as an analysis channel's are
+        self.plot_menu_box = PlotMenuBox(getattr(row.ch, "width", 5.0),
+                                         None if on_width is None else lambda w: on_width(self, w))
+        self.line_width, self.y_max, self.y_min = (self.plot_menu_box.line_width, self.plot_menu_box.y_max,
+                                                   self.plot_menu_box.y_min)
 
         lay.addWidget(self.on, 0, 0)
         lay.addWidget(self.name, 0, 1, 1, 2)
@@ -214,11 +290,6 @@ class ChannelStrip(QtWidgets.QFrame):
         # The plot's y range: typed, or zoomed with the buttons. Display only, so it works
         # while recording. Set once the plot exists (attach_plot).
         self._vb = None
-        self.y_max, self.y_min = QtWidgets.QLineEdit(), QtWidgets.QLineEdit()
-        for w, end in ((self.y_max, "top"), (self.y_min, "bottom")):
-            w.setToolTip(f"The value at the {end} of the plot. Type one (e.g. 80 mV) to set it; "
-                         "Auto-scale fits it to the data again")
-            w.editingFinished.connect(lambda w=w: self._typed_y(w))
         self.y_out, self.y_in, self.y_fit = (QtWidgets.QToolButton() for _ in range(3))
         for b, tip in ((self.y_out, "Zoom out on the y axis (show twice the range)"),
                        (self.y_in, "Zoom in on the y axis (show half the range)"),
@@ -238,15 +309,7 @@ class ChannelStrip(QtWidgets.QFrame):
         btns.addStretch(1)
         lay.addWidget(QtWidgets.QLabel("Scale"), 2, 0)
         lay.addLayout(btns, 2, 1, 1, 2)
-        # Line, Max and Min live in the plot's right-click menu (attach_plot), not here.
-        self.plot_menu_box = QtWidgets.QWidget()
-        form = QtWidgets.QFormLayout(self.plot_menu_box)
-        form.setContentsMargins(12, 6, 12, 6)
-        form.setVerticalSpacing(6)
-        form.addRow("Line", self.line_width)
-        form.addRow("Max", self.y_max)
-        form.addRow("Min", self.y_min)
-        self._y_widgets = (self.y_max, self.y_min, self.y_out, self.y_in, self.y_fit)
+        self._y_widgets = (self.y_out, self.y_in, self.y_fit)
         for w in self._y_widgets:
             w.setEnabled(False)                     # until there's a plot (off: none)
         self.stim = QtWidgets.QCheckBox("⚡ Stimulus")
@@ -293,8 +356,6 @@ class ChannelStrip(QtWidgets.QFrame):
                                                  and on_change(self, "units", self.units.text().strip() or "V")))
         self.per_volt.editingFinished.connect(later(self._per_volt_typed))
         self.gain.editingFinished.connect(later(self._gain_typed))
-        if on_width is not None:
-            self.line_width.valueChanged.connect(lambda v: on_width(self, float(v)))
         if on_stim is not None:
             self.stim.toggled.connect(later(lambda: on_stim(self, self.stim.isChecked())))
 
@@ -306,20 +367,10 @@ class ChannelStrip(QtWidgets.QFrame):
     def attach_plot(self, vb, unit: str, si: bool, autoscale, on_hold=None) -> None:
         """Tie Max/Min and the scale buttons to this channel's plot. autoscale(vb) fits it
         to the data; on_hold() is called when the range is set by hand."""
-        self._vb, self._unit, self._si = vb, unit, si
-        self._autoscale, self._on_hold = autoscale, on_hold
+        self._vb, self._autoscale = vb, autoscale
         for w in self._y_widgets:
             w.setEnabled(True)
-        menu = getattr(vb, "own_menu", None)
-        if menu is not None:                        # right-click the plot: Line, Max, Min first
-            act = QtWidgets.QWidgetAction(menu)
-            act.setDefaultWidget(self.plot_menu_box)
-            first = menu.actions()[0] if menu.actions() else None
-            menu.insertAction(first, act)
-            if first is not None:
-                menu.insertSeparator(first)
-        vb.sigYRangeChanged.connect(self._show_y)
-        self._show_y(vb, vb.viewRange()[1])
+        self.plot_menu_box.attach(vb, unit, si, on_hold)
 
     def _gain_typed(self) -> None:
         if self._volts is None:
@@ -348,43 +399,12 @@ class ChannelStrip(QtWidgets.QFrame):
         for b, kind in ((self.y_out, "out"), (self.y_in, "in"), (self.y_fit, "fit_y")):
             b.setIcon(style.scale_icon(kind, ink))
 
-    def _show_y(self, _vb, rng) -> None:
-        try:
-            for w, v in ((self.y_min, rng[0]), (self.y_max, rng[1])):
-                if not w.hasFocus():                # don't overwrite what's being typed
-                    w.setText(format_y(float(v), self._unit, self._si))
-        except RuntimeError:                        # the strip went before its plot
-            pass
-
-    def _set_y(self, lo: float, hi: float) -> None:
-        vb = self._vb
-        vb.y_free = True                            # may go past the data
-        vb.enableAutoRange(axis="y", enable=False)
-        vb.setYRange(lo, hi, padding=0)
-        vb.sigRangeChangedManually.emit([False, True])     # overlaid axes follow (MultiAxis)
-        if self._on_hold is not None:
-            self._on_hold()
-
-    def _typed_y(self, w: QtWidgets.QLineEdit) -> None:
-        if self._vb is None:
-            return
-        lo, hi = self._vb.viewRange()[1]
-        v = parse_y(w.text(), self._unit, self._si)
-        if w is self.y_max:
-            hi = v
-        else:
-            lo = v
-        if v is None or not hi > lo:
-            self._show_y(self._vb, self._vb.viewRange()[1])     # not a usable range: put it back
-            return
-        self._set_y(lo, hi)
-
     def _zoom_y(self, f: float) -> None:
         if self._vb is None:
             return
         lo, hi = self._vb.viewRange()[1]
         c, h = (lo + hi) / 2, (hi - lo) / 2 * f
-        self._set_y(c - h, c + h)
+        self.plot_menu_box.set_y(c - h, c + h)
 
     def set_locked(self, locked: bool) -> None:
         """While recording, lock everything except the color and line thickness."""
@@ -485,13 +505,22 @@ class CalcStrip(QtWidgets.QFrame):
 
     hover_changed = QtCore.Signal(bool)
 
-    def __init__(self, name: str, formula: str, problem: str, on_edit):
+    def __init__(self, name: str, formula: str, problem: str, on_edit, color: str = "", on_color=None):
         super().__init__()
         self.setObjectName("channelStrip")
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.calc_name = name
         self.compact = False
         self.expanded = True
-        lay = QtWidgets.QVBoxLayout(self)
+        outer = QtWidgets.QHBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        # its color bar, as an acquisition channel's strip has
+        self.color_btn = ColorButton(color, on_color or (lambda c: None))
+        outer.addWidget(self.color_btn)
+        body = QtWidgets.QWidget()
+        outer.addWidget(body, 1)
+        lay = QtWidgets.QVBoxLayout(body)
         lay.setContentsMargins(10, 8, 8, 8)
         lay.setSpacing(4)
         self.title = QtWidgets.QLabel(f"<b>ƒ {name}</b>")

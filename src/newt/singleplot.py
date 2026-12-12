@@ -10,9 +10,8 @@ fit's numbers; a click on a title, label or legend entry types over it), Pan (mo
 or Zoom box; Reset view goes back to the whole of the data.
 
 Send to Canvas puts the chart on the Figure Canvas as a figure, to lay out with others (a stacked
-chart has a Send button for each of its plots). A
-figure is changed there: picked, the same Figure and Fit settings show beside the page (one
-more SinglePlotPage, never shown as a page, working on that figure: `panel`).
+chart has a Send button for each of its plots). A figure there is changed here: double-click it
+(or Open its chart) and its chart opens here; Send to Canvas puts it back in its place.
 """
 from __future__ import annotations
 
@@ -30,6 +29,9 @@ from .helpview import guide_label
 from . import panelkit as PK
 from .viewkit import scroll_column
 from .unitbox import symbol_field
+
+# the Marker row's shapes as a DataPad chart's legend marks (padplot.js MARKS)
+PAD_MARKS = {"circle": "o", "square": "s", "triangle": "t1", "diamond": "d"}
 
 
 def _opt_float(text: str):
@@ -180,7 +182,6 @@ class SinglePlotPage(QtWidgets.QWidget):
         self.page = page                         # the Analysis page: its DataPad is the data
         self.spec: dict | None = None
         self.data: dict = {}
-        self.panel = None                        # on the Figure Canvas: the figure these settings change, in its place
         self._replacing: list = []               # Canvas figures the live chart was opened from: sent again, replaced
         lay = QtWidgets.QHBoxLayout(self)
         lay.setContentsMargins(14, 10, 14, 10)
@@ -212,9 +213,6 @@ class SinglePlotPage(QtWidgets.QWidget):
         self._fbar = fbar
         fbar.addWidget(self.focus_title, 1)
         fcol.addLayout(fbar)
-        self._fbar2 = QtWidgets.QHBoxLayout()        # a second row: what the charts show (page's ticks)
-        self._fbar2.addStretch(1)
-        fcol.addLayout(self._fbar2)
         self.focus_holder = QtWidgets.QVBoxLayout()
         self.tool = "select"                      # what a plain drag on the chart does (TOOLS)
         self.tool_bar = self._tool_bar()
@@ -242,8 +240,8 @@ class SinglePlotPage(QtWidgets.QWidget):
         bar.addWidget(clear)
         bar.addStretch(1)
         left.addLayout(bar)
-        self._redraw = QtCore.QTimer(self, singleShot=True, interval=60)   # many edits: the Canvas figure drawn once
-        self._redraw.timeout.connect(self.to_panel)
+        self._canvas_soon = QtCore.QTimer(self, singleShot=True, interval=300)   # a live edit: the Canvas figures
+        self._canvas_soon.timeout.connect(self._canvas_follow)                    # opened from it, if it's in sight
         # The live chart's lines are read off it (figspec.from_chart) only when it has drawn again or
         # its view moved, and once however many times it says so in a row: reading 250 trials takes a moment
         self._live_stale = True
@@ -416,6 +414,12 @@ class SinglePlotPage(QtWidgets.QWidget):
                                     ("◆", "diamond"), ("–", "none")], "The markers' shape")
         for i, name in enumerate(("Filled circle", "Open circle", "Square", "Triangle", "Diamond", "No markers")):
             self.marker.setItemToolTip(i, name)
+        self.fill = PK.Segmented([(lab, k) for k, lab in F.FILLS.items()],
+                                 "The inside of every marker, bar, band, box and violin: as drawn, lighter, or hollow")
+        self.edge = PK.Segmented([(lab, k) for k, lab in F.EDGES.items()],
+                                 "An outline round every marker, bar, band, box and violin: none, in its own color, "
+                                 "or black")
+        self.edge_w = spin(0.1, 6, 0.05, decimals=2, tip="How thick the outlines print")
         self.join_pts = PK.Segmented([("Off", "off"), ("Joined", "on")],
                                      "A line through each column's points, left to right")
         self.cap = spin(0, 20, 0.5, auto=True, tip="How wide the ends of the error bars are; Auto: from the "
@@ -430,6 +434,8 @@ class SinglePlotPage(QtWidgets.QWidget):
         self.nticks = QtWidgets.QSpinBox(minimum=0, maximum=12)
         self.nticks.setSpecialValueText("Auto")
         self.nticks.setToolTip("About how many ticks, with their labels, along each axis; Auto: as many as fit")
+        self.xrot = PK.Segmented([("0°", 0), ("30°", 30), ("45°", 45), ("90°", 90)],
+                                 "How far the x axis's tick labels are turned, for long names that run into each other")
         self.grid = PK.Segmented([("None", "none"), ("Horizontal", "y"), ("Both", "xy")], "Grid lines")
         self.zero = QtWidgets.QCheckBox("Zero lines (x = 0 and y = 0)")
         self.points = QtWidgets.QCheckBox("Show individual data points")
@@ -475,12 +481,16 @@ class SinglePlotPage(QtWidgets.QWidget):
         self._ms_cell, self._cap_cell = PK.cell("Marker size", self.ms), PK.cell("Error bar caps", self.cap)
         ln.addRow(PK.grid(PK.cell("Line width", self.lw), PK.cell("Axis width", self.axw), self._ms_cell, self._cap_cell))
         ln.addRow("Marker", self.marker)
+        ln.addRow("Fill", self.fill)
+        ln.addRow("Line", self.edge)
+        ln.addRow("Line width", self.edge_w)
         ln.addRow("Join points", self.join_pts)
         ln.addRow("Error bars", self.err_style)
         ax_ = card("Ticks and frame", sl)
         ax_.addRow("Frame", self.box)
         ax_.addRow("Ticks", self.ticks)
         ax_.addRow(PK.grid(PK.cell("Tick length", self.tick_len), PK.cell("Number of ticks", self.nticks)))
+        ax_.addRow("X labels", self.xrot)
         ax_.addRow("Grid", self.grid)
         ax_.addRow(self.zero)
         ax_.addRow(self.points)
@@ -526,12 +536,13 @@ class SinglePlotPage(QtWidgets.QWidget):
         self.cbar_labels.currentIndexChanged.connect(
             lambda *_: self.cbar_text.setEnabled(self.cbar_labels.currentData() == "own"))
         self.ticks.currentIndexChanged.connect(self._edited)
+        self.xrot.currentIndexChanged.connect(self._edited)
         for w in (self.font, self.font_ticks, self.font_title, self.font_legend, self.tick_len, self.lw, self.axw,
-                  self.ms, self.cap, self.nticks, self.smooth, self.w_mm, self.h_mm):
+                  self.ms, self.cap, self.nticks, self.smooth, self.w_mm, self.h_mm, self.edge_w):
             w.valueChanged.connect(self._edited)
         for w in (self.smooth_unit, self.smooth_method):
             w.currentIndexChanged.connect(self._edited)
-        for w in (self.legend, self.kind, self.shape, self.family, self.bold, self.marker, self.join_pts, self.err_style, self.box,
+        for w in (self.legend, self.kind, self.shape, self.family, self.bold, self.marker, self.fill, self.edge, self.join_pts, self.err_style, self.box,
                   self.grid, self.palette):
             w.currentIndexChanged.connect(self._edited)
         self.fit.currentIndexChanged.connect(self._fit_edited)
@@ -612,7 +623,9 @@ class SinglePlotPage(QtWidgets.QWidget):
         bar, xy = s["kind"] == "bar", s["kind"] == "xy"
         cats = bar or pad == "Groups"                          # x is groups: no range, no log
         L = self._lines_form
-        L.setRowVisible(self.marker, own)
+        L.setRowVisible(self.marker, own or pad in ("Scatter", "Groups"))
+        for i in (1, 5):                                       # open, none: a figure's own points only
+            self.marker.setItemVisible(i, own)
         L.setRowVisible(self.join_pts, pad == "Scatter")
         L.setRowVisible(self.err_style, own)
         self._cap_cell.setVisible(own or bool(self.data.get("errorbars")))
@@ -667,6 +680,8 @@ class SinglePlotPage(QtWidgets.QWidget):
         if self._live():
             s.update(changed)
             self._to_look(changed)
+            if self._replacing:
+                self._canvas_soon.start()
         else:
             s.update(self._shaped(changed))
             self.draw()
@@ -766,28 +781,35 @@ class SinglePlotPage(QtWidgets.QWidget):
         return dict(family=self.family.currentData(), font=self.font.value(), font_ticks=self.font_ticks.value(),
                     font_title=self.font_title.value(), font_legend=self.font_legend.value(),
                     bold=self.bold.currentData(), lw=self.lw.value(), axw=self.axw.value(), ms=self.ms.value(),
-                    marker=self.marker.currentData(), cap=self.cap.value(), err_style=self.err_style.currentData(),
+                    marker=self.marker.currentData(), fill=self.fill.currentData(), edge=self.edge.currentData(),
+                    edge_w=self.edge_w.value(), cap=self.cap.value(), err_style=self.err_style.currentData(),
                     smooth=self.smooth.value(), smooth_unit=self.smooth_unit.currentData(),
                     smooth_method=self.smooth_method.currentData(), connect=self.join_pts.currentData() == "on",
                     box=box, despine=box == "open", ticks=self.ticks.currentData(), tick_len=self.tick_len.value(),
-                    nticks=self.nticks.value(), grid={"none": False, "y": "y", "xy": True}[grid],
+                    nticks=self.nticks.value(), xrot=self.xrot.currentData(), grid={"none": False, "y": "y", "xy": True}[grid],
                     zero=self.zero.isChecked(), palette=self.palette.currentData(),
                     legend=self.legend.currentData(), legend_frame=self.legend_frame.isChecked(),
                     colorbar=self.cbar.currentData(), colorbar_labels=self.cbar_labels.currentData(),
                     colorbar_text=self.cbar_text.text(), colorbar_title=self.cbar_title.text())
 
-    def add_colors_tab(self, rows: list, below: QtWidgets.QWidget | None = None) -> None:
-        """The groups' colors, a tab of their own beside Figure: `rows` [(label, box)] (the Groups
-        setting and its colors, Color groups by, Trials, Opacity), then `below` (each group's own)."""
-        w = QtWidgets.QWidget()
+    def add_colors_tab(self, rows: list, below=None) -> None:
+        """The groups' colors, a tab of their own beside Style, in its cards: `rows` [(label, box)]
+        (the Groups setting and its colors, Trials, Opacity), then `below` (each group's own, or
+        each series' when the chart here draws a line per series)."""
+        w = QtWidgets.QWidget(objectName="psPage")
         v = QtWidgets.QVBoxLayout(w)
-        v.setContentsMargins(14, 10, 14, 14)
-        form = QtWidgets.QFormLayout()
+        v.setContentsMargins(10, 8, 10, 12)
+        v.setSpacing(8)
+        c = PK.Card("Colors")
+        v.addWidget(c)
         for label, box in rows:
-            form.addRow(label, box)
-        v.addLayout(form)
+            c.form.addRow(label, box) if label else c.form.addRow(box)
         if below is not None:
-            v.addWidget(below)
+            each = PK.Card("Each group")
+            v.addWidget(each)
+            each.form.addRow(below)
+            if hasattr(below, "on_title"):
+                below.on_title = lambda t: each.fold.setText(t.upper())
         v.addStretch(1)
         self.colors_scroll = scroll_column(w)
         self.right.insertTab(self.right.indexOf(self.fig_scroll) + 1, self.colors_scroll, "Colors")
@@ -796,7 +818,7 @@ class SinglePlotPage(QtWidgets.QWidget):
         """Put a look in the boxes: a figure's, a preset or a copied look. What it doesn't say stays."""
         for k, w in (("font", self.font), ("font_ticks", self.font_ticks), ("font_title", self.font_title),
                      ("font_legend", self.font_legend), ("lw", self.lw), ("axw", self.axw), ("ms", self.ms),
-                     ("cap", self.cap), ("tick_len", self.tick_len), ("nticks", self.nticks), ("smooth", self.smooth),
+                     ("cap", self.cap), ("edge_w", self.edge_w), ("tick_len", self.tick_len), ("nticks", self.nticks), ("smooth", self.smooth),
                      ("w_mm", self.w_mm),
                      ("h_mm", self.h_mm)):
             if v.get(k) is not None:
@@ -811,8 +833,8 @@ class SinglePlotPage(QtWidgets.QWidget):
         self._smooth_unit_changed(keep=True)             # its range in that unit, then its amount
         if v.get("smooth") is not None:
             self.smooth.setValue(float(v["smooth"]))
-        for k, w in (("family", self.family), ("bold", self.bold), ("marker", self.marker),
-                     ("err_style", self.err_style), ("box", self.box), ("ticks", self.ticks), ("palette", self.palette)):
+        for k, w in (("family", self.family), ("bold", self.bold), ("marker", self.marker), ("fill", self.fill), ("edge", self.edge),
+                     ("err_style", self.err_style), ("box", self.box), ("ticks", self.ticks), ("xrot", self.xrot), ("palette", self.palette)):
             if k in v:
                 w.setCurrentIndex(max(0, w.findData(v[k])))
         if "grid" in v:
@@ -854,9 +876,8 @@ class SinglePlotPage(QtWidgets.QWidget):
         return d if isinstance(d, dict) else {}
 
     def _editors(self) -> list:
-        """Every style list to keep the same: this one, the Figure tab's and the Canvas's."""
-        out = [self, getattr(self.page, "single_plot", None),
-               getattr(getattr(self.page, "plot_canvas", None), "figure_panel", None)]
+        """Every style list to keep the same: this one and the Figure tab's."""
+        out = [self, getattr(self.page, "single_plot", None)]
         return [e for e in dict.fromkeys(out) if e is not None and hasattr(e, "my_styles")]
 
     def _fill_styles(self) -> None:
@@ -909,9 +930,8 @@ class SinglePlotPage(QtWidgets.QWidget):
     def _copy_look(self) -> None:
         if self.spec is not None:
             SinglePlotPage._copied_look = F.look_of(self._look_values())
-            for ed in (self, self.page.single_plot, self.page.plot_canvas.figure_panel):     # to paste in either
-                if ed is not None:
-                    ed.btn_paste_look.setEnabled(True)
+            for ed in self._editors():                # to paste in either
+                ed.btn_paste_look.setEnabled(True)
 
     def _live(self) -> bool:
         return self.focus_chart is not None and self.mode.currentIndex() == 1
@@ -920,12 +940,6 @@ class SinglePlotPage(QtWidgets.QWidget):
         """The DataPad changed (or what's plotted): read the columns again and draw."""
         if self.spec is None:
             return
-        if self.panel is not None:                # a Canvas figure: its numbers follow the table unless it's frozen
-            if self.spec["kind"] not in ("curves", "image") and self.panel.linked:
-                self.data = self.page.pad_view.snapshot(F.columns_used(self.spec))
-            self.draw()
-            self._show_fit()
-            return
         if self._live():                          # the live chart: its look, and the lines a fit can use
             self._apply_live()
             self._show_fit()
@@ -933,17 +947,6 @@ class SinglePlotPage(QtWidgets.QWidget):
     def draw(self) -> None:
         if self._live():
             self._apply_live()
-            return
-        if self.spec is not None and self.panel is not None:
-            self._redraw.start()
-
-    def to_panel(self) -> None:
-        """These settings onto the Canvas figure they change (self.panel), in its place."""
-        p, canvas = self.panel, self.page.plot_canvas
-        if self.spec is None or p is None or p not in canvas.panels:
-            return
-        data = p.data if self.spec.get("kind") == "curves" else dict(self.data)    # a chart's lines: the figure's own
-        canvas.add_panel(F.clone(self.spec), data, edited=p)
 
     # -- the live chart: its look is chart.look (chartstyle), the same record its figure reads --
     _LOOK_KEYS = {"title", "xlabel", "ylabel", "xlog", "ylog", "font", "font_ticks", "font_title", "ticks",
@@ -985,8 +988,19 @@ class SinglePlotPage(QtWidgets.QWidget):
                 L["grid"] = bool(v)
                 L.setdefault("fig", {})["grid"] = v
             elif k == "box":
-                L["despine"] = v != "closed"          # (on screen, None draws as Open: the axes stay)
+                L["despine"] = v != "closed"          # None: apply_look hides the axis lines too
                 L.setdefault("fig", {})["box"] = v
+            elif k == "marker" and v in PAD_MARKS:    # every legend entry's marker, as clicking its swatch
+                marks = L.setdefault("legend_marks", {})
+                scene = getattr(chart, "scene", None) or {}
+                for e in scene.get("legend") or []:
+                    if e.get("key") and e["key"] != "typed in":
+                        marks[e["key"]] = PAD_MARKS[v]
+                if scene.get("kind") == "groups":     # Groups: each group's row dots, legend or not
+                    from .padscene import NO_GROUP
+                    for g in scene.get("ids") or []:
+                        marks[g or NO_GROUP] = PAD_MARKS[v]
+                again = True
             elif k in F.LOOK_DEFAULTS:            # the figure's own: the chart on screen doesn't draw it
                 L.setdefault("fig", {})[k] = v
             elif k in self._LOOK_KEYS:
@@ -1040,6 +1054,8 @@ class SinglePlotPage(QtWidgets.QWidget):
                 if spec.get(key):
                     spec[key] = round(float(spec[key]) * k * 2) / 2
         spec["aspect"] = L.get("aspect")
+        marks = {m for k, m in (L.get("legend_marks") or {}).items() if k != "typed in"}
+        spec["marker"] = next((n for n, m in PAD_MARKS.items() if {m} == (marks or {"o"})), spec.get("marker"))
         for key, axis, k_ in (("xlim", "x", kx), ("ylim", "y", ky)):
             lo, hi = (list(L.get(axis) or []) + [None, None])[:2]
             spec[key] = [lo * k_, hi * k_] if lo is not None and hi is not None else [None, None]
@@ -1555,7 +1571,40 @@ class SinglePlotPage(QtWidgets.QWidget):
             pass
         self._borrowed = None
 
+    def _lend_repeats(self, chart) -> None:
+        """A cycle chart's repeats (how long one is, how they're found) as a card of Data too: they
+        sit in its settings panel, which isn't shown here."""
+        self._repeats_card = None
+        rep = getattr(self.page, "repeats", None)
+        if rep is None or getattr(chart, "help", "") != "cycles":
+            return
+        c = self._repeats_card = PK.Card("Repeats")
+        c.form.addRow(rep)
+        rep.show()
+        self._data_lay.insertWidget(2 if getattr(self, "_borrowed", None) else 1, c)
+
+    def _take_back_repeats(self, chart) -> None:
+        c = getattr(self, "_repeats_card", None)
+        if c is None:
+            return
+        rep = self.page.repeats
+        c.form.removeWidget(rep)
+        try:
+            chart._side.insertWidget(2, rep)         # back in its settings panel, as the Canvas shows it
+        except RuntimeError:                         # the chart was closed: kept for the next one
+            rep.setParent(self.page)
+            rep.hide()
+        self._data_lay.removeWidget(c)
+        c.deleteLater()
+        self._repeats_card = None
+
     # -- chart focus --------------------------------------------------------------------------
+    def _recolor_list(self) -> None:
+        """The Colors tab's list of groups: the series, when the chart open here groups by them."""
+        gc = getattr(self.page, "group_colors", None)
+        if gc is not None:
+            gc.refill_if_changed()
+
     def focus(self, chart) -> None:
         """Open a whiteboard chart here, big, with its settings."""
         if self.focus_chart is chart:
@@ -1580,9 +1629,11 @@ class SinglePlotPage(QtWidgets.QWidget):
         self.right.show()
         self.right.setCurrentIndex(0)
         self._borrow_settings(chart)
+        self._lend_repeats(chart)
         self._hook = lambda: (setattr(self, "_live_stale", True), self._live_soon.start(), self.chart_box.recheck(),
-                              self._sync_logs(chart)) if self.focus_chart is chart else None
+                              self._sync_logs(chart), self._recolor_list()) if self.focus_chart is chart else None
         chart.look_hooks.append(self._hook)           # it redrew: the fitted curve over it again
+        self._recolor_list()
         self.focus_title.setText(f"<b>{getattr(chart, 'name', '')}</b> · its settings are on the right")
         self._fill_canvas_buttons()
         self.mode.setCurrentIndex(1)
@@ -1727,10 +1778,12 @@ class SinglePlotPage(QtWidgets.QWidget):
             chart.look_hooks.remove(self._hook)
         self._grab(chart, False)
         self.focus_chart = None
+        self._recolor_list()                          # the Colors tab: the Trials list's groups again
         chart.print_preview = False                   # back on the board: its screen look
         chart.removeEventFilter(self._preview_sizer)
         chart.apply_look()
         self._return_settings(chart)
+        self._take_back_repeats(chart)
         self.focus_side.removeWidget(self.right)
         self._fig_lay.addWidget(self.right)
         self.right.hide()
@@ -1778,8 +1831,8 @@ class SinglePlotPage(QtWidgets.QWidget):
         for k, name in enumerate(names or [""]):
             b = QtWidgets.QPushButton(f"Send {name} to Canvas" if name else "Send to Canvas")
             b.setToolTip(f"Put {'the ' + name + ' plot' if name else 'this chart'} on the Figure Canvas, as it looks "
-                         "now (its zoom, lines, markers and threshold). Pick it there to change its fonts, ticks "
-                         "and fits")
+                         "now (its zoom, lines, markers and threshold). To change it later, double-click it there: "
+                         "it opens here, and this puts it back in its place")
             b.clicked.connect(lambda _=False, k=k if name else None: self._chart_to_canvas(k))
             self._canvas_btns.addWidget(b)
 
@@ -1807,10 +1860,9 @@ class SinglePlotPage(QtWidgets.QWidget):
             was = next((q for q in self._replacing if q in canvas.panels and q.data.get("chart") == name
                         and q.data.get("plot") == data.get("plot")), None)
             if was is not None:                   # opened from the Canvas: sent again, it takes its figure's place
-                spec["w_mm"], spec["h_mm"] = was.spec["w_mm"], was.spec["h_mm"]
+                spec = F.sent_figure(spec, data, look, was.spec["w_mm"], was.spec["h_mm"])
             else:                                 # new there: two fit side by side, labels a size that prints
-                spec = F.arriving(spec, data, float(own.get("w_mm") or canvas.arriving_width()),
-                                  own_text=bool(own.get("font")))
+                spec = F.sent_figure(spec, data, look, float(own.get("w_mm") or canvas.arriving_width()))
             p = canvas.add_panel(spec, data, linked=False, edited=was)
             no_room = no_room or (was is None and canvas.covered(p))
         self.page.show_sub("plotcanvas")
@@ -1818,6 +1870,13 @@ class SinglePlotPage(QtWidgets.QWidget):
             self.page.main.statusBar().showMessage(
                 "No room was left on the page, so the new figure lies over others: drag it clear, "
                 "make figures smaller, or pick a bigger page.", 12000)
+
+    def _canvas_follow(self) -> None:
+        """The Canvas figures this chart was opened from, drawn again from it (when the Canvas is
+        out of sight, it does this itself as it's shown)."""
+        canvas = getattr(self.page, "plot_canvas", None)
+        if canvas is not None and canvas.isVisible():
+            canvas.follow_charts()
 
     def chart_of(self, panel):
         """The chart a Canvas figure was sent from, if it's still here."""
@@ -1848,7 +1907,7 @@ TOOLS = (("select", "Select", "Drag the legend or the fit's numbers to move them
 SECTION_KEYS = {"Labels": ("title", "xlabel", "ylabel"), "Ranges": ("xlim", "ylim", "xlog", "ylog"),
                 "Text": F.SECTIONS["text"], "Lines and markers": (*(k for k in F.SECTIONS["lines"] if not k.startswith("smooth")), "connect"),
                 "Smoothing": ("smooth", "smooth_unit", "smooth_method"),
-                "Ticks and frame": ("box", "ticks", "tick_len", "nticks", "grid", "zero"),
+                "Ticks and frame": ("box", "ticks", "tick_len", "nticks", "xrot", "grid", "zero"),
                 "Colors": F.SECTIONS["colors"], "Legend": F.SECTIONS["legend"],
                 "Color bar": ("colorbar", "colorbar_labels", "colorbar_text", "colorbar_title")}
 

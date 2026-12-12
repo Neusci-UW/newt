@@ -331,13 +331,10 @@ def test_comparison_traces_derivatives_and_triggered_averages(app, win):
     assert ap.chart("Stimulus-triggered rate").trigger.currentData() == "Stim"                       # picked as the stimulus channel
     pp = ap.chart("Stimulus-triggered rate").plot.getPlotItem().listDataItems()[0]
     edges, rate = pp.getData()                                       # a stepped plot: bin edges
-    n_stim = int(ap.chart("Stimulus-triggered rate").plot.getPlotItem().titleLabel.text.split("(")[1].split()[0])
-    assert n_stim >= 6
     peak_bin = edges[np.argmax(rate)]                                # its left edge
     assert 0 <= peak_bin < 30                                        # fires just after each stimulus
     psth = ap.chart("Stimulus-triggered rate")
     psth.align.setCurrentIndex(psth.align.findData("pulse"))         # single pulses: every pulse is the same
-    assert f"({n_stim} stimuli" in psth.plot.getPlotItem().titleLabel.text
     assert psth.state()["fields"]["align"] == "pulse"
     ap.chart("Spike-triggered average").sta_channel.setCurrentIndex(ap.chart("Spike-triggered average").sta_channel.findData("Stim"))
     t, mean = ap.chart("Spike-triggered average").plot.getPlotItem().listDataItems()[-1].getData()
@@ -560,7 +557,7 @@ def test_blocks_are_grouped_by_their_stimulus(app, win):
     pump(app, 0.2)
     ap.chart("Stimulus-triggered rate").trigger.setCurrentIndex(ap.chart("Stimulus-triggered rate").trigger.findData("Stim"))
     curves = ap.chart("Stimulus-triggered rate").plot.getPlotItem().listDataItems()
-    assert len(curves) == 2 and "by stimulus group" in ap.chart("Stimulus-triggered rate").plot.getPlotItem().titleLabel.text
+    assert len(curves) == 2
 
 
 
@@ -741,7 +738,7 @@ def test_averages_show_and_export_sd_and_sem(app, win, tmp_path):
     pump(app, 0.2)
     ap.chart("Stimulus-triggered rate").trigger.setCurrentIndex(ap.chart("Stimulus-triggered rate").trigger.findData("Stim"))
     fills = [x for x in ap.chart("Stimulus-triggered rate").plot.getPlotItem().items if isinstance(x, __import__("pyqtgraph").FillBetweenItem)]
-    assert len(fills) == 2 and "SEM across stimuli" in ap.chart("Stimulus-triggered rate").plot.getPlotItem().titleLabel.text
+    assert len(fills) == 2
     put(ap, "Spike Sorting")
     ap.spread_box.setCurrentIndex(0)
     assert bands(R(raw)) == []
@@ -1395,12 +1392,11 @@ def test_a_chart_you_open_stays_and_says_why_it_is_empty(app, win):
         chart = ap.canvas.add("Stimulus")
         pump(app, 0.2)
         assert chart.dock.isVisible() and chart.plot.width() > 50
-        assert "Stimulus channel" in chart.plot.getPlotItem().titleLabel.text
     copy = ap.canvas.copy(C(raw, "Raster"))
     assert copy.dock.isVisible()
     fit = ap.canvas.add("Stimulus fit")
     pump(app, 0.2)
-    assert fit.dock.isVisible() and "Stim fit" in fit.fit_plot.getPlotItem().titleLabel.text
+    assert fit.dock.isVisible()
 
 
 def test_any_chart_can_be_open_twice_with_its_own_settings(app, win):
@@ -1534,12 +1530,12 @@ def test_the_repeats_show_with_whichever_phase_chart_is_open(app, win):
     put(ap, "Response")
     pump(app, 0.1)
     one, other = ap.chart("Spikes per phase"), ap.chart("Stimulus cycle")
-    ap.single_plot.focus(one)                                        # opened in Single Plot, its settings beside it
+    ap.single_plot.focus(one)                                        # opened in Single Plot: the repeats a card of Data
     pump(app, 0.05)
-    assert ap.repeats.cycle_len.isVisible() and ap.repeats.parent() is one.options
+    assert ap.repeats.cycle_len.isVisible() and ap.single_plot.data_page.isAncestorOf(ap.repeats)
     ap.single_plot.focus(other)
     pump(app, 0.05)
-    assert ap.repeats.cycle_len.isVisible() and ap.repeats.parent() is other.options
+    assert ap.repeats.cycle_len.isVisible() and ap.single_plot.data_page.isAncestorOf(ap.repeats)
     ap.single_plot._close_chart()                                    # the × at its corner: they outlive it
     pump(app, 0.05)
     assert other not in ap.canvas.here()
@@ -1568,8 +1564,8 @@ def test_opening_a_chart_shows_its_settings(app, win):
     pump(app, 0.05)
     assert sp.focus_chart is chart and win.tabs.is_visible("singleplot")
     assert canvas.active is chart and canvas.options.currentWidget() is chart.options_panel
-    assert ap.side.isVisible() and "Rate" in ap.side.heading.text()  # beside the chart, not in a window
-    assert sp.right.tabText(sp.right.currentIndex()) == "Data" and sp.data_page.isAncestorOf(ap.side_scroll)
+    assert not ap.side.isVisible()                                   # its settings are cards of Data, not its panel
+    assert sp.right.tabText(sp.right.currentIndex()) == "Data"
     sp.leave_focus()
     assert sp.focus_chart is None and not ap.side.isVisible() and chart.parent() is chart.dock   # back on the board
 
@@ -1581,7 +1577,7 @@ def test_a_charts_look_line_thickness_grid_and_axis_ranges(app, win):
     sp = ap.single_plot
     sp.focus(chart)                                                  # its look is Single Plot's Figure tab:
     pump(app, 0.1)
-    assert not ap.side.look.isVisible() and sp.data_page.isAncestorOf(ap.side_scroll)   # not a box among its settings
+    assert not ap.side.look.isVisible()                              # not a box among its settings
     pi = chart.plot.getPlotItem()
     assert chart.look["thick"] == 1.0 and pi.ctrl.xGridCheck.isChecked()
     sp.lw.setValue(2 * sp.lw.value())                                # Line width: twice as thick
@@ -1664,7 +1660,6 @@ def _sine_session(app, win, n=2):
 def test_comparison_overlays_cycles_by_phase(app, win):
     ap, cmp = _sine_session(app, win)
     assert ap.repeats.channel() == "Stim" and ap.chart("Response by cycle").cycle_resp.currentText() != "Stim"
-    assert "cycles" in ap.chart("Stimulus cycle").plot.getPlotItem().titleLabel.text
     stim = ap.chart("Stimulus cycle").plot.getPlotItem().listDataItems()[0].getData()
     assert stim[1].argmax() == pytest.approx(90, abs=15)             # a sine, from its rise
     assert ap.chart("Response by cycle").plot.getPlotItem().listDataItems()
@@ -1673,11 +1668,11 @@ def test_comparison_overlays_cycles_by_phase(app, win):
     ap.chart("Response by cycle").cycle_each.setChecked(False)
     assert len(ap.chart("Response by cycle").plot.getPlotItem().items) < n
     ap.repeats.cycle_skip.setValue(5)
-    assert "cycles" in ap.chart("Stimulus cycle").plot.getPlotItem().titleLabel.text
-    assert "find action potentials" in ap.chart("Spikes per phase").plot.getPlotItem().titleLabel.text
+    assert ap.chart("Stimulus cycle").plot.getPlotItem().listDataItems()
+    assert not ap.chart("Spikes per phase").plot.getPlotItem().listDataItems()   # no spikes found yet
     ap.raw.find()
     pump(app, 0.1)
-    assert "find action potentials" not in ap.chart("Spikes per phase").plot.getPlotItem().titleLabel.text
+    assert ap.chart("Spikes per phase").plot.getPlotItem().listDataItems()
 
 
 def test_cycle_charts_have_check_boxes_and_say_when_there_are_none(app, win):
@@ -1685,7 +1680,7 @@ def test_cycle_charts_have_check_boxes_and_say_when_there_are_none(app, win):
     put(ap, "Response")
     pump(app, 0.1)
     ap.stim_channel.setCurrentIndex(ap.stim_channel.findData("Ch1"))
-    assert "no repeats" in ap.chart("Stimulus cycle").plot.getPlotItem().titleLabel.text
+    assert not ap.chart("Stimulus cycle").plot.getPlotItem().listDataItems()
     assert "None" in ap.repeats.message.text()
 
 
@@ -1695,7 +1690,6 @@ def test_waveforms_plot_v_against_dv_dt(app, win):
     put(ap, "Waveforms")
     pump(app, 0.1)
     view = ap.chart("V against dV/dt")
-    assert str(len(ev.t)) in view.plot.getPlotItem().titleLabel.text
     v, d = view.plot.getPlotItem().listDataItems()[-1].getData()
     assert v == pytest.approx(ev.waves[ev.unit == ev.n_units - 1].mean(0))
     assert np.abs(d).max() > 0
@@ -1706,7 +1700,7 @@ def test_waveforms_plot_v_against_dv_dt(app, win):
         assert len(view.plot.getPlotItem().listDataItems()) == 1
         raw.show_units(set(range(ev.n_units)))
     raw.clear()
-    assert "find action potentials" in view.plot.getPlotItem().titleLabel.text
+    assert not view.plot.getPlotItem().listDataItems()
 
 
 def test_scale_bars_replace_the_axes_and_follow_the_zoom(app, win):
@@ -1850,16 +1844,14 @@ def test_a_stimulus_fit_is_read_everywhere_and_shown_against_the_recording(app, 
     ap.fit_box.setCurrentText("Off")
     pump(app, 0.1)
     assert ap.trace(0, "Stim") == pytest.approx(y)
-    assert ap.chart("Stimulus fit").isVisible()                      # you put it there: it stays, and says why it's empty
-    assert "Stim fit" in ap.chart("Stimulus fit").fit_plot.getPlotItem().titleLabel.text
+    assert ap.chart("Stimulus fit").isVisible()                      # you put it there: it stays
 
 
 def test_repeats_can_be_typed_or_marked_and_a_one_off_says_so(app, win):
     ap, cmp = _sine_session(app, win)
-    title = ap.chart("Stimulus cycle").plot.getPlotItem().titleLabel.text
-    assert "from what was sent" in title or "by shape" in title      # depends where the block cut the stimulus
+    assert ap.repeats.found(0).method in ("known", "shape")         # depends where the block cut the stimulus
     ap.repeats.cycle_len.setValue(50)                                       # 20 Hz
-    assert "from your repeat" in ap.chart("Stimulus cycle").plot.getPlotItem().titleLabel.text
+    assert ap.repeats.found(0).method == "hand"
     ap.repeats.cycle_len.setValue(0)
     ap.repeats.btn_mark.setChecked(True)
     vb = ap.chart("Response")._plots[0].getPlotItem().vb
@@ -2068,13 +2060,11 @@ def test_groups_combine_split_and_join_by_likeness(app, win):
     ap.split_page(ap.shown[0][0])
     pump(app, 0.1)
     assert [n for n, _ in ap.shown] == [one, two]
-    # sorted by stimulus shape (your order set aside), and colored along a measure
+    # sorted by stimulus shape (your order set aside)
     ap.move_group(one, 2)
     assert [n for n, _ in ap.shown] == [two, one]
     ap.sort_groups([["shape", 1]])                                    # the smaller pulse first
     assert [n for n, _ in ap.shown] == [one, two] and ap.blocks_panel.sort_box.sorts == [["shape", 1]]
-    ap._set_look("color_by", "amp")
-    assert ap.group_color(0) == cm.sample("Viridis", 0.0).name() and ap.group_color(1) == cm.sample("Viridis", 1.0).name()
 
 
 def test_saved_order_goes_first_and_new_groups_after():

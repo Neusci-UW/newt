@@ -374,6 +374,7 @@ class UserBadge(QtWidgets.QToolButton):
         self.suggestions_count = None           # set by the window: how many wait (None if not known yet)
         self.open_trace = None                  # set by the window: the instructors' Edit Trace
         self.change_instructor = None           # set by the window: Which instructor are you?
+        self.open_visibility = None             # set by the window: What Students See (visibility.py)
         m = QtWidgets.QMenu(self)
         self.head = m.addAction("")
         self.head.setEnabled(False)
@@ -385,6 +386,7 @@ class UserBadge(QtWidgets.QToolButton):
         self.act_quests = m.addAction("Quests && Rewards…", lambda: self.open_quests and self.open_quests())
         self.act_suggest = m.addAction("Suggestions…", lambda: self.open_suggestions and self.open_suggestions())
         self.act_trace = m.addAction("Edit Trace…", lambda: self.open_trace and self.open_trace())
+        self.act_vis = m.addAction("What Students See…", lambda: self.open_visibility and self.open_visibility())
         self.act_who = m.addAction("Change Instructor…", lambda: self.change_instructor and self.change_instructor())
         self.act_edit = m.addAction("Edit My Card…", self._edit)
         self.act_manage = m.addAction("Manage Users…", self._manage)
@@ -424,7 +426,7 @@ class UserBadge(QtWidgets.QToolButton):
         self.head.setText(f"Signed in as {self._who()}" if self.name else "Guest (nothing is kept)")
         self.act_edit.setVisible(bool(self.name))
         self.act_manage.setVisible(is_admin(self.settings))     # the instructor's only
-        for act in (self.act_suggest, self.act_trace, self.act_who):
+        for act in (self.act_suggest, self.act_trace, self.act_vis, self.act_who):
             act.setVisible(is_admin(self.settings))
         self.act_pw.setVisible(is_admin(self.settings))
         self.menu_quest_test.menuAction().setVisible(is_admin(self.settings))

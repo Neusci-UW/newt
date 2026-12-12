@@ -70,6 +70,7 @@ from .windowsaver import WindowSaver
 from .tabs import TabArea
 from . import undo as U
 from . import colors
+from . import visibility
 from .channelsetup import ChannelSetupMixin
 from .commentcontrol import CommentsMixin
 from . import instructors, suggestions
@@ -595,6 +596,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self.quest_tester = QuestTester(self)   # the instructor's: checkpoints, bug snapshots, jumps
         qt_menu = self.user_badge.menu_quest_test
         qt_menu.aboutToShow.connect(lambda: self.quest_tester.fill_menu(qt_menu))
+        self._setup_visibility()
         if self.settings.value("wear_logo", ""):
             self.wear_logo(str(self.settings.value("wear_logo", "")))
 
@@ -829,11 +831,88 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
                 w.deleteLater()
         self.home_page.reload_fresh()   # its map and list follow the course too
 
-    def _course(self) -> list[dict]:
-        """The course the Lessons tabs follow: the live site's, or this computer's."""
+    def _course_all(self) -> list[dict]:
+        """The course as written: the live site's, or this computer's."""
         if self.lessons_live and self._live_course is not None:
             return self._live_course
         return course()
+
+    def _course(self) -> list[dict]:
+        """The course the Lessons tabs follow: the lessons in it that students may see (visibility.py)."""
+        return [c for c in self._course_all() if visibility.shown(f"lesson:{c['id']}")]
+
+    # -- what students see (visibility.py) ------------------------------------------------------
+    VISIBILITY_EVERY = 10 * 60 * 1000          # ask the site again this often (and see if the day changed)
+    LESSON_GROUP = "lessons"
+
+    def _setup_visibility(self) -> None:
+        from .users import is_admin
+        visibility.instructor = is_admin(self.settings)
+        self.user_badge.open_visibility = lambda: self.open_visibility()
+        visibility.signals.changed.connect(self.apply_visibility)
+        self._vis_timer = QtCore.QTimer(self)
+        self._vis_timer.setInterval(self.VISIBILITY_EVERY)
+        self._vis_timer.timeout.connect(self._fetch_visibility)
+        self._vis_timer.timeout.connect(self.apply_visibility)      # a date may have come
+        self._vis_timer.start()
+        self._vis_shown = None
+        self.apply_visibility()
+        QtCore.QTimer.singleShot(0, self._fetch_visibility)
+
+    def apply_visibility(self) -> None:
+        """Show and hide pages, lessons, guides, quests and controls as the list says."""
+        lessons = set(self.tabs.groups and next((k for g, _, k in self.tabs.groups if g == self.LESSON_GROUP), []))
+        pages = [p for p in self.tabs.ids if p not in lessons]
+        hidden = {p for p in pages if not visibility.shown(f"page:{p}")}
+        hid_lessons = {c["id"] for c in self._course_all() if not visibility.shown(f"lesson:{c['id']}")}
+        state = (frozenset(hidden), frozenset(hid_lessons),
+                 tuple(sorted((k, visibility.shown(k)) for k in visibility.rules())))
+        if state == self._vis_shown:
+            return
+        self._vis_shown = state
+        self.tabs.set_hidden(hidden)
+        if set(self.lesson_pages) & hid_lessons or any(
+                c["id"] not in self.lesson_pages for c in self._course() if c.get("on")):
+            self.reload_lessons()
+        self.home_page.hide_lessons(hid_lessons)
+        self.start_page.apply_visibility()
+        visibility.apply_controls()
+        if getattr(self, "questbook", None) is not None and self.questbook.isVisible():
+            self.questbook.refresh()
+
+    def _fetch_visibility(self) -> None:
+        """Ask the lessons site for visibility.json; the answer comes back on the event loop."""
+        try:
+            from PyQt6 import QtNetwork
+        except ImportError:
+            return
+        if self._net is None:
+            self._net = QtNetwork.QNetworkAccessManager(self)
+        req = QtNetwork.QNetworkRequest(QtCore.QUrl(LIVE_SITE + visibility.FILE))
+        req.setAttribute(QtNetwork.QNetworkRequest.Attribute.CacheLoadControlAttribute,
+                         QtNetwork.QNetworkRequest.CacheLoadControl.AlwaysNetwork)
+        req.setTransferTimeout(8000)
+        reply = self._net.get(req)
+        reply.finished.connect(lambda: self._visibility_arrived(reply))
+
+    def _visibility_arrived(self, reply) -> None:
+        reply.deleteLater()
+        err = reply.error()
+        if err == reply.NetworkError.NoError:
+            visibility.store_live(bytes(reply.readAll()).decode("utf-8", "replace"))
+        elif err == reply.NetworkError.ContentNotFoundError:
+            visibility.store_live(None)                    # the site has none: everything shown
+        # offline or the site is down: keep following the list as last read
+
+    def open_visibility(self) -> None:
+        """The avatar menu's What Students See…: instructors only."""
+        from .visibilitypanel import VisibilityPanel
+        if getattr(self, "_vis_panel", None) is None:
+            self._vis_panel = VisibilityPanel(self)
+        self._vis_panel.fill()
+        self._vis_panel.show()
+        self._vis_panel.raise_()
+        self._vis_panel.activateWindow()
 
     def start_live_lessons(self) -> None:
         """Called once the window is up: follow the live site if the Overview's switch says to."""
@@ -907,7 +986,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
             items = parse_course(text)
         except ValueError:
             return
-        changed = items != self._course()
+        changed = items != self._course_all()
         self._live_course = items
         self.settings.setValue("lessons_live_course", text)
         if changed:

@@ -400,6 +400,32 @@ class MembranePage(QtWidgets.QWidget):
         part, self._part = self._part, ""
         self.view.page().runJavaScript(f"location.hash = '{part}'")
 
+    def hide_lessons(self, ids) -> None:
+        """Lessons students don't see yet (visibility.py): the page's course list marks them off
+        before its own scripts read it. Reloads the page if the list changed."""
+        ids = sorted(ids)
+        if getattr(self, "_hidden_lessons", []) == ids:
+            return
+        self._hidden_lessons = ids
+        if self.view is not None:
+            self._inject_hidden()
+            self.reload_fresh()
+
+    def _inject_hidden(self) -> None:
+        ids = getattr(self, "_hidden_lessons", [])
+        scripts = self.view.page().scripts()
+        for old in scripts.find("newt-hidden"):
+            scripts.remove(old)
+        if ids:
+            sc = QWebEngineScript()
+            sc.setName("newt-hidden")
+            sc.setSourceCode("(function(){var H=%s,c;Object.defineProperty(window,'COURSE',{configurable:true,"
+                             "get:function(){return c;},set:function(v){c=Array.isArray(v)?v.map(function(x){"
+                             "return x&&H.indexOf(x.id)>=0?Object.assign({},x,{on:false}):x;}):v;}});})();" % json.dumps(ids))
+            sc.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
+            sc.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
+            scripts.insert(sc)
+
     def reload_fresh(self) -> None:
         """Load the page again, past the browser cache (the course it lists has changed)."""
         if self.view is not None:
@@ -409,6 +435,8 @@ class MembranePage(QtWidgets.QWidget):
         self.view = QWebEngineView(self)
         codeview.web_view(self.view)              # Leave a suggestion / Show the Code, not Chromium's Back, Reload
         self.view.setPage(_LinkPage(self.on_link, self.view, _profile(self.main)))
+        if getattr(self, "_hidden_lessons", []):
+            self._inject_hidden()
         s = self.view.settings()
         # The page is a local file; let it fetch fonts and MathJax online when it has to.
         s.setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessRemoteUrls, True)

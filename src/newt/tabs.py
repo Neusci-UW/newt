@@ -81,6 +81,7 @@ class _Pane(QtWidgets.QWidget):
         super().__init__()
         self.index, self.groups, self.names = index, groups, names
         self.group_of = {pid: gid for gid, _, kids in groups for pid in kids}
+        self.hidden: set[str] = set()      # pages kept out of the bars (visibility.py); the TabArea's
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
@@ -130,8 +131,10 @@ class _Pane(QtWidgets.QWidget):
     def _set_heads(self, pid: str) -> None:
         gid = self.group_of[pid]
         gi = next(i for i, g in enumerate(self.groups) if g[0] == gid)
-        kids = self.groups[gi][2]
+        kids = [k for k in self.groups[gi][2] if k not in self.hidden or k == pid]
         self.bar.blockSignals(True)
+        for i, (_, _, ks) in enumerate(self.groups):
+            self.bar.setTabVisible(i, i == gi or any(k not in self.hidden for k in ks))
         self.bar.setCurrentIndex(gi)
         self.bar.blockSignals(False)
         self.sub_bar.blockSignals(True)
@@ -207,7 +210,26 @@ class TabArea(QtWidgets.QWidget):
     def _second(self, first: str) -> str:
         """What a new split puts in the other half when both would show the same page:
         the first other page (Record and Stimulator side by side, by default)."""
-        return next(i for i in self.ids if i != first)
+        return next((i for i in self.ids if i != first and i not in self.hidden),
+                    next(i for i in self.ids if i != first))
+
+    hidden: set = frozenset()
+
+    def set_hidden(self, pids) -> None:
+        """Keep these pages out of the tab bars (visibility.py: what students see). A page on
+        show that becomes hidden gives way to the first page that isn't; one page always stays."""
+        hidden = {p for p in pids if p in self.pages}
+        if not [p for p in self.ids if p not in hidden]:
+            hidden = set()
+        self.hidden = hidden
+        for pane in self.panes:
+            pane.hidden = hidden
+            pane._sub_ids = []
+        free = [p for p in self.ids if p not in hidden]
+        self.shown = [p if p not in hidden else free[0] for p in self.shown]
+        if self.shown[0] == self.shown[1]:
+            self.shown[1] = self._second(self.shown[0])
+        self._place()
 
     # -- what's visible --------------------------------------------------------
     @property
@@ -239,7 +261,11 @@ class TabArea(QtWidgets.QWidget):
     def pick_group(self, pane: int, gid: str) -> None:
         """A tab was clicked: show its last-used sub-page, or another of its sub-pages
         if that one is in the other half."""
-        kids = next(k for g, _, k in self.groups if g == gid)
+        kids = [k for k in next(k for g, _, k in self.groups if g == gid) if k not in self.hidden]
+        if not kids:
+            return
+        if self.last[gid] not in kids:
+            self.last[gid] = kids[0]
         if self.shown[pane] in kids and self.is_visible(self.shown[pane]):
             return                                   # already on this tab
         order = [self.last[gid]] + [k for k in kids if k != self.last[gid]]
@@ -259,7 +285,7 @@ class TabArea(QtWidgets.QWidget):
 
     def show_tab(self, pid: str) -> None:
         """Make page `pid` visible (used by shortcuts and menu items)."""
-        if self.is_visible(pid):
+        if self.is_visible(pid) or pid in self.hidden:
             return
         if self.split:
             self.shown[1] = pid
@@ -290,6 +316,7 @@ class TabArea(QtWidgets.QWidget):
         self.ids = [k for _, _, kids in self.groups for k in kids]
         for pane in self.panes:
             pane.group_of = dict(self.group_of)
+            pane.hidden = self.hidden
             pane._sub_ids = []                     # redraw the sub-tabs
         if self.last[gid] not in new:
             self.last[gid] = new[0]

@@ -21,6 +21,7 @@ from typing import Callable
 import numpy as np
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
+from . import visibility
 from . import style
 from .ranks import (DEFAULT_RANKS, QUESTS, SERIES_LOGO, done_levels, fraction, guides_read, lesson_done, lesson_progress,
                     points, rank_name, rank_of, title_shown, to_next, won_text, xp_of)
@@ -539,6 +540,8 @@ class QuestBook(QtWidgets.QDialog):
         got_q = sum(p.quests.get(k, 0) for k in g.done)
         start = item(self.tree, "Getting started", f"{got_q} / {sum(p.quests.values())} XP", ("chapter", "start"))
         for i, lv in enumerate(q.levels):
+            if not visibility.shown(f"quest:{lv.key}"):
+                continue
             item(start, lv.title, f"{lv.xp}", ("level", i), "done" if lv.key in g.done else "half" if i == on else "todo")
         course = self._lessons()
         if course:
@@ -557,6 +560,8 @@ class QuestBook(QtWidgets.QDialog):
             n = sum(1 for f, _ in pages if f in g.read)
             sh = item(guides, shelf, f"{n}/{len(pages)}", ("shelf", i), "done" if n == len(pages) else "half" if n else "todo")
             for f, name in pages:
+                if not visibility.shown(f"guide:{f}"):
+                    continue
                 item(sh, name, f"{p.guide}", ("guide", f), "done" if f in g.read else "todo")
         self.tree.expandAll()
         pick = None

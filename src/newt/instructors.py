@@ -320,9 +320,10 @@ class _Entry(QtWidgets.QFrame):
                 q = f" for Question {t['n']}" if t.get("n") else ""
                 how = f' <i style="color:#5c6370">— “{html.escape(t["how"])}”</i>' if t.get("how") else ""
                 detail += f'<div style="margin:6px 0">{_tag("quiz").replace("Quiz", "Accepted")} {who}’s suggestion{q}{how}</div>'
-        elif e["trace"] == "points":
+        elif e["trace"] in ("points", "visibility"):
             changes = [c for c in e.get("changes") or [] if isinstance(c, dict)]
-            line = (f"{by} published the <b>points and rewards</b> "
+            what = "the points and rewards" if e["trace"] == "points" else "what students see"
+            line = (f"{by} published <b>{what}</b> "
                     f'<span style="color:#7a4fd0;background-color:#f1ebfd;font-weight:600">&nbsp;'
                     f'{len(changes)} change{"s" * (len(changes) != 1)}&nbsp;</span>')
             detail = "".join(f'<div style="margin:4px 0"><b>{html.escape(str(c.get("what", "")))}</b>: '
@@ -407,7 +408,7 @@ class TraceWindow(QtWidgets.QDialog):
         lv.addWidget(QtWidgets.QLabel("SHOW", objectName="note"))
         row = QtWidgets.QHBoxLayout()
         self.show_kind = QtWidgets.QButtonGroup(self)
-        for key, text in (("all", "All"), ("publish", "Quizzes"), ("points", "Points"), ("answer", "Suggestions")):
+        for key, text in (("all", "All"), ("publish", "Quizzes"), ("points", "Points"), ("visibility", "Visibility"), ("answer", "Suggestions")):
             b = QtWidgets.QPushButton(text, objectName="chip")
             b.setCheckable(True)
             b.setChecked(key == "all")

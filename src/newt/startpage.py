@@ -15,6 +15,7 @@ from pathlib import Path
 from PyQt6 import QtSvg
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
+from . import visibility
 from . import guidethumbs, style
 from .membranepage import MembranePage
 from .quest import AMBER
@@ -146,6 +147,7 @@ class _GuideCard(QtWidgets.QPushButton):
 
     def __init__(self, file: str, name: str):
         super().__init__()
+        self.file = file
         self.setObjectName("guideCard")
         self.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
         self.setToolTip("Opens beside your work, on the right of the window")
@@ -266,9 +268,17 @@ class StartPage(QtWidgets.QWidget):
         quest.moved.connect(self.refresh)
         self.refresh()
 
+    def apply_visibility(self) -> None:
+        """What students see (visibility.py): guides and quests the instructor has hidden."""
+        for card in self.guide_cards:
+            card.setVisible(visibility.shown(f"guide:{card.file}"))
+        self.refresh()
+
     def press(self, level: int) -> None:
         """A quest's button (here or in Quests & Rewards): start it, or go back to it if it is on."""
         q = self.quest
+        if not visibility.shown(f"quest:{q.levels[level].key}") and not (q.state == "on" and q.level == level):
+            return                                      # hidden by the instructor (visibility.py)
         if q.state == "on" and q.level == level:        # Continue: back to the list, and the step's page
             q.unfold()
             page = q.steps[q.step].page if q.step < len(q.steps) else ""
@@ -290,6 +300,7 @@ class StartPage(QtWidgets.QWidget):
         on = q.level if q.state == "on" else None
         nxt = on if on is not None else next((i for i, lv in enumerate(q.levels) if lv.key not in done), None)
         for i, (card, lv) in enumerate(zip(self.cards, q.levels)):
+            card.setVisible(visibility.shown(f"quest:{lv.key}"))
             n = len(lv.objectives)
             if i == on:
                 k = lv.steps[q.step].obj if q.step < len(lv.steps) else n

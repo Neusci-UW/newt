@@ -49,6 +49,7 @@ class WheelViewBox(pg.ViewBox):
         self._zoom_history: list = []
         self.on_drag_select = None              # f(x0, x1, finished): plain left-drag selects time
         self.on_draw = None                     # f([(x, y)…], finished): plain left-drag draws a shape
+        self.x_floor = None                     # the earliest time ever shown (None: the data's edge)
         self.on_cursor = None                   # f(x): a plain click (the channels' value readout)
         self.on_select = None                   # f(x0, x1, finished): a plain drag highlights time
         self._drawn: list = []
@@ -84,6 +85,9 @@ class WheelViewBox(pg.ViewBox):
                 lo, hi = lim[key]
                 if lo is not None and hi is not None:
                     lim[key] = [lo - (hi - lo) * self.pan_room, hi + (hi - lo) * self.pan_room]
+        if self.x_floor is not None:            # nothing shown before it (the live view: 0 s)
+            lo, hi = lim["xLimits"]
+            lim["xLimits"] = [self.x_floor if lo is None else max(lo, self.x_floor), hi]
 
     def setRange(self, *a, **kw):
         self._refresh_limits()                  # or the old data's edges would cut the new range short
@@ -357,6 +361,10 @@ class TraceCurve(pg.PlotDataItem):
         if len(args) == 2 and not kw:
             self._full = (np.asarray(args[0], float), np.asarray(args[1], float))
             self._key = None
+            if not isinstance(self.curve, _QuickWide):     # a recorded trace (an average…), not a live one:
+                self.curve.__class__ = _QuickWide          # see-through and thick, it's drawn as pixels
+                self.curve._rows, self.curve._ends_nan = 1, False
+                _cache(self.curve)
             self._redisplay()
         else:
             super().setData(*args, **kw)
@@ -667,6 +675,16 @@ class SpikeCuts(pg.PlotCurveItem):
         self.setData(np.concatenate(xs) if xs else np.empty(0), np.concatenate(ys) if ys else np.empty(0))
 
 
+def _cache(curve) -> None:
+    """Keep a recorded curve's painting as a picture: the whole plot repaints for anything drawn
+    over it (a fit, its text, a label), and those become a copy. A change of its data or of the
+    zoom draws it again. The picture is the plot's size (×4 on a Retina screen), more than Qt's
+    10 MB cache holds by default."""
+    if QtGui.QPixmapCache.cacheLimit() < 256 * 1024:
+        QtGui.QPixmapCache.setCacheLimit(256 * 1024)
+    curve.setCacheMode(QtWidgets.QGraphicsItem.CacheMode.DeviceCoordinateCache)
+
+
 class _QuickWide(pg.PlotCurveItem):
     """An OverlayCurve's line: while the view moves (a drag, the wheel, a resize) a pen wider
     than 1 is painted 1 wide, and at its own width once it has been still for a moment."""
@@ -688,8 +706,17 @@ class _QuickWide(pg.PlotCurveItem):
             timer.timeout.connect(self.update)
         timer.start()
 
+    RASTER_ROWS = 12                   # this many trials or more: drawn as pixels (_raster), not lines
+
     def paint(self, p, opt, widget):
         pen = self.opts.get("pen")
+        rows = getattr(self, "_rows", 0)
+        # pixels for many trials, and for one see-through line wider than 1: pyqtgraph strokes that
+        # as one outline (its fast segments would darken where they overlap), ~0.4 s an average
+        if (self._exportOpts is False and pen is not None and rows
+                and (rows >= self.RASTER_ROWS or (pen.widthF() > 1.0 and pen.color().alphaF() < 1.0))
+                and self._raster(p, pen)):
+            return
         timer = getattr(self, "_settle", None)
         if pen is None or timer is None or not timer.isActive() or pen.widthF() <= 1.0 or self._exportOpts is not False:
             return super().paint(p, opt, widget)
@@ -700,6 +727,74 @@ class _QuickWide(pg.PlotCurveItem):
             super().paint(p, opt, widget)
         finally:
             self.opts["pen"] = pen
+
+
+    def _raster(self, p, pen) -> bool:
+        """Many trials as pixels: in each pixel column, a trial covers from its lowest to its
+        highest sample there (joined to where it left the column before), and overlapping
+        trials darken as see-through lines would (1 − (1 − a)ⁿ). Hundreds of trials take a few
+        ms this way, where Qt took ~1 s to stroke them as lines. False: lines instead (zoomed
+        in so far that there are fewer samples than pixels, or nothing to draw)."""
+        x, y, rows = self.xData, self.yData, self._rows
+        if x is None or y is None or not len(x) or len(x) % rows:
+            return False
+        tr = p.transform()
+        if tr.m12() or tr.m21():
+            return False
+        dpr = float(p.device().devicePixelRatioF()) if hasattr(p.device(), "devicePixelRatioF") else 1.0
+        clip = tr.mapRect(self.boundingRect()).intersected(QtCore.QRectF(p.viewport()))   # (logical pixels)
+        if p.hasClipping() and not p.clipBoundingRect().isEmpty():
+            clip = clip.intersected(tr.mapRect(p.clipBoundingRect()))
+        if clip.width() < 2 or clip.height() < 2:
+            return True
+        left, top = math.floor(clip.left()), math.floor(clip.top())
+        W, H = int(math.ceil(clip.width() * dpr)) + 1, int(math.ceil(clip.height() * dpr)) + 1
+        L = len(x) // rows
+        keep = L - 1 if getattr(self, "_ends_nan", True) else L   # (an overlay's rows each end in a NaN)
+        xr = x[:keep]
+        Y = y.reshape(rows, L)[:, :keep]
+        col = np.floor(((xr * tr.m11() + tr.dx()) - left) * dpr).astype(np.int64)
+        starts = np.flatnonzero(np.r_[True, col[1:] != col[:-1]])
+        cols = col[starts]
+        span = cols[-1] - cols[0] + 1 if len(cols) else 0
+        if len(cols) < 2 or len(cols) < 0.2 * min(span, W):   # zoomed in to a few samples: lines look right
+            return False
+        gap = max(1, int(round(span / len(cols))))             # pixels from one sample's column to the next
+        # (a Retina screen has 2 pixels to each point, and the traces are cut to about one sample a point)
+        with np.errstate(all="ignore"), warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            Yp = (Y * tr.m22() + tr.dy() - top) * dpr
+            lo = np.fmin.reduceat(Yp, starts, axis=1)
+            hi = np.fmax.reduceat(Yp, starts, axis=1)
+            last = Yp[:, np.r_[starts[1:] - 1, Yp.shape[1] - 1]]
+            prev = np.c_[np.full(rows, np.nan), last[:, :-1]]  # joined to where it left the column before
+            lo, hi = np.fmin(lo, prev), np.fmax(hi, prev)
+        t = max(1.0, pen.widthF() * (dpr if pen.isCosmetic() else 1.0))
+        lo = np.floor(lo - (t - 1) / 2)
+        hi = np.floor(hi + (t - 1) / 2)
+        ok = np.isfinite(lo) & np.isfinite(hi) & (hi >= 0) & (lo < H) & (cols >= 0)[None, :] & (cols < W)[None, :]
+        if not ok.any():
+            return True
+        cc = np.broadcast_to(cols, lo.shape)[ok]
+        lo_, hi_ = np.clip(lo[ok], 0, H - 1).astype(np.int64), np.clip(hi[ok], 0, H - 1).astype(np.int64)
+        size = (H + 1) * W                                     # +1 where a run starts, −1 below where it ends
+        diff = np.bincount(lo_ * W + cc, minlength=size) - np.bincount((hi_ + 1) * W + cc, minlength=size)
+        n = np.cumsum(diff.reshape(H + 1, W), axis=0, dtype=np.int32)[:H]
+        for k in range(1, max(int(round(t)), gap)):           # across to the next column, and a thick pen's width
+            n[:, k:] = np.maximum(n[:, k:], n[:, :-k])
+        c = pen.color()
+        a = c.alphaF()
+        k = np.arange(rows + 1)                                # how covered n trials leave a pixel, looked up
+        cover = 1.0 - (1.0 - a) ** k if a < 1 else (k > 0).astype(float)
+        lut = np.round(np.outer(cover, [c.blue(), c.green(), c.red(), 255])).astype(np.uint8)   # premultiplied BGRA
+        img = np.ascontiguousarray(lut[np.minimum(n, rows)])
+        q = QtGui.QImage(img.data, W, H, 4 * W, QtGui.QImage.Format.Format_ARGB32_Premultiplied)
+        q.setDevicePixelRatio(dpr)
+        p.save()
+        p.resetTransform()
+        p.drawImage(QtCore.QPointF(left, top), q)
+        p.restore()
+        return True
 
 
 class OverlayCurve(TraceCurve):
@@ -714,6 +809,7 @@ class OverlayCurve(TraceCurve):
             # for 50 trials) if it's also see-through, where pyqtgraph strokes all of it as one
             # outline. So: always as separate segments, and thin while the view is moving.
             self.curve.__class__ = _QuickWide
+            _cache(self.curve)
         self._x = None
         self._key = None
         self._redisplay()
@@ -779,6 +875,7 @@ class OverlayCurve(TraceCurve):
         # one row after another, each ended by a NaN so they aren't joined up
         xs = np.tile(np.append(xs, xs[-1]), rows)
         ys = np.column_stack([ys, np.full(rows, np.nan)]).ravel()
+        self.curve._rows = rows                         # (many: drawn as pixels, _QuickWide._raster)
         pg.PlotDataItem.setData(self, xs, ys, connect="finite")
 
 

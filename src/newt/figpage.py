@@ -170,7 +170,9 @@ def draw_annotations(fig, annotations: list[dict], W: float, H: float) -> None:
     for d in annotations:
         if d["kind"] == "text":
             fig.text(d["x_mm"] / W, 1 - d["y_mm"] / H, F.mathify(d["text"]), fontsize=d["size"], color=d["color"],
-                     fontweight="bold" if d.get("bold") else "normal", va="top", ha="left")
+                     fontweight="bold" if d.get("bold") else "normal", va="top", ha="left",
+                     bbox=dict(boxstyle="square,pad=0.25", fill=False, edgecolor=d["color"], linewidth=d["width"])
+                     if d.get("width", 0) > 0 else None)
             continue
         x0, y0, x1, y1 = d["x0"] / W, 1 - d["y0"] / H, d["x1"] / W, 1 - d["y1"] / H
         lw = d["width"]

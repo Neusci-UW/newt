@@ -17,6 +17,7 @@ from .colors import CHOICES, CHOICE_NAMES, normalize_color
 from .config import Channel
 from . import style
 from .unitbox import symbol_field
+from .units import unit_factor
 
 STRIP_WIDTH = 180
 OFF_COLOR = "#9aa0a6"
@@ -131,6 +132,17 @@ def parse_y(text: str, unit: str, si: bool) -> float | None:
     return float(m.group(1)) * _PREFIX[m.group(2)]
 
 
+def scale_for_units(old_units: str, old_scale: float, units: str) -> float | None:
+    """Per volt for a channel whose unit becomes `units`: a volt unit sets it (mV: 1000, µV: 10⁶),
+    divided by the amplifier's gain, which it keeps from the old unit. None: not a volt unit."""
+    k = unit_factor("V", units)
+    if k is None:
+        return None
+    old = unit_factor("V", old_units)
+    gain = old / old_scale if old and old_scale else 1.0
+    return k / gain
+
+
 class ChannelStrip(QtWidgets.QFrame):
     """On/off, name, input, line thickness, color and remove controls for one channel.
 
@@ -199,15 +211,13 @@ class ChannelStrip(QtWidgets.QFrame):
         lay.addWidget(QtWidgets.QLabel("Input"), 1, 0, 1, 1)
         lay.addWidget(self.input, 1, 1)
         lay.addWidget(self.remove, 1, 2)
-        lay.addWidget(QtWidgets.QLabel("Line"), 2, 0, 1, 1)
-        lay.addWidget(self.line_width, 2, 1)
         # The plot's y range: typed, or zoomed with the buttons. Display only, so it works
         # while recording. Set once the plot exists (attach_plot).
         self._vb = None
         self.y_max, self.y_min = QtWidgets.QLineEdit(), QtWidgets.QLineEdit()
         for w, end in ((self.y_max, "top"), (self.y_min, "bottom")):
             w.setToolTip(f"The value at the {end} of the plot. Type one (e.g. 80 mV) to set it; "
-                         "right-click the plot › Autoscale to fit it to the data again")
+                         "Auto-scale fits it to the data again")
             w.editingFinished.connect(lambda w=w: self._typed_y(w))
         self.y_out, self.y_in, self.y_fit = (QtWidgets.QToolButton() for _ in range(3))
         for b, tip in ((self.y_out, "Zoom out on the y axis (show twice the range)"),
@@ -226,12 +236,16 @@ class ChannelStrip(QtWidgets.QFrame):
         for b in (self.y_out, self.y_in, self.y_fit):
             btns.addWidget(b)
         btns.addStretch(1)
-        lay.addWidget(QtWidgets.QLabel("Max"), 3, 0)
-        lay.addWidget(self.y_max, 3, 1, 1, 2)
-        lay.addWidget(QtWidgets.QLabel("Min"), 4, 0)
-        lay.addWidget(self.y_min, 4, 1, 1, 2)
-        lay.addWidget(QtWidgets.QLabel("Scale"), 5, 0)
-        lay.addLayout(btns, 5, 1, 1, 2)
+        lay.addWidget(QtWidgets.QLabel("Scale"), 2, 0)
+        lay.addLayout(btns, 2, 1, 1, 2)
+        # Line, Max and Min live in the plot's right-click menu (attach_plot), not here.
+        self.plot_menu_box = QtWidgets.QWidget()
+        form = QtWidgets.QFormLayout(self.plot_menu_box)
+        form.setContentsMargins(12, 6, 12, 6)
+        form.setVerticalSpacing(6)
+        form.addRow("Line", self.line_width)
+        form.addRow("Max", self.y_max)
+        form.addRow("Min", self.y_min)
         self._y_widgets = (self.y_max, self.y_min, self.y_out, self.y_in, self.y_fit)
         for w in self._y_widgets:
             w.setEnabled(False)                     # until there's a plot (off: none)
@@ -241,19 +255,31 @@ class ChannelStrip(QtWidgets.QFrame):
                              "simulation). Its pulses give exact stimulus times for Trials, and group the "
                              "trials by stimulus. Only one channel can")
         self.stim.setVisible(on_stim is not None)
-        lay.addWidget(self.stim, 6, 0, 1, 3)
+        lay.addWidget(self.stim, 3, 0, 1, 3)
         # The channel's unit, set here once: recordings, the DataPad and the charts all show it.
         self.units = symbol_field(QtWidgets.QLineEdit(row.ch.units), unit=True)   # kOhm shows as kΩ, uA as µA
         self.units.setToolTip("The unit this channel records in (mV, pA…). Newt shows it as you set it, "
                               "everywhere: live, in recordings, the DataPad and the charts")
         self.per_volt = QtWidgets.QLineEdit(f"{row.ch.scale:g}")
-        self.per_volt.setToolTip("How many of that unit one volt at the input makes: 1000 for mV. Behind an "
-                                 "amplifier, divide by its gain: 1000 mV per V ÷ gain 1000 = 1")
-        lay.addWidget(QtWidgets.QLabel("Unit"), 7, 0)
-        lay.addWidget(self.units, 7, 1, 1, 2)
-        lay.addWidget(QtWidgets.QLabel("Per volt"), 8, 0)
-        lay.addWidget(self.per_volt, 8, 1, 1, 2)
-        lay.setRowStretch(9, 1)
+        self.per_volt.setToolTip("How many of that unit one volt at the input makes (e.g. an amplifier's 2 V per nA: 0.5 nA "
+                                 "per volt). A volt unit (mV…) sets it itself, and asks for the amplifier's gain instead")
+        lay.addWidget(QtWidgets.QLabel("Unit"), 4, 0)
+        lay.addWidget(self.units, 4, 1, 1, 2)
+        # A volt unit (mV, µV…) fixes Per volt but for the amplifier's gain, typed here in its
+        # place; any other unit (pA…) types Per volt.
+        self._volts = unit_factor("V", row.ch.units)       # mV: 1000; None if not a volt unit
+        self.gain = QtWidgets.QLineEdit(f"{self._volts / row.ch.scale:g}" if self._volts else "")
+        self.gain.setToolTip("The amplifier's gain: how many times it multiplies the signal before the DAQ "
+                             "(1 with no amplifier)")
+        if self._volts is None:
+            lay.addWidget(QtWidgets.QLabel("Per volt"), 5, 0)
+            lay.addWidget(self.per_volt, 5, 1, 1, 2)
+            self.gain.hide()
+        else:
+            lay.addWidget(QtWidgets.QLabel("Gain"), 5, 0)
+            lay.addWidget(self.gain, 5, 1, 1, 2)
+            self.per_volt.hide()
+        lay.setRowStretch(6, 1)
 
         # Defer: the strip is rebuilt after a change, and must not be deleted
         # while its own signal is still running.
@@ -266,6 +292,7 @@ class ChannelStrip(QtWidgets.QFrame):
         self.units.editingFinished.connect(later(lambda: self.units.text().strip() != row.ch.units
                                                  and on_change(self, "units", self.units.text().strip() or "V")))
         self.per_volt.editingFinished.connect(later(self._per_volt_typed))
+        self.gain.editingFinished.connect(later(self._gain_typed))
         if on_width is not None:
             self.line_width.valueChanged.connect(lambda v: on_width(self, float(v)))
         if on_stim is not None:
@@ -283,8 +310,28 @@ class ChannelStrip(QtWidgets.QFrame):
         self._autoscale, self._on_hold = autoscale, on_hold
         for w in self._y_widgets:
             w.setEnabled(True)
+        menu = getattr(vb, "own_menu", None)
+        if menu is not None:                        # right-click the plot: Line, Max, Min first
+            act = QtWidgets.QWidgetAction(menu)
+            act.setDefaultWidget(self.plot_menu_box)
+            first = menu.actions()[0] if menu.actions() else None
+            menu.insertAction(first, act)
+            if first is not None:
+                menu.insertSeparator(first)
         vb.sigYRangeChanged.connect(self._show_y)
         self._show_y(vb, vb.viewRange()[1])
+
+    def _gain_typed(self) -> None:
+        if self._volts is None:
+            return
+        try:
+            g = float(self.gain.text().replace(",", "."))
+        except ValueError:
+            g = 0.0
+        if not g > 0:                               # not a number, 0 or less: back to what it was
+            self.gain.setText(f"{self._volts / self.row.ch.scale:g}")
+        elif abs(self._volts / g - self.row.ch.scale) > 1e-12 * self._volts:
+            self._on_change(self, "scale", self._volts / g)
 
     def _per_volt_typed(self) -> None:
         try:
@@ -341,7 +388,7 @@ class ChannelStrip(QtWidgets.QFrame):
 
     def set_locked(self, locked: bool) -> None:
         """While recording, lock everything except the color and line thickness."""
-        for w in (self.on, self.name, self.input, self.stim):
+        for w in (self.on, self.name, self.input, self.stim, self.units, self.per_volt, self.gain):
             w.setEnabled(not locked)
         self.remove.setEnabled(self._can_remove and not locked)
 

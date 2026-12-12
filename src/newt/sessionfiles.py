@@ -24,10 +24,13 @@ from . import newtfile
 from .channels import ChannelRow
 from .config import Channel, valid_inputs
 from .export import to_labchart_mat
+from .ncexport import to_netcdf
 from .stim import Stimulus
 from . import colors
 from .mainparts import LIVE, REVIEW
 from .units import whole
+
+NC_FILTER = "Python / xarray (*.nc)"
 
 
 class SessionFilesMixin:
@@ -397,9 +400,11 @@ class SessionFilesMixin:
             QtWidgets.QMessageBox.information(self, "Nothing to export", "Record a trial or open a session first.")
             return
         default = folder / f"{folder.name}.mat"
-        path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Export .mat", str(default),
-                                                        "MATLAB file (*.mat)")
+        path, chosen = QtWidgets.QFileDialog.getSaveFileName(
+            self, "Export", str(default), f"MATLAB file (*.mat);;{NC_FILTER}")
         if path:
+            if chosen == NC_FILTER and not path.lower().endswith(".nc"):
+                path = str(Path(path).with_suffix(".nc"))
             self.export(path)
 
     def _try(self, fn, title):
@@ -712,7 +717,10 @@ class SessionFilesMixin:
         out = Path(out_path) if out_path else folder / f"{folder.name}.mat"
         QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.CursorShape.WaitCursor)
         try:
-            to_labchart_mat(blocks, out)
+            if out.suffix.lower() == ".nc":
+                to_netcdf(blocks, out, self.analysis_page.group_of_stems(folder))
+            else:
+                to_labchart_mat(blocks, out)
         except Exception as e:
             QtWidgets.QMessageBox.critical(self, "Export failed", repr(e))
             return None

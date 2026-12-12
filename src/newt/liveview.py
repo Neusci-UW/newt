@@ -69,6 +69,7 @@ class LiveMixin:
                                                       autoscale=self._autoscale_view))
         vb = pw.getPlotItem().vb
         vb.clamp_to_data = not self.btn_run.isChecked()
+        vb.x_floor = 0.0                         # nothing before 0 s
         vb.set_box_tool(getattr(self, "btn_box_zoom", None) is not None and self.btn_box_zoom.isChecked())
         vb.on_fit = lambda vb=vb: self._fit_view(vb)
         vb.on_zoomed = lambda vb: self._zoom_stack.append(vb)
@@ -515,9 +516,14 @@ class LiveMixin:
         self.review_strips = []
         widths = {r.ch.name: r.ch.width for r in self.rows}
         stim = self.current_stim_channel()
+        blk = self.review_block or {}
+        scales = blk.get("scale") or [1.0] * len(names)
+        rescalable = blk.get("backend") != "imported"   # imported values aren't volts × a scale
         for i, (name, unit, color) in enumerate(zip(names, units, colors)):
-            ch = Channel(physical=name, name=name, units=unit, color=color, width=widths.get(name, 1.0))
-            strip = ChannelStrip(ChannelRow(ch), [name], False, lambda *_: None, lambda *_: None,
+            ch = Channel(physical=name, name=name, units=unit, color=color, width=widths.get(name, 1.0),
+                         scale=scales[i] if i < len(scales) else 1.0)
+            strip = ChannelStrip(ChannelRow(ch), [name], False,
+                                 lambda st, what, v, i=i: self.set_review_scale(i, what, v), lambda *_: None,
                                  lambda st, c, i=i: self.set_review_color(i, c), can_remove=False,
                                  on_width=lambda st, w, i=i: self.set_review_width(i, w),
                                  is_stim=bool(stim) and name == stim, on_stim=self._review_stim_ticked)
@@ -525,6 +531,10 @@ class LiveMixin:
             strip.stim.setEnabled(True)       # which channel recorded the stimulus can still be set
             strip.stim.setToolTip("This channel recorded the stimulus (kept with this session, and used by Analysis)")
             strip.input.setToolTip("Recorded as this channel (can't be changed in a saved trial)")
+            for w in (strip.units, strip.per_volt, strip.gain):     # rescale every trial of the session
+                w.setEnabled(rescalable)
+                if not rescalable:
+                    w.setToolTip("Imported values: already in their unit")
             strip.color_btn.setToolTip("Change this channel's color in every trial of this session")
             self.review_color_btns.append(strip.color_btn)
             self.review_strips.append(strip)
@@ -720,7 +730,8 @@ class LiveMixin:
 
     def _shown_ends(self, buf_t) -> tuple[float, float]:
         """The first and last times the live traces draw: a hidden lead-in or tail left out."""
-        a, b = float(buf_t[0]), float(buf_t[-1])
+        b = float(buf_t[-1])
+        a = min(max(float(buf_t[0]), self._axis_zero), b)      # nothing before 0 s
         for h0, h1 in getattr(self, "_hide", ()):
             if h0 <= a < h1:
                 a = min(h1, b)
@@ -1052,7 +1063,7 @@ class LiveMixin:
         end = next((b[0] for b in reversed(self._bounds) if b[1] == "trial_end"), None)
         if not exact and end is not None and abs(t - end) < JOIN_SNAP_S:
             t = end                              # (just off it is the send's timing, not a gap)
-        if self.mode == LIVE:
+        if self.mode == LIVE and self._trial_bars_shown():
             pen = pg.mkPen(BOUND_COLORS["trial"], width=5)
             for p in self.plots:
                 ln = pg.InfiniteLine(t - self._axis_zero, angle=90, pen=pen)
@@ -1131,10 +1142,17 @@ class LiveMixin:
         if getattr(self, "_saved_until", None) is not None and len(self.ring):
             self._mark_unsaved(float(self.ring.t[-1]))
 
+    def _trial_bars_shown(self) -> bool:
+        """Trial bars only with Complex Stimulus on the run bar: None saves a run as one trial,
+        and Simple's trials are told apart by their stimuli."""
+        return self.stim_out is not None and self.settings.value("record_stim", "none") == "complex"
+
     def _draw_boundary(self, t: float, kind: str, gap: tuple | None = None) -> None:
         items = []
         if kind == "unsaved":                    # acquired, but outside every saved trial: not drawn
             return                               # (_update_hidden leaves it out of the traces)
+        if kind in ("trial", "trial_end") and not self._trial_bars_shown():
+            return
         # thick: easy to see at a glance; a trial's start and end thickest
         pen = pg.mkPen(BOUND_COLORS[kind], width=3 if kind == "acq" else 5)
         tip = {"acq": "A run starts here", "trial_end": "A trial ends here"}.get(kind, "A trial starts here")
@@ -1522,7 +1540,7 @@ class LiveMixin:
         buf_t = self.buf_t
         win = self.window_box.value()
         end = self._view_end(float(buf_t[-1]), False) - self._axis_zero
-        start = max(end - win, min(0.0, float(buf_t[0]) - self._axis_zero))
+        start = max(end - win, 0.0)                      # (nothing before 0 s shown)
         if abs(start - self.plots[0].vb.viewRange()[0][0]) < 1e-9:
             return                                         # (stopped, or the Window still filling)
         self.plots[0].setXRange(start, start + win, padding=0)
@@ -1585,10 +1603,11 @@ class LiveMixin:
         t_end = self._view_end(float(buf_t[-1]), True) - self._axis_zero
         # the range first, so each TraceCurve groups its samples once for this frame (the views'
         # own limits are off while acquiring: they would lag a frame behind the newest data, and
-        # fight a held voltage range). Always a whole Window wide, never starting before 0 s:
+        # fight a held voltage range). Always a whole Window wide, never starting before 0 s (the kept
+        # trace from before this Start, at negative times, stays out of view):
         # until the Window fills, the trace grows from the left; after that the right edge
         # glides just behind the newest sample (_view_end).
-        start = max(t_end - win, min(0.0, t_min))
+        start = max(t_end - win, 0.0)
         self.plots[0].setXRange(start, start + win, padding=0)
         # only the Window is given (the buffer may hold more), from the view's left edge
         i0 = int(np.searchsorted(buf_t, start + self._axis_zero - 1.0 / self.cfg.sample_rate))

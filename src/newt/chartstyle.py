@@ -26,9 +26,9 @@ LOOK = {"thick": 1.0, "grid": True, "x": [None, None], "y": [None, None],
         "legend_pos": [], "legend_order": [], "legend_hidden": [], "legend_marks": {}, "legend_cols": 1,
         "w_mm": None, "h_mm": None,
         "aspect": None,                    # height / width of the plot; None: it fills its room        # None: the chart's shape on screen
-        "fit": "", "fit_degree": 1, "fit_line": 0, "fit_vs": -1, "fit_x": [None, None],
+        "fit": "", "fit_degree": 1, "fit_line": 0, "fit_vs": -1, "fit_line_name": "", "fit_vs_name": "", "fit_x": [None, None],
         "fit_color": "#c62828", "fit_width": 1.5, "fit_style": "dash", "fit_show": [], "fit_where": "tl", "fit_pos": [],
-        "fit_span": "plot",
+        "fit_span": "plot", "fit_digits": 4,
         "fig": {}}
 
 LINE_PT = 1.2          # a figure line, in pt, at thick 1.0
@@ -60,12 +60,25 @@ def thick_of(pt: float) -> float:
 
 FAMILY = "Arial"       # every chart's text, on screen and on its figure: on Windows and macOS both,
                        # and the same width per pt at any size (the macOS system font narrows when big)
-FIG_MM = 120.0        # a figure's width on the Canvas unless you set one
+FIG_MM = 120.0        # a figure's width on the Canvas unless you set one (the Canvas sets it: two side by side)
+PRINT_FONT_PT = 8.0   # a figure's labels when you set none (no smaller is sent to the Canvas: figspec.READABLE_PT)
 
 
-def fonts(look: dict, scale: float = 1.0) -> tuple[float | None, float | None, float | None]:
-    """(labels, numbers, title) in pt on the figure, × scale; None where the chart keeps its own."""
-    lab = look.get("font")
+def fig_mm(look: dict) -> float:
+    """How wide its figure is on the Canvas, in mm: the width you set, else where one arrives."""
+    return float(look.get("w_mm") or (look.get("fig") or {}).get("w_mm") or FIG_MM)
+
+
+def px_per_pt(look: dict, wpx: float) -> float:
+    """Screen px (logical) per pt of its figure, a chart wpx wide previewing it (Single Plot):
+    everything in pt on the figure is drawn that much bigger, so the screen shows the print."""
+    return wpx * 25.4 / (72.0 * fig_mm(look)) if wpx >= 50 else 1.0
+
+
+def fonts(look: dict, scale: float = 1.0, preview: bool = False) -> tuple[float | None, float | None, float | None]:
+    """(labels, numbers, title) in pt on the figure, × scale; None where the chart keeps its own
+    (previewing its print: PRINT_FONT_PT)."""
+    lab = look.get("font") or (PRINT_FONT_PT if preview else None)
     tick = look.get("font_ticks") or (lab * 0.9 if lab else None)
     title = look.get("font_title") or (lab * 1.1 if lab else None)
     return tuple(v * scale if v else None for v in (lab, tick, title))
@@ -76,7 +89,7 @@ def screen_scale(look: dict, wpx: float, dpi: float) -> float:
     is wider, so its text is that much bigger, keeping the same proportions."""
     if wpx < 50 or not dpi:
         return 1.0
-    return (wpx / dpi * 25.4) / float(look.get("w_mm") or FIG_MM)
+    return (wpx / dpi * 25.4) / fig_mm(look)
 
 
 def tick_px(look: dict) -> int:
@@ -85,24 +98,30 @@ def tick_px(look: dict) -> int:
     return int(round(px if look.get("ticks") == "in" else -px))
 
 
+def print_ms(look: dict) -> float:
+    """A marker's diameter on the figure, in pt (figspec's own when you set none)."""
+    return float(look.get("ms") or 4.0)
+
+
 def marker_px(look: dict) -> float | None:
     ms = look.get("ms")
     return float(ms) * MARK_PX if ms else None
 
 
-def screen_px(look: dict, wpx: float, dpi: float) -> dict:
+def screen_px(look: dict, wpx: float, dpi: float, preview: bool = False, base: float = 1.0) -> dict:
     """Its sizes on screen for a chart drawn in a web page (padplot.js), in CSS px: text (None
     where the page keeps its own), tick marks, markers and the line thickness. A pt here is what
     Qt makes of one on this screen (dpi: the widget's logical dpi), so text matches the charts
     beside it."""
     k = (dpi or 96.0) / 72.0
-    lab, tick, title = fonts(look, screen_scale(look, wpx, dpi))
+    lab, tick, title = fonts(look, screen_scale(look, wpx, dpi), preview)
     leg = (look.get("fig") or {}).get("font_legend")
     return {"lab": lab * k if lab else None, "tick": tick * k if tick else None,
             "title": title * k if title else None,
             "legend": float(leg) * screen_scale(look, wpx, dpi) * k if leg else None,
-            "tick_len": float(look.get("tick_len", 3.5)) * PT_PX, "ms": marker_px(look),
-            "lw": float(look.get("thick", 1.0))}
+            "tick_len": float(look.get("tick_len", 3.5)) * PT_PX,
+            "ms": print_ms(look) * px_per_pt(look, wpx) if preview else marker_px(look),
+            "lw": line_pt(look) * px_per_pt(look, wpx) / (base or 1.0) if preview else float(look.get("thick", 1.0))}
 
 
 def figure_keys(look: dict, kx: float = 1.0, ky: float = 1.0) -> dict:
@@ -129,7 +148,7 @@ def figure_keys(look: dict, kx: float = 1.0, ky: float = 1.0) -> dict:
             out[key] = [lo * k_, hi * k_]
     if look.get("w_mm"):                   # its width; the height comes from the plot's shape
         out["w_mm"] = float(look["w_mm"])
-    for k in ("fit", "fit_degree", "fit_line", "fit_vs", "fit_color", "fit_width", "fit_style", "fit_where", "fit_span"):
+    for k in ("fit", "fit_degree", "fit_line", "fit_vs", "fit_line_name", "fit_vs_name", "fit_color", "fit_width", "fit_style", "fit_where", "fit_span", "fit_digits"):
         out[k] = look.get(k, LOOK[k])
     out["fit_pos"] = list(look.get("fit_pos") or [])
     out["fit_show"] = list(look.get("fit_show") or [])

@@ -1200,7 +1200,7 @@ class Quest(QtCore.QObject):
             if ch is None:
                 return menu_btn("Active charts")
             if not ch.show_as.isVisible():
-                k = next((i for i in range(one.right.count()) if one.right.tabText(i) == "Chart"), 0)
+                k = next((i for i in range(one.right.count()) if one.right.tabText(i) == "Data"), 0)
                 return one.right.tabBar(), one.right.tabBar().tabRect(k), False
             return w(ch.show_as)
 
@@ -1208,7 +1208,7 @@ class Quest(QtCore.QObject):
             ch = show_chart()
             if ch is None:
                 return "Bring back a Groups chart of R or C"
-            return "Change its Show as" if ch.show_as.isVisible() else "Open its Chart tab"
+            return "Change its Show as" if ch.show_as.isVisible() else "Open its Data tab"
 
         def show_text() -> str:
             seen = [PS_SHOWS[k] for k in PS_SHOWS if k in shows_seen()]
@@ -1331,22 +1331,22 @@ class Quest(QtCore.QObject):
                 return one.right.tabBar(), one.right.tabBar().tabRect(k), False
             return w(one.fit)
 
-        on_figure = lambda: one.right.tabText(one.right.currentIndex()) == "Figure"
+        on_figure = lambda: one.right.tabText(one.right.currentIndex()) == "Style"
 
         def style_target() -> tuple:
             if not_vfig():
                 return menu_btn("Active charts")
             if not on_figure():
-                k = next((i for i in range(one.right.count()) if one.right.tabText(i) == "Figure"), 0)
+                k = next((i for i in range(one.right.count()) if one.right.tabText(i) == "Style"), 0)
                 return one.right.tabBar(), one.right.tabBar().tabRect(k), False
-            return w(one.btn_save_style)
+            return w(one.btn_style_menu)
 
         style_title = lambda: ("Open your V<sub>max</sub> chart here" if not_vfig() else
                                "Make it readable, then save its style")
         style_text = lambda: ("Single Plot shows another chart. Active charts ▾: pick your V<sub>max</sub> against "
                               "I<sub>max</sub> chart to open it here." if not_vfig() else
-                              "In its Figure tab: what would a reader need to follow it without the DataPad? Then "
-                              "Save style… keeps its look under a name, for your other figures.")
+                              "In its Data and Style tabs: what would a reader need to follow it without the DataPad? "
+                              "Then ⋯ ▸ Save style… keeps its look under a name, for your other figures.")
 
         fit_title = lambda: ("Open your V<sub>max</sub> chart here" if not_vfig() else
                              "Open its Fit tab" if not on_fit() and not fit_set() else "Fit a straight line")
@@ -1377,7 +1377,7 @@ class Quest(QtCore.QObject):
                                      and name_of(y) is not None and ch.xs.currentData() == name_of(y)), None)
 
         def chart_tab() -> tuple:               # Single Plot's Chart tab: the chart's own settings
-            k = next((i for i in range(one.right.count()) if one.right.tabText(i) == "Chart"), 0)
+            k = next((i for i in range(one.right.count()) if one.right.tabText(i) == "Data"), 0)
             return one.right.tabBar(), one.right.tabBar().tabRect(k), False
 
         def setting(ch, box) -> tuple:          # a box in a chart's settings: the chart opened here, its Chart tab, the box

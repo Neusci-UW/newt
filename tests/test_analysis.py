@@ -1569,7 +1569,7 @@ def test_opening_a_chart_shows_its_settings(app, win):
     assert sp.focus_chart is chart and win.tabs.is_visible("singleplot")
     assert canvas.active is chart and canvas.options.currentWidget() is chart.options_panel
     assert ap.side.isVisible() and "Rate" in ap.side.heading.text()  # beside the chart, not in a window
-    assert sp.right.tabText(sp.right.currentIndex()) == "Chart"
+    assert sp.right.tabText(sp.right.currentIndex()) == "Data" and sp.data_page.isAncestorOf(ap.side_scroll)
     sp.leave_focus()
     assert sp.focus_chart is None and not ap.side.isVisible() and chart.parent() is chart.dock   # back on the board
 
@@ -1581,7 +1581,7 @@ def test_a_charts_look_line_thickness_grid_and_axis_ranges(app, win):
     sp = ap.single_plot
     sp.focus(chart)                                                  # its look is Single Plot's Figure tab:
     pump(app, 0.1)
-    assert not ap.side.look.isVisible() and sp.right.indexOf(ap.side_scroll) == 0   # not a box among its settings
+    assert not ap.side.look.isVisible() and sp.data_page.isAncestorOf(ap.side_scroll)   # not a box among its settings
     pi = chart.plot.getPlotItem()
     assert chart.look["thick"] == 1.0 and pi.ctrl.xGridCheck.isChecked()
     sp.lw.setValue(2 * sp.lw.value())                                # Line width: twice as thick

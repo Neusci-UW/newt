@@ -1,0 +1,108 @@
+"""The Newt dictionary: each word Newt uses, what it means, and what other electrophysiology
+software (LabChart, pCLAMP/Clampfit, Spike2) and textbooks call the same thing. Plain data, so
+the Qt app (dictionaryview.py) and the HTML front end can share it.
+
+Each entry: (word, where in Newt, kind, also called, meaning). kind is "newt" for a word of
+Newt's own, "std" for one other software and courses use too. also called: (name, who uses it),
+who blank when it is the usual word everywhere.
+"""
+from __future__ import annotations
+
+ENTRIES: tuple[tuple[str, str, str, tuple[tuple[str, str], ...], str], ...] = (
+    ("Trial", "Trials list, everywhere", "std",
+     (("Sweep", "pCLAMP, Clampfit"), ("Episode", "pCLAMP"), ("Block", "LabChart")),
+     "One recording, usually around one stimulus."),
+    ("Group", "Trials list, Groups", "newt",
+     (("Condition", ""), ("Stimulus set", "")),
+     "Trials whose stimuli were alike, measured and averaged together."),
+    ("Complex Stimulus", "Acquisition", "newt",
+     (("Protocol", "pCLAMP"), ("Episodic stimulation", "pCLAMP")),
+     "A planned run of stimuli that change step by step, recorded trial by trial."),
+    ("Simple Stimulus", "Acquisition", "newt",
+     (("Single pulse", ""), ("Stimulator", "LabChart")),
+     "One stimulus sent by hand, or repeated at a steady rate."),
+    ("Stimulator output", "Stimulus tab", "newt",
+     (("Command", ""), ("Analog output (AO, DAC)", "")),
+     "The voltage Newt sends out of the board."),
+    ("Holding level", "Stimulus designer", "std",
+     (("Holding potential or current", ""), ("Baseline", "")),
+     "The level the output sits at between pulses."),
+    ("Biphasic", "Stimulus designer", "std",
+     (("Charge-balanced", ""),),
+     "Each pulse goes up, then down by as much, so no net charge is left behind."),
+    ("Analysis channel", "Channels", "newt",
+     (("Channel calculation", "LabChart"), ("Virtual channel", "Spike2"), ("Arithmetic", "Clampfit")),
+     "A channel computed from a recorded one, such as its derivative or a filtered copy."),
+    ("Trace V per V", "Channel setup", "newt",
+     (("Amplifier gain", ""), ("×10 output", "")),
+     "How many volts the board sees for each volt across the membrane."),
+    ("Probe", "Network, Bristle", "newt",
+     (("Electrode", ""), ("Recording site", "")),
+     "Where a simulated recording is made."),
+    ("Simulated cells", "Setup", "newt",
+     (("Model neuron", ""),),
+     "Cells computed by Newt instead of recorded."),
+    ("Units (of spikes)", "Spikes", "std",
+     (("Single units", ""), ("Clusters", "spike sorting")),
+     "Groups of spikes that look alike, likely from one neuron each. Not units like mV or ms."),
+    ("Dead time", "Spikes", "std",
+     (("Refractory period", "spike detection"), ("Lockout", "")),
+     "After a spike is found, no other can start for this long."),
+    ("Bimodal (automatic)", "Spikes threshold", "newt",
+     (("Automatic threshold", ""), ("Otsu threshold", "")),
+     "Newt picks the level that best splits spikes from noise."),
+    ("Noise SD", "Spikes", "std",
+     (("Noise level", ""), ("σ of the baseline", "")),
+     "How much the trace wobbles without spikes."),
+    ("Stimulus-triggered spike rate", "Spikes, charts", "newt",
+     (("PSTH (peri-stimulus time histogram)", "Spike2, textbooks"),),
+     "Spikes per second at each moment after the stimulus, over many trials."),
+    ("Spikes per phase", "Cycle charts", "newt",
+     (("Phase histogram", ""), ("Cycle histogram", "")),
+     "Where in each stimulus cycle the spikes fall."),
+    ("Repeat length", "Cycles", "newt",
+     (("Period", ""),),
+     "How long one cycle of the stimulus lasts."),
+    ("Phase plot", "Spike shape", "std",
+     (("Phase-plane plot", "textbooks"),),
+     "V against dV/dt: the spike drawn as a loop, with no time axis."),
+    ("Spike-triggered average", "Spikes", "std",
+     (("STA", ""),),
+     "The average of a channel around each spike."),
+    ("Max−min, Peak-to-Peak", "Measures, DataPad", "newt",
+     (("Peak-to-peak amplitude", ""),),
+     "The highest point minus the lowest in the window."),
+    ("Sum of, Area", "Measures, DataPad", "newt",
+     (("Integral", ""), ("Area under the curve", ""), ("Charge (of a current)", "")),
+     "The trace added up over the window."),
+    ("Max Rise of", "DataPad", "newt",
+     (("Max dV/dt", ""), ("Max rise slope", "")),
+     "The fastest the trace goes up in the window."),
+    ("Window", "Measures", "std",
+     (("Cursors", "Clampfit, LabChart"), ("Measurement region", "")),
+     "The stretch of each trial a measure looks at."),
+    ("Spread", "Charts", "newt",
+     (("SD or SEM", ""), ("Error band", "")),
+     "How far values sit from their mean, drawn as a shaded band."),
+    ("Merged average", "Groups", "newt",
+     (("Grand average", ""),),
+     "One average over several groups."),
+    ("Overlay", "Plots", "std",
+     (("Superimpose", ""),),
+     "Traces drawn on top of each other."),
+    ("DataPad", "DataPad", "std",
+     (("Data Pad", "LabChart"), ("Results table", "")),
+     "The table of measures, one row per trial."),
+    ("Intracellular, extracellular", "Lessons", "std",
+     (("Inside, outside (avoid)", ""),),
+     "Recorded across the cell's membrane, or near the cell in the fluid around it."),
+)
+
+
+def matches(entry, text: str, kind: str = "all") -> bool:
+    """Whether an entry is shown for a search `text` and a filter `kind` (all, newt or std)."""
+    if kind != "all" and entry[2] != kind:
+        return False
+    word, where, _, aka, meaning = entry
+    hay = " ".join([word, where, meaning, *(a for pair in aka for a in pair)]).lower()
+    return all(w in hay for w in text.lower().split())

@@ -73,6 +73,10 @@ class _Toolbar(QtWidgets.QFrame):
         self.btn_tidy = QtWidgets.QToolButton(text="Tidy up", autoRaise=True)
         self.btn_tidy.setToolTip("Line the charts up in rows, keeping their sizes")
         row.addWidget(self.btn_tidy)
+        self.btn_merge = QtWidgets.QToolButton(text="Merge", autoRaise=True)
+        self.btn_split = QtWidgets.QToolButton(text="Split off", autoRaise=True)
+        row.addWidget(self.btn_merge)
+        row.addWidget(self.btn_split)
         row.addSpacing(8)
         self.btn_out = QtWidgets.QToolButton(text="−", autoRaise=True)
         self.btn_out.setToolTip("Zoom out (⌘/Ctrl and scroll, or pinch)")
@@ -145,6 +149,9 @@ class ChartCanvas(QtWidgets.QWidget):
         self.floating = _Toolbar(self)
         self.floating.tools.buttonClicked.connect(lambda *_: self._tool_picked())
         self.floating.btn_tidy.clicked.connect(lambda: self.space.tidy())
+        self.floating.btn_merge.clicked.connect(self.merge_picked)
+        self.floating.btn_split.clicked.connect(self.split_picked)
+        self.show_merge_split()
         self.floating.btn_in.clicked.connect(lambda: self.space.zoom_about(self.space.zoom * 1.25))
         self.floating.btn_out.clicked.connect(lambda: self.space.zoom_about(self.space.zoom / 1.25))
         self.floating.btn_fit.clicked.connect(lambda: self.space.fit_all())
@@ -513,7 +520,6 @@ class ChartCanvas(QtWidgets.QWidget):
         name = self._free_name(kind)
         chart = self._make_chart(space, kind)
         chart.name = name
-        chart.name_box.setText(chart.name)
         w, h = SIZE.get(kind, (400, 280))
         if beside is not None and beside.dock is not None and beside in space.charts:
             p = beside.dock.place
@@ -589,7 +595,98 @@ class ChartCanvas(QtWidgets.QWidget):
         if chart is not None and chart.help == "cycles":
             chart._side.insertWidget(2, self.page.repeats)
             self.page.repeats.show()
+        for c in self.here():                    # entries picked in a chart no longer picked: let go
+            if c not in picked and getattr(c, "entry_picks", None):
+                c.set_entry_picks([])
+        self.show_merge_split()
         self.picked_changed.emit()
+
+    # -- merging charts, and splitting entries off ---------------------------------------------
+    def entry_picked(self, chart, eid: str, add: bool) -> None:
+        """A legend entry clicked on the board: it alone is picked, or (add) it's picked too or
+        let go. Entries are picked in one chart at a time."""
+        for c in self.here():
+            if c is not chart and getattr(c, "entry_picks", None):
+                c.set_entry_picks([])
+        now = list(chart.entry_picks)
+        if add:
+            now = [i for i in now if i != eid] if eid in now else now + [eid]
+        else:
+            now = [] if now == [eid] else [eid]
+        chart.set_entry_picks(now)
+        self.show_merge_split()
+
+    def _merge_why(self) -> str:
+        picked = self.picked()
+        if len(picked) < 2:
+            return "Pick two charts or more (shift-click them) that plot the same thing against the same axes"
+        first = picked[0]
+        if not hasattr(first, "merge_why"):
+            return f"{first.kind} charts don't merge: Scatter, Groups and Histogram do"
+        for c in picked[1:]:
+            why = first.merge_why(c)
+            if why:
+                return why
+        return ""
+
+    def _split_chart(self):
+        return next((c for c in self.here() if getattr(c, "entry_picks", None)), None)
+
+    def _split_why(self) -> str:
+        c = self._split_chart()
+        if c is None:
+            return ("Click entries in a chart's legend, or a Groups chart's group names under its X axis "
+                    "(shift-click for more), to move them to a chart of their own")
+        return c.split_why(c.entry_picks)
+
+    def show_merge_split(self) -> None:
+        """Merge and Split off on only when they can, their tips saying what they do or why not."""
+        f = self.floating
+        why = self._merge_why()
+        n = len(self.picked())
+        f.btn_merge.setEnabled(not why)
+        f.btn_merge.setText(f"Merge {n}" if not why else "Merge")
+        f.btn_merge.setToolTip(why or "Put these charts' entries on the first one, and close the others")
+        why = self._split_why()
+        f.btn_split.setEnabled(not why)
+        f.btn_split.setToolTip(why or "Move the picked legend entries to a chart of their own, beside this one")
+
+    def merge_picked(self) -> None:
+        if self._merge_why():
+            return
+        first, *rest = self.picked()
+        single = self.page.single_plot
+        state, drawn = first.state(), set(first.drawn_ids())
+        for c in rest:
+            state = first.merged_state(c, state, drawn)
+            drawn |= set(c.drawn_ids())
+        for c in rest:
+            if c is single.focus_chart:
+                single.leave_focus(switch=False)
+            self.close_chart(c)
+        first.restore({**state, "name": first.name})
+        first.channels_changed()
+        first.refresh()
+        first.show_title()
+        self.select(first)
+        self.changed()
+
+    def split_picked(self) -> None:
+        chart = self._split_chart()
+        if chart is None or chart.split_why(chart.entry_picks):
+            return
+        mine, theirs = chart.split_states(chart.entry_picks)
+        chart.restore({**mine, "name": chart.name})
+        chart.channels_changed()
+        chart.refresh()
+        new = self.add(chart.kind, chart)
+        new.restore({**theirs, "name": new.name})
+        new.channels_changed()
+        new.show_title()
+        new.refresh()
+        self.page.raw.pins_changed()
+        self.select(new)
+        self.changed()
 
     def open_settings(self, chart) -> None:
         """Show this chart's settings beside the board."""

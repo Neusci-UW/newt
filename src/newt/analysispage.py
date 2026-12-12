@@ -1088,6 +1088,14 @@ class AnalysisPage(QtWidgets.QWidget):
         cfg = self.main.cfg
         return cfg.stim_units or "V", cfg.stim_scale or 1.0
 
+    def group_of_stems(self, folder) -> dict[str, str]:
+        """{trial file stem: its group's name}, as the Trials list shows them, when this page
+        shows the session in `folder` ({} otherwise, or before it's been grouped)."""
+        if folder is None or self._folder() is None or Path(self._folder()) != Path(folder):
+            return {}
+        return {self._paths[i].stem: name for name, blocks in getattr(self, "shown", []) for i in blocks
+                if i < len(self._paths)}
+
     def _compute_groups(self) -> None:
         """Group the blocks by their stimulus (see Stimulus channel) and list the groups."""
         how = self.how()

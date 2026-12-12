@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Single Plot: right panel mockup</title>
+<style>
+:root{--bg:#f3f4f1;--surface:#fff;--ink:#1c2220;--muted:#5b6662;--line:#d6dcd8;--soft:#eef1ee;--accent:#0d6b7c;--accent-soft:#e3f0f2;--fit:#c62828;
+  --sans:"IBM Plex Sans","Helvetica Neue",Arial,sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:13.5px/1.45 var(--sans)}
+.wrap{display:grid;grid-template-columns:minmax(0,1fr) 360px 300px;gap:18px;padding:18px;align-items:start}
+.chart{background:var(--surface);border:1px solid var(--line);border-radius:10px;height:640px;position:relative;overflow:hidden}
+.chart svg{width:100%;height:100%}
+.chart .eq{position:absolute;left:70px;top:22px;color:var(--fit);font:15px "Times New Roman",serif}
+
+/* ---- the panel ---- */
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;height:640px;display:flex;flex-direction:column;overflow:hidden}
+.tabs{display:flex;gap:2px;padding:8px 8px 0;border-bottom:1px solid var(--line)}
+.tabs button{flex:1;font:inherit;font-weight:600;border:0;background:none;color:var(--muted);padding:8px 4px 9px;border-bottom:2px solid transparent;cursor:pointer}
+.tabs button.on{color:var(--accent);border-bottom-color:var(--accent)}
+.find{margin:10px 12px 4px;position:relative}
+.find input{width:100%;font:inherit;border:1px solid var(--line);border-radius:8px;padding:6px 10px 6px 28px;background:var(--soft)}
+.find::before{content:"⌕";position:absolute;left:10px;top:5px;color:var(--muted)}
+.body{flex:1;overflow:auto;padding:4px 12px 16px}
+.pane{display:none}.pane.on{display:block}
+
+.card{border:1px solid var(--line);border-radius:9px;margin:10px 0;background:var(--surface)}
+.card>summary{list-style:none;display:flex;align-items:center;gap:8px;padding:8px 10px;cursor:pointer;
+  font-size:11.5px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+.card>summary::-webkit-details-marker{display:none}
+.card>summary::before{content:"▸";font-size:10px;transition:transform .15s}
+.card[open]>summary::before{transform:rotate(90deg)}
+.card>summary .dot{width:7px;height:7px;border-radius:50%;background:var(--accent)}
+.card>summary .reset{margin-left:auto;font-size:12px;text-transform:none;letter-spacing:0;color:var(--accent);font-weight:500;visibility:hidden}
+.card>summary:hover .reset{visibility:visible}
+.rows{padding:2px 10px 10px;display:grid;grid-template-columns:96px minmax(0,1fr);gap:8px 10px;align-items:center}
+.rows>label{color:var(--muted)}
+.full{grid-column:1/-1}
+input[type=text],input[type=number],select{font:inherit;width:100%;border:1px solid var(--line);border-radius:6px;padding:4px 7px;background:#fff;color:var(--ink)}
+input::placeholder{color:#9aa4a0}
+.pair{display:grid;grid-template-columns:1fr auto 1fr auto;gap:6px;align-items:center}
+.pair span{color:var(--muted)}
+.seg{display:flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+.seg button{flex:1;font:inherit;font-size:12.5px;border:0;border-right:1px solid var(--line);background:#fff;color:var(--ink);padding:4px 2px;cursor:pointer}
+.seg button:last-child{border-right:0}
+.seg button.on{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.grid4{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px}
+.grid4 div{display:flex;flex-direction:column;gap:2px}
+.grid4 small{color:var(--muted);font-size:11.5px}
+.num{display:flex;align-items:center;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:#fff}
+.num input{border:0;width:100%;padding:4px 6px;font:inherit}
+.num em{font-style:normal;color:var(--muted);padding:0 7px;font-size:12px}
+.chk{display:flex;align-items:center;gap:6px}
+.swatch{width:22px;height:22px;border-radius:5px;border:1px solid var(--line);display:inline-block;vertical-align:middle}
+.series{border:1px solid var(--line);border-radius:7px;padding:6px 8px;display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.series b{font-weight:600;flex:1}
+.ghost{font:inherit;border:1px dashed var(--line);background:none;border-radius:7px;padding:5px;color:var(--accent);width:100%;cursor:pointer}
+.stylebar{display:flex;gap:6px;align-items:center;margin:10px 0 2px}
+.stylebar select{flex:1}
+.stylebar button{font:inherit;border:1px solid var(--line);background:#fff;border-radius:6px;padding:4px 9px;cursor:pointer}
+.result{border:1px solid var(--line);border-left:3px solid var(--fit);border-radius:9px;padding:10px 12px;margin:10px 0;background:#fffafa}
+.result .math{font:17px "Times New Roman",serif;margin:2px 0 8px}
+.result table{width:100%;border-collapse:collapse;font-size:12.5px}
+.result td{padding:2px 0}.result td.n{text-align:right;font-family:var(--mono)}.result td.g{color:var(--muted)}
+.result .stats{display:flex;gap:14px;margin-top:6px;font-family:var(--mono);font-size:12.5px}
+.result .stats span b{font-family:var(--sans);color:var(--muted);font-weight:500;margin-right:4px}
+.link{color:var(--accent);text-decoration:none;font-size:12.5px}
+
+/* ---- notes ---- */
+.notes{font-size:13px}
+.notes h2{font-size:15px;margin:0 0 8px}
+.notes ol{padding-left:18px;margin:0}
+.notes li{margin:0 0 9px}
+.notes b{color:var(--accent)}
+</style></head><body>
+<div class="wrap">
+
+<div class="chart">
+  <div class="eq"><i>y</i> = 31.2 − 4.06&thinsp;×&thinsp;10<sup>−3</sup>&thinsp;<i>x</i></div>
+  <svg viewBox="0 0 600 640" preserveAspectRatio="none">
+    <g stroke="#e6e9e6"><line x1="60" y1="80" x2="590" y2="80"/><line x1="60" y1="220" x2="590" y2="220"/><line x1="60" y1="360" x2="590" y2="360"/><line x1="60" y1="500" x2="590" y2="500"/></g>
+    <line x1="60" y1="40" x2="60" y2="600" stroke="#1c2220"/><line x1="60" y1="600" x2="590" y2="600" stroke="#1c2220"/>
+    <path d="M60 520 L230 520 L235 120 L420 120 L425 520 L590 520" fill="none" stroke="#7fb3c9" stroke-width="10" opacity=".5"/>
+    <path d="M60 520 L230 520 L235 260 L420 260 L425 520 L590 520" fill="none" stroke="#c9d97f" stroke-width="10" opacity=".5"/>
+    <path d="M60 520 L230 520 L235 380 L420 380 L425 520 L590 520" fill="none" stroke="#8fd1a8" stroke-width="10" opacity=".5"/>
+    <line x1="60" y1="330" x2="590" y2="322" stroke="#c62828" stroke-dasharray="6 4" stroke-width="1.5"/>
+  </svg>
+</div>
+
+<div class="panel">
+  <div class="tabs">
+    <button class="on" data-p="data">Data</button><button data-p="style">Style</button><button data-p="colors">Colors</button><button data-p="fit">Fit</button>
+  </div>
+  <div class="find"><input type="text" placeholder="Find a setting (e.g. tick, legend, width)"></div>
+  <div class="body">
+
+  <!-- DATA -->
+  <div class="pane on" id="data">
+    <details class="card" open><summary>What's plotted</summary>
+      <div class="rows">
+        <label>Show</label><div class="seg"><button>Trials</button><button class="on">Averages</button><button>Both</button></div>
+        <label>Spread</label><div class="seg"><button class="on">None</button><button>± SD</button><button>± SEM</button></div>
+        <label>Channel</label><select><option>Ch1 (mV)</option></select>
+      </div>
+    </details>
+    <details class="card" open><summary><span class="dot"></span>Labels <span class="reset">Reset</span></summary>
+      <div class="rows">
+        <label>Title</label><input type="text" placeholder="none">
+        <label>X label</label><input type="text" placeholder="Time (s)">
+        <label>Y label</label><input type="text" value="Membrane potential (mV)">
+      </div>
+    </details>
+    <details class="card" open><summary>Ranges</summary>
+      <div class="rows">
+        <label>X</label><div class="pair"><input type="text" placeholder="auto"><span>to</span><input type="text" placeholder="auto"><label class="chk"><input type="checkbox">log</label></div>
+        <label>Y</label><div class="pair"><input type="text" placeholder="auto"><span>to</span><input type="text" placeholder="auto"><label class="chk"><input type="checkbox">log</label></div>
+        <span></span><a class="link" href="#">Use the view as it is now</a>
+      </div>
+    </details>
+  </div>
+
+  <!-- STYLE -->
+  <div class="pane" id="style">
+    <div class="stylebar"><select><option>Style: Newt default</option><option>Poster</option><option>Paper (Nature)</option></select><button title="Save, copy, paste, delete">⋯</button></div>
+    <details class="card" open><summary><span class="dot"></span>Text <span class="reset">Reset</span></summary>
+      <div class="rows">
+        <label>Font</label><select><option>Arial</option><option>Helvetica</option></select>
+        <div class="full grid4">
+          <div><small>Axis labels</small><div class="num"><input type="number" value="9"><em>pt</em></div></div>
+          <div><small>Tick labels</small><div class="num"><input type="text" placeholder="Auto"><em>pt</em></div></div>
+          <div><small>Title</small><div class="num"><input type="text" placeholder="Auto"><em>pt</em></div></div>
+          <div><small>Legend</small><div class="num"><input type="text" placeholder="Auto"><em>pt</em></div></div>
+        </div>
+        <label>Bold</label><div class="seg"><button class="on">None</button><button>Title</button><button>All</button></div>
+      </div>
+    </details>
+    <details class="card" open><summary>Lines and markers <span class="reset">Reset</span></summary>
+      <div class="rows">
+        <div class="full grid4">
+          <div><small>Line width</small><div class="num"><input type="number" value="1.2"><em>pt</em></div></div>
+          <div><small>Axis width</small><div class="num"><input type="number" value="0.8"><em>pt</em></div></div>
+        </div>
+        <label>Marker</label><div class="seg"><button class="on">●</button><button>○</button><button>■</button><button>▲</button><button>◆</button><button>–</button></div>
+        <label>Error bars</label><div class="seg"><button class="on">Bars</button><button>Band</button><button>None</button></div>
+      </div>
+    </details>
+    <details class="card" open><summary>Ticks and frame <span class="reset">Reset</span></summary>
+      <div class="rows">
+        <label>Frame</label><div class="seg"><button class="on">Open</button><button>Closed</button><button>None</button></div>
+        <label>Ticks</label><div class="seg"><button class="on">Out</button><button>In</button><button>Both</button></div>
+        <label>Grid</label><div class="seg"><button class="on">None</button><button>Rows</button><button>Rows + cols</button></div>
+        <span></span><label class="chk"><input type="checkbox">Zero lines</label>
+      </div>
+    </details>
+    <details class="card"><summary>Legend</summary><div class="rows"><label>Position</label><select><option>Automatic</option></select></div></details>
+    <details class="card"><summary>Color bar</summary><div class="rows"><label>Position</label><select><option>None</option></select></div></details>
+    <details class="card"><summary>Size</summary><div class="rows"><label>Shape</label><select><option>4 : 3</option></select></div></details>
+  </div>
+
+  <!-- COLORS -->
+  <div class="pane" id="colors">
+    <details class="card" open><summary>Groups</summary>
+      <div class="rows">
+        <label>Color by</label><select><option>Stimulus amplitude</option></select>
+        <label>Palette</label><select><option>Viridis</option></select>
+        <label>Opacity</label><input type="range" min="0" max="100" value="45">
+      </div>
+    </details>
+  </div>
+
+  <!-- FIT -->
+  <div class="pane" id="fit">
+    <details class="card" open><summary>Fit <span class="reset">Clear</span></summary>
+      <div class="rows">
+        <label>Model <a class="link" href="#" title="Fitting curves: each model's equation">?</a></label><select><option>Exponential decay/rise</option><option>Polynomial</option></select>
+        <label>Series</label><select><option>10 V · average</option><option>10 V · all 12 trials</option></select>
+        <label>X range</label><div class="pair"><input type="text" placeholder="all"><span>to</span><input type="text" placeholder="all"><span></span></div>
+      </div>
+    </details>
+    <div class="result">
+      <div class="math"><i>y</i> = 69.1&thinsp;<i>e</i><sup>−(<i>x</i> − 0.70)&thinsp;/&thinsp;0.0042</sup> + 1.2</div>
+      <table>
+        <tr><td>A</td><td class="n">69.1</td><td class="n g">± 0.3</td></tr>
+        <tr><td>τ</td><td class="n">0.0042</td><td class="n g">± 0.0001</td></tr>
+        <tr><td>C</td><td class="n">1.2</td><td class="n g">± 0.1</td></tr>
+      </table>
+      <div class="stats"><span><b>R²</b>0.998</span><span><b>n</b>4 200</span><a class="link" href="#" style="margin-left:auto">Copy</a></div>
+    </div>
+    <details class="card"><summary>On the plot</summary>
+      <div class="rows">
+        <label>Line</label><div style="display:flex;gap:6px;align-items:center"><span class="swatch" style="background:#c62828"></span><div class="num" style="flex:1"><input type="number" value="1.5"><em>pt</em></div><select style="width:auto"><option>Dashed</option></select></div>
+        <label>Draw over</label><div class="seg"><button class="on">Full axis</button><button>Fitted range</button></div>
+        <label>Write</label><div class="seg"><button class="on">Equation</button><button>Values</button><button>R²</button><button>p</button></div>
+        <label>Sig. figures</label><div class="num"><input type="number" value="4"></div>
+      </div>
+    </details>
+    <details class="card"><summary>Compare with another series</summary>
+      <div class="rows"><label>Against</label><select><option>None</option></select></div>
+    </details>
+  </div>
+
+  </div>
+</div>
+
+<div class="notes">
+  <h2>What changes, and why</h2>
+  <ol>
+    <li><b>Tabs by task:</b> Data (what's plotted, labels, ranges), Style, Colors, Fit. Today "Chart", "Figure" and "Colors" overlap, and there are two different sections both called "Axes".</li>
+    <li><b>One look throughout:</b> every section is a card with a small-caps title, as in the guides, and folds away. Today plain headings and bold fold buttons are mixed.</li>
+    <li><b>Buttons, not dropdowns,</b> for short choices (ticks, grid, frame, error bars, bold, marker). You see every option at once and change it in one click.</li>
+    <li><b>Number boxes without a slider on every row:</b> font sizes and line widths sit two to a row with their unit. Today each has a slider and a spin box, which doubles the panel's length.</li>
+    <li><b>A dot on any section you've changed,</b> and Reset on hover, so you can see at a glance what's not default and undo one section.</li>
+    <li><b>Styles in one row:</b> pick a saved style; Save, Copy, Paste and Delete live under ⋯. Today that's five controls before the first setting.</li>
+    <li><b>Fit result first:</b> the equation, its values and R² sit right under Model and Series. How it's drawn on the plot and Compare fold away below.</li>
+    <li><b>Find a setting:</b> type "tick" or "legend" to show only matching rows.</li>
+    <li><b>Plainer words:</b> "Box" → Frame, "Connect points: Joined in x order" → a Join points tick, "Annotate" → Write.</li>
+  </ol>
+</div>
+
+</div>
+<script>
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));
+  document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.id===b.dataset.p));
+});
+document.querySelectorAll('.seg').forEach(s=>s.querySelectorAll('button').forEach(b=>b.onclick=()=>{
+  if(s.closest('[id=fit]')&&s.previousElementSibling&&s.previousElementSibling.textContent==='Write'){b.classList.toggle('on');return}
+  s.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));
+}));
+const find=document.querySelector('.find input');
+find.oninput=()=>{const q=find.value.trim().toLowerCase();
+  document.querySelectorAll('.pane.on .card').forEach(c=>{const hit=!q||c.textContent.toLowerCase().includes(q);c.style.display=hit?'':'none';if(q&&hit)c.open=true;});};
+</script>
+</body></html>

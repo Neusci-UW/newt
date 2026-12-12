@@ -6,12 +6,12 @@ import dataclasses
 import warnings
 from pathlib import Path
 
-from pyqtgraph.Qt import QtWidgets
+from pyqtgraph.Qt import QtCore, QtWidgets
 
 from . import config as cfgmod
 from . import rigsetup
 from . import trialfile
-from .channels import ChannelRow, ChannelStrip
+from .channels import ChannelRow, ChannelStrip, scale_for_units
 from .dsp import Calculation
 from . import colors
 from .mainparts import LIVE, REVIEW
@@ -26,7 +26,12 @@ class ChannelSetupMixin:
     def _channel_edited(self, strip: ChannelStrip, what: str, value):
         rows = self._copy_rows()
         was_stim = bool(self.cfg.stim_monitor) and strip.row.ch.physical == self.cfg.stim_monitor
-        setattr(rows[self.rows.index(strip.row)].ch, what, value)
+        ch = rows[self.rows.index(strip.row)].ch
+        setattr(ch, what, value)
+        if what == "units":                             # a volt unit sets Per volt (÷ the gain it keeps)
+            k = scale_for_units(strip.row.ch.units, strip.row.ch.scale, value)
+            if k is not None:
+                ch.scale = k
         if self.apply_channels(rows) and was_stim and what == "physical":
             self._stim_monitor_moved(value)             # the stimulus channel moved input
 
@@ -153,6 +158,32 @@ class ChannelSetupMixin:
                                   f"(read-only or in use?): {', '.join(f.name for f in failed)}")
         else:
             self.statusBar().showMessage(f"{names}: color updated in {len(blocks)} recorded trial(s)", 8000)
+
+    def set_review_scale(self, index: int, what: str, value) -> None:
+        """A saved channel's Unit, Per volt or Gain changed: rescale it in every trial of the
+        session being reviewed (the recorded volts stay), and the live channel of that name."""
+        if self.mode != REVIEW or self.review_block is None or index >= len(self.review_strips):
+            return
+        ch = self.review_strips[index].row.ch
+        units, scale = ch.units, ch.scale
+        if what == "units":
+            units = value
+            scale = scale_for_units(ch.units, ch.scale, value) or scale
+        elif what == "scale":
+            scale = float(value)
+        if (units, scale) == (ch.units, ch.scale):
+            return
+        failed = trialfile.rescale_blocks(self.review_blocks, ch.name, units, scale)
+        for b in self.review_blocks:
+            self.store.forget(b)
+        for c in [r.ch for r in self.rows] + list(self.cfg.channels):   # recordings from now on match
+            if c.name == ch.name:
+                c.units, c.scale = units, scale
+        if failed:
+            self._channel_message(f"Couldn't rescale {len(failed)} trial(s): " +
+                                  ", ".join(p.name for p in failed[:3]))
+        self._review_names = None                    # rebuild: the axis takes the new unit
+        QtCore.QTimer.singleShot(0, lambda: self._show_review_block(self.block_combo.currentIndex()))
 
     def set_review_color(self, index: int, color: str) -> None:
         """Recolor one channel in every block of the session being reviewed."""

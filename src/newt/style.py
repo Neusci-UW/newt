@@ -170,6 +170,26 @@ QWidget#stimChip QPushButton {{ background: {t['button_hover']}; padding: 3px 9p
 QWidget#stimChip QPushButton:hover {{ background: {t['button_down']}; }}
 QLabel#stimChipText {{ color: {t['ink']}; }}
 QScrollBar {{ background: {t['ground']}; }}
+/* settings panels in the Lessons' manner (panelkit): cards, button rows, captions */
+QFrame#psCard {{ background: {t['panel']}; border: 1px solid {t['line']}; border-radius: 9px; }}
+QToolButton#psHead {{ color: {t['muted']}; border: none; background: transparent; padding: 4px 2px; }}
+QToolButton#psHead:hover {{ color: {t['ink']}; }}
+QLabel#psDot {{ background: {t['focus']}; border-radius: 3px; }}
+QToolButton#psReset, QToolButton#psLink {{ color: {t['link']}; border: none; background: transparent; padding: 1px 2px; }}
+QToolButton#psReset:hover, QToolButton#psLink:hover {{ text-decoration: underline; }}
+QLabel#psCaption {{ color: {t['muted']}; font-size: 11px; }}
+QPushButton#psSeg {{ background: {t['field']}; color: {t['ink']}; border: 1px solid {t['field_border']};
+    border-radius: 0; padding: 3px 4px; min-height: 18px; }}
+QPushButton#psSeg[pos="first"] {{ border-top-left-radius: 6px; border-bottom-left-radius: 6px; border-right: none; }}
+QPushButton#psSeg[pos="mid"] {{ border-right: none; }}
+QPushButton#psSeg[pos="last"] {{ border-top-right-radius: 6px; border-bottom-right-radius: 6px; }}
+QPushButton#psSeg[pos="only"] {{ border-radius: 6px; }}
+QPushButton#psSeg:hover {{ background: {t['button']}; }}
+QPushButton#psSeg:checked {{ background: {t['selection']}; color: {t['focus']}; font-weight: 600; }}
+QLineEdit#psFind {{ background: {t['button']}; border: 1px solid {t['line']}; border-radius: 8px; padding: 4px 8px; }}
+QLabel#psResult {{ background: {t['panel']}; border: 1px solid {t['line']}; border-left: 3px solid #c62828;
+    border-radius: 9px; padding: 8px 10px; }}
+QWidget#psPage {{ background: {t['ground']}; }}
 """
 
 

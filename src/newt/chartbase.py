@@ -91,17 +91,12 @@ class Chart(View):
         self.heading = QtWidgets.QLabel()
         self.heading.hide()                   # the settings panel above names the chart already (it said it twice)
         self._side.addWidget(self.heading)    # (kept in place: other parts insert after it by position)
-        box = QtWidgets.QGroupBox("This chart")
-        f = QtWidgets.QFormLayout(box)
-        self.name_box = QtWidgets.QLineEdit(self.name)
-        self.name_box.setToolTip("What this chart is called in its title bar")
-        self.name_box.editingFinished.connect(self._renamed)
-        f.addRow("Name", self.name_box)
+        # its name is its title (above it, centered): set in Labels, or by double-clicking the title
         self.texts_btn = QtWidgets.QPushButton("Restore edited text")
         self.texts_btn.setToolTip("Put back any title, label or note you changed or deleted by double-clicking it")
         self.texts_btn.clicked.connect(self._restore_texts)
         self.texts_btn.hide()
-        f.addRow(self.texts_btn)
+        self._side.addWidget(self.texts_btn)
         # the spike units it shows: the Spikes panel's, or chosen here (laid out like its Groups)
         self.units_group = QtWidgets.QGroupBox("Spike units")
         ul = QtWidgets.QVBoxLayout(self.units_group)
@@ -131,18 +126,13 @@ class Chart(View):
         # a chart's own trials are its own Groups, set with the Groups of the settings panel
         self.pin_box.hide()
         self.pin_note.hide()
-        if self.link:
-            f.addRow(self.link_box)
         self.follow_box = QtWidgets.QCheckBox("Keep its Canvas figures up to date")
         self.follow_box.setToolTip("On: this chart's figures on the Figure Canvas are drawn again from it whenever you "
                                    "open the Canvas (its trials, its view, its look). Off: they stay as you sent them")
         self.follow_box.toggled.connect(self._follow_toggled)
-        f.addRow(self.follow_box)
-        self._side.addWidget(box)
-        if self.uses_units:
-            self._side.addWidget(self.units_group)
-        else:
-            self.units_group.hide()
+        # zoom linking, Canvas follow and chart-own spike units: no longer offered (always linked,
+        # figures stay as sent, units as the Spikes panel's); the widgets stay unshown for the code that sets them
+        self.units_group.hide()
         self.settings_box = QtWidgets.QGroupBox("Settings")
         self.form = QtWidgets.QFormLayout(self.settings_box)
         self.settings_box.hide()
@@ -163,7 +153,7 @@ class Chart(View):
         its own) and saved with the layout. Changing it calls then() (default: draw again)."""
         self._fields[key] = widget
         form = self.form if form is None else form           # (an empty layout is falsy)
-        if form is self.form:
+        if form is self.form and not getattr(self, "hide_settings", False):
             self.settings_box.show()
         shown = with_slider(widget) if isinstance(widget, QtWidgets.QAbstractSpinBox) else widget
         if label:
@@ -207,18 +197,19 @@ class Chart(View):
 
     def restore(self, state: dict) -> None:
         self.name = state.get("name", self.name)
-        self.name_box.setText(self.name)
         self.pin = state.get("pin")
-        self.linked = state.get("linked", True)
+        self.linked = True                     # no longer a choice (saved "linked" ignored)
         self.auto_hide = state.get("auto_hide", False)
-        self.follow = bool(state.get("follow", False))
+        self.follow = False                    # no longer a choice (saved "follow" ignored)
         self.follow_box.blockSignals(True)
         self.follow_box.setChecked(self.follow)
         self.follow_box.blockSignals(False)
         look = state.get("look", {})
         self.look = CS.restore(look)
-        units = state.get("units")
-        self.own_units = None if units is None else set(units)
+        if str(self.look.get("title") or "").strip():   # a title set before name and title were one wins
+            self.name = str(self.look["title"]).strip()
+        self.show_title()
+        self.own_units = None                  # always the Spikes panel's units (saved "units" ignored)
         for b in (self.units_same, self.units_own):
             b.blockSignals(True)
         (self.units_same if self.own_units is None else self.units_own).setChecked(True)
@@ -281,16 +272,18 @@ class Chart(View):
         self.linked = on
         self.page.canvas.link_changed(self)
 
-    def _renamed(self) -> None:
-        name = self.name_box.text().strip()
+    def rename(self, name: str) -> None:
+        name = name.strip()
         if name and name != self.name:
             self.name = name
             self.show_title()
+            self.apply_look()
             if self.page.canvas.active is self:
                 self.page.side.update_for_picked()
             self.saved()
 
     def show_title(self) -> None:
+        self.look["title"] = self.name               # one thing: its name is the title drawn above it
         self.heading.setText(f"<b>{self.name}</b>")
         if self.dock is not None:
             self.dock.setWindowTitle(self.name)
@@ -502,6 +495,12 @@ class Chart(View):
         spiked = (getattr(self, "_spike_channel", ""), 0)
         return keys.index(spiked) if spiked in keys and keys.index(spiked) < len(self.plots()) else 0
 
+    def px_per_pt(self) -> float:
+        """Screen px per pt of its figure (Single Plot previews the print at this scale)."""
+        plots = self.plots()
+        w = plots[self.main_plot()] if plots else None
+        return CS.px_per_pt(self.look, w.width()) if w is not None and hasattr(w, "width") else CS.PT_PX
+
     def apply_look(self) -> None:
         """Its look on what's drawn now: line thickness, grid, ranges, and (once set) fonts, ticks,
         labels, title, the box, log axes, lines at zero, marker size."""
@@ -513,7 +512,10 @@ class Chart(View):
         main_w = plots[m] if plots else None
         scale = CS.screen_scale(L, main_w.width(), main_w.logicalDpiX()) \
             if main_w is not None and hasattr(main_w, "logicalDpiX") else 1.0
-        lab_pt, tick_pt, title_pt = CS.fonts(L, scale)
+        preview = bool(getattr(self, "print_preview", False))     # in Single Plot: drawn as it prints
+        lab_pt, tick_pt, title_pt = CS.fonts(L, scale, preview)
+        if preview and main_w is not None and hasattr(main_w, "logicalDpiX"):
+            k = k * CS.LINE_PT * scale * main_w.logicalDpiX() / 72.0     # a plain line: Lines pt on the figure
         tf = QtGui.QFont(main_w.font()) if main_w is not None and hasattr(main_w, "font") else QtGui.QFont()
         tf.setFamily(CS.FAMILY)                   # the figure's face, so text keeps its proportions
         if tick_pt:
@@ -524,7 +526,7 @@ class Chart(View):
                 pi.showGrid(x=False, y=False)     # on: the chart draws its own grid
             for item in pi.listDataItems():
                 pen = item.opts.get("pen") if isinstance(item, pg.PlotDataItem) else None
-                if pen is None:
+                if pen is None or getattr(item, "_own_width", False):    # (Single Plot's fit: its own pt)
                     continue
                 pen = pg.mkPen(pen)
                 if pen.style() == pg.QtCore.Qt.PenStyle.NoPen:
@@ -532,6 +534,9 @@ class Chart(View):
                 base = getattr(item, "_base_width", None)
                 if base is None or getattr(item, "_set_width", None) != pen.widthF():   # drawn again since
                     base = item._base_width = pen.widthF() or 1.0
+                item._pt_width = base * float(L["thick"]) * CS.LINE_PT   # its width on the figure, in pt
+                if pen.widthF() == base * k and getattr(item, "_set_width", None) == pen.widthF():
+                    continue                      # as it is: no restyle (a repaint of every trace)
                 pen.setWidthF(base * k)
                 item._set_width = pen.widthF()
                 item.setPen(pen)

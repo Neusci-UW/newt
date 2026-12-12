@@ -1,6 +1,6 @@
 """The DataPad tab: a table first, in the style of LabChart's DataPad.
 
-Beside the preview, a panel: Plot, the Recipe menu, Sort by, Filter, Export. The channels the
+Beside the preview, a panel: Plot, the Recipe menu, Sort by, Filter, Export (+ Column sits over the table). The channels the
 preview shows are picked in the Channels tab (its DataPad preview rows). A column is added with
 +, the table's last column name;
 its settings window (its ▾) has its fx line: its recipe, written out and editable
@@ -504,6 +504,7 @@ class Preview(QtWidgets.QWidget):
         body.addWidget(side_scroll)
         lay.addLayout(body, 1)
         self._curves = {"stim": [], "resp": []}
+        self._avg_cache: dict = {}      # (source, trials, channel) → (x, mean, traces): a set averaged once
         self._bands: list = []
         vbs = self.p_stim.getViewBox(), self.p_resp.getViewBox()
         # the baseline, the picked window and the dragged stretch: one band each, over both plots
@@ -719,19 +720,28 @@ class Preview(QtWidgets.QWidget):
                               ("resp", self.p_resp, self.resp_ch.currentText())):
             pieces = []                                   # (x, y, True: bold, None: another average, False: faint)
             for n_set, (members, _t) in enumerate(sets):
-                got = [g for g in (src.trace(i, ch) for i in members) if g is not None]
-                if not got:
+                ck = (id(getattr(src, 'page', src)), id(getattr(getattr(src, 'page', None), 'blocks', None)), tuple(members), ch)
+                if ck not in self._avg_cache:
+                    got = [g for g in (src.trace(i, ch) for i in members) if g is not None]
+                    if not got:
+                        self._avg_cache[ck] = None
+                    else:
+                        fs = got[0][1]
+                        n = max(len(y) for y, _ in got)
+                        Y = np.full((len(got), n), np.nan)
+                        for r, (y, _) in enumerate(got):
+                            Y[r, :len(y)] = y
+                        with np.errstate(all="ignore"):
+                            self._avg_cache[ck] = (np.arange(n) / fs, np.nanmean(Y, axis=0), [y for y, _ in got])
+                        if len(self._avg_cache) > 256:
+                            self._avg_cache.pop(next(iter(self._avg_cache)))
+                hit = self._avg_cache[ck]
+                if hit is None:
                     continue
-                fs = got[0][1]
-                n = max(len(y) for y, _ in got)
-                Y = np.full((len(got), n), np.nan)
-                for r, (y, _) in enumerate(got):
-                    Y[r, :len(y)] = y
-                x = np.arange(n) / fs
-                if len(sets) == 1 and len(got) > 1:
-                    pieces += [(x[:len(y)], y, False) for y, _ in got]
-                with np.errstate(all="ignore"):
-                    pieces.append((x, np.nanmean(Y, axis=0), True if n_set == 0 else None))
+                x, mean, ys = hit
+                if len(sets) == 1 and len(ys) > 1:
+                    pieces += [(x[:len(y)], y, False) for y in ys]
+                pieces.append((x, mean, True if n_set == 0 else None))
             curves = self._curves[key]
             while len(curves) < len(pieces):
                 c = pg.PlotDataItem()
@@ -1417,7 +1427,6 @@ class _Header(QtWidgets.QHeaderView):
     for Plot marked X and Y; ▾ opens its editor; right-click for its menu."""
 
     menu_clicked = QtCore.Signal(int)
-    plus_clicked = QtCore.Signal(QtCore.QPoint)   # the last column, "+": add a column
     context_clicked = QtCore.Signal(int, QtCore.QPoint)   # right-click on a column
 
     def __init__(self, view: "PadView"):
@@ -1433,20 +1442,12 @@ class _Header(QtWidgets.QHeaderView):
         doc.setHtml(self.view.header_html(idx))
         return doc
 
-    def _is_plus(self, idx: int) -> bool:
-        return idx == self.view.first_col + len(self.view.pad.columns)
-
     def sectionSizeFromContents(self, idx):
-        if self._is_plus(idx):
-            return QtCore.QSize(34, 28)
         return QtCore.QSize(int(self._doc(idx).idealWidth()) + (44 if idx >= self.view.first_col else 12), 28)
 
     def mousePressEvent(self, ev):
         idx = self.logicalIndexAt(ev.position().toPoint())
         right = self.sectionViewportPosition(idx) + self.sectionSize(idx)
-        if self._is_plus(idx):
-            self.plus_clicked.emit(self.mapToGlobal(QtCore.QPoint(self.sectionViewportPosition(idx), self.height())))
-            return
         if idx >= self.view.first_col and ev.position().x() > right - 20:
             self.menu_clicked.emit(idx)
             return
@@ -1463,16 +1464,6 @@ class _Header(QtWidgets.QHeaderView):
         painter.restore()
         k = idx - self.view.first_col
         tok = style.tokens(self.view.page._mode)
-        if self._is_plus(idx):                    # "+": add a column
-            painter.save()
-            f = QtGui.QFont(self.font())
-            f.setBold(True)
-            f.setPointSizeF(f.pointSizeF() * 1.3)
-            painter.setFont(f)
-            painter.setPen(QtGui.QColor(tok["focus"]))
-            painter.drawText(QtCore.QRectF(rect), QtCore.Qt.AlignmentFlag.AlignCenter, "+")
-            painter.restore()
-            return
         painter.save()
         xy = self.view.pad.columns[k].name in self.view.plot_xy if k >= 0 else False
         if k >= 0 and (k == self.view.picked or xy):
@@ -1549,7 +1540,7 @@ class PadView(QtWidgets.QWidget):
 
     columns_changed = QtCore.Signal()
     table_changed = QtCore.Signal()
-    HINT = ("click a segment or drag a stretch above, then + adds a column measured there · "
+    HINT = ("click a segment or drag a stretch above, then + Column adds one measured there · "
             "a column's ▾ changes it")
     went_stale = QtCore.Signal()            # its trials or groups changed; it works the table out when next shown
 
@@ -1580,13 +1571,17 @@ class PadView(QtWidgets.QWidget):
         outer.setContentsMargins(10, 6, 10, 6)
         outer.setSpacing(6)
 
-        # what + (the table's last column name) adds: a measurement, a formula or Python
+        # what + Column adds: a measurement, a formula or Python
+        self.btn_col = _SideBtn("+ Column")
+        self.btn_col.setToolTip("Add a column: something measured in each trial, a formula of other columns, "
+                                "or Python")
         self.col_menu = QtWidgets.QMenu(self)
         meas = measure_menu(self.col_menu, lambda kind, key: self.add_column(kind, key), self.page.main.open_guide)
         meas.setTitle("Measure")
         self.col_menu.addMenu(meas)
         self.col_menu.addAction("Formula", lambda: self.add_column("formula"))
         self.col_menu.addAction("Python", lambda: self.add_column("python"))
+        self.btn_col.drop_menu(self.col_menu)
         self.btn_plot = _SideBtn("Plot…", drops=False)
         self.btn_plot.setToolTip("Plot columns in a live chart: a Scatter (Y against X), group by group as bars, "
                                  "boxes, violins or dots (Groups), or how one column's values are spread in bins "
@@ -1664,6 +1659,8 @@ class PadView(QtWidgets.QWidget):
         trow.addWidget(guide_button(self, lambda page: self.page.main.open_guide(page), "recipes.html#rows",
                                     "Rows, series and groups"))
         trow.addStretch(1)
+        self.btn_col.setObjectName("padBtn")       # right above the table, where its columns are added
+        trow.addWidget(self.btn_col)
         self.table_hint = QtWidgets.QLabel(self.HINT)
         self.table_hint.setMinimumWidth(0)
         self.table_hint.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Preferred)
@@ -1678,7 +1675,7 @@ class PadView(QtWidgets.QWidget):
         tv.addWidget(self.table_hint)
         # the side panel, right of the preview's plots: one family of buttons
         side = self.preview.side_lay
-        grid = ((self.btn_plot, self.btn_recipe), (self.btn_sort, self.btn_filter), (self.btn_export,))
+        grid = ((self.btn_plot,), (self.btn_sort, self.btn_filter), (self.btn_recipe, self.btn_export))
         for r, ws in enumerate(grid):
             for j, w in enumerate(ws):
                 w.setObjectName("padBtn")
@@ -1709,7 +1706,10 @@ class PadView(QtWidgets.QWidget):
         self.combined.cellClicked.connect(self._combined_clicked)
         self.combined.horizontalHeader().setSectionsClickable(True)
         self.combined.horizontalHeader().sectionClicked.connect(self._comb_header_clicked)
-        self.combined.selectionModel().selectionChanged.connect(lambda *_: self._show_comb_rows())
+        # a Shift-drag or Shift ↑ ↓ fires many changes: draw once they settle
+        self._comb_sel_timer = QtCore.QTimer(self, singleShot=True, interval=30)
+        self._comb_sel_timer.timeout.connect(self._show_comb_rows)
+        self.combined.selectionModel().selectionChanged.connect(lambda *_: self._comb_sel_timer.start())
         self._comb_keys: list = []              # each combined row's value (its group, or the column's value)
         self._comb_short: list[str] = []        # ...said short: group 2, I_B = 50
         self._comb_cols: list[str] = []         # the column under each pair of combined columns
@@ -1734,9 +1734,10 @@ class PadView(QtWidgets.QWidget):
         self.header.sectionDoubleClicked.connect(lambda i: self.edit_column(i - self.first_col)
                                                  if i >= self.first_col else None)
         self.header.menu_clicked.connect(lambda i: self.edit_column(i - self.first_col))
-        self.header.plus_clicked.connect(lambda at: self.col_menu.exec(at))
         self.header.context_clicked.connect(self._header_menu)
         self.table.cellClicked.connect(self._cell_clicked)
+        self._sel_draw_timer = QtCore.QTimer(self, singleShot=True, interval=30)
+        self._sel_draw_timer.timeout.connect(self._draw_selection)
         self.table.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._table_menu)
         self.preview.segment_clicked.connect(self._segment_clicked)
@@ -2024,6 +2025,7 @@ class PadView(QtWidgets.QWidget):
         box.blockSignals(False)
 
     def draw_preview(self, force: bool = False) -> None:
+        self.preview._avg_cache.clear()           # (any other redraw: the trials, baseline or scale may have changed)
         self._follow_channel()
         self.preview.order_plots()
         k = self.cur_row - len(self.tab.rows)
@@ -2177,22 +2179,32 @@ class PadView(QtWidgets.QWidget):
             self.preview.info.setText(label + "".join(f" · <i>{n}</i>" for n in notes))
 
     def _show_chips(self, i: int, w: tuple[float, float] | None) -> None:
-        """The shaded selection's values beside the preview: its time on the x axis, and the mean
-        of the response trace over it (at one moment, its value there)."""
-        ch = self.preview.resp_ch.currentText()
-        got = self.src.trace(i, ch) if w is not None and ch and np.isfinite(w[1]) else None
-        if got is None or not len(got[0]):
-            return self.preview.show_chips([])
-        y, fs = got
-        k0 = min(max(int(round(w[0] * fs)), 0), len(y) - 1)
-        k1 = min(max(int(round(w[1] * fs)), k0), len(y) - 1)
-        x0, x1 = self.preview.x_of(w[0]), self.preview.x_of(w[1])
-        name, unit = P.html_name(ch), self.src.unit(ch) or ""
+        """The shaded selection's values beside the preview: its time on the x axis, then for each
+        channel the preview draws (in its plots' order) the mean over it (at one moment, its value there)."""
+        pv = self.preview
+        chans = [pv.stim_ch.currentText(), pv.resp_ch.currentText()]
+        if pv.resp_ch.currentIndex() < pv.stim_ch.currentIndex():
+            chans.reverse()
+        chans = [ch for n, ch in enumerate(chans) if ch and ch not in chans[:n]]
+        if w is None or not np.isfinite(w[1]) or not chans:
+            return pv.show_chips([])
         point = w[1] <= w[0]
-        when = f"t&nbsp; {x0:.3f} s" if point else f"t&nbsp; {x0:.3f}–{x1:.3f} s"
-        v = float(y[k0]) if point else float(np.mean(y[k0:k1 + 1]))
-        what = f"{'' if point else 'mean '}{name}&nbsp; {P.fmt(v)} {unit}".strip()
-        self.preview.show_chips([when, what])
+        vals = []
+        for ch in chans:
+            got = self.src.trace(i, ch)
+            if got is None or not len(got[0]):
+                continue
+            y, fs = got
+            k0 = min(max(int(round(w[0] * fs)), 0), len(y) - 1)
+            k1 = min(max(int(round(w[1] * fs)), k0), len(y) - 1)
+            v = float(y[k0]) if point else float(np.mean(y[k0:k1 + 1]))
+            name = P.html_name(ch) if point else f"{P.html_name(ch)} avg"
+            vals.append(f"{name}:&nbsp; {P.fmt(v)} {self.src.unit(ch) or ''}".strip())
+        if not vals:
+            return pv.show_chips([])
+        x0, x1 = pv.x_of(w[0]), pv.x_of(w[1])
+        when = f"t:&nbsp; {x0:.3f} s" if point else f"t:&nbsp; {x0:.3f}–{x1:.3f} s"
+        pv.show_chips([when] + vals)
 
     def _region(self, w, c) -> tuple[float, float] | None:
         """The shaded window on the x axis shown."""
@@ -2874,7 +2886,7 @@ class PadView(QtWidgets.QWidget):
         t.setUpdatesEnabled(False)
         t.clearSpans()
         t.clearContents()
-        t.setColumnCount(len(cols) + self.first_col + 1)       # the last: "+", to add a column
+        t.setColumnCount(len(cols) + self.first_col)
         t.setRowCount(len(tab.rows))
         tok = style.tokens(self.page._mode)
         dim = QtGui.QColor(tok["disabled_ink"])
@@ -3206,6 +3218,7 @@ class PadView(QtWidgets.QWidget):
                 self.cur_row = r
                 self.sel_rows, self._anchor = set(), -1
                 self._shown = None
+                self._sel_draw_timer.stop()             # (a trial row's draw still waiting: this one wins)
                 self.draw_preview()
             return
         if self.first_col <= col < self.first_col + len(self.pad.columns):
@@ -3237,6 +3250,16 @@ class PadView(QtWidgets.QWidget):
         else:
             self.sel_rows, self._anchor = {r}, r
         self.cur_row = r
+        self._many_before = getattr(self, "_many_before", False) or many_before
+        self._tint()
+        self._sel_draw_timer.start()                 # held Shift ↓: draw once the keys stop
+
+    def _draw_selection(self) -> None:
+        """The rows select_rows picked, drawn: the preview, and the Trials list's highlight."""
+        rows, r = self.tab.rows, self.cur_row
+        many_before, self._many_before = getattr(self, "_many_before", False), False
+        if not 0 <= r < len(rows):
+            return
         trial = rows[r].trial
         if len(self.sel_rows) > 1 or many_before:
             self.page.highlight_trials(sorted({rows[k].trial for k in self.sel_rows if k < len(rows)}), trial)
@@ -3244,7 +3267,6 @@ class PadView(QtWidgets.QWidget):
             self.page.current.setValue(trial + 1)    # draws the preview (current_changed)
         else:
             self.draw_preview()
-        self._tint()
 
     def _included_table(self) -> P.Table:
         return self.tab.without(self.excluded())
@@ -3482,16 +3504,22 @@ class PadView(QtWidgets.QWidget):
             order = list(dict.fromkeys(ser))
             if len(order) > 1:                        # a color for each series, its groups all in it (one: the list's)
                 colors = {n: PS.SERIES[order.index(s) % len(PS.SERIES)] for n, s in zip(names, ser)}
-        return {"rows": [r.trial + 1 for r in tab.rows], "groups": groups, "colors": colors,
-                "alpha": self.page.trial_opacity() or 1.0,       # the Groups' Opacity (Auto: solid)
-                "cols": {c: [float(v) for v in tab.column(c)] for c in cols if c in tab.values},
-                "units": {c: tab.units.get(c, "") for c in cols}}
+        out = {"rows": [r.trial + 1 for r in tab.rows], "groups": groups, "colors": colors,
+               "alpha": self.page.trial_opacity() or 1.0,       # the Groups' Opacity (Auto: solid)
+               "cols": {c: [float(v) for v in tab.column(c)] for c in cols if c in tab.values},
+               "units": {c: tab.units.get(c, "") for c in cols}, "words": {}}
+        for c in cols:                                # Trial, Series, Stimulus: places, and the names
+            if c in PS.INFO_KEYS:                     # (Series, Stimulus) in the Trials list's order
+                out["cols"][c] = [float(v) for v in self._sort_values(tab, c)]
+                if c != PS.TRIAL_KEY:
+                    out["words"][c] = [str(w) for w in self._key_values(tab, c)]
+        return out
 
     def plot_dialog(self) -> None:
         names = [c.name for c in self.pad.columns if c.name not in self.tab.text]
         if not names:
             QtWidgets.QMessageBox.information(self, "Plot", "Nothing to plot yet. Add a column of numbers "
-                                              "first: the + at the table's right end, then Measure.")
+                                              "first: + Column, then Measure.")
             return
         dlg = QtWidgets.QDialog(self)
         dlg.setWindowTitle("Plot")
@@ -3502,11 +3530,12 @@ class PadView(QtWidgets.QWidget):
         kind.addItem("Histogram (rows in each bin of X)", "hist")
         x = QtWidgets.QComboBox()
         x.addItem("Row order", "")
+        names = list(PS.INFO_KEYS) + names          # each row's Trial, Series, Stimulus, then the columns
         for n in names:
-            x.addItem(self._shown_name(n), n)
+            x.addItem(PS.INFO_KEYS.get(n) or self._shown_name(n), n)
         ys = QtWidgets.QListWidget()
         for n in names:
-            it = QtWidgets.QListWidgetItem(self._shown_name(n))
+            it = QtWidgets.QListWidgetItem(PS.INFO_KEYS.get(n) or self._shown_name(n))
             it.setData(QtCore.Qt.ItemDataRole.UserRole, n)
             it.setFlags(it.flags() | QtCore.Qt.ItemFlag.ItemIsUserCheckable)
             it.setCheckState(QtCore.Qt.CheckState.Unchecked)

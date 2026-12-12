@@ -37,6 +37,7 @@ class ResponseChart(Chart):
     tip = "What did each channel record through the trial, and where are the spikes?"
     link = "time"
     help = "comparison"
+    hide_settings = True      # no settings panel: its widgets stay (saved layouts), unshown
 
     def __init__(self, page, cid: str = ""):
         super().__init__(page, cid)
@@ -52,7 +53,6 @@ class ResponseChart(Chart):
         self.series.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
         self.series.setMinimumHeight(110)
         self.form.addRow(self.series)
-        self.settings_box.show()
         self.d_smooth = UnitSpinBox(0, 50, "ms", step=0.1)
         self.d_smooth.setValue(0.2)
         self.d_smooth.setToolTip("Differentiating amplifies noise: average over this long first (0 = none)")
@@ -96,7 +96,8 @@ class ResponseChart(Chart):
         self._axes = AxisGroup()
         self._saved_ticks: list | None = None        # from the layout, until the channels are known
         # the spikes, on the channel the Spikes panel sorts
-        box = QtWidgets.QGroupBox("Spikes")
+        box = self.spikes_box = QtWidgets.QGroupBox("Spikes")     # shown only while spikes are found
+        box.setVisible(False)
         spikes = QtWidgets.QFormLayout(box)
         self._side.insertWidget(self._side.count() - 1, box)       # above the stretch
         self.show_thr = QtWidgets.QCheckBox("Show the spike threshold")
@@ -119,6 +120,7 @@ class ResponseChart(Chart):
         self._faded: list | None = None   # its curves, faded when some units stand out; None: not drawn
         self._heights: tuple | None = None   # (events, channel, each event's height on its trace)
         self.marks = self.event_hl = self.thr_line = self.thr_label = None
+        self.settings_box.hide()
 
     def _view_changed(self) -> None:
         if not (self.show_trials.isChecked() or self.show_average.isChecked()):
@@ -222,6 +224,10 @@ class ResponseChart(Chart):
         for b, c in page.trial_colors(trials).items():
             by_color.setdefault(c.name(QtGui.QColor.NameFormat.HexArgb), (c, []))[1].append(b)
         drawn = []
+
+        def group_name(b) -> str:                         # what a fit through its lines is called (Single Plot)
+            g = page.group_of(b)
+            return page.groups[g][0] if g is not None else "Not in a group"
         if self.show_trials.isChecked():                  # every trial, in its trial color (faint behind averages)
             behind = self.show_average.isChecked()
             for g, _, blocks in averaged:
@@ -234,6 +240,7 @@ class ResponseChart(Chart):
                     item.setPen(pg.mkPen(c, width=1))
                     p.addItem(item)
                     item.set_traces(Y[[rows[b] for b in bs]], fs)
+                    item._row_groups = [group_name(b) for b in bs]
                     drawn.append(item)
                     self._recolors.append((item, ("behind", blocks, behind, bs)))
         for color, bs in by_color.values():
@@ -242,11 +249,12 @@ class ResponseChart(Chart):
             item.setPen(pg.mkPen(color, width=1))
             p.addItem(item)
             item.set_traces(Y[[rows[b] for b in bs]], fs)
+            item._row_groups = [group_name(b) for b in bs]
             drawn.append(item)
             self._recolors.append((item, ("trials", trials, None, bs)))
         x = np.arange(Y.shape[1]) / fs
         spread = page.spread()
-        for g, _, blocks in averaged if self.show_average.isChecked() else []:
+        for g, gname, blocks in averaged if self.show_average.isChecked() else []:
             mean, sd, sem, _ = A.mean_spread(Y[[rows[b] for b in blocks]])
             color = page.group_color(g)
             if spread:
@@ -259,6 +267,7 @@ class ResponseChart(Chart):
             item.setZValue(6)
             p.addItem(item)
             item.setData(x, mean)
+            item._fit_group, item._fit_average = gname, True
             drawn.append(item)
             if not self.show_trials.isChecked():
                 self._recolors.append((item, ("average", g, None, None)))
@@ -463,6 +472,8 @@ class ResponseChart(Chart):
         self.saved()
 
     def _note_spikes(self) -> None:
+        ev = self.page.events
+        self.spikes_box.setVisible(ev is not None and len(ev.t) > 0)
         ch = self.finder.channel.currentText()
         if not ch:
             text = "Spikes are found on the channel picked in Spikes (left)."

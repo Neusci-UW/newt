@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Instructor guide</title>
+<!-- Newt's own, not the guides' repository (that one is a public website): the Guide tab lists this
+     page only while the instructor is signed in. It borrows the guides' look from guides/. -->
+<link rel="stylesheet" href="guides/newt.css">
+<link rel="stylesheet" href="guides/guide.css">
+</head>
+<body>
+<div class="gwrap solo">
+<main class="gmain">
+<header class="ghead"><div>
+<h1>Instructor guide</h1>
+<p class="lede">Everything the instructor can do that students can't: what each thing is for, where to
+  find it, and what it changes for everyone else. Only an instructor sees this guide.</p>
+</div></header>
+
+<section class="gsec">
+<h2 id="signin">Signing in as the instructor</h2>
+<p>On the sign-in screen, pick <b>Instructor sign-in</b> under the student cards. Newt asks for the
+  instructor password. The first time on a computer there is none yet: you choose one (at least 6
+  characters, typed twice). It is kept on that computer only, scrambled, so each lab computer has its own.</p>
+<p>Then Newt asks <b>which instructor you are</b>: a card for each instructor, the same list in every copy
+  of Newt, and <b>Add me</b> if you're new. Your name goes on everything you publish or answer, so the
+  other instructors can see who did what in the <a href="#trace">Edit Trace</a>.</p>
+<div class="note"><p>The password is the lock. Your name only says who you are; anyone who knows the
+  password can pick any card.</p></div>
+<p>Each instructor sign-in starts with no quests done, so you see the Guide tab as a new student would.
+  <a href="#testing">Quest Testing</a> marks quests done when you need them.</p>
+<p>Your menu (your picture, top right) has two items for this:</p>
+<ul>
+  <li><span class="path">Change Instructor…</span>: pick a different instructor card without signing out.</li>
+  <li><span class="path">Change Instructor Password…</span>: asks for the current password, then a new one.
+    It changes this computer's password only.</li>
+</ul>
+</section>
+
+<section class="gsec">
+<h2 id="menu">Your menu</h2>
+<p>Signed in as the instructor, your menu shows six more items than a student's:</p>
+<ul>
+  <li><span class="path">Suggestions…</span>: what students sent you (<a href="#suggestions">below</a>).
+    The menu says how many are waiting.</li>
+  <li><span class="path">Edit Trace…</span>: every instructor's published changes (<a href="#trace">below</a>).</li>
+  <li><span class="path">What Students See…</span>: hide or schedule pages, lessons, quests, guides, labs
+    and buttons (<a href="#visibility">below</a>).</li>
+  <li><span class="path">Change Instructor…</span> and <span class="path">Change Instructor Password…</span>
+    (<a href="#signin">above</a>).</li>
+  <li><span class="path">Manage Users…</span>: the people on this computer (<a href="#users">below</a>).</li>
+  <li><span class="path">Quest Testing</span>: jump around inside a quest (<a href="#testing">below</a>).</li>
+</ul>
+<p>And <span class="path">Quests &amp; Rewards…</span> gets a third tab, <b>Points and rewards</b>
+  (<a href="#points">below</a>).</p>
+</section>
+
+<section class="gsec">
+<h2 id="visibility">What students see</h2>
+<p><span class="path">What Students See…</span> is one list that every copy of Newt follows. Each row is
+  something a student might see, set to <b>Shown</b>, <b>Hidden</b>, or <b>From a date</b> (hidden until
+  that day, by the computer's own date). The list covers:</p>
+<ul>
+  <li>the app's pages (Record, DataPad, the Breadboard simulator…);</li>
+  <li>each lesson and its simulator;</li>
+  <li>each getting started quest;</li>
+  <li>each guide;</li>
+  <li>each lab, or one part of a lab;</li>
+  <li>buttons and menu items Newt lets you hide.</li>
+</ul>
+<p>Changes are a draft until <b>Publish to every copy</b>. Before that, <b>Preview as a student</b> shows
+  this Newt as students would see it, your draft included, until you turn it off or close the list.</p>
+<p>Every copy of Newt reads the list when it starts and again every few minutes, so a change reaches a
+  room of computers within minutes, without a restart. A computer that's offline keeps following the
+  list it last saw. Each publish is recorded in the Edit Trace.</p>
+<div class="note"><p>Hiding is not a lock. It keeps things out of students' way, nothing more. You always
+  see everything, with hidden things marked, unless Preview as a student is on.</p></div>
+</section>
+
+<section class="gsec">
+<h2 id="quizzes">Changing a guide's quiz</h2>
+<p>Each guide ends in a quiz. At the top of the guide drawer, students get <b>Read</b> and <b>Suggest</b>;
+  you also get <b>Edit</b>. In Edit you can change, add and remove questions, and take or turn down the
+  changes students suggested. <b>Edit · 3</b> means three suggestions are waiting for that guide.</p>
+<p>Saving keeps the quiz in this copy of Newt. <b>Publish</b> puts it on the live lessons site, and every
+  Newt reading the lessons live gets it the next time that guide opens. Each publish is traced, with the
+  words you changed.</p>
+<p>Publishing needs your own GitHub key, one that can write to the lessons repository. Newt asks for it the
+  first time you publish and keeps it on this computer, under your instructor name, so two instructors on one
+  computer each use their own. The same key publishes What Students See and Points and rewards.</p>
+</section>
+
+<section class="gsec">
+<h2 id="suggestions">Suggestions from students</h2>
+<p>Anyone can right-click anywhere in Newt and pick <b>Leave a suggestion here…</b>. Newt takes a picture
+  of the window, rings where they clicked, and sends it to you with their note: something's wrong, a
+  confusion point, or an idea. Suggestions for a guide's quiz arrive in the same place.</p>
+<p><span class="path">Suggestions…</span> lists them all, newest first, each with its picture and who sent
+  it. A quiz suggestion has a button that opens its guide. <b>Done</b> or <b>Dismiss</b> takes one off the
+  list; add a line on how you dealt with it, which the other instructors read in the Edit Trace.</p>
+<p>Students never see each other's suggestions, only you do.</p>
+</section>
+
+<section class="gsec">
+<h2 id="trace">The Edit Trace</h2>
+<p><span class="path">Edit Trace…</span> shows every instructor's edits, newest first, under their name:
+  the words each quiz edit changed (crossed out and added), how each suggestion was answered, and each
+  publish of What Students See and Points and rewards. Entries are only ever added, so two instructors
+  never overwrite each other.</p>
+</section>
+
+<section class="gsec">
+<h2 id="points">Points and rewards</h2>
+<p>The <b>Points and rewards</b> tab in <span class="path">Quests &amp; Rewards…</span> sets:</p>
+<ul>
+  <li>what each getting started quest, guide and lesson page is worth;</li>
+  <li>each rank's name and the points it needs;</li>
+  <li>each reward's name, what it says, and what wins it.</li>
+</ul>
+<p><b>Save here</b> keeps them on this computer only, to try out. <b>Publish</b> sends them to every copy of
+  Newt, and is traced. Points are worked out afresh from what each person has done, so a change moves
+  everyone's points and rank at once, and nothing anyone finished is lost.</p>
+</section>
+
+<section class="gsec">
+<h2 id="users">The people on this computer</h2>
+<p><span class="path">Manage Users…</span> lists everyone who has signed in on this computer, with how far
+  they've got and when they last signed in. <b>needs NetID</b> marks a card from before NetIDs, a typed name.</p>
+<ul>
+  <li><b>Rename…</b>: change the UW NetID, keeping everything kept under the old one. Use it to fix a typo or
+    give an old card its NetID.</li>
+  <li><b>Reset progress…</b>: clear their quests, chart layouts and windows. The name and card stay.
+    It can't be undone.</li>
+  <li><b>Remove…</b>: take the card off this computer, with everything kept under the name. It can't be undone.</li>
+</ul>
+<p>This is this computer only: each lab computer has its own people. Recordings and .newt files are never
+  touched. You can't reset or remove yourself while signed in as that person.</p>
+</section>
+
+<section class="gsec">
+<h2 id="testing">Quest Testing</h2>
+<p>For trying out a quest without walking the whole thing. In <span class="path">Quest Testing</span>:</p>
+<ul>
+  <li><b>Load Checkpoint</b>: as each objective of a quest begins, Newt keeps how everything stood (the
+    session, what's on screen, the settings, the quest's progress). Loading puts it all back and carries on
+    from there. Walking through again replaces them.</li>
+  <li><b>Jump to Objective (nothing done)</b>: the quest from that step as it begins, without the work
+    before it. Good for checking a step's text and callouts.</li>
+  <li><b>Quests Done</b>: mark quests finished or not, to see what a student further along sees.</li>
+  <li><b>Save Bug Snapshot…</b> (<kbd>⌘</kbd><kbd>⇧</kbd><kbd>B</kbd> on a Mac, <kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>B</kbd>
+    elsewhere): keeps the same as a checkpoint, plus a picture of the window and a note of what's wrong, and
+    copies the folder's path to paste into a report. <b>Load Bug Snapshot…</b> puts one back.</li>
+  <li><b>Open Checkpoints Folder</b> and <b>Open Bug Snapshots Folder</b>.</li>
+</ul>
+</section>
+
+<section class="gsec">
+<h2 id="config">Not behind the password: the rig's settings</h2>
+<p>Some limits live in the rig's settings file, <code>config.toml</code>, not in Newt's instructor sign-in.
+  The one students meet is the stimulator's safety limit, <code>max_voltage</code> under
+  <code>[stimulator]</code> (at most 10 V). When a stimulus would go over it, Newt tells the student to lower
+  the amplitude or ask an instructor to raise the limit.</p>
+</section>
+</main>
+</div>
+</body>
+</html>

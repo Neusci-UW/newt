@@ -276,6 +276,8 @@ def read_file(path: str | Path) -> dict:
             "t": t, "data": data, "comments": comments, "sample_rate": fs,
             "channel_names": [str(x) for x in a["channel_names"]],
             "units": [str(x) for x in a["units"]],
+            "scale": [float(x) for x in a["scale"]],
+            "backend": str(a["backend"]) if "backend" in a else "",
             "colors": _colors(a, len(a["channel_names"])),
             "terminal_config": str(a["terminal_config"]) if "terminal_config" in a else None,
             "duration_s": float(t[-1]) if t.size else 0.0,
@@ -346,6 +348,31 @@ def recolor_blocks(blocks, colors: dict[str, str]) -> list[Path]:
         d["colors"][b.stem] = mine
     for folder, d in by_folder.items():
         _save_edits(folder, d)
+    return failed
+
+
+def rescale_blocks(blocks, name: str, units: str, scale: float) -> list[Path]:
+    """Give channel `name` of these trials a new unit and scale (units per volt at the input),
+    in the files themselves: the recorded volts stay as they were, so it can be changed back.
+    Its offset follows the scale. Returns the trials that couldn't be changed."""
+    failed = []
+    for b in blocks:
+        b = Path(b)
+        try:
+            with h5py.File(b, "r+") as f:
+                a = f.attrs
+                names = [str(x) for x in a["channel_names"]]
+                if name not in names:
+                    continue
+                k = names.index(name)
+                sc, off = [float(x) for x in a["scale"]], [float(x) for x in a["offset"]]
+                un = [str(x) for x in a["units"]]
+                if sc[k]:
+                    off[k] *= scale / sc[k]
+                sc[k], un[k] = float(scale), units
+                a["scale"], a["offset"], a["units"] = sc, off, un
+        except Exception:
+            failed.append(b)
     return failed
 
 

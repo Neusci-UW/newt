@@ -23,6 +23,7 @@ import copy
 import functools
 import re
 import threading
+import warnings
 
 import numpy as np
 
@@ -51,11 +52,11 @@ PALETTES = {"": None,                                         # the groups' own 
 # how a figure looks, beyond its sizes: what each key is when a figure doesn't say (as before them)
 LOOK_DEFAULTS = {"family": "Arial", "font_legend": 0.0, "bold": "none", "axw": 0.8, "marker": "circle",
                  "cap": 0.0, "err_style": "bars", "nticks": 0, "palette": "", "legend_frame": False,
-                 "smooth": 0, "colorbar": "off", "colorbar_labels": "auto", "colorbar_text": "",
+                 "smooth": 0, "smooth_unit": "points", "smooth_method": "mean", "colorbar": "off", "colorbar_labels": "auto", "colorbar_text": "",
                  "colorbar_title": ""}
 # the look by section, as Single Plot shows it; a section can be the same on every Canvas figure
 SECTIONS = {"text": ("family", "font", "font_ticks", "font_title", "font_legend", "bold"),
-            "lines": ("lw", "axw", "ms", "marker", "cap", "err_style", "smooth"),
+            "lines": ("lw", "axw", "ms", "marker", "cap", "err_style", "smooth", "smooth_unit", "smooth_method"),
             "axes": ("box", "despine", "ticks", "tick_len", "nticks", "grid", "zero"),
             "colors": ("palette",),
             "legend": ("legend", "legend_frame")}
@@ -82,19 +83,53 @@ def look_of(spec: dict, sections=tuple(SECTIONS)) -> dict:
     return out
 
 
-def smoothed(y, n: int) -> np.ndarray:
-    """A line averaged over n neighbouring points (a moving average centred on each point, the
-    ends over what there is); missing points are left out. Under 3: the line as it is."""
+SMOOTH_METHODS = (("Moving average", "mean"), ("Gaussian", "gauss"), ("Median", "median"))
+_TO_S = {"s": 1.0, "ms": 1e-3, "µs": 1e-6, "us": 1e-6, "min": 60.0}
+
+
+def smooth_points(spec: dict, x, xlabel: str = "") -> int:
+    """How many points Smoothing spans on a line with these x: its points as typed, or its time
+    (ms) over the spacing of x, read in the unit its x label gives (s when it names none)."""
+    v = float(spec.get("smooth") or 0)
+    if spec.get("smooth_unit") != "ms":
+        return int(round(v))
+    x = np.asarray(x, float)
+    dx = np.diff(x[np.isfinite(x)])
+    dx = np.median(np.abs(dx[dx != 0])) if dx.size else 0
+    if not v or not dx:
+        return 0
+    m = re.search(r"\(([^()]*)\)\s*$", xlabel or "")
+    per = _TO_S.get(m.group(1).strip() if m else "s", 1.0)
+    return int(round(v / 1000 / (dx * per)))
+
+
+def smoothed(y, n: int, method: str = "mean") -> np.ndarray:
+    """A line smoothed over n neighbouring points, centred on each point, the ends over what there
+    is: their mean, a Gaussian-weighted mean (the window ±2 SD) or their median; missing points
+    are left out. Under 3: the line as it is."""
     y = np.asarray(y, float)
-    n = int(n or 0)
+    n = min(int(n or 0), y.size)
     if n < 3 or y.size < 3:
         return y
     ok = np.isfinite(y)
-    k = np.ones(min(n, y.size))
+    if method == "median":
+        h = n // 2
+        pad = np.concatenate([np.full(h, np.nan), np.where(ok, y, np.nan), np.full(n - 1 - h, np.nan)])
+        win = np.lib.stride_tricks.sliding_window_view(pad, n)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            out = np.nanmedian(win, axis=1)
+        out[~ok] = np.nan
+        return out
+    if method == "gauss":
+        t = np.arange(n) - (n - 1) / 2
+        k = np.exp(-0.5 * (t / (n / 4)) ** 2)
+    else:
+        k = np.ones(n)
     total = np.convolve(np.where(ok, y, 0.0), k, mode="same")
     count = np.convolve(ok.astype(float), k, mode="same")
     with np.errstate(invalid="ignore", divide="ignore"):
-        out = np.where(count > 0, total / np.maximum(count, 1), np.nan)
+        out = np.where(count > 0, total / np.maximum(count, 1e-12), np.nan)
     out[~ok] = np.nan                                     # a gap stays a gap
     return out
 
@@ -126,7 +161,7 @@ def _series_color(spec: dict, given: str, group_color, k: int) -> str:
 FITS = {"": "None", **fitting.MODELS}
 FIT_LOOK = {"fit_color": "#c62828", "fit_width": 1.5,    # the fitted curve: its color, width (pt), line
             "fit_style": "dash", "fit_show": [], "fit_where": "tl", "fit_pos": [],   # what's written beside it, where
-            "fit_span": "plot"}                       # drawn across the whole plot, or just the fitted points
+            "fit_span": "plot", "fit_digits": 4}      # drawn across the whole plot, or just the fitted points; sig. figures
 FIT_SPANS = {"plot": "Full axis range", "data": "Fitted range"}
 FIT_STYLES = {"dash": "Dashed", "solid": "Solid", "dot": "Dotted"}
 FIT_SHOW = {"eq": "Equation", "coef": "Parameters", "p": "p-values", "r2": "R²", "r": "r"}
@@ -149,13 +184,22 @@ def fit_R_name(f) -> str:
     return "r" if f.model in ("line", "poly") and len(f.params) == 2 else "R"
 
 
+def fit_digits(spec: dict) -> int:
+    """How many significant figures the fit's equation and coefficients are written to (Fit tab)."""
+    try:
+        return min(10, max(1, int(spec.get("fit_digits") or FIT_LOOK["fit_digits"])))
+    except (TypeError, ValueError):
+        return FIT_LOOK["fit_digits"]
+
+
 def fit_text(spec: dict, f) -> list[str]:
     """What's written by the fitted curve, line by line, as chosen (Fit tab): the function,
     each coefficient ± its standard error, R², R."""
     show = set(spec.get("fit_show") or [])
-    out = [f.equation] if "eq" in show else []
+    sig = fit_digits(spec)
+    out = [f.equation_sig(sig)] if "eq" in show else []
     if "coef" in show:
-        out += [f"{n} = {v:.4g} ± {e:.2g}" for n, v, e in f.table()]
+        out += [f"{n} = {v:.{sig}g} ± {e:.2g}" for n, v, e in f.table()]
     if "p" in show:                                   # is each coefficient different from 0?
         from .stats import p_text
         out += [f"{n}: {p_text(p)}" for (n, _, _), p in zip(f.table(), f.pvalues())]
@@ -171,7 +215,8 @@ def new_spec(x: str = "", y: str = "", kind: str = "xy") -> dict:
             "xlim": [None, None], "ylim": [None, None], "xlog": False, "ylog": False,
             "font": 9.0, "font_ticks": 0.0, "font_title": 0.0, "ticks": "out", "tick_len": 3.5,
             "lw": 1.2, "ms": 4.0, "grid": False, "legend": "best", "despine": True,
-            "zero": False, "fit": "", "fit_degree": 1, "fit_line": 0, "fit_vs": -1, "fit_x": [None, None],
+            "zero": False, "fit": "", "fit_degree": 1, "fit_line": 0, "fit_vs": -1, "fit_line_name": "", "fit_vs_name": "",
+            "fit_x": [None, None],
             **{k: list(v) if isinstance(v, list) else v for k, v in FIT_LOOK.items()},
             "w_mm": 80.0, "h_mm": 60.0, "points": True}
 
@@ -274,7 +319,9 @@ def draw(fig, spec: dict, data: dict, ax=None, letter: str = "", rect=None, fram
     bold = spec.get("bold", "none")
     family = spec.get("family") or LOOK_DEFAULTS["family"]
     pad_pt = 1.08 * float(mpl.rcParams["font.size"])  # the edge tight_layout leaves, by whoever lays this out after
-    with mpl.rc_context({"font.size": font, "axes.labelsize": font, "axes.titlesize": title_pt,
+    # path.simplify off: on a dense min/max trace it drops whole stretches, leaving white columns
+    with mpl.rc_context({"path.simplify": False,
+                         "font.size": font, "axes.labelsize": font, "axes.titlesize": title_pt,
                          "axes.titleweight": "bold" if bold in ("title", "labels") else "normal",
                          "axes.labelweight": "bold" if bold == "labels" else "normal",
                          "xtick.labelsize": ticks_pt, "ytick.labelsize": ticks_pt,
@@ -439,9 +486,9 @@ def _draw(ax, spec: dict, data: dict, frame=None, pad_pt: float = 10.8) -> None:
                     order = np.argsort(xs, kind="stable") if s.get("style") != "markers" else slice(None)
                     xs, ys = xs[order], ys[order]
                 st = s.get("style", "markers")
-                n = int(spec.get("smooth") or 0)
+                n = smooth_points(spec, xs, spec.get("xlabel") or data.get("xlabel") or "")
                 if n >= 3 and st in ("line", "both"):    # the line smoothed; the points stay where they are
-                    ax.plot(xs, smoothed(ys, n), linestyle="-", linewidth=lw, color=color, alpha=alpha,
+                    ax.plot(xs, smoothed(ys, n, spec.get("smooth_method", "mean")), linestyle="-", linewidth=lw, color=color, alpha=alpha,
                             label=mathify(label))
                     if st == "both":
                         ax.plot(xs, ys, linestyle="none", color=color, alpha=alpha,
@@ -819,7 +866,8 @@ def _curves(ax, spec, data, lw):
         else:                                     # an older figure
             width = lw * c.get("width", 1.0)
         if not c.get("points"):
-            y = smoothed(y, int(spec.get("smooth") or 0))       # Smooth lines (Off: as drawn)
+            y = smoothed(y, smooth_points(spec, x, spec.get("xlabel") or data.get("xlabel") or ""),
+                         spec.get("smooth_method", "mean"))       # Smooth lines (Off: as drawn)
         ax.plot(x, y, color=_ink(c.get("color"), "") or PALETTE[k % len(PALETTE)], linewidth=width,
                 alpha=float(c.get("alpha", 1.0)), marker=st, markersize=float(spec.get("ms", 4)),
                 linestyle="none" if c.get("points") else "-", markeredgewidth=0,
@@ -929,30 +977,51 @@ def _image(ax, data):
 
 
 def _decimate(x: np.ndarray, y: np.ndarray, n: int = 4000) -> tuple[np.ndarray, np.ndarray]:
-    """At most about 2n points, keeping each stretch's min and max, so spikes keep their height."""
-    if len(x) <= 2 * n:
+    """At most about 2n points, by largest-triangle-three-buckets: the samples cut into 2n
+    stretches, and from each the one sample that makes the biggest triangle with the averages
+    of the stretches on either side, so the line looks like the recording and spikes keep their
+    height. (Plain LTTB uses the point already picked on the left, one stretch at a time; the
+    left stretch's average lets every stretch be worked out at once: a loop took 50 ms a trace.)"""
+    m = 2 * n
+    if len(x) <= m:
         return x, y
-    x, y = np.asarray(x), np.asarray(y)
-    edges = np.linspace(0, len(x), n + 1).astype(int)
-    starts, widths = edges[:-1], np.diff(edges)       # (more than 2n samples: every stretch has some)
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    edges = np.linspace(0, len(x), m + 1).astype(int)
+    starts, widths = edges[:-1], np.diff(edges)       # (more than m samples: every stretch has some)
     k = np.arange(int(widths.max()))
-    keep, blank = [], []
-    # many stretches at once, one row each (a loop over them, one by one, took 50 ms a trace:
-    # a chart of 250 trials stood still for most of a minute); in batches, to stay small in memory
-    for s in range(0, n, 256):
+    got = np.zeros(m, bool)
+    # each stretch's average point; nothing there (all gap) leaves it NaN
+    mx, my = np.full(m, np.nan), np.full(m, np.nan)
+    for s in range(0, m, 256):                        # in batches, to stay small in memory
         a, w = starts[s:s + 256], widths[s:s + 256]
-        seg = np.where(k < w[:, None], y[np.minimum(a[:, None] + k, len(y) - 1)], np.nan)
-        hole = np.isnan(seg)
-        none = ~np.isfinite(seg).any(axis=1)             # nothing there: one point, a gap
-        i = a + np.argmin(np.where(hole, np.inf, seg), axis=1)
-        j = a + np.argmax(np.where(hole, -np.inf, seg), axis=1)
-        keep.append(np.column_stack([np.where(none, a, np.minimum(i, j)), np.maximum(i, j)]))
-        blank.append(none)
-    keep, blank = np.concatenate(keep), np.concatenate(blank)
-    both = np.column_stack([np.ones(n, bool), ~blank])  # the min and the max, in the order they come
-    at = keep[both]
-    ys = y[at].astype(float)
-    ys[np.column_stack([blank, blank])[both]] = np.nan
+        idx = np.minimum(a[:, None] + k, len(y) - 1)
+        inside = k < w[:, None]
+        ok = inside & np.isfinite(y[idx])
+        cnt = ok.sum(axis=1)
+        got[s:s + 256] = cnt > 0
+        with np.errstate(invalid="ignore", divide="ignore"):
+            mx[s:s + 256] = np.where(ok, x[idx], 0).sum(axis=1) / cnt
+            my[s:s + 256] = np.where(ok, y[idx], 0).sum(axis=1) / cnt
+    # the neighbours: the stretch's own average where one is missing (an end, or a gap)
+    ax_, ay_ = np.r_[mx[:1], mx[:-1]], np.r_[my[:1], my[:-1]]
+    cx_, cy_ = np.r_[mx[1:], mx[-1:]], np.r_[my[1:], my[-1:]]
+    bad = ~np.isfinite(ax_)
+    ax_[bad], ay_[bad] = mx[bad], my[bad]
+    bad = ~np.isfinite(cx_)
+    cx_[bad], cy_[bad] = mx[bad], my[bad]
+    at = starts.copy()
+    for s in range(0, m, 256):
+        sl = slice(s, s + 256)
+        a, w = starts[sl], widths[sl]
+        idx = np.minimum(a[:, None] + k, len(y) - 1)
+        bx, by = x[idx], y[idx]
+        area = np.abs((ax_[sl, None] - cx_[sl, None]) * (by - ay_[sl, None])
+                      - (ax_[sl, None] - bx) * (cy_[sl, None] - ay_[sl, None]))
+        area = np.where((k < w[:, None]) & np.isfinite(by), area, -np.inf)
+        at[sl] = a + np.argmax(np.nan_to_num(area, nan=-np.inf, posinf=-np.inf), axis=1)
+    at[0], at[-1] = (0 if np.isfinite(y[0]) else at[0]), (len(y) - 1 if np.isfinite(y[-1]) else at[-1])
+    ys = y[at]
+    ys[~got] = np.nan                                 # a stretch of nothing: a gap in the line
     return x[at], ys
 
 
@@ -1009,6 +1078,10 @@ def from_chart(chart, max_points: int = 4000, view: bool = True, plot: int | Non
     pis = [p.getPlotItem() if hasattr(p, "getPlotItem") else p for p in plots]
     main = pis[chart.main_plot()] if hasattr(chart, "main_plot") else pis[0]   # the spike channel, else the first
     item = pis[plot] if plot is not None and 0 <= plot < len(pis) else main
+    from . import chartstyle as _CS
+    _pw = plots[pis.index(item)]
+    s_px = _CS.px_per_pt(getattr(chart, "look", None) or {},       # screen px per pt of its figure
+                         float(_pw.width()) if hasattr(_pw, "width") and callable(_pw.width) else 0.0)
     left = item.getAxis("left")
     bottom = next((p.getAxis("bottom") for p in reversed(pis) if (p.getAxis("bottom").labelText or "").strip()),
                   item.getAxis("bottom"))             # stacked charts label time on the last plot only
@@ -1102,16 +1175,20 @@ def from_chart(chart, max_points: int = 4000, view: bool = True, plot: int | Non
             brush = it.opts.get("symbolBrush")
             color = pg.mkBrush(brush).color() if brush is not None else color
         width = (p.widthF() or 1.0) if p is not None else 1.0
+        if getattr(it, "_pt_width", None) and p is not None:
+            width = float(it._pt_width) * s_px            # as Single Plot previews it, wherever the chart is now
+        groups = [getattr(it, "_fit_group", "")]           # which group each line is of (a fit by group)
         if hasattr(it, "_Y"):                          # many trials as one item: each its own line
             X, Y = it.getOriginalDataset()
             rows = [(X, row) for row in np.atleast_2d(Y)]
+            groups = list(getattr(it, "_row_groups", None) or [""] * len(rows))
         elif getattr(it, "_full", None) is not None:
             rows = [it._full]
         else:
             x, y = it.getData()
             rows = [(x, y)] if x is not None and y is not None else []
         level, fill = it.opts.get("fillLevel"), it.opts.get("fillBrush")
-        for x, y in rows:
+        for r_, (x, y) in enumerate(rows):
             x, y = _stepped(it, np.asarray(x, float), np.asarray(y, float))
             if not len(x) or len(x) != len(y):
                 continue
@@ -1126,7 +1203,9 @@ def from_chart(chart, max_points: int = 4000, view: bool = True, plot: int | Non
                            "color": color.name() if color is not None else "",
                            "alpha": round(color.alphaF(), 3) if color is not None else 1.0,
                            "name": it.name() or "", "width_px": round(width, 3), "points": bool(sym),
-                           "z": float(it.zValue())})
+                           "z": float(it.zValue()),
+                           "group": groups[r_] if r_ < len(groups) else "",
+                           "average": bool(getattr(it, "_fit_average", False))})
     curves.sort(key=lambda c: c["z"])
 
     def label(ax) -> str:
@@ -1148,10 +1227,11 @@ def from_chart(chart, max_points: int = 4000, view: bool = True, plot: int | Non
     wpx, hpx = (pw.width(), pw.height()) if hasattr(pw, "width") and callable(pw.width) else \
         (item.sceneBoundingRect().width(), item.sceneBoundingRect().height())
     dpi = float(pw.logicalDpiX()) if hasattr(pw, "logicalDpiX") else 96.0
+    w_fig = _CS.fig_mm(getattr(chart, "look", None) or {})     # the width it previews at in Single Plot
     if wpx > 50 and hpx > 50:
         spec["w0_mm"] = wpx / dpi * 25.4                 # drawn at its size on screen…
-        spec["w_mm"] = 120.0                              # …shown at this width, everything scaled with it
-        spec["h_mm"] = round(120.0 * hpx / wpx, 1)
+        spec["w_mm"] = w_fig                              # …shown at this width, everything scaled with it
+        spec["h_mm"] = round(w_fig * hpx / wpx, 1)
     # its text as the chart draws it (a size you set in its look wins, below)
     from pyqtgraph.Qt import QtGui as _G
     app_pt = _G.QFont().pointSizeF() or 9.0
@@ -1285,6 +1365,8 @@ def _fit_sources(spec: dict, data: dict) -> list[tuple[str, object]]:
         return lambda: (np.asarray(d["x"], float), np.asarray(d["y"], float))
     if spec.get("kind") == "curves" and "points" in data:     # a chart of points names what can be fitted
         return [(p["name"], xy(p)) for p in data["points"]]
+    if spec.get("kind") == "curves" and any(c.get("group") for c in data.get("curves", [])):
+        return _group_sources(data["curves"])         # a chart of trials by group: a fit through a group
     if spec.get("kind") == "curves":
         curves = data.get("curves", [])
         widths = [float(c.get("width_px", c.get("width", 1)) or 1) for c in curves]
@@ -1309,10 +1391,49 @@ def _fit_sources(spec: dict, data: dict) -> list[tuple[str, object]]:
     return out
 
 
+def _group_sources(curves: list[dict]) -> list[tuple[str, object]]:
+    """Each group, in the order drawn: its average (if drawn), then all its trials together."""
+    order: dict[str, dict] = {}
+    for c in curves:
+        g = c.get("group") or "Not in a group"
+        d = order.setdefault(g, {"average": None, "trials": []})
+        if c.get("average"):
+            d["average"] = c
+        else:
+            d["trials"].append(c)
+
+    def pooled(cs):
+        return lambda: (np.concatenate([np.asarray(c["x"], float) for c in cs]),
+                        np.concatenate([np.asarray(c["y"], float) for c in cs]))
+    out = []
+    for g, d in order.items():
+        if d["average"] is not None:
+            a = d["average"]
+            out.append((f"{g} · average", lambda a=a: (np.asarray(a["x"], float), np.asarray(a["y"], float))))
+        if d["trials"]:
+            n = len(d["trials"])
+            out.append((f"{g} · all {n} trials" if n > 1 else f"{g} · its trial", pooled(d["trials"])))
+    return out
+
+
 def fit_names(spec: dict, data: dict) -> list[str]:
     """The lines or series a fit can go through, by name (each group of a series split by
     group; a chart's every line, its averages first)."""
     return [name for name, _ in _fit_sources(spec, data)]
+
+
+def fit_picks(spec: dict, names: list[str]) -> tuple[int, int]:
+    """(the fitted line, the one compared with it or -1) among `names`: by name when saved with
+    one (fit_line_name, fit_vs_name), so a fit stays with its series when the groups are
+    reordered; else by place (fit_line, fit_vs)."""
+    k, vs = int(spec.get("fit_line", 0)), int(spec.get("fit_vs", -1))
+    if spec.get("fit_line_name") in names:
+        k = names.index(spec["fit_line_name"])
+    if spec.get("fit_vs_name") in names:
+        vs = names.index(spec["fit_vs_name"])
+    elif spec.get("fit_vs_name"):
+        vs = -1                                    # compared with a series no longer here
+    return k, vs
 
 
 def fit_lines(spec: dict, data: dict) -> list[tuple[str, np.ndarray, np.ndarray]]:
@@ -1340,7 +1461,7 @@ def _fit_now(spec: dict, data: dict):
     lines = _fit_sources(spec, data) if spec.get("fit") else []
     if not lines:
         return None
-    k = min(max(0, int(spec.get("fit_line", 0))), len(lines) - 1)
+    k = min(max(0, fit_picks(spec, [n for n, _ in lines])[0]), len(lines) - 1)
     name, (x, y) = lines[k][0], lines[k][1]()
     lo, hi = (list(spec.get("fit_x") or []) + [None, None])[:2]
     m = np.isfinite(x) & np.isfinite(y)
@@ -1370,10 +1491,12 @@ def _in_range(spec: dict, x, y):
 def curves_test(spec: dict, data: dict):
     """(the other line's name, stats.CurvesResult) when the Fit tab compares the fitted line
     with another (fit_vs), else None. Raises ValueError with a reason when it can't."""
-    k, vs = int(spec.get("fit_line", 0)), int(spec.get("fit_vs", -1))
-    if not spec.get("fit") or vs < 0 or vs == k:
+    if not spec.get("fit"):
         return None
     lines = _fit_sources(spec, data)
+    k, vs = fit_picks(spec, [n for n, _ in lines])
+    if vs < 0 or vs == k:
+        return None
     if vs >= len(lines) or k >= len(lines):
         return None
     from .stats import same_curve
@@ -1445,7 +1568,7 @@ def fit_report(spec: dict, data: dict) -> str:
     notes = ["SE is each value's standard error; p tests it against 0."]
     if axes:
         notes.append(f"Units are the axes': {'; '.join(axes)}.")
-    return (f"<b>{name}</b><br><span style='{grey}'>{f.equation}</span>"
+    return (f"<b>{name}</b><div style='margin:8px 0 4px 0'>{f.html_sig(fit_digits(spec)) or html.escape(f.equation_sig(fit_digits(spec)))}</div>"
             f"<table cellspacing=0 style='margin-top:6px; margin-bottom:6px'>{head}{rows}</table>"
             f"{fit_line}{_curves_html(spec, data)}"
             f"<p style='{grey}; font-size:small; margin-top:6px'>{'<br>'.join(notes)}</p>")

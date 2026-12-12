@@ -1,6 +1,6 @@
 """The Figure Canvas: a page to lay figures out on, as for a lab report or a poster. Figures
 come from Single Plot (Send to Canvas). Drag a figure to move it, its corner to resize it;
-each gets a panel letter (A, B, C…) in the order they sit, top to bottom and left to right.
+students label the panels themselves with text boxes (automatic panel letters are off).
 
 A figure dragged catches where its sides, its middle or its plot's sides line up with another
 figure's or the page's margins, a line showing which (Alt: free). Picked, it resizes by any
@@ -31,6 +31,7 @@ from pathlib import Path
 
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
+from . import chartstyle as CS
 from . import figpage
 from . import figspec as F
 from .figpage import CUSTOM, LINKS, MARGIN, PAPERS, SIDE_MM     # the page's papers, margin and links
@@ -273,9 +274,11 @@ def pt_px(pt: float) -> float:
 class AnnText(QtWidgets.QGraphicsTextItem):
     """A label on the page: drag it to move it, double-click to change the words."""
 
-    def __init__(self, canvas: "PlotCanvasPage", text: str, size: float, color: str, bold: bool = False):
+    def __init__(self, canvas: "PlotCanvasPage", text: str, size: float, color: str, bold: bool = False,
+                 width: float = 0.0):
         super().__init__(text)
         self.canvas, self.size, self.color, self.bold = canvas, size, color, bold
+        self.width = width                                # its box's outline (pt), from Line width; 0: none
         self.setFlags(QtWidgets.QGraphicsItem.GraphicsItemFlag.ItemIsMovable
                       | QtWidgets.QGraphicsItem.GraphicsItemFlag.ItemIsSelectable)
         self.setZValue(50)
@@ -287,6 +290,19 @@ class AnnText(QtWidgets.QGraphicsTextItem):
         f.setBold(self.bold)
         self.setFont(f)
         self.setDefaultTextColor(QtGui.QColor(self.color))
+        self.prepareGeometryChange()
+        self.update()
+
+    def boundingRect(self) -> QtCore.QRectF:
+        m = pt_px(self.width) / 2
+        return super().boundingRect().adjusted(-m, -m, m, m)
+
+    def paint(self, p, opt, w=None):
+        super().paint(p, opt, w)
+        if self.width > 0:                                # the box, in its text's color
+            p.setPen(QtGui.QPen(QtGui.QColor(self.color), pt_px(self.width)))
+            p.setBrush(QtCore.Qt.BrushStyle.NoBrush)
+            p.drawRect(super().boundingRect())
 
     def mouseDoubleClickEvent(self, ev):
         self.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextEditorInteraction)
@@ -302,11 +318,12 @@ class AnnText(QtWidgets.QGraphicsTextItem):
 
     def state(self) -> dict:
         return {"kind": "text", "x_mm": self.pos().x() / PX, "y_mm": self.pos().y() / PX, "text": self.toPlainText(),
-                "size": self.size, "color": self.color, "bold": self.bold}
+                "size": self.size, "color": self.color, "bold": self.bold, "width": self.width}
 
     def put(self, d: dict) -> None:
         """As a state() had it (Undo)."""
         self.size, self.color, self.bold = float(d.get("size", 10)), d.get("color", "#000000"), bool(d.get("bold"))
+        self.width = float(d.get("width", 0.0))
         if self.toPlainText() != d.get("text", ""):
             self.setPlainText(d.get("text", ""))
         self.setPos(d["x_mm"] * PX, d["y_mm"] * PX)
@@ -596,9 +613,11 @@ class PlotCanvasPage(QtWidgets.QWidget):
             box.setSuffix(" mm")
             box.setKeyboardTracking(False)                # once it's typed, not at every digit
             box.setToolTip(f"The page's {what}")
+        # Panel labels are off and hidden for now: students label panels with their own text
+        # boxes. To bring the setting back, add the box to the bar again and read the saved value.
         self.letters = QtWidgets.QCheckBox("Panel labels")
         self.letters.setToolTip("A, B, C… at each figure's top left corner, in reading order")
-        self.letters.setChecked(True)
+        self.letters.setChecked(False)
         self.btn_edit = QtWidgets.QPushButton("Open its chart")
         self.btn_edit.setToolTip("The chart this figure was sent from, in Single Plot, to change what it shows "
                                  "(or double-click the figure). Its fonts, ticks and fits are set there too")
@@ -623,7 +642,6 @@ class PlotCanvasPage(QtWidgets.QWidget):
         bar.addWidget(self.page_w)
         bar.addWidget(QtWidgets.QLabel("×"))
         bar.addWidget(self.page_h)
-        bar.addWidget(self.letters)
         # the whole page's settings live here; one figure's, in Single Plot
         self.btn_same = QtWidgets.QToolButton(text="Same on every figure")
         self.btn_same.setToolTip("Sections of the look every figure on the page shares: change one figure's "
@@ -788,6 +806,7 @@ class PlotCanvasPage(QtWidgets.QWidget):
             put(v)
             box.blockSignals(False)
         self.sheet.setRect(0, 0, w * PX, h * PX)
+        CS.FIG_MM = self.arriving_width()                 # charts preview their print at the width they arrive at
         self.scene.setSceneRect(-40, -40, w * PX + 80, h * PX + 80)
         self.hint.setPos(MARGIN * PX, MARGIN * PX)
         self.fit()
@@ -833,9 +852,8 @@ class PlotCanvasPage(QtWidgets.QWidget):
             spec["w_mm"], spec["h_mm"] = p.spec["w_mm"], p.spec["h_mm"]
             if data == p.data and getattr(p, "sent", None) == spec:
                 continue
-            new = F.on_page(F.clone(spec), data)          # the page's own look (its linked sections) stays the page's:
-            new.update({k: p.spec[k] for k in self.linked_keys() if k in p.spec})     # a chart following doesn't
-            p.spec, p.data, p.sent = new, data, spec      # change the other figures
+            new = F.on_page(F.clone(spec), data)          # in its chart's look, as Single Plot shows it
+            p.spec, p.data, p.sent = new, data, spec
             p.rerender()
             changed = True
         if changed:
@@ -1003,7 +1021,6 @@ class PlotCanvasPage(QtWidgets.QWidget):
         try:
             if s["paper"] != self.paper.currentText() or tuple(s["size"]) != self.paper_mm():
                 self.set_page(s["paper"], s["size"])
-            self.letters.setChecked(s["letters"])
             self.links, self.page_look = dict(s["links"]), dict(s["look"])
             for old, new in ((self.panels, [r[0] for r in s["panels"]]), (self.annotations, [r[0] for r in s["anns"]])):
                 for it in old:
@@ -1041,7 +1058,8 @@ class PlotCanvasPage(QtWidgets.QWidget):
                   linked: bool = True, edited: "Panel | None" = None) -> Panel:
         spec = F.on_page(spec, data)
         charts = [q for q in self.panels if q.spec.get("kind") != "image" and q is not edited]
-        if spec.get("kind") != "image" and not self._restoring:     # the linked sections, the same everywhere
+        live = bool(data.get("live"))                     # sent from a chart: its look is the one Single Plot showed
+        if spec.get("kind") != "image" and not self._restoring and not live:   # the linked sections, the same everywhere
             keys = self.linked_keys()
             if edited is not None and edited in self.panels:
                 changed = {k: spec.get(k) for k in keys if k in spec and spec.get(k) != edited.spec.get(k)}
@@ -1336,7 +1354,7 @@ class PlotCanvasPage(QtWidgets.QWidget):
             if not a.isSelected():
                 continue
             if isinstance(a, AnnText):
-                for k in ("color", "size", "bold"):
+                for k in ("color", "size", "bold", "width"):
                     if k in kw:
                         setattr(a, k, kw[k])
                 a.restyle()
@@ -1351,7 +1369,7 @@ class PlotCanvasPage(QtWidgets.QWidget):
     def _add_annotation(self, d: dict) -> None:
         if d.get("kind") == "text":
             t = AnnText(self, d.get("text", ""), float(d.get("size", 10)), d.get("color", "#000000"),
-                        bool(d.get("bold")))
+                        bool(d.get("bold")), float(d.get("width", 0.0)))
             t.setPos(d["x_mm"] * PX, d["y_mm"] * PX)
             self.scene.addItem(t)
             self.annotations.append(t)
@@ -1436,7 +1454,6 @@ class PlotCanvasPage(QtWidgets.QWidget):
             self._fresh()
             return
         self.set_page(s.get("paper"), s.get("size"))
-        self.letters.setChecked(s.get("letters", True))
         self.links = {**LINKS, **{k: bool(v) for k, v in (s.get("links") or {}).items() if k in LINKS}}
         self.page_look = dict(s.get("look") or {})
         self._restoring = True                            # each as it was saved, not made alike again

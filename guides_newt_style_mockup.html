@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guides in Newt's own style</title>
+<link rel="stylesheet" href="src/newt/web/static/fonts/plex.css">
+<style>
+/* Three ways to take the guides off the "AI docs site" look (system font, Qt blue, tinted callouts with colored
+   left borders, numbered chips, uppercase eyebrow labels, every block boxed) and onto newt.css: IBM Plex,
+   the teal accent, the warm green-gray ground, 10 px cards. Same page excerpt in each; the switch is at the top. */
+:root{--bg:#f3f4f1;--surface:#fff;--ink:#1c2220;--muted:#5b6662;--line:#d6dcd8;--accent:#0d6b7c;--bad:#c0392b;--dim:#d9822b;
+  --sans:"IBM Plex Sans","Helvetica Neue",Arial,sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 var(--sans)}
+.pick{position:sticky;top:0;z-index:5;display:flex;gap:8px;align-items:center;padding:10px 20px;background:var(--bg);border-bottom:1px solid var(--line);font-size:13.5px}
+.pick button{font:inherit;font-size:13.5px;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:999px;padding:5px 14px;cursor:pointer}
+.pick button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
+.pick .why{color:var(--muted);margin-left:8px}
+.v{display:none}.v.on{display:block}
+a{color:var(--accent)}
+svg text{font-family:var(--mono);font-size:11px;fill:var(--muted)}
+.mono{font-family:var(--mono)}
+.ui{font-family:var(--sans);font-weight:600}
+
+/* ---------- A · Lesson page: the guide built from the Lessons' own cards ---------- */
+.A{max-width:1180px;margin:0 auto;padding:24px 20px 48px;display:grid;grid-template-columns:220px minmax(0,1fr);gap:20px;align-items:start}
+.A nav{position:sticky;top:64px;font-size:14px}
+.A nav .home{display:block;font-weight:600;color:var(--ink);text-decoration:none;margin:0 0 14px}
+.A nav p{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:14px 0 4px}
+.A nav a.g{display:block;color:var(--ink);text-decoration:none;padding:3px 0}
+.A nav a.g.on{color:var(--accent);font-weight:600}
+.A main{display:flex;flex-direction:column;gap:20px;min-width:0}
+.A header h1{font-weight:600;font-size:26px;letter-spacing:-.01em;margin:0 0 6px}
+.A header p{margin:0;color:var(--muted);max-width:70ch}
+.A .card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:18px 20px}
+.A .card h2{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0 0 10px}
+.A .card p,.A .card li{max-width:70ch}
+.A .card p{margin:0 0 10px}
+.A .eq{font-family:var(--mono);font-size:16px;margin:4px 0 12px 16px}
+.A .two{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:20px}
+.A .plot{border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:8px}
+.A .seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;margin:0 0 10px}
+.A .seg span{font-size:13px;padding:4px 11px}.A .seg span.on{background:var(--accent);color:#fff}
+.A table{border-collapse:collapse;width:100%;font-size:14px}
+.A th,.A td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}
+.A th{font-weight:600;color:var(--muted);font-size:13px}
+.A .aside{background:var(--bg);border-radius:8px;padding:10px 14px;font-size:14px;margin:12px 0 0;max-width:70ch}
+
+/* ---------- B · Handout: one printed page, no boxes ---------- */
+.B{max-width:1080px;margin:0 auto;padding:36px 24px 64px;display:grid;grid-template-columns:minmax(0,1fr) 220px;gap:40px}
+.B article{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:40px 56px 56px;min-width:0}
+.B .kick{font-family:var(--mono);font-size:12px;color:var(--muted);margin:0 0 6px}
+.B h1{font-size:30px;font-weight:600;letter-spacing:-.015em;line-height:1.2;margin:0 0 12px}
+.B .lede{font-size:17px;color:var(--ink);margin:0 0 28px;max-width:62ch}
+.B h2{font-size:19px;font-weight:600;margin:36px 0 8px}
+.B h2 span{font-family:var(--mono);font-weight:400;color:var(--muted);margin-right:10px;font-size:15px}
+.B p,.B li{max-width:62ch}
+.B p{margin:0 0 12px}
+.B .eq{font-family:var(--mono);font-size:16px;text-align:center;margin:14px 0 16px}
+.B figure{margin:20px 0 22px}
+.B figcaption{font-size:13.5px;color:var(--muted);margin-top:6px;max-width:62ch}
+.B figcaption b{color:var(--ink)}
+.B .tabs{font-size:13.5px;color:var(--muted);margin:0 0 6px}
+.B .tabs u{color:var(--accent);text-decoration-thickness:2px;text-underline-offset:4px;font-weight:600}
+.B table{border-collapse:collapse;width:100%;font-size:14.5px;border-top:1.5px solid var(--ink);border-bottom:1.5px solid var(--ink);margin:8px 0 18px}
+.B th,.B td{text-align:left;padding:5px 10px 5px 0}
+.B th{font-weight:600;border-bottom:1px solid var(--ink)}
+.B p.tip{margin-top:16px}
+.B p.tip b{color:var(--accent)}
+.B p.tip.w b{color:var(--bad)}
+.B aside{position:sticky;top:76px;align-self:start;font-size:14px}
+.B aside .home{display:block;color:var(--muted);text-decoration:none;font-size:13px;margin:0 0 18px}
+.B aside b{display:block;margin:0 0 6px}
+.B aside a{display:block;color:var(--muted);text-decoration:none;padding:2px 0}
+.B aside a.on{color:var(--ink)}
+.B aside a.on::before{content:"— ";color:var(--accent)}
+.B aside hr{border:0;border-top:1px solid var(--line);margin:18px 0}
+
+/* ---------- C · Bench card: compact, the app's live-page bits, margin notes ---------- */
+.C{max-width:1240px;margin:0 auto;padding:20px 20px 48px}
+.C .crumb{font-size:13.5px;color:var(--muted);margin:0 0 10px}
+.C .crumb a{text-decoration:none}
+.C .runbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);margin:0 0 16px;font-size:13.5px}
+.C .runbar b{font-size:15px}
+.C .runbar a{color:var(--muted);text-decoration:none}
+.C .runbar a.on{color:var(--accent);font-weight:600}
+.C .runbar .sp{flex:1}
+.C section{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:28px;padding:18px 0;border-top:1px solid var(--line)}
+.C section:first-of-type{border-top:0;padding-top:0}
+.C h1{font-size:24px;font-weight:600;margin:0 0 4px}
+.C h2{font-size:17px;font-weight:600;margin:0 0 8px}
+.C p,.C li{max-width:68ch}
+.C p{margin:0 0 10px}
+.C .lede{color:var(--muted)}
+.C .eq{font-family:var(--mono);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px 14px;display:inline-block;margin:2px 0 12px}
+.C .margin{font-size:13.5px;color:var(--muted);border-left:1px solid var(--line);padding-left:14px}
+.C .margin p{margin:0 0 8px}
+.C .margin b{color:var(--ink)}
+.C .margin .w b{color:var(--bad)}
+.C .panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.C .panel .row{display:flex;align-items:center;gap:10px;font-size:13.5px;margin:0 0 6px}
+.C .seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden}
+.C .seg span{font-size:13px;padding:3px 10px}.C .seg span.on{background:var(--accent);color:#fff}
+.C .readout{display:flex;gap:18px;font-size:13px;color:var(--muted);margin-top:4px}
+.C .readout b{font-family:var(--mono);font-weight:500;color:var(--ink)}
+.C table{border-collapse:collapse;width:100%;font-size:14px;background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.C th,.C td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--line)}
+.C th{font-weight:600;font-size:13px;color:var(--muted)}
+.C tr:last-child td{border-bottom:0}
+</style>
+</head>
+<body>
+<div class="pick">
+  <button data-v="A" aria-pressed="true">A · Lesson page</button>
+  <button data-v="B" aria-pressed="false">B · Handout</button>
+  <button data-v="C" aria-pressed="false">C · Bench card</button>
+  <span class="why" id="why"></span>
+</div>
+
+<!-- shared figure: one spike at ×1,000 -->
+<template id="fig">
+<svg viewBox="0 0 560 170" width="100%">
+  <rect x="34" y="8" width="516" height="140" fill="none" stroke="#d6dcd8"/>
+  <rect x="34" y="8" width="516" height="16" fill="#c0392b" opacity=".08"/><rect x="34" y="132" width="516" height="16" fill="#c0392b" opacity=".08"/>
+  <line x1="34" y1="78" x2="550" y2="78" stroke="#d6dcd8" stroke-dasharray="2 3"/>
+  <path d="M34 78 L140 77 L170 79 L200 78 L240 78 L258 60 L266 32 L276 96 L292 116 L312 90 L330 80 L360 78 L420 79 L470 77 L550 78" fill="none" stroke="#0d6b7c" stroke-width="1.8" stroke-linejoin="round"/>
+  <text x="2" y="20">+10 V</text><text x="6" y="82">0</text><text x="2" y="146">−10 V</text>
+  <text x="520" y="164">1 ms</text>
+</svg>
+</template>
+
+<!-- A -->
+<div class="v A on" id="A">
+  <nav>
+    <a class="home" href="#">Newt · Guides</a>
+    <p>Before you record</p>
+    <a class="g" href="#">The breadboard</a><a class="g" href="#">Amplifiers</a><a class="g on" href="#">Signal size</a><a class="g" href="#">Sampling</a>
+    <p>After you record</p>
+    <a class="g" href="#">Windows</a><a class="g" href="#">Recipes</a><a class="g" href="#">Plots</a>
+  </nav>
+  <main>
+    <header>
+      <h1>Signal size and the USB-6003</h1>
+      <p>The DAQ measures between −10 and +10 V, in steps of about a third of a millivolt. Cells give millivolts or less. The amplifier's gain fits one to the other.</p>
+    </header>
+    <div class="card">
+      <h2>The DAQ's ruler</h2>
+      <p>The USB-6003 turns each voltage into one of 2<sup>16</sup> = 65,536 levels across its one range, so it measures in steps of</p>
+      <p class="eq">20 V ÷ 65,536 ≈ 0.305 mV</p>
+      <p>A 1 mV signal fed straight in spans about three steps. Anything past ±10 V is recorded as ±10 V: <b>clipped</b>, and gone.</p>
+    </div>
+    <div class="two">
+      <div class="card">
+        <h2>One spike at different gains</h2>
+        <div class="seg"><span>×1</span><span>×10</span><span>×100</span><span class="on">×1,000</span><span>×10,000</span></div>
+        <div class="plot fig"></div>
+      </div>
+      <div class="card">
+        <h2>Choosing the gain</h2>
+        <p>Aim for the biggest signal to reach a few volts at the DAQ.</p>
+        <p class="eq">gain ≈ 3 V ÷ largest signal</p>
+        <table>
+          <tr><th>Signal</th><th>Size</th><th>Gain</th></tr>
+          <tr><td>Intracellular V<sub>m</sub></td><td>−90 to +50 mV</td><td>×10</td></tr>
+          <tr><td>Nerve CAP</td><td>0.5–10 mV</td><td>×100–1,000</td></tr>
+          <tr><td>Single units</td><td>50 µV–1 mV</td><td>×1,000–10,000</td></tr>
+        </table>
+        <p class="aside">Start lower than you think, look, and step up. A clipped recording can't be rescued; one a little small can.</p>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- B -->
+<div class="v B" id="B">
+  <article>
+    <p class="kick">Guide 3 of 13 · before you record</p>
+    <h1>Signal size and the USB-6003</h1>
+    <p class="lede">The DAQ measures between −10 and +10 V, in steps of about a third of a millivolt. Cells give millivolts or less. The amplifier's gain fits one to the other.</p>
+    <h2 id="b1"><span>1</span>The DAQ's ruler</h2>
+    <p>The USB-6003 turns each voltage into one of 2<sup>16</sup> = 65,536 levels across its one range, so it measures in steps of</p>
+    <p class="eq">20 V ÷ 65,536 ≈ 0.305 mV</p>
+    <p>A 1 mV signal fed straight in spans about three steps. Anything past ±10 V is recorded as ±10 V: <b>clipped</b>, and gone.</p>
+    <figure>
+      <p class="tabs">Gain: ×1 · ×10 · ×100 · <u>×1,000</u> · ×10,000</p>
+      <div class="fig"></div>
+      <figcaption><b>Figure 1.</b> One 1.5 mV extracellular spike as the DAQ records it at ×1,000. Shaded: beyond ±10 V.</figcaption>
+    </figure>
+    <h2 id="b2"><span>2</span>Choosing the gain</h2>
+    <p>Aim for the biggest signal you expect to reach a few volts at the DAQ, a third to a half of the range.</p>
+    <p class="eq">gain ≈ 3 V ÷ the largest signal you expect</p>
+    <table>
+      <tr><th>Signal</th><th>About how big</th><th>Gain</th></tr>
+      <tr><td>Membrane potential, intracellular</td><td>−90 to +50 mV</td><td>×10</td></tr>
+      <tr><td>Compound action potential, nerve</td><td>0.5 to 10 mV</td><td>×100 to ×1,000</td></tr>
+      <tr><td>Extracellular spikes, single units</td><td>50 µV to 1 mV</td><td>×1,000 to ×10,000</td></tr>
+    </table>
+    <p class="tip"><b>Tip.</b> Start lower than you think, look, and step up. A clipped recording can't be rescued; one a little small can.</p>
+    <p class="tip w"><b>Write the gain down</b> every time you change it. A trace in volts with an unknown gain can't be turned back into millivolts.</p>
+  </article>
+  <aside>
+    <a class="home" href="#">← All guides</a>
+    <b>On this page</b>
+    <a class="on" href="#">The DAQ's ruler</a><a href="#">Choosing the gain</a><a href="#">Telling Newt the gain</a><a href="#">Check yourself</a>
+    <hr>
+    <b>Next</b><a href="#">Sampling →</a>
+  </aside>
+</div>
+
+<!-- C -->
+<div class="v C" id="C">
+  <p class="crumb"><a href="#">Guides</a> / Before you record</p>
+  <div class="runbar"><b>Signal size</b><span class="sp"></span><a class="on" href="#">The ruler</a><a href="#">Gain</a><a href="#">Choosing</a><a href="#">Telling Newt</a><a href="#">Quiz</a></div>
+  <section>
+    <div>
+      <h1>Signal size and the USB-6003</h1>
+      <p class="lede">The DAQ measures between −10 and +10 V, in steps of about a third of a millivolt. Cells give millivolts or less. The amplifier's gain fits one to the other.</p>
+      <h2>The DAQ's ruler</h2>
+      <p>The USB-6003 turns each voltage into one of 2<sup>16</sup> = 65,536 levels across its one range, so it measures in steps of</p>
+      <span class="eq">20 V ÷ 65,536 ≈ 0.305 mV</span>
+      <p>A 1 mV signal fed straight in spans about three steps. Anything past ±10 V is recorded as ±10 V: <b>clipped</b>, and gone.</p>
+    </div>
+    <div class="margin">
+      <p><b>16-bit</b> means 2<sup>16</sup> levels. The 6003 has only the ±10 V range, so all magnifying is the amplifier's job.</p>
+    </div>
+  </section>
+  <section>
+    <div class="panel">
+      <div class="row">Amplifier gain <span class="seg"><span>×1</span><span>×10</span><span>×100</span><span class="on">×1,000</span><span>×10,000</span></span></div>
+      <div class="fig"></div>
+      <div class="readout">Peak at DAQ <b>1.52 V</b> Steps across spike <b>4,980</b> Clipped <b>no</b></div>
+    </div>
+    <div class="margin">
+      <p>At ×1 the spike is a few steps. At ×1,000 it's thousands, with room to spare. At ×10,000 the tops are cut off.</p>
+    </div>
+  </section>
+  <section>
+    <div>
+      <h2>Choosing the gain</h2>
+      <span class="eq">gain ≈ 3 V ÷ the largest signal you expect</span>
+      <table>
+        <tr><th>Signal</th><th>About how big</th><th>Gain</th></tr>
+        <tr><td>Membrane potential, intracellular</td><td>−90 to +50 mV</td><td>×10</td></tr>
+        <tr><td>Compound action potential, nerve</td><td>0.5 to 10 mV</td><td>×100 to ×1,000</td></tr>
+        <tr><td>Extracellular spikes, single units</td><td>50 µV to 1 mV</td><td>×1,000 to ×10,000</td></tr>
+      </table>
+    </div>
+    <div class="margin">
+      <p>Start lower than you think, look, and step up.</p>
+      <p class="w"><b>Write the gain down</b> every time you change it.</p>
+    </div>
+  </section>
+</div>
+
+<script>
+const why={A:"Guide = a Lesson page: Plex, teal, rounded cards, the Lessons' small-caps card titles. Notes are plain gray asides, no colored stripes.",
+  B:"Guide = a printed lab handout: one white sheet, no boxes inside it, numbered sections, Figure 1 captions, ruled table, Tip/Note as bold lead-ins.",
+  C:"Guide = a page of the app: run-bar section nav, figures as live panels with a readout line, side notes in the margin instead of callout boxes."};
+const f=document.getElementById('fig').innerHTML;
+document.querySelectorAll('.fig').forEach(d=>d.innerHTML=f);
+function show(v){document.querySelectorAll('.v').forEach(e=>e.classList.toggle('on',e.id===v));
+  document.querySelectorAll('.pick button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===v));
+  document.getElementById('why').textContent=why[v];}
+document.querySelectorAll('.pick button').forEach(b=>b.onclick=()=>show(b.dataset.v));show('A');
+</script>
+</body>
+</html>

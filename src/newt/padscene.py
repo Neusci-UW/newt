@@ -30,12 +30,18 @@ import math
 import numpy as np
 
 ROW_ORDER = "#row"                 # Scatter's X: the rows in order, 1, 2, 3…
+# A row's Trial, Series and Stimulus as a Scatter's X (the DataPad's own keys for them): Trial a
+# number, Series and Stimulus words, set out in the Trials list's order with their names as ticks
+TRIAL_KEY, SERIES_KEY, STIM_KEY = "\x00trial", "\x00series", "\x00stim"
+INFO_KEYS = {TRIAL_KEY: "Trial", SERIES_KEY: "Series", STIM_KEY: "Stimulus"}
 NO_GROUP = "Not in a group"
 MAX_BINS = 2000                    # a histogram of more bins than this is a bin width typed too small
 GREY = "#969696"
 # Each Y column's color on a Scatter: a palette checked for color-blind readers, in this order
 # (its first three tell apart for everyone, on white and on black). padplot.js has each one's
 # step for a dark plot.
+SEP = "\x1f"                      # between a column and a series in a legend entry's id
+
 SERIES = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647")
 SHOWS = {"bars": "Bars", "box": "Box", "violin": "Violin", "dots": "Dots"}
 ERRORS = {"sem": "± SEM", "sd": "± SD", "ci95": "± 95% CI", "": "None"}
@@ -206,14 +212,22 @@ def scatter_scene(snap: dict, *, x: str, ys: list[str], shown: dict, look: dict,
     rows = snap["rows"]
     xv = np.arange(1, len(rows) + 1, dtype=float) if x == ROW_ORDER \
         else np.asarray(snap["cols"].get(x, [np.nan] * len(rows)), float)
-    xname = "row" if x == ROW_ORDER else shown.get(x, x)
+    xname = "row" if x == ROW_ORDER else INFO_KEYS.get(x) or shown.get(x, x)
+    words = (snap.get("words") or {}).get(x)         # Series or Stimulus: each row's name, xv its place
     yname = ", ".join(shown.get(c, c) for c in ys)
     units = {snap["units"].get(c, "") for c in ys}
     xl = with_unit(xname, "" if x == ROW_ORDER else snap["units"].get(x, ""))
     yl = with_unit(yname, units.pop() if len(units) == 1 else "")
     xlog, ylog = bool(look.get("xlog")), bool(look.get("ylog"))
     S = {"kind": "scatter", "title": f"{yname} against {xname}", "xlabel": xl, "ylabel": yl, "aspect": 1.0,
-         "grid": "both", "rects": [], "polys": [], "curves": [], "legend": [], "points": [], "hits": []}
+         "grid": "both", "rects": [], "polys": [], "curves": [], "legend": [], "points": [], "hits": [], "ids": []}
+    if words is not None:
+        xlog = False                                 # names have no log scale
+        at = {}
+        for v, w in zip(xv, words):
+            if np.isfinite(v):
+                at.setdefault(float(v), w or "none")
+        S.update(xcat=True, xticks=sorted(at), xticks_text=[at[v] for v in sorted(at)])
     dots = _marks(size)
     hollow = _marks(size, ring=False)
     hand = _marks(size + 3)
@@ -239,8 +253,10 @@ def scatter_scene(snap: dict, *, x: str, ys: list[str], shown: dict, look: dict,
         for i in idx:
             S["hits"].append([rows[i], c])
             _add(dots, xv[i], y[i], color_of[c], symbol=mark, id_=["row", len(S["hits"]) - 1, rows[i]],
-                 tip=f"Trial {rows[i]}\n{name} {_num(y[i], yu)}\n{xname} {_num(xv[i], xu)}")
-        S["legend"].append({"key": name, "name": name, "marker": mark, "color": color_of[c], "filled": True})
+                 tip=f"Trial {rows[i]}\n{name} {_num(y[i], yu)}\n{xname} "
+                     + (words[i] if words is not None else _num(xv[i], xu)))
+        S["legend"].append({"key": name, "name": name, "marker": mark, "color": color_of[c], "filled": True, "id": c})
+        S["ids"].append(c)
     for k, e in enumerate(removed):
         if e.get("xcol") == x and e["col"] in ys:
             _add(hollow, e["x"], e["y"], "", edge=color_of[e["col"]], filled=False,
@@ -255,19 +271,20 @@ def scatter_scene(snap: dict, *, x: str, ys: list[str], shown: dict, look: dict,
                             "edge": "ink"})
     S["marks"] = [m for m in (hollow, dots, hand) if m["x"]]
     if not dots["x"] and not hand["x"]:
-        S["empty"] = why_empty(snap, [c for c in [x] + ys if c != ROW_ORDER], shown, xlog or ylog)
+        S["empty"] = why_empty(snap, [c for c in [x] + ys if c != ROW_ORDER], {**shown, **INFO_KEYS}, xlog or ylog)
     return S
 
 
 def scatter_groups_scene(got: list[tuple], *, spec: dict, x: str, ys: list[str], err: str, shown: dict,
-                         units: dict, look: dict, size: float, series: list | None = None) -> dict:
+                         units: dict, look: dict, size: float, series: list | None = None, skip=()) -> dict:
     """One point per group of Combine by (as it was when chosen): each Y column's mean (or
     median) there, against X's (X being what it combines by: its own value in the group), with
     err, that Y column's own SD (or MAD) in the group above and below it (never another
     column's: it says how its own point varies): a shaded band along a series' line, error bars
     on points with no line. got: pad_view.combined_rows(spec).
     series: each group's series (the DataPad's Group ▾ Series), when set: a color, its own points
-    and a key entry for each, its groups joined by a line in X's order."""
+    and a key entry for each, its groups joined by a line in X's order.
+    skip: the entries (ids: column SEP series) left out of this chart, split off to another."""
     from . import padmodel as P
     by = spec.get("by")
     center = P.CENTERS.get(spec.get("center"), "mean")
@@ -281,11 +298,12 @@ def scatter_groups_scene(got: list[tuple], *, spec: dict, x: str, ys: list[str],
             return float(g)
         except (TypeError, ValueError):
             return np.nan
-    xv = np.arange(1, len(got) + 1, dtype=float) if x == ROW_ORDER else of(x)
+    xv = np.arange(1, len(got) + 1, dtype=float) if x in (ROW_ORDER, SERIES_KEY, STIM_KEY) else of(x)
     if x == by:                                       # (a group named by words has no center: its name, if a number)
         named = np.array([value(g) for g, _n, _s in got])
         xv = np.where(np.isfinite(xv), xv, named)
-    xname = "group" if x == ROW_ORDER else shown.get(x, x) if x == by else f"{shown.get(x, x)} {center}"
+    xname = "group" if x == ROW_ORDER else INFO_KEYS[x] if x in INFO_KEYS \
+        else shown.get(x, x) if x == by else f"{shown.get(x, x)} {center}"
     yname = ", ".join(f"{shown.get(c, c)} {center}" for c in ys)
     yu = {units.get(c, "") for c in ys}
     what = {"group": "group", "series": "series"}.get(by) or ("row" if by == P.ALL_ROWS else shown.get(by, by))
@@ -293,8 +311,11 @@ def scatter_groups_scene(got: list[tuple], *, spec: dict, x: str, ys: list[str],
          "title": f"{yname} against {xname}, each {what}" + (f" ± {spread}" if err else ""),
          "xlabel": with_unit(xname, "" if x == ROW_ORDER else units.get(x, "")),
          "ylabel": with_unit(yname, yu.pop() if len(yu) == 1 else ""),
-         "rects": [], "polys": [], "curves": [], "legend": [], "points": [], "hits": []}
+         "rects": [], "polys": [], "curves": [], "legend": [], "points": [], "hits": [], "ids": []}
     xlog, ylog = bool(look.get("xlog")), bool(look.get("ylog"))
+    if x in (SERIES_KEY, STIM_KEY):                   # each group in its place, named under it
+        xlog = False
+        S.update(xcat=True, xticks=[float(v) for v in xv], xticks_text=[str(g) for g, _n, _s in got])
     dots = _marks(size + 1)
     span = float(np.nanmax(xv) - np.nanmin(xv)) if np.isfinite(xv).any() else 0.0
     cap = 0.015 * span if span > 0 else 0.1
@@ -304,6 +325,9 @@ def scatter_groups_scene(got: list[tuple], *, spec: dict, x: str, ys: list[str],
         y = of(c)
         e = of(c, 1) if err else None                 # its own spread in each group
         for j, s in enumerate(order):
+            eid = f"{c}{SEP}{'' if s is None else s}"
+            if eid in skip:
+                continue
             color = SERIES[(k * len(order) + j) % len(SERIES)]
             name = f"{shown.get(c, c)} {center}" + (f" · {s}" if s is not None and len(ys) > 1 else "")
             name = s if s is not None and len(ys) == 1 else name
@@ -324,7 +348,8 @@ def scatter_groups_scene(got: list[tuple], *, spec: dict, x: str, ys: list[str],
                 if e is not None and np.isfinite(e[i]):
                     tip += f" ± {_num(e[i])} ({spread})"
                 _add(dots, xv[i], y[i], color, symbol=mark, tip=tip)
-            S["legend"].append({"key": name, "name": name, "marker": mark, "color": color, "filled": True})
+            S["legend"].append({"key": name, "name": name, "marker": mark, "color": color, "filled": True, "id": eid})
+            S["ids"].append(eid)
             if s is not None and idx.size > 1:            # a series' groups joined, in X's order
                 o = idx[np.argsort(xv[idx])]
                 S["curves"].append(_curve(list(xv[o]), list(y[o]), color, 1.2))
@@ -342,12 +367,24 @@ def scatter_groups_scene(got: list[tuple], *, spec: dict, x: str, ys: list[str],
     S["marks"] = [dots] if dots["x"] else []
     if not got:
         S["empty"] = "No points: no rows are ticked, or the filter leaves none"
+    elif x == TRIAL_KEY:
+        S["empty"] = "No points: a group holds many trials. For Trial across, set Rows to each trial"
     elif not dots["x"]:
         S["empty"] = "No points: no group has a number in every column chosen"
     return S
 
 
 # -- Groups ----------------------------------------------------------------------------------
+def without_groups(snap: dict, skip) -> dict:
+    """The snapshot without the rows of these groups (split off to another chart)."""
+    skip = set(skip or ())
+    if not skip:
+        return snap
+    keep = [i for i, g in enumerate(snap["groups"]) if g not in skip]
+    return {**snap, "rows": [snap["rows"][i] for i in keep], "groups": [snap["groups"][i] for i in keep],
+            "cols": {k: [v[i] for i in keep] for k, v in snap["cols"].items()}}
+
+
 def group_order(snap: dict) -> list[str]:
     """The groups in the Trials list's order, then the rows in no group."""
     groups = snap["groups"]
@@ -453,8 +490,11 @@ def groups_scene(snap: dict, *, cols: list[str], show: str, error: str, each: bo
             S["xticks"].append(j * (G + 1) + (G - 1) / 2)
             S["xticks_text"].append(plain_name(name))
     if len(cols) > 1:
-        S["legend"] = [{"key": g or NO_GROUP, "name": g or NO_GROUP, "patch": group_color(snap, g, order)}
+        S["legend"] = [{"key": g or NO_GROUP, "name": g or NO_GROUP, "patch": group_color(snap, g, order), "id": g}
                        for g in order]
+    S["ids"] = list(order)
+    if len(cols) == 1:                                  # no legend: the groups are picked by their names on X
+        S["xpick"] = list(order)
     if hand["x"]:
         S["legend"].append({"key": "typed in", "name": "typed in", "marker": ink_mark, "color": "", "filled": False,
                             "edge": "ink"})
@@ -596,9 +636,12 @@ def histogram_scene(snap: dict, *, col: str, bins: tuple, stat: str, shown: dict
     probability), fall in each bin of one column, group by group. bins: as hist_edges takes."""
     x = np.asarray(snap["cols"].get(col, []), float)
     ok = np.isfinite(x)
-    name, unit = shown.get(col, col), snap["units"].get(col, "")
+    name, unit = INFO_KEYS.get(col) or shown.get(col, col), snap["units"].get(col, "")
     if not ok.any():
-        return prompt(why_empty(snap, [col], shown), "histogram")
+        return prompt(why_empty(snap, [col], {**shown, **INFO_KEYS}), "histogram")
+    words = (snap.get("words") or {}).get(col)
+    if words is not None:                            # Series, Stimulus: a bar for each name, not bins
+        return _names_histogram(snap, x, ok, words, name, stat)
     got = hist_edges(x[ok], bins)
     if isinstance(got, str):
         return prompt(got, "histogram")
@@ -612,7 +655,7 @@ def histogram_scene(snap: dict, *, col: str, bins: tuple, stat: str, shown: dict
     order = group_order(snap)
     S = {"kind": "histogram", "title": title,
          "xlabel": with_unit(name, unit), "ylabel": HIST_STATS.get(stat, "count"), "aspect": None,
-         "grid": "y", "rects": [], "polys": [], "curves": [], "legend": [], "marks": [], "ymin0": True}
+         "grid": "y", "rects": [], "polys": [], "curves": [], "legend": [], "marks": [], "ymin0": True, "ids": []}
     several = len([g for g in order if any(gg == g for gg in groups)]) > 1
     for g in order:
         v = x[ok & np.array([gg == g for gg in groups], bool)]
@@ -623,6 +666,7 @@ def histogram_scene(snap: dict, *, col: str, bins: tuple, stat: str, shown: dict
         h = counts * ({"percent": 100.0, "fraction": 1.0}[stat] / total) if stat in ("percent", "fraction") and total \
             else counts
         color = group_color(snap, g, order)
+        S["ids"].append(g)
         S["rects"].append({"x0": [float(a) for a in edges[:-1]], "x1": [float(b) for b in edges[1:]],
                            "y0": [0.0] * len(h), "y1": [float(c) for c in h], "color": color,
                            "alpha": 0.35 if several else 0.85, "radius": 2, "gap": 2,
@@ -635,7 +679,45 @@ def histogram_scene(snap: dict, *, col: str, bins: tuple, stat: str, shown: dict
             sy = np.repeat(h, 2)
             S["curves"].append(_curve(np.concatenate([[edges[0]], sx, [edges[-1]]]),
                                       np.concatenate([[0.0], sy, [0.0]]), color, 2.0))
-            S["legend"].append({"key": g or NO_GROUP, "name": g or NO_GROUP, "patch": color})
+            S["legend"].append({"key": g or NO_GROUP, "name": g or NO_GROUP, "patch": color, "id": g})
+    return S
+
+
+def _names_histogram(snap: dict, x: np.ndarray, ok: np.ndarray, words: list, name: str, stat: str) -> dict:
+    """How many rows (or what share of each group's) have each name of Series or Stimulus: a bar
+    for each name, in the Trials list's order, the groups' bars side by side."""
+    at: dict[float, str] = {}
+    for v, w in zip(x, words):
+        if np.isfinite(v):
+            at.setdefault(float(v), w or "none")
+    places = sorted(at)
+    groups = snap["groups"]
+    order = [g for g in group_order(snap) if any(gg == g for gg in groups)]
+    S = {"kind": "histogram", "title": f"Rows of each {name}", "xlabel": name,
+         "ylabel": HIST_STATS.get(stat, "count"), "aspect": None, "grid": "y", "xcat": True,
+         "xticks": [float(p) for p in places], "xticks_text": [at[p] for p in places],
+         "rects": [], "polys": [], "curves": [], "legend": [], "marks": [], "ymin0": True, "ids": []}
+    several = len(order) > 1
+    w = 0.8 / max(len(order), 1)
+    for k, g in enumerate(order):
+        v = x[ok & np.array([gg == g for gg in groups], bool)]
+        if not len(v):
+            continue
+        counts = np.array([(v == p).sum() for p in places], float)
+        total = counts.sum()
+        h = counts * ({"percent": 100.0, "fraction": 1.0}[stat] / total) if stat in ("percent", "fraction") and total \
+            else counts
+        color = group_color(snap, g, order)
+        left = [p - 0.4 + k * w for p in places]
+        S["ids"].append(g)
+        S["rects"].append({"x0": left, "x1": [a + w for a in left], "y0": [0.0] * len(h),
+                           "y1": [float(c) for c in h], "color": color, "alpha": 0.85, "radius": 2, "gap": 2,
+                           "tips": [f"{g or NO_GROUP}\n{at[p]}\n"
+                                    + ({"percent": f"{c:.3g}% of its rows", "fraction": f"{c:.3g} of its rows"}
+                                       .get(stat) or f"{int(round(c))} row{'s' if round(c) != 1 else ''}")
+                                    for p, c in zip(places, h)]})
+        if several:
+            S["legend"].append({"key": g or NO_GROUP, "name": g or NO_GROUP, "patch": color, "id": g})
     return S
 
 

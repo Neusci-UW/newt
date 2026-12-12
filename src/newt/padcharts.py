@@ -22,6 +22,7 @@ group); with Exclude points on, a click deletes it.
 """
 from __future__ import annotations
 
+import copy
 import json
 import re
 
@@ -140,6 +141,7 @@ class PadChart(Chart):
     def __init__(self, page, cid: str = ""):
         super().__init__(page, cid)
         self.plotview = PadPlotView(self, picked=self._picked)
+        self.plotview.bridge.got_ticks.connect(self._ticked_preview)
         self.plotview.clicked.connect(self._clicked)
         self.plotview.view_changed.connect(lambda *v: self.view_moved.emit(bool(v[4])))
         self.plotview.text_typed.connect(self._typed_text)
@@ -154,6 +156,8 @@ class PadChart(Chart):
         self._tool = "pan"                               # Single Plot's tool: select, pan or zoom
         self._fit = None                                 # Single Plot's fitted curve over it
         self._hooked = False
+        self.skip: list[str] = []                        # legend entries (ids) split off to another chart
+        self.entry_picks: list[str] = []                 # entries picked on the board, to split off
 
     def plots(self) -> list:
         return []                                        # (nothing of pyqtgraph's: see view_range and scene_figure)
@@ -179,8 +183,31 @@ class PadChart(Chart):
         v, L = self.plotview, self.look
         state = {"theme": "dark" if self._mode == style.DARK else "light", "editing": self.editing(),
                  "grab": self._grabbed, "tool": self._tool, "aspect": self._aspect, "picked": True, "fit": self._fit,   # (the view holds the wheel back)
-                 "legend": PS.legend_entries(self.scene, L)}
-        v.draw(self.scene, L, CS.screen_px(L, v.width(), v.logicalDpiX()), state)
+                 "legend": PS.legend_entries(self.scene, L), "picks": self._pick_keys(),
+                 "xpicks": list(self.entry_picks)}
+        from . import figspec as F
+        base = F._base_px({"curves": (self.scene or {}).get("curves") or []})    # a plain line's width
+        self._sent_w = self.fig_wpx()
+        v.draw(self.scene, L, CS.screen_px(L, self._sent_w, v.logicalDpiX(),
+                                           bool(getattr(self, "print_preview", False)), base), state)
+
+    def fig_wpx(self) -> float:
+        """How wide its figure is on screen: the chart without the room round a shaped plot
+        (as scene_figure measures it)."""
+        v = self.plotview
+        return float((v.ticks or {}).get("cw") or v.width())
+
+    def px_per_pt(self) -> float:
+        """Screen px per pt of its figure (Single Plot previews the print at this scale)."""
+        return CS.px_per_pt(self.look, self.fig_wpx())
+
+    def _ticked_preview(self, _d: dict) -> None:
+        """Drawn: if its figure's width on screen came out other than it was drawn for, its
+        print preview (sizes in pt) again at the width it has."""
+        if getattr(self, "print_preview", False):
+            was, now = getattr(self, "_sent_w", 0.0), self.fig_wpx()
+            if was and abs(now - was) > 0.02 * was:
+                self._send()
 
     def apply_look(self) -> None:
         """Its look (chartstyle.LOOK) on what it draws: the page draws both again."""
@@ -195,7 +222,8 @@ class PadChart(Chart):
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
-        if self.look.get("font") or self.look.get("font_ticks") or self.look.get("font_title"):
+        if getattr(self, "print_preview", False) or self.look.get("font") or self.look.get("font_ticks") \
+                or self.look.get("font_title"):
             self._send()                                 # text set in pt on its figure: bigger as it grows
 
     # -- its view: Single Plot and the Look panel read and set it here ------------------------------
@@ -251,12 +279,14 @@ class PadChart(Chart):
         texts = L.get("texts") or {}
         spec = F.new_spec(kind="curves")
         spec["title"] = texts.get("0:title") or ""         # its own title only if you typed one on it
+        w_fig = CS.fig_mm(L)                                  # the width Single Plot previews it at
         if wpx > 50 and hpx > 50:
             spec["w0_mm"] = wpx / dpi * 25.4                 # drawn at its size on screen…
-            spec["w_mm"] = 120.0                              # …shown at this width, everything scaled with it
-            spec["h_mm"] = round(120.0 * hpx / wpx, 1)
+            spec["w_mm"] = w_fig                              # …shown at this width, everything scaled with it
+            spec["h_mm"] = round(w_fig * hpx / wpx, 1)
         k = 72.0 / dpi                                        # a CSS px in pt
-        spec["font"], spec["font_ticks"], spec["font_title"] = 13 * k, 11 * k, 14 * k   # padplot.css's own sizes
+        back = float(spec["w0_mm"]) / w_fig if spec.get("w0_mm") else 1.0     # (figspec.on_page undoes it)
+        spec["font"], spec["font_ticks"], spec["font_title"] = (v * back for v in CS.fonts(L, 1.0, True))
         rng = v.view if view else None
         if rng:
             spec["xlim"], spec["ylim"] = [rng[0], rng[1]], [rng[2], rng[3]]
@@ -276,9 +306,11 @@ class PadChart(Chart):
             spec["w0_mm"] = None
         data = {"rects": S.get("rects") or [], "polys": S.get("polys") or [], "curves": S.get("curves") or [],
                 "notes": S.get("notes") or [],
-                "marks": S.get("marks") or [], "lines": [], "fills": [], "bands": [],
+                "marks": [dict(m, size=CS.print_ms(L) * CS.px_per_pt(L, wpx)) for m in S.get("marks") or []],
+                "lines": [], "fills": [], "bands": [],      # (markers: their pt on the figure, as Single Plot shows)
                 "xlabel": texts.get("0:bottom", S.get("xlabel", "")), "ylabel": texts.get("0:left", S.get("ylabel", "")),
                 "chart": self.name, "kx": 1.0, "ky": 1.0, "plot": 0, "pt_px": k, "lw0": 1.2,
+                "lw0_by": back,
                 "legend": PS.legend_entries(S, L), "ymin0": bool(S.get("ymin0")), "own_labels": True}
         if S.get("xcat"):
             data["xticks"], data["xticks_text"] = list(S.get("xticks") or []), list(S.get("xticks_text") or [])
@@ -288,6 +320,9 @@ class PadChart(Chart):
             data["yticks"] = list(t["y"])
         if S.get("points"):
             data["points"] = [dict(p) for p in S["points"]]
+        # a plain line prints at Lines pt (as Single Plot previews it): figspec.on_page makes its
+        # width base · pt_px · lw / lw0 · (w_mm / w0_mm), so lw0 is what turns that into lw
+        data["lw0"] = F._base_px(data) * k / data.pop("lw0_by")
         return spec, data
 
     # -- the DataPad -----------------------------------------------------------------------------
@@ -324,12 +359,16 @@ class PadChart(Chart):
         pad = getattr(self.page, "pad_view", None)
         return [] if pad is None else [c.name for c in pad.pad.columns if c.name not in pad.tab.text]
 
+    def _choices(self) -> list[str]:
+        """What can be plotted: each row's Trial, Series and Stimulus, then the columns of numbers."""
+        return list(PS.INFO_KEYS) + self._numeric()
+
     def _shown(self, names) -> dict[str, str]:
         pad = getattr(self.page, "pad_view", None)
-        return {n: pad._shown_name(n) for n in names} if pad is not None else {}
+        return {n: PS.INFO_KEYS.get(n) or pad._shown_name(n) for n in names} if pad is not None else {}
 
     def _fill_columns(self) -> None:
-        names = self._numeric()
+        names = self._choices()
         want = self._wanted.pop(self.list_key, None)     # ticked when saved, listed now
         ticked = [want] if isinstance(want, str) else list(want) if want else self.columns.ticked()
         self.columns.show_columns(names, self._shown(names), ticked)
@@ -343,10 +382,13 @@ class PadChart(Chart):
             s["fields"][self.list_key] = self.columns.ticked()
         s["typed"] = [dict(t) for t in self.typed]
         s["removed"] = [dict(r) for r in self.removed]
+        s["skip"] = list(self.skip)
         return s
 
     def restore(self, state: dict) -> None:
         super().restore(state)
+        self.skip = list(state.get("skip") or [])
+        self.entry_picks = []
         self.typed = [dict(t) for t in state.get("typed", [])]
         self.removed = [dict(r) for r in state.get("removed", [])]
         self._fill_columns()
@@ -366,7 +408,7 @@ class PadChart(Chart):
 
     def tick(self, names: list[str]) -> None:
         self._wanted.pop(self.list_key, None)
-        self.columns.show_columns(self._numeric(), self._shown(self._numeric()), list(names))
+        self.columns.show_columns(self._choices(), self._shown(self._choices()), list(names))
 
     # -- its text and legend, edited on it ------------------------------------------------------
     def _typed_text(self, key: str, value: str) -> None:
@@ -393,6 +435,13 @@ class PadChart(Chart):
             L["legend_order"] = [str(k) for k in d.get("keys") or []]
         elif op == "cols":
             L["legend_cols"] = max(1, min(3, int(d.get("n") or 1)))
+        elif op == "pick":                               # picked on the board, to split off
+            eid = d.get("id") if d.get("id") in self.drawn_ids() else \
+                next((e.get("id") for e in self.scene.get("legend") or [] if e["key"] == d.get("key")), None)
+            canvas = getattr(self.page, "canvas", None)
+            if eid is not None and canvas is not None:
+                canvas.entry_picked(self, eid, bool(d.get("add")))
+            return
         elif op == "fit":                                # the fit's numbers, dragged to another corner
             sp = getattr(self.page, "single_plot", None)
             if sp is not None and getattr(sp, "focus_chart", None) is self and d.get("where"):
@@ -421,6 +470,108 @@ class PadChart(Chart):
     def _guide(self, page: str) -> None:
         """Open a guide's section in the drawer beside the window."""
         self.page.main.open_guide(page)
+
+    # -- merging charts, and splitting entries off -------------------------------------------------
+    # Two charts of one kind that plot the same thing against the same axes merge into one: the
+    # second's entries join the first's. Entries picked in a legend split off to a chart of their
+    # own, and the rest stay. An entry is a legend line: a ticked column, a series of one (Scatter
+    # by group: its id is column SEP series) or a group (Groups, Histogram); one left out is in skip.
+    per_column = False                                   # Scatter: each entry belongs to a ticked column
+
+    def drawn_ids(self) -> list[str]:
+        """The entries it draws now (ids, padscene's)."""
+        return list(self.scene.get("ids") or [])
+
+    def _col_of(self, eid: str):
+        return eid.split(PS.SEP)[0] if self.per_column else None
+
+    def merge_key(self):
+        """What must match for two of these charts to merge, or why this one can't (a str)."""
+        return "Choose what it plots first"
+
+    def y_units(self) -> set[str]:
+        """The units up its Y axis: charts merge only when they share one."""
+        pad = getattr(self.page, "pad_view", None)
+        ticked = self.state()["fields"].get(self.list_key)
+        if pad is None or not isinstance(ticked, list):
+            return set()
+        return {pad.tab.units.get(c, "") for c in ticked}
+
+    def merge_why(self, other) -> str:
+        """Why `other` can't merge into this chart ("": it can)."""
+        if other.kind != self.kind:
+            return f"Only charts of one kind merge: this is {self.kind}, that is {other.kind}"
+        for c in (self, other):
+            k = c.merge_key()
+            if isinstance(k, str):
+                return f"{c.name}: {k}"
+            if not c.drawn_ids():
+                return f"{c.name} draws nothing yet"
+        if self.merge_key() != other.merge_key():
+            return self.merge_unlike
+        if len(self.y_units() | other.y_units()) > 1:
+            return "Their Y axes have different units"
+        return ""
+
+    merge_unlike = "They don't plot the same thing against the same X"
+
+    def merged_state(self, other, s: dict | None = None, drawn: set | None = None) -> dict:
+        """This chart's state (or `s`, one already merged, drawing `drawn`) with `other`'s entries
+        joined to its own."""
+        s = copy.deepcopy(s) if s is not None else self.state()
+        drawn = set(self.drawn_ids()) if drawn is None else set(drawn)
+        o, k = other.state(), self.list_key
+        if isinstance(s["fields"].get(k), list) and isinstance(o["fields"].get(k), list):
+            s["fields"][k] = list(dict.fromkeys(s["fields"][k] + o["fields"][k]))
+        drawn |= set(other.drawn_ids())
+        s["skip"] = sorted((set(s.get("skip") or []) | set(other.skip)) - drawn)
+        for key in ("typed", "removed"):
+            if key in s:
+                s[key] += [t for t in o.get(key) or [] if t not in s[key]]
+        return s
+
+    def split_why(self, ids: list[str]) -> str:
+        """Why these entries can't split off ("": they can)."""
+        drawn = self.drawn_ids()
+        picked = [i for i in ids if i in drawn]
+        if not picked:
+            return "Click entries in a chart's legend, or a Groups chart's group names, to split them off"
+        if set(drawn) <= set(picked):
+            return "Nothing would stay behind: leave at least one entry unpicked"
+        return ""
+
+    def split_states(self, ids: list[str]) -> tuple[dict, dict]:
+        """(this chart's state without these entries, a new chart's with only them)."""
+        drawn, k = self.drawn_ids(), self.list_key
+        picked = {i for i in ids if i in drawn}
+        mine = self.state()
+        new = copy.deepcopy(mine)
+        skip = set(self.skip)
+        if not self.per_column:
+            new["skip"] = sorted(skip | (set(drawn) - picked))
+            mine["skip"] = sorted(skip | picked)
+            return mine, new
+        col = self._col_of
+        ticked = list(mine["fields"].get(k) or [])
+        taken = [c for c in ticked if any(col(i) == c for i in picked)]
+        new["fields"][k] = taken
+        new["skip"] = sorted(i for i in skip | (set(drawn) - picked) if col(i) in taken)
+        left = skip | picked
+        gone = {c for c in taken if all(i in left for i in drawn if col(i) == c)}
+        mine["fields"][k] = [c for c in ticked if c not in gone]
+        mine["skip"] = sorted(i for i in left if col(i) not in gone)
+        for key in ("typed", "removed"):
+            new[key] = [t for t in new.get(key) or [] if t.get("col") in taken]
+            mine[key] = [t for t in mine.get(key) or [] if t.get("col") not in gone]
+        return mine, new
+
+    def _pick_keys(self) -> list[str]:
+        on = set(self.entry_picks)
+        return [e["key"] for e in self.scene.get("legend") or [] if e.get("id") in on]
+
+    def set_entry_picks(self, ids: list[str]) -> None:
+        self.entry_picks = list(ids)
+        self.plotview.set_state(picks=self._pick_keys(), xpicks=list(self.entry_picks))
 
     # -- editing the points ----------------------------------------------------------------------
     def add_edit_controls(self) -> None:
@@ -516,6 +667,7 @@ class ScatterChart(PadChart):
     tip = "Plot DataPad columns against another: one point per row, or per group when the DataPad combines them"
     scene_kind = "scatter"
     help, help_what = "plots.html#kinds", "Which chart for which question"
+    per_column = True
 
     def __init__(self, page, cid: str = ""):
         super().__init__(page, cid)
@@ -557,7 +709,7 @@ class ScatterChart(PadChart):
         self.xs.blockSignals(True)
         self.xs.clear()
         self.xs.addItem("Row order", ROW_ORDER)
-        for n, s in self._shown(names).items():
+        for n, s in self._shown(self._choices()).items():
             self.xs.addItem(s, n)
         self.xs.setCurrentIndex(self.xs.findData(keep) if keep is not None else -1)
         self.xs.blockSignals(False)
@@ -571,6 +723,12 @@ class ScatterChart(PadChart):
     def restore(self, state: dict) -> None:
         self.group = (state.get("fields") or {}).get("points") or ""
         super().restore(state)
+
+    def merge_key(self):
+        x, ys = self.xs.currentData(), self.columns.ticked()
+        if x is None or not ys:
+            return "choose its X and Y first"
+        return (x, self.group)
 
     def column_renamed(self, old: str, new: str) -> None:
         super().column_renamed(old, new)
@@ -602,8 +760,8 @@ class ScatterChart(PadChart):
     def add_point(self) -> None:
         """Type in a point: X, Y (and which Y column, with several)."""
         xk, ys = self.xs.currentData(), self.columns.ticked()
-        if xk is None or not ys:
-            return
+        if xk is None or xk in (PS.SERIES_KEY, PS.STIM_KEY) or not ys:
+            return                                       # (names across: no X to type)
         xb, yb = self._number_box(), self._number_box()
         col = QtWidgets.QComboBox()
         for c in ys:
@@ -628,7 +786,7 @@ class ScatterChart(PadChart):
         if xk is not None and ys and not self._pad_ready():
             return
         if xk is None or not ys or getattr(self.page, "pad_view", None) is None:
-            self._prompt("Click this chart, then choose Y and X in its settings beside it" if self._numeric()
+            self._prompt("Click this chart, then choose Y and X in its settings beside it" if self._choices()
                          else "Add columns to the DataPad, then choose Y and X")
             return
         pad = self.page.pad_view
@@ -640,7 +798,8 @@ class ScatterChart(PadChart):
             series = pad.series_of([g for g, _n, _s in rows]) if spec.get("by") == "group" else None
             self._set_scene(PS.scatter_groups_scene(rows, spec=spec, x=xk, ys=ys,
                                                     err=OWN_SPREAD, shown=self._shown(names),
-                                                    units=pad.tab.units, look=self.look, size=size, series=series))
+                                                    units=pad.tab.units, look=self.look, size=size, series=series,
+                                                    skip=self.skip))
             return
         snap = pad.snapshot([c for c in ys + [xk] if c != ROW_ORDER])
         self._set_scene(PS.scatter_scene(snap, x=xk, ys=ys, shown=self._shown(ys + [xk]), look=self.look, size=size,
@@ -721,6 +880,13 @@ class GroupsChart(PadChart):
         super().restore(state)
         self._show_changed(draw=False)
 
+    merge_unlike = "They don't group the rows the same way, or show them the same way"
+
+    def merge_key(self):
+        if not self.columns.ticked() or not self.show_as.currentData():
+            return "tick its columns and choose Show as first"
+        return (self.group, self.show_as.currentData())
+
     def _show_changed(self, draw: bool = True) -> None:
         how = self.show_as.currentData()
         self.error.setEnabled(bool(how))
@@ -772,13 +938,13 @@ class GroupsChart(PadChart):
         if cols and how and not self._pad_ready():
             return
         if not cols or not how or getattr(self.page, "pad_view", None) is None:
-            self._prompt("Add columns to the DataPad, then tick them here" if not self._numeric() else
+            self._prompt("Add columns to the DataPad, then tick them here" if not self._choices() else
                          "Click this chart, then tick the columns to show and choose Show as in its settings "
                          "beside it" if not cols and not how else
                          "Click this chart, then choose Show as in its settings beside it" if not how else
                          "Click this chart, then tick the columns to show in its settings beside it")
             return
-        snap = self.page.pad_view.snapshot(cols, self.group)
+        snap = PS.without_groups(self.page.pad_view.snapshot(cols, self.group), self.skip)
         self._set_scene(PS.groups_scene(snap, cols=cols, show=how, error=self.error.currentData() or "",
                                         each=self.each.isChecked(), shown=self._shown(cols), look=self.look,
                                         size=float(self.point_size.value()), typed=self.typed,
@@ -804,7 +970,7 @@ class HistogramChart(PadChart):
         self.xs = QtWidgets.QComboBox()
         self.xs.setToolTip("The DataPad column whose values are counted")
         self.xs.setPlaceholderText("Choose…")            # nothing picked for you
-        self.field("x", "Column", self.xs)
+        self.field("x", "Column", self.xs, then=lambda: (self._show_bin_box(), self.refresh()))
         self.split = QtWidgets.QComboBox()
         self.split.setToolTip("The DataPad column whose words split the rows into series, each with its own bars: "
                               "Series (the name typed in Complex Stimulus), Stimulus, or a text column of yours. "
@@ -839,8 +1005,10 @@ class HistogramChart(PadChart):
     def _show_bin_box(self) -> None:
         """Only the box Bins asks for: how many, the width or the edges (Auto: none)."""
         mode = self.bins.currentData()
+        names = self.xs.currentData() in (PS.SERIES_KEY, PS.STIM_KEY)    # a bar for each name: no bins
+        self.form.setRowVisible(self.bins, not names)
         for box, m in ((self.nbins, "count"), (self.bin, "width"), (self.edges, "edges")):
-            self.form.setRowVisible(box, mode == m)
+            self.form.setRowVisible(box, mode == m and not names)
 
     def _bins_changed(self) -> None:
         self._show_bin_box()
@@ -858,10 +1026,11 @@ class HistogramChart(PadChart):
         keep = self.xs.currentData()
         self.xs.blockSignals(True)
         self.xs.clear()
-        for n, s in self._shown(names).items():
+        for n, s in self._shown(self._choices()).items():
             self.xs.addItem(s, n)
         self.xs.setCurrentIndex(self.xs.findData(keep) if keep is not None else -1)
         self.xs.blockSignals(False)
+        self._show_bin_box()
         pad = getattr(self.page, "pad_view", None)
         words = [n for n in (pad.tab.text if pad is not None else {})]      # the text columns, now
         keep = self.split.currentData() or SPLIT_SERIES
@@ -875,7 +1044,18 @@ class HistogramChart(PadChart):
         self._apply_wanted()
 
     def state(self) -> dict:
-        return Chart.state(self)                        # one column (the field x): no ticked list, no typed points
+        s = Chart.state(self)                           # one column (the field x): no ticked list, no typed points
+        s["skip"] = list(self.skip)
+        return s
+
+    merge_unlike = "They don't count the same column in the same bins, split the same way"
+
+    def merge_key(self):
+        f = Chart.state(self)["fields"]
+        if self.xs.currentData() is None or (isinstance(self.bin_spec(), str)
+                                             and self.xs.currentData() not in (PS.SERIES_KEY, PS.STIM_KEY)):
+            return "choose its column and bins first"
+        return tuple(str(f.get(k)) for k in ("x", "split", "bins", "nbins", "bin", "edges", "show"))
 
     def column_renamed(self, old: str, new: str) -> None:
         if self._wanted.get("x", self.xs.currentData()) == old:
@@ -922,15 +1102,16 @@ class HistogramChart(PadChart):
             return
         if c is None or getattr(self.page, "pad_view", None) is None:
             self._prompt("Click this chart, then choose its column in its settings beside it"
-                         if self._numeric() else "Add columns to the DataPad, then choose one here")
+                         if self._choices() else "Add columns to the DataPad, then choose one here")
             return
-        if isinstance(bins, str):
+        if isinstance(bins, str) and c not in (PS.SERIES_KEY, PS.STIM_KEY):
             self._prompt(bins)
             return
         pad = self.page.pad_view
         split = self.split.currentData() or SPLIT_SERIES
         key = {SPLIT_SERIES: pad.SORT_SERIES, SPLIT_STIM: pad.SORT_STIM}.get(split, split)
         snap = pad.snapshot([c], json.dumps({"by": P.ALL_ROWS} if split == P.ALL_ROWS else {"by": "key", "key": key}))
+        snap = PS.without_groups(snap, self.skip)
         self._set_scene(PS.histogram_scene(snap, col=c, bins=bins, stat=self.show_as.currentData() or "count",
                                            shown=self._shown([c]), look=self.look))
 

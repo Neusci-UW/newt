@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Newt dictionary — mockup</title>
+<style>
+:root{--bg:#f3f4f1;--surface:#fff;--ink:#1c2220;--muted:#5b6662;--line:#d6dcd8;--accent:#0d6b7c;--dim:#d9822b;
+--sans:"IBM Plex Sans","Helvetica Neue",Arial,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 var(--sans)}
+main{max-width:860px;margin:28px auto;padding:0 16px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:18px 20px;margin-bottom:16px}
+h1{font-size:22px;margin:0 0 4px}
+h2{font:600 12px var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 10px}
+p.sub{color:var(--muted);margin:0}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+input{flex:1;min-width:220px;font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:7px}
+.chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:4px 11px;font:inherit;font-size:13px;cursor:pointer;color:var(--muted)}
+.chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+table{width:100%;border-collapse:collapse}
+td{vertical-align:top;padding:10px 6px;border-top:1px solid var(--line)}
+td.term{width:28%;font-weight:600}
+td.term small{display:block;font-weight:400;color:var(--muted);font-size:12px}
+.aka span{display:inline-block;background:#e7f1f2;color:var(--accent);border-radius:5px;padding:1px 7px;margin:0 4px 4px 0;font-size:13px}
+.aka span i{font-style:normal;color:var(--muted);font-size:11px;margin-left:4px}
+.mean{color:var(--ink);font-size:14px;margin-bottom:6px}
+.lbl{font:600 11px var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-right:6px}
+.tag{font-size:11px;border-radius:4px;padding:1px 6px;margin-left:6px;vertical-align:1px;font-weight:500}
+.tag.newt{background:#fbeedd;color:#9a5a14}
+.tag.std{background:#e9efe9;color:#3d6b45}
+.demo{font-size:14px}
+.word{border-bottom:1.5px dotted var(--accent);cursor:help;position:relative}
+.pop{display:none;position:absolute;left:0;top:1.6em;width:300px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:10px 12px;box-shadow:0 6px 20px #0002;font-size:13px;z-index:2;color:var(--ink);font-weight:400}
+.word:hover .pop{display:block}
+.pop b{color:var(--accent)}
+.empty{color:var(--muted);padding:14px 6px}
+</style></head><body><main>
+
+<div class="card">
+<h1>Newt dictionary</h1>
+<p class="sub">What each word in Newt means, and what LabChart, pCLAMP/Clampfit, Spike2 and textbooks call the same thing.</p>
+</div>
+
+<div class="card demo">
+<h2>In the app</h2>
+Any label with a dotted line has an entry — point at it:
+&nbsp; <span class="word">Dead time<span class="pop"><b>Dead time</b> · also called refractory period, lockout<br>After a spike is found, no other can start for this long.</span></span>
+&nbsp;·&nbsp; <span class="word">Stimulus-triggered spike rate<span class="pop"><b>Stimulus-triggered spike rate</b> · also called PSTH (peri-stimulus time histogram)<br>Spikes per second at each moment after the stimulus, over many trials.</span></span>
+</div>
+
+<div class="card">
+<div class="bar">
+<input id="q" placeholder="Search a word: sweep, PSTH, gain…">
+<button class="chip on" data-f="all">All</button>
+<button class="chip" data-f="newt">Newt's own words</button>
+<button class="chip" data-f="std">Same as elsewhere</button>
+</div>
+<table id="t"></table>
+</div>
+</main>
+<script>
+// [Newt term, where in Newt, kind (newt|std), [[also-called, where]...], meaning]
+const W=[
+["Trial","Trials list, everywhere","std",[["Sweep","pCLAMP, Clampfit"],["Episode","pCLAMP"],["Block","LabChart"]],"One recording, usually around one stimulus."],
+["Group","Trials list, Groups","newt",[["Condition",""],["Stimulus set",""]],"Trials whose stimuli were alike, measured and averaged together."],
+["Complex Stimulus","Acquisition","newt",[["Protocol","pCLAMP"],["Episodic stimulation","pCLAMP"]],"A planned run of stimuli that change step by step, recorded trial by trial."],
+["Simple Stimulus","Acquisition","newt",[["Single pulse",""],["Stimulator","LabChart"]],"One stimulus sent by hand or repeated at a steady rate."],
+["Stimulator output","Stimulus tab","newt",[["Command",""],["Analog output (AO, DAC)",""]],"The voltage Newt sends out of the board."],
+["Holding level","Stimulus designer","std",[["Holding potential / current",""],["Baseline",""]],"The level the output sits at between pulses."],
+["Biphasic, no net charge","Stimulus designer","std",[["Charge-balanced",""]],"Each pulse goes up, then down by as much."],
+["Analysis channel","Channels","newt",[["Channel calculation","LabChart"],["Virtual channel","Spike2"],["Arithmetic","Clampfit"]],"A channel computed from a recorded one, e.g. its derivative or a filtered copy."],
+["Trace V per V","Channel setup","newt",[["Amplifier gain",""],["×10 output",""]],"How many volts the board sees for each volt across the membrane."],
+["Probe","Network, Bristle","newt",[["Electrode",""],["Recording site",""]],"Where the simulated recording is made."],
+["Simulated cells","Setup","newt",[["Model neuron",""]],"Cells computed by Newt instead of recorded."],
+["Units (of spikes)","Spikes","std",[["Spike sorting clusters",""],["Single units",""]],"Groups of spikes that look alike, likely from one neuron. Not the same as mV or ms."],
+["Dead time","Spikes","std",[["Refractory period",""],["Lockout",""]],"After a spike is found, no other can start for this long."],
+["Bimodal (automatic)","Spikes threshold","newt",[["Automatic threshold",""],["Otsu threshold",""]],"Newt picks the level that best splits spikes from noise."],
+["Noise SD","Spikes","std",[["Noise level",""],["σ of the baseline",""]],"How much the trace wobbles without spikes."],
+["Stimulus-triggered spike rate","Spikes, charts","newt",[["PSTH (peri-stimulus time histogram)","Spike2, textbooks"]],"Spikes per second at each moment after the stimulus, over many trials."],
+["Spikes per phase","Cycle charts","newt",[["Phase histogram",""],["Cycle histogram",""]],"Where in each stimulus cycle the spikes fall."],
+["Repeat length","Cycles","newt",[["Period",""]],"How long one cycle of the stimulus lasts."],
+["Phase plot","Spike shape","std",[["Phase-plane plot",""]],"V against dV/dt: the spike as a loop."],
+["Spike-triggered average","Spikes","std",[["STA",""]],"The average of a channel around each spike."],
+["Max−min / Peak-to-Peak","Measures","newt",[["Peak-to-peak amplitude",""]],"The highest point minus the lowest in the window."],
+["Sum of / Area","Measures","newt",[["Integral",""],["Area under the curve",""],["Charge (for current)",""]],"The trace added up over the window."],
+["Max Rise of","Measures","newt",[["Max dV/dt",""],["Max rise slope",""]],"The fastest the trace goes up in the window."],
+["Window","Measures","std",[["Cursors","Clampfit, LabChart"],["Measurement region",""]],"The stretch of each trial a measure looks at."],
+["Spread","Charts","newt",[["SD or SEM",""],["Error band",""]],"How far values sit from their mean, drawn as a shaded band."],
+["Merged average","Groups","newt",[["Grand average",""]],"One average over several groups."],
+["Overlay","Plots","std",[["Superimpose",""]],"Draw traces on top of each other."],
+["DataPad","DataPad","std",[["Data Pad","LabChart"],["Results table",""]],"The table of measures, one row per trial."],
+["Intracellular / extracellular","Lessons","std",[["Inside / outside (avoid)",""]],"Across the membrane vs. near the cell."]
+];
+let F="all";
+const q=document.getElementById("q"),t=document.getElementById("t");
+function draw(){
+ const s=q.value.trim().toLowerCase();
+ const rows=W.filter(w=>(F=="all"||w[2]==F)&&(!s||JSON.stringify(w).toLowerCase().includes(s)));
+ t.innerHTML=rows.length?rows.map(([n,where,k,aka,m])=>`<tr><td class="term">${n}<span class="tag ${k}">${k=="newt"?"Newt's word":"standard"}</span><small>${where}</small></td>
+ <td><div class="mean">${m}</div><div class="aka"><b class="lbl">Also called</b> ${aka.map(([a,p])=>`<span>${a}${p?`<i>${p}</i>`:""}</span>`).join("")}</div></td></tr>`).join("")
+ :`<tr><td class="empty">No word matches.</td></tr>`;
+}
+q.oninput=draw;
+document.querySelectorAll(".chip").forEach(c=>c.onclick=()=>{document.querySelectorAll(".chip").forEach(x=>x.classList.remove("on"));c.classList.add("on");F=c.dataset.f;draw()});
+draw();
+</script></body></html>

@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Canvas: merge and split charts mockup</title>
+<style>
+:root{--bg:#f3f4f1;--surface:#fff;--ink:#1c2220;--muted:#5b6662;--line:#d6dcd8;--soft:#eef1ee;--accent:#0d6b7c;--accent-soft:#e3f0f2;
+  --sans:"IBM Plex Sans","Helvetica Neue",Arial,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:13.5px/1.45 var(--sans);user-select:none}
+.bar{display:flex;align-items:center;gap:8px;padding:10px 18px;background:var(--surface);border-bottom:1px solid var(--line)}
+.bar h1{font-size:12px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin:0 14px 0 0}
+.bar button{font:inherit;border:1px solid var(--line);background:#fff;border-radius:7px;padding:4px 12px;cursor:pointer;color:var(--ink)}
+.bar button:disabled{color:#a9b2ae;cursor:default}
+.bar button.go:not(:disabled){border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+.bar .why{color:var(--muted);margin-left:8px}
+.board{position:relative;height:calc(100vh - 47px - 92px);min-height:560px;overflow:hidden;
+  background-image:radial-gradient(#d6dcd8 1px,transparent 1px);background-size:20px 20px}
+.chart{position:absolute;width:400px;height:280px;background:var(--surface);border:1px solid var(--line);border-radius:10px;
+  box-shadow:0 1px 3px rgba(0,0,0,.05);transition:box-shadow .15s}
+.chart.picked{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft),0 0 0 3px var(--accent)}
+.chart.new{animation:pop .35s ease-out}
+@keyframes pop{from{transform:scale(.94);opacity:.3}to{transform:none;opacity:1}}
+.chart .title{height:26px;padding:4px 10px;font-size:11.5px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);cursor:move}
+.chart svg{position:absolute;left:0;top:26px;width:400px;height:254px}
+.leg{position:absolute;right:10px;top:32px;background:rgba(255,255,255,.92);border:1px solid var(--line);border-radius:7px;padding:3px 4px;font-size:12px}
+.leg div{display:flex;align-items:center;gap:6px;padding:1px 6px;border-radius:5px;cursor:pointer;white-space:nowrap}
+.leg div:hover{background:var(--soft)}
+.leg div.on{background:var(--accent-soft);outline:1.5px solid var(--accent)}
+.leg svg{position:static;width:12px;height:12px}
+.leg .src{color:var(--muted)}
+.menu{position:fixed;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.12);padding:4px;display:none;z-index:9;min-width:200px}
+.menu div{padding:5px 12px;border-radius:5px;cursor:pointer}
+.menu div:hover{background:var(--soft)}
+.menu div.off{color:#a9b2ae;cursor:default;background:none}
+.menu small{display:block;color:var(--muted);font-size:11.5px}
+.notes{padding:10px 18px;color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);background:var(--surface);height:92px;overflow:auto}
+.notes b{color:var(--ink);font-weight:600}
+kbd{font:11px var(--sans);border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 4px;background:#fff}
+</style></head><body>
+<div class="bar">
+  <h1>Canvas</h1>
+  <button id="bMerge" class="go">Merge charts</button>
+  <button id="bSplit" class="go">Split off</button>
+  <button id="bUndo">Undo</button>
+  <span class="why" id="why"></span>
+</div>
+<div class="board" id="board"></div>
+<div class="notes">
+  <b>Merge:</b> pick two or more charts (<kbd>⇧</kbd>-click their titles); Merge is on only when every one plots the same X and the same Y unit.
+  The others' lines join the first chart picked and the rest close. A line already in that chart (same X, Y and series) takes the newcomer's groups back.<br>
+  <b>Split off:</b> click lines in a chart's legend (<kbd>⇧</kbd>-click for more); Split off moves them to a new chart beside it, and the rest stay.
+  Every line is one group of one series; with more than one series on a chart the legend names the series too.
+  Right-click a chart for the same two items. <kbd>⌘Z</kbd> undoes either.
+</div>
+<div class="menu" id="menu"></div>
+<script>
+const COLORS={Control:"#0d6b7c",TTX:"#d9822b","4-AP":"#7b4fa8"};
+const MARK=["circle","triangle","square"];
+const CURR=[-100,-50,0,50,100,150,200,250];
+// one series = one X/Y pair from one place in the DataPad; groups = which of its groups it draws
+const SRC={
+  r1:{label:"Rec 1",x:"I_inj",y:"V_m",mark:0},
+  r2:{label:"Rec 2",x:"I_inj",y:"V_m",mark:1},
+  f1:{label:"Rec 1",x:"I_inj",y:"Rate",mark:0},
+};
+const AX={I_inj:["I_inj","pA"],V_m:["V_m","mV"],Rate:["Rate","Hz"]};
+function pts(src,g){
+  const k={Control:1,TTX:.55,"4-AP":1.35}[g], off=src==="r2"?6:0;
+  return CURR.map((c,i)=>{
+    let y= SRC[src].y==="Rate" ? Math.max(0,(c-20)*0.12*k+((i*37)%7-3)*.6)
+                               : -70+off+c*0.075*k+((i*53+g.length*11)%9-4)*.7;
+    return [c,y];
+  });
+}
+let charts=[
+  {id:1,x:30,y:24,series:[{src:"r1",groups:["Control","TTX","4-AP"]}]},
+  {id:2,x:470,y:24,series:[{src:"r2",groups:["Control","TTX"]}]},
+  {id:3,x:470,y:340,series:[{src:"f1",groups:["Control","TTX","4-AP"]}]},
+];
+let nextId=4, pickedCharts=[], pickedLines=[], history=[];
+const clone=o=>JSON.parse(JSON.stringify(o));
+function save(){history.push(clone({charts,nextId}))}
+function undo(){if(!history.length)return;const s=history.pop();charts=s.charts;nextId=s.nextId;pickedCharts=[];pickedLines=[];draw()}
+
+function axes(c){const s=SRC[c.series[0].src];return [s.x,s.y]}
+function sameAxes(cs){const [x0,y0]=axes(cs[0]);return cs.every(c=>{const [x,y]=axes(c);return x===x0&&AX[y][1]===AX[y0][1]})}
+
+function canMerge(){
+  if(pickedCharts.length<2) return [false,"Pick two or more charts to merge"];
+  const cs=pickedCharts.map(id=>charts.find(c=>c.id===id));
+  if(!sameAxes(cs)) return [false,"Can't merge: these charts don't plot the same X and Y units"];
+  return [true,""];
+}
+function canSplit(){
+  if(!pickedLines.length) return [false,"Click lines in a legend to split them off"];
+  const c=charts.find(c=>c.id===pickedLines[0].chart);
+  const total=c.series.reduce((n,s)=>n+s.groups.length,0);
+  if(pickedLines.length>=total) return [false,"Can't split: nothing would stay behind"];
+  return [true,""];
+}
+
+function merge(){
+  if(!canMerge()[0])return; save();
+  const [first,...rest]=pickedCharts.map(id=>charts.find(c=>c.id===id));
+  for(const c of rest){
+    for(const s of c.series){
+      const same=first.series.find(t=>t.src===s.src);
+      if(same){ const order=Object.keys(COLORS);
+        same.groups=order.filter(g=>same.groups.includes(g)||s.groups.includes(g)) }
+      else first.series.push(clone(s));
+    }
+    charts=charts.filter(x=>x!==c);
+  }
+  pickedCharts=[first.id]; pickedLines=[]; draw();
+}
+function split(){
+  if(!canSplit()[0])return; save();
+  const c=charts.find(c=>c.id===pickedLines[0].chart);
+  const out={id:nextId++,x:c.x+30,y:c.y+300,series:[],fresh:true};
+  for(const s of c.series){
+    const take=pickedLines.filter(p=>p.src===s.src).map(p=>p.group);
+    if(!take.length) continue;
+    out.series.push({src:s.src,groups:s.groups.filter(g=>take.includes(g))});
+    s.groups=s.groups.filter(g=>!take.includes(g));
+  }
+  c.series=c.series.filter(s=>s.groups.length);
+  // a free spot: right of it if there is room, else below
+  const board=document.getElementById("board").getBoundingClientRect();
+  if(c.x+440+400<board.width) {out.x=c.x+440;out.y=c.y}
+  charts.push(out); pickedLines=[]; pickedCharts=[out.id]; draw();
+}
+
+// ---- drawing ----
+function sub(name){ // V_m → V with a true subscript
+  const [a,b]=name.split("_");
+  return b?`${a}<tspan baseline-shift="sub" font-size="8.5">${b}</tspan>`:a;
+}
+function marker(kind,x,y,col,r=3.4){
+  if(kind==="triangle") return `<path d="M${x},${y-r*1.15}L${x+r},${y+r*.75}L${x-r},${y+r*.75}Z" fill="${col}"/>`;
+  if(kind==="square") return `<rect x="${x-r*.85}" y="${y-r*.85}" width="${r*1.7}" height="${r*1.7}" fill="${col}"/>`;
+  return `<circle cx="${x}" cy="${y}" r="${r}" fill="${col}"/>`;
+}
+function plot(c){
+  const W=400,H=254,L=52,R=14,T=12,B=40;
+  const all=c.series.flatMap(s=>s.groups.flatMap(g=>pts(s.src,g)));
+  let ys=all.map(p=>p[1]),y0=Math.min(...ys),y1=Math.max(...ys),pad=(y1-y0)*.08||1;y0-=pad;y1+=pad;
+  const x0=-120,x1=270;
+  const X=v=>L+(v-x0)/(x1-x0)*(W-L-R), Y=v=>H-B-(v-y0)/(y1-y0)*(H-T-B);
+  const [xn,yn]=axes(c);
+  let s=`<line x1="${L}" y1="${H-B}" x2="${W-R}" y2="${H-B}" stroke="#1c2220"/><line x1="${L}" y1="${T}" x2="${L}" y2="${H-B}" stroke="#1c2220"/>`;
+  for(const t of [-100,0,100,200]) s+=`<line x1="${X(t)}" y1="${H-B}" x2="${X(t)}" y2="${H-B+4}" stroke="#1c2220"/><text x="${X(t)}" y="${H-B+15}" font-size="10" text-anchor="middle" fill="#5b6662">${t}</text>`;
+  const step=niceStep((y1-y0)/4);
+  for(let t=Math.ceil(y0/step)*step;t<=y1;t+=step) s+=`<line x1="${L-4}" y1="${Y(t)}" x2="${L}" y2="${Y(t)}" stroke="#1c2220"/><text x="${L-7}" y="${Y(t)+3.5}" font-size="10" text-anchor="end" fill="#5b6662">${+t.toFixed(1)}</text>`;
+  s+=`<text x="${(L+W-R)/2}" y="${H-6}" font-size="11" text-anchor="middle">${sub(AX[xn][0])} (${AX[xn][1]})</text>`;
+  s+=`<text transform="translate(13 ${(T+H-B)/2}) rotate(-90)" font-size="11" text-anchor="middle">${sub(AX[yn][0])} (${AX[yn][1]})</text>`;
+  for(const se of c.series) for(const g of se.groups){
+    const p=pts(se.src,g), col=COLORS[g];
+    s+=`<polyline fill="none" stroke="${col}" stroke-width="1.2" opacity=".55" points="${p.map(q=>X(q[0])+","+Y(q[1])).join(" ")}"/>`;
+    s+=p.map(q=>marker(MARK[SRC[se.src].mark],X(q[0]),Y(q[1]),col)).join("");
+  }
+  return s;
+}
+function niceStep(r){const m=Math.pow(10,Math.floor(Math.log10(r)));for(const k of [1,2,5,10]) if(k*m>=r) return k*m}
+
+function draw(){
+  const b=document.getElementById("board"); b.innerHTML="";
+  for(const c of charts){
+    const el=document.createElement("div");
+    el.className="chart"+(pickedCharts.includes(c.id)?" picked":"")+(c.fresh?" new":"");
+    c.fresh=false;
+    el.style.left=c.x+"px"; el.style.top=c.y+"px";
+    const many=new Set(c.series.map(s=>SRC[s.src].label)).size>1;
+    const kind=SRC[c.series[0].src].y==="Rate"?"Rate":"Scatter";
+    el.innerHTML=`<div class="title">${kind} ${c.id}</div><svg viewBox="0 0 400 254">${plot(c)}</svg><div class="leg"></div>`;
+    const leg=el.querySelector(".leg");
+    for(const se of c.series) for(const g of se.groups){
+      const d=document.createElement("div");
+      const on=pickedLines.some(p=>p.chart===c.id&&p.src===se.src&&p.group===g);
+      if(on) d.className="on";
+      d.innerHTML=`<svg viewBox="0 0 12 12">${marker(MARK[SRC[se.src].mark],6,6.5,COLORS[g],4)}</svg>${g}${many?` <span class="src">· ${SRC[se.src].label}</span>`:""}`;
+      d.onclick=e=>{e.stopPropagation();pickLine(c.id,se.src,g,e.shiftKey)};
+      leg.appendChild(d);
+    }
+    el.onmousedown=e=>startDrag(e,c);
+    el.oncontextmenu=e=>{e.preventDefault();if(!pickedCharts.includes(c.id)&&!pickedLines.some(p=>p.chart===c.id))pickChart(c.id,false);openMenu(e)};
+    b.appendChild(el);
+  }
+  const [m,mw]=canMerge(),[s,sw]=canSplit();
+  bMerge.disabled=!m; bSplit.disabled=!s; bUndo.disabled=!history.length;
+  bMerge.textContent=pickedCharts.length>1?`Merge ${pickedCharts.length} charts`:"Merge charts";
+  bSplit.textContent=pickedLines.length>1?`Split off ${pickedLines.length} lines`:"Split off";
+  why.textContent= pickedLines.length? sw : pickedCharts.length? mw : "";
+}
+function pickChart(id,add){
+  pickedLines=[];
+  if(add) pickedCharts=pickedCharts.includes(id)?pickedCharts.filter(x=>x!==id):[...pickedCharts,id];
+  else pickedCharts=[id];
+  draw();
+}
+function pickLine(chart,src,group,add){
+  pickedCharts=[];
+  const k=p=>p.chart===chart&&p.src===src&&p.group===group;
+  if(!add||pickedLines.some(p=>p.chart!==chart)) pickedLines=pickedLines.some(k)&&!add?[]:[{chart,src,group}];
+  else pickedLines=pickedLines.some(k)?pickedLines.filter(p=>!k(p)):[...pickedLines,{chart,src,group}];
+  draw();
+}
+let drag=null;
+function startDrag(e,c){
+  if(e.button!==0)return;
+  drag={c,dx:e.clientX-c.x,dy:e.clientY-c.y,moved:false,shift:e.shiftKey};
+}
+onmousemove=e=>{if(!drag)return;const nx=e.clientX-drag.dx,ny=e.clientY-drag.dy;
+  if(Math.abs(nx-drag.c.x)+Math.abs(ny-drag.c.y)>2||drag.moved){drag.moved=true;drag.c.x=nx;drag.c.y=ny;
+    const el=[...document.querySelectorAll(".chart")][charts.indexOf(drag.c)];el.style.left=nx+"px";el.style.top=ny+"px"}};
+onmouseup=()=>{if(drag&&!drag.moved)pickChart(drag.c.id,drag.shift);drag=null};
+document.getElementById("board").addEventListener("mousedown",e=>{if(e.target.id==="board"){pickedCharts=[];pickedLines=[];draw()}});
+
+const menu=document.getElementById("menu");
+function openMenu(e){
+  const [m,mw]=canMerge(),[s,sw]=canSplit();
+  menu.innerHTML=`<div class="${m?"":"off"}" id="mM">${bMerge.textContent}${m?"":`<small>${mw}</small>`}</div>
+                  <div class="${s?"":"off"}" id="mS">${bSplit.textContent}${s?"":`<small>${sw}</small>`}</div>`;
+  menu.style.left=e.clientX+"px";menu.style.top=e.clientY+"px";menu.style.display="block";
+  mM.onclick=()=>{if(m){menu.style.display="none";merge()}};
+  mS.onclick=()=>{if(s){menu.style.display="none";split()}};
+}
+addEventListener("mousedown",e=>{if(!menu.contains(e.target))menu.style.display="none"},true);
+bMerge.onclick=merge; bSplit.onclick=split; bUndo.onclick=undo;
+addEventListener("keydown",e=>{if((e.metaKey||e.ctrlKey)&&e.key==="z"){e.preventDefault();undo()}});
+draw();
+</script>
+</body></html>

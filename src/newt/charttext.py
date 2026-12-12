@@ -234,6 +234,9 @@ class TextEditor(QtCore.QObject):
         texts = self.chart.look.setdefault("texts", {})
         if value and self.on_edit is not None and self.on_edit(key, value):
             texts.pop(key, None)                          # the Figure tab's own title or label: kept there
+        elif value.strip() and key == f"{self.chart.main_plot()}:title":
+            texts.pop(key, None)                          # its title is its name: renamed
+            self.chart.rename(value)
         else:
             texts[key] = value
             apply(value)

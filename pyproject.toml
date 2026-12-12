@@ -7,7 +7,7 @@ name = "neusci-daq-visualizer"
 version = "0.1.0"
 description = "Newt: the Neuroscience Educational Workflow Toolbox"
 requires-python = ">=3.11"
-dependencies = ["numpy", "scipy", "pyqtgraph>=0.13", "PyQt6", "PyQt6-WebEngine", "h5py", "matplotlib"]   # WebEngine: the DataPad charts and lessons; matplotlib: Single Plot, Plot Canvas
+dependencies = ["numpy", "scipy", "pyqtgraph>=0.13", "PyQt6", "PyQt6-WebEngine", "h5py", "h5netcdf", "matplotlib"]   # h5netcdf: the .nc export; WebEngine: the DataPad charts and lessons; matplotlib: Single Plot, Plot Canvas
 
 [project.urls]
 Source = "https://github.com/Neusci-UW/newt"

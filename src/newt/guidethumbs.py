@@ -292,6 +292,20 @@ DRAW = {                                    # by guide file, without .html
 }
 
 
+def _instructor() -> str:
+    """What students see: a list, each row with a switch, one switched off."""
+    s = '<rect x="16" y="12" width="128" height="66" rx="4" class="board"/>'
+    for r, (w, on) in enumerate(((52, True), (38, False), (60, True))):
+        y = 25 + r * 20
+        s += f'<path d="M28 {y} h{w}" class="{"cell" if on else "cell h"}"/>'
+        s += f'<rect x="108" y="{y - 5}" width="22" height="10" rx="5" class="{"fill-a" if on else "board"}"/>'
+        s += f'<circle cx="{125 if on else 113}" cy="{y}" r="3.4" class="{"dot-a" if on else "dot-m"}"/>'
+    return s
+
+
+OWN = {"instructor-guide": _instructor}     # Newt's own pages, not the guides' site: left out of thumbs.js
+
+
 PLOTS = {"recording", "sampling", "signal-size", "filtering", "spikes", "responses", "plots",
          "stats-groups", "stats-relationships", "stats-tests"}          # the guides whose thumbnail is a plot
 
@@ -306,7 +320,7 @@ def _area() -> str:
 def body(name: str) -> str:
     """The drawing's marks, without the <svg> around them; "" for a guide with none."""
     key = name.removesuffix(".html")
-    draw = DRAW.get(key)
+    draw = DRAW.get(key) or OWN.get(key)
     return ((_area() if key in PLOTS else "") + draw()) if draw else ""
 
 

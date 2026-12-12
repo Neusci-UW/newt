@@ -10,6 +10,7 @@ import pyqtgraph as pg
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 from . import trialfile
+from .analysis import _TRIAL_NOTE
 from . import theme
 from .comments import CommentPopup
 from .mainparts import LIVE, REVIEW
@@ -261,7 +262,11 @@ class CommentsMixin:
         # other, and keep them short on the plot (the Comments list has the full text).
         self._marker_count = getattr(self, "_marker_count", 0) + 1
         label_y = 0.92 - 0.09 * ((self._marker_count - 1) % 3)
-        short = text if len(text) <= 32 else text[:31].rstrip() + "…"
+        # a stimulus's own note (one with each send) keeps its line but prints no label
+        if text.startswith("Stim: ") or _TRIAL_NOTE.match(text):
+            short = ""
+        else:
+            short = text if len(text) <= 32 else text[:31].rstrip() + "…"
         bisect.insort(self.markers, (t, short, label_y), key=_time)
         self._marks_changed()
 

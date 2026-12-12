@@ -25,8 +25,10 @@ from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 from . import chartstyle as CS
 from . import figspec as F
+from . import fitting as FIT
 from .helpview import guide_label
-from .viewkit import scroll_column, with_slider
+from . import panelkit as PK
+from .viewkit import scroll_column
 from .unitbox import symbol_field
 
 
@@ -218,6 +220,7 @@ class SinglePlotPage(QtWidgets.QWidget):
         self.tool_bar = self._tool_bar()
         self.focus_holder.addWidget(self.tool_bar)
         self.chart_box = _AspectBox()                 # the chart, at the shape you chose
+        self._preview_sizer = _Resized(self._preview_resized)   # resized: its print preview scaled again
         self.focus_holder.addWidget(self.chart_box, 1)
         fcol.addLayout(self.focus_holder, 1)
         fl.addLayout(fcol, 1)
@@ -254,94 +257,135 @@ class SinglePlotPage(QtWidgets.QWidget):
         self._ranges_soon = QtCore.QTimer(self, singleShot=True, interval=200)    # the Figure tab's ranges, after a drag
         self._ranges_soon.timeout.connect(lambda: self.focus_chart is not None and (
             self.focus_chart.saved(), self.show_spec(self._live_spec(self.focus_chart), live=True)))
-        self.empty = QtWidgets.QLabel("No chart yet. Pick one from Quick charts above.")
+        self.empty = QtWidgets.QLabel("No chart yet. Pick one from Quick charts above or open an active chart.")
         self.empty.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
         left.addWidget(self.empty, 1)
         fig_lay.addLayout(left, 1)
 
-        self.side = QtWidgets.QWidget()
-        sl = QtWidgets.QVBoxLayout(self.side)
-        sl.setContentsMargins(14, 10, 14, 14)            # room around the settings
-        sl.setSpacing(8)
-        # what's plotted
-        self.data_head = _head("Data")
-        sl.addWidget(self.data_head)
-        self.kind = QtWidgets.QComboBox()
-        self.kind.addItem("Y against X", "xy")
-        self.kind.addItem("Bars by group", "bar")
-        sl.addWidget(self.kind)
+        # -- beside the chart: tabs of cards (panelkit), each section folding. Data: what's plotted, its
+        # labels and ranges (a live chart's own settings below them, put there by focus); Style: how it
+        # looks; Colors (the page adds it); Fit
+        self._cards: dict[str, PK.Card] = {}
+        self._na: set[str] = set()                         # cards this figure has no use for (hidden)
+
+        def card(title: str, lay, open_: bool = True) -> QtWidgets.QFormLayout:
+            c = PK.Card(title, open_)
+            lay.addWidget(c)
+            self._cards[title] = c
+            if title in SECTION_KEYS:
+                c.on_reset = lambda t=title: self._reset_section(t)
+            return c.form
+
+        self.data_page = QtWidgets.QWidget(objectName="psPage")
+        dl = self._data_lay = QtWidgets.QVBoxLayout(self.data_page)
+        dl.setContentsMargins(10, 8, 10, 10)
+        dl.setSpacing(8)
+        self.data_cards = QtWidgets.QWidget()
+        dc = QtWidgets.QVBoxLayout(self.data_cards)
+        dc.setContentsMargins(0, 0, 0, 0)
+        dc.setSpacing(8)
+        f = card("Plotted", dc)
+        self.kind = PK.Segmented([("Y against X", "xy"), ("Bars by group", "bar")],
+                                 "Points or lines of Y against X, or a bar for each group")
+        f.addRow(self.kind)
         self.series_box = QtWidgets.QVBoxLayout()
-        sl.addLayout(self.series_box)
+        f.addRow(self.series_box)
         self.btn_add = QtWidgets.QPushButton("+ Series")
-        sl.addWidget(self.btn_add)
-        self.from_chart = QtWidgets.QLabel()
+        f.addRow(self.btn_add)
+        self.from_chart = QtWidgets.QLabel(objectName="psCaption")
         self.from_chart.setWordWrap(True)
-        sl.addWidget(self.from_chart)
-        # axes
-        sl.addWidget(_head("Axes"))
-        f = QtWidgets.QFormLayout()
+        f.addRow(self.from_chart)
+        f = card("Labels", dc)
         self.t_title = symbol_field(QtWidgets.QLineEdit())     # Ohm as Ω, u prefix as µ, tau as τ
         self.t_x = symbol_field(QtWidgets.QLineEdit())
         self.t_y = symbol_field(QtWidgets.QLineEdit())
         for w, tip in ((self.t_x, "x axis label; blank: the column's name and unit"),
                        (self.t_y, "y axis label; blank: the column's name and unit"),
-                       (self.t_title, "Above the plot; blank: none")):
-            w.setPlaceholderText("automatic" if w is not self.t_title else "none")
+                       (self.t_title, "Above the plot; blank: the name it is given")):
+            w.setPlaceholderText("automatic")
             w.setToolTip(tip + ". I_B gives I with a subscript B")
+        f.addRow("Title", self.t_title)
+        f.addRow("X label", self.t_x)
+        f.addRow("Y label", self.t_y)
+        f = self._axis_form = card("Ranges", dc)
         self.x0, self.x1, self.y0, self.y1 = (QtWidgets.QLineEdit() for _ in range(4))
         for w in (self.x0, self.x1, self.y0, self.y1):
             w.setPlaceholderText("auto")
-            w.setMaximumWidth(70)
         self.xlog = QtWidgets.QCheckBox("log")
         self.ylog = QtWidgets.QCheckBox("log")
         for w in (self.xlog, self.ylog):
             w.setToolTip("A logarithmic scale (base 10)")
-        f.addRow("Title", self.t_title)
-        f.addRow("X label", self.t_x)
         self._xrange_row = _row(self.x0, QtWidgets.QLabel("to"), self.x1, self.xlog)
-        f.addRow("X range", self._xrange_row)
-        self._axis_form = f
-        f.addRow("Y label", self.t_y)
-        f.addRow("Y range", _row(self.y0, QtWidgets.QLabel("to"), self.y1, self.ylog))
-        sl.addLayout(f)
-        # look: whole looks at once, then a section for each part (each folds away; one ticked
-        # 🔗 is the same on every figure of the Figure Canvas)
-        sl.addWidget(_head("Style"))
-        # your own styles: saved from a figure, put on another in one pick (kept with Newt's settings)
+        f.addRow("X", self._xrange_row)
+        f.addRow("Y", _row(self.y0, QtWidgets.QLabel("to"), self.y1, self.ylog))
+        self.smooth_method = QtWidgets.QComboBox()
+        for label, key in F.SMOOTH_METHODS:
+            self.smooth_method.addItem(label, key)
+        self.smooth_method.setToolTip("Moving average: each point the mean of its neighbours. Gaussian: the same, "
+                                      "nearer neighbours counting more. Median: their middle value, which "
+                                      "ignores lone spikes")
+        self.smooth = QtWidgets.QDoubleSpinBox(minimum=0, maximum=201, singleStep=2, decimals=0)
+        self.smooth.setSpecialValueText("Off")
+        self.smooth.setToolTip("How far to smooth the lines: this many points in all, or this long "
+                               "(points on their own stay put). Off: as measured")
+        self.smooth_unit = QtWidgets.QComboBox()
+        self.smooth_unit.addItem("points", "points")
+        self.smooth_unit.addItem("ms", "ms")
+        self.smooth_unit.setToolTip("Count the window in points, or as a time (from the x axis's spacing)")
+        self.smooth_unit.currentIndexChanged.connect(self._smooth_unit_changed)
+        sc = card("Smoothing", dc)
+        sc.addRow("Method", self.smooth_method)
+        sc.addRow("Window", _row(self.smooth, self.smooth_unit))
+        dl.addWidget(self.data_cards)
+        dl.addStretch(1)                                    # (a live chart's settings go in above it)
+
+        self.side = QtWidgets.QWidget(objectName="psPage")
+        sl = QtWidgets.QVBoxLayout(self.side)
+        sl.setContentsMargins(10, 8, 10, 12)
+        sl.setSpacing(8)
+        self.find = QtWidgets.QLineEdit(objectName="psFind")
+        self.find.setPlaceholderText("Find a setting (tick, legend, width…)")
+        self.find.setClearButtonEnabled(True)
+        self.find.setToolTip("Show only the sections that mention this")
+        self.find.textChanged.connect(self._find_setting)
+        sl.addWidget(self.find)
+        # your own styles: saved from a figure, put on another in one pick (kept with Newt's settings);
+        # saving, copying, pasting and deleting under ⋯
         pre = QtWidgets.QHBoxLayout()
         pre.setSpacing(4)
+        pre.setContentsMargins(0, 0, 0, 0)
         self.preset_box = QtWidgets.QWidget()             # (the quest points at it)
         self.preset_box.setLayout(pre)
-        pre.setContentsMargins(0, 0, 0, 0)
         self.my_styles = QtWidgets.QComboBox()
         self.my_styles.setToolTip("Your saved styles: pick one to give this figure its text, lines, markers, "
                                   "ticks and size, all at once")
         self.my_styles.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Fixed)
-        self.btn_save_style = QtWidgets.QPushButton("Save style…")
+        self.btn_style_menu = QtWidgets.QToolButton(text="⋯")
+        self.btn_style_menu.setToolTip("Save this figure's style under a name, copy it, paste one copied, or "
+                                       "delete the style picked")
+        self.btn_style_menu.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu = QtWidgets.QMenu(self.btn_style_menu)
+        self.btn_save_style = menu.addAction("Save style…")
         self.btn_save_style.setToolTip("Keep this figure's style and size under a name of yours, to use on "
                                        "other figures")
-        self.btn_del_style = QtWidgets.QToolButton(text="✕", autoRaise=True)
-        self.btn_del_style.setToolTip("Delete the style picked")
+        self.btn_copy_look = menu.addAction("Copy style")
+        self.btn_copy_look.setToolTip("Keep this figure's style (not its size) to paste on another")
+        self.btn_paste_look = menu.addAction("Paste style")
+        self.btn_paste_look.setToolTip("Give this figure the style you copied; its size stays")
+        self.btn_paste_look.setEnabled(self._copied_look is not None)
+        menu.addSeparator()
+        self.btn_del_style = menu.addAction("Delete the style picked")
+        menu.setToolTipsVisible(True)
+        self.btn_style_menu.setMenu(menu)
         pre.addWidget(self.my_styles, 1)
-        pre.addWidget(self.btn_save_style)
-        pre.addWidget(self.btn_del_style)
+        pre.addWidget(self.btn_style_menu)
         sl.addWidget(self.preset_box)
         self._fill_styles()
         self.my_styles.activated.connect(self._use_style)
-        self.btn_save_style.clicked.connect(self._save_style)
-        self.btn_del_style.clicked.connect(self._delete_style)
-        cp = QtWidgets.QGridLayout()
-        cp.setSpacing(4)
-        self.btn_copy_look = QtWidgets.QPushButton("Copy style")
-        self.btn_copy_look.setToolTip("Keep this figure's style (not its size) to paste on another")
-        self.btn_paste_look = QtWidgets.QPushButton("Paste style")
-        self.btn_paste_look.setToolTip("Give this figure the style you copied; its size stays")
-        self.btn_paste_look.setEnabled(self._copied_look is not None)
-        cp.addWidget(self.btn_copy_look, 0, 0)
-        cp.addWidget(self.btn_paste_look, 0, 1)
-        sl.addLayout(cp)
-        self.btn_copy_look.clicked.connect(self._copy_look)
-        self.btn_paste_look.clicked.connect(lambda: self._copied_look and self._apply_look(self._copied_look))
+        self.btn_save_style.triggered.connect(lambda *_: self._save_style())
+        self.btn_del_style.triggered.connect(lambda *_: self._delete_style())
+        self.btn_copy_look.triggered.connect(lambda *_: self._copy_look())
+        self.btn_paste_look.triggered.connect(lambda *_: self._copied_look and self._apply_look(self._copied_look))
 
         def spin(lo, hi, step, decimals=1, unit=" pt", auto=False, tip=""):
             w = QtWidgets.QDoubleSpinBox(decimals=decimals, minimum=lo, maximum=hi, singleStep=step, suffix=unit)
@@ -362,40 +406,37 @@ class SinglePlotPage(QtWidgets.QWidget):
                                                           "than the labels")
         self.font_title = spin(0, 120, 0.5, auto=True, tip="The title; Auto: a little bigger than the labels")
         self.font_legend = spin(0, 72, 0.5, auto=True, tip="The legend; Auto: a little smaller than the labels")
-        self.bold = combo([("None", "none"), ("Title", "title"), ("Labels and title", "labels")], "What's bold")
+        self.bold = PK.Segmented([("None", "none"), ("Title", "title"), ("All", "labels")],
+                                 "What's bold: nothing, the title, or the labels and the title")
         self.lw = spin(0.1, 24, 0.1, decimals=2, tip="How thick the lines print (on the Canvas: a plain line's "
                                                      "width; lines drawn thicker keep their ratio to it)")
         self.axw = spin(0.1, 6, 0.05, decimals=2, tip="How thick the axis lines and tick marks print")
         self.ms = spin(0.5, 60, 0.5, tip="The markers' size (their diameter)")
-        self.marker = combo([("● Filled circle", "circle"), ("○ Open circle", "open"), ("■ Square", "square"),
-                             ("▲ Triangle", "triangle"), ("◆ Diamond", "diamond"), ("None", "none")],
-                            "The markers' shape")
-        self.join_pts = combo([("Off", "off"), ("Joined in x order", "on")],
-                             "A line through each column's points, left to right")
+        self.marker = PK.Segmented([("●", "circle"), ("○", "open"), ("■", "square"), ("▲", "triangle"),
+                                    ("◆", "diamond"), ("–", "none")], "The markers' shape")
+        for i, name in enumerate(("Filled circle", "Open circle", "Square", "Triangle", "Diamond", "No markers")):
+            self.marker.setItemToolTip(i, name)
+        self.join_pts = PK.Segmented([("Off", "off"), ("Joined", "on")],
+                                     "A line through each column's points, left to right")
         self.cap = spin(0, 20, 0.5, auto=True, tip="How wide the ends of the error bars are; Auto: from the "
                                                    "points' size")
-        self.smooth = QtWidgets.QSpinBox(minimum=0, maximum=201, singleStep=2)
-        self.smooth.setSpecialValueText("Off")
-        self.smooth.setSuffix(" points")
-        self.smooth.setToolTip("Smooth the lines with a moving average: each point averaged with its neighbours, this many in all "
-                               "(points on their own stay put). Off: as measured")
-        self.err_style = combo([("Bars", "bars"), ("Shaded band", "band"), ("None", "none")],
-                               "How the spread (± SEM or ± SD, set for each series) is drawn")
-        self.box = combo([("Open (no top or right line)", "open"), ("Closed", "closed"), ("None (ticks only)", "none")],
-                         "The lines around the plot")
-        self.ticks = combo([("Out", "out"), ("In", "in"), ("Both", "inout")],
-                           "Which way the tick marks point from the axis")
+        self.err_style = PK.Segmented([("Bars", "bars"), ("Band", "band"), ("None", "none")],
+                                      "How the spread (± SEM or ± SD, set for each series) is drawn")
+        self.box = PK.Segmented([("Open", "open"), ("Closed", "closed"), ("None", "none")],
+                                "The lines around the plot. Open: no top or right line; None: the ticks only")
+        self.ticks = PK.Segmented([("Out", "out"), ("In", "in"), ("Both", "inout")],
+                                  "Which way the tick marks point from the axis")
         self.tick_len = spin(0, 40, 0.5, tip="How long the tick marks are (0: none)")
         self.nticks = QtWidgets.QSpinBox(minimum=0, maximum=12)
         self.nticks.setSpecialValueText("Auto")
         self.nticks.setToolTip("About how many ticks, with their labels, along each axis; Auto: as many as fit")
-        self.grid = combo([("None", "none"), ("Horizontal", "y"), ("Horizontal and vertical", "xy")], "Grid lines")
+        self.grid = PK.Segmented([("None", "none"), ("Horizontal", "y"), ("Both", "xy")], "Grid lines")
         self.zero = QtWidgets.QCheckBox("Zero lines (x = 0 and y = 0)")
         self.points = QtWidgets.QCheckBox("Show individual data points")
         self.points.setToolTip("Each trial's value as a marker over its group's bar")
         self.palette = combo([("Group colors", ""), ("Colorblind-safe", "safe"), ("Grayscale", "gray"),
                               ("Viridis", "viridis"), ("Bold", "bold")],
-                             "The series' colors, unless you gave one its own (Series, above)")
+                             "The series' colors, unless you gave one its own (Series, in Data)")
         self.legend = combo([(F.LEGEND_NAMES[k], k) for k in F.LEGENDS],
                             "Where the legend sits. Automatic: clear of the data; Custom: where you dragged it")
         self.legend_frame = QtWidgets.QCheckBox("Frame")
@@ -425,64 +466,28 @@ class SinglePlotPage(QtWidgets.QWidget):
                               "figure: its height, from its width")
         self.w_mm = spin(20, 400, 1, decimals=0, unit=" mm")
         self.h_mm = spin(20, 400, 1, decimals=0, unit=" mm")
-        self._sections: dict[str, tuple] = {}         # title -> (its heading, its rows, its fold button)
-
-        def section(title: str, key: str | None = None, open_: bool = True) -> QtWidgets.QFormLayout:
-            head = QtWidgets.QWidget()
-            h = QtWidgets.QHBoxLayout(head)
-            h.setContentsMargins(0, 6, 0, 0)
-            fold = QtWidgets.QToolButton(text=title, checkable=True, checked=open_)
-            fold.setToolButtonStyle(QtCore.Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-            fold.setArrowType(QtCore.Qt.ArrowType.DownArrow if open_ else QtCore.Qt.ArrowType.RightArrow)
-            fold.setAutoRaise(True)
-            f_ = fold.font()
-            f_.setBold(True)
-            fold.setFont(f_)
-            h.addWidget(fold)
-            h.addStretch(1)
-            # (which sections every Canvas figure shares is the page's setting: Figure Canvas ▸ Same on every figure)
-            body = QtWidgets.QWidget()
-            form = QtWidgets.QFormLayout(body)
-            form.setContentsMargins(14, 0, 0, 2)
-            body.setVisible(open_)
-
-            def folded(on, body=body, fold=fold):
-                body.setVisible(on)
-                fold.setArrowType(QtCore.Qt.ArrowType.DownArrow if on else QtCore.Qt.ArrowType.RightArrow)
-            fold.toggled.connect(folded)
-            sl.addWidget(head)
-            sl.addWidget(body)
-            self._sections[title] = (head, body, fold)
-            return form
-        t = section("Text", "text")
+        t = card("Text", sl)
         t.addRow("Font", self.family)
-        t.addRow("Axis labels", with_slider(self.font))
-        t.addRow("Tick labels", with_slider(self.font_ticks))
-        t.addRow("Title", with_slider(self.font_title))
-        t.addRow("Legend", with_slider(self.font_legend))
+        t.addRow(PK.grid(PK.cell("Axis labels", self.font), PK.cell("Tick labels", self.font_ticks),
+                         PK.cell("Title", self.font_title), PK.cell("Legend", self.font_legend)))
         t.addRow("Bold", self.bold)
-        ln = section("Lines and markers", "lines")
-        ln.addRow("Line width", with_slider(self.lw))
-        ln.addRow("Axis line width", with_slider(self.axw))
-        ln.addRow("Marker size", with_slider(self.ms))
+        ln = card("Lines and markers", sl)
+        self._ms_cell, self._cap_cell = PK.cell("Marker size", self.ms), PK.cell("Error bar caps", self.cap)
+        ln.addRow(PK.grid(PK.cell("Line width", self.lw), PK.cell("Axis width", self.axw), self._ms_cell, self._cap_cell))
         ln.addRow("Marker", self.marker)
-        ln.addRow("Connect points", self.join_pts)
-        self._cap_row = with_slider(self.cap)
-        ln.addRow("Error bar caps", self._cap_row)
+        ln.addRow("Join points", self.join_pts)
         ln.addRow("Error bars", self.err_style)
-        ln.addRow("Moving average", with_slider(self.smooth))
-        ax_ = section("Axes", "axes")
-        ax_.addRow("Box", self.box)
-        ax_.addRow("Tick direction", self.ticks)
-        ax_.addRow("Tick length", with_slider(self.tick_len))
-        ax_.addRow("Number of ticks", with_slider(self.nticks))
-        ax_.addRow("Grid lines", self.grid)
+        ax_ = card("Ticks and frame", sl)
+        ax_.addRow("Frame", self.box)
+        ax_.addRow("Ticks", self.ticks)
+        ax_.addRow(PK.grid(PK.cell("Tick length", self.tick_len), PK.cell("Number of ticks", self.nticks)))
+        ax_.addRow("Grid", self.grid)
         ax_.addRow(self.zero)
         ax_.addRow(self.points)
         self._lines_form, self._axes_form = ln, ax_
-        co = section("Colors", "colors", open_=False)
+        co = card("Colors", sl, open_=False)
         co.addRow("Palette", self.palette)
-        lg = section("Legend", "legend", open_=False)
+        lg = card("Legend", sl, open_=False)
         lg.addRow("Position", self.legend)
         lg.addRow(self.legend_frame)
         self.btn_legend_back = QtWidgets.QPushButton("Reset legend")
@@ -491,22 +496,22 @@ class SinglePlotPage(QtWidgets.QWidget):
         self.btn_legend_back.clicked.connect(self._legend_back)
         lg.addRow(self.btn_legend_back)
         self._legend_form = lg
-        cm = section("Color bar", open_=False)
+        cm = card("Color bar", sl, open_=False)
         cm.addRow("Position", self.cbar)
         cm.addRow("Labels", self.cbar_labels)
         cm.addRow("Custom labels", self.cbar_text)
         cm.addRow("Title", self.cbar_title)
-        sz = section("Size", open_=False)
+        sz = card("Size", sl, open_=False)
         sz.addRow("Aspect ratio", self.shape)
-        sz.addRow("Width", with_slider(self.w_mm))
-        sz.addRow("Height", with_slider(self.h_mm))
+        sz.addRow(PK.grid(PK.cell("Width", self.w_mm), PK.cell("Height", self.h_mm)))
         sl.addStretch(1)
         scroll = self.fig_scroll = scroll_column(self.side)
-        # on the right, tabs: the figure's settings, and fitting a curve to it
+        # on the right, the tabs
         self.right = QtWidgets.QTabWidget()
-        self.right.setMinimumWidth(300)
-        self.right.setMaximumWidth(340)
-        self.right.addTab(scroll, "Figure")
+        self.right.setMinimumWidth(320)
+        self.right.setMaximumWidth(380)
+        self.right.addTab(self.data_page, "Data")       # (not scrolled: a live chart's settings below scroll)
+        self.right.addTab(scroll, "Style")
         self._fit_page = self._fit_tab()
         self.right.addTab(self._fit_page, "Fit")
         fig_lay.addWidget(self.right)
@@ -524,6 +529,8 @@ class SinglePlotPage(QtWidgets.QWidget):
         for w in (self.font, self.font_ticks, self.font_title, self.font_legend, self.tick_len, self.lw, self.axw,
                   self.ms, self.cap, self.nticks, self.smooth, self.w_mm, self.h_mm):
             w.valueChanged.connect(self._edited)
+        for w in (self.smooth_unit, self.smooth_method):
+            w.currentIndexChanged.connect(self._edited)
         for w in (self.legend, self.kind, self.shape, self.family, self.bold, self.marker, self.join_pts, self.err_style, self.box,
                   self.grid, self.palette):
             w.currentIndexChanged.connect(self._edited)
@@ -538,6 +545,7 @@ class SinglePlotPage(QtWidgets.QWidget):
     def show_spec(self, spec: dict | None, live: bool = False) -> None:
         self.spec = spec
         self.side.setEnabled(spec is not None)
+        self.data_cards.setEnabled(spec is not None)
         if spec is None:
             return
         self._loading = True
@@ -559,7 +567,7 @@ class SinglePlotPage(QtWidgets.QWidget):
             self._show_shape(s["h_mm"] / s["w_mm"] if s.get("w_mm") else None, 0.01)
         self.fit.setCurrentIndex(max(0, self.fit.findData(s["fit"])))
         self.fit_degree.setValue(int(s.get("fit_degree", 1)))
-        self.fit_degree.setEnabled(s.get("fit") == "poly")
+        self._show_fit_model(s.get("fit"))
         fx = (list(s.get("fit_x") or []) + [None, None])[:2]
         self.fit_x0.setText("" if fx[0] is None else f"{fx[0]:g}")
         self.fit_x1.setText("" if fx[1] is None else f"{fx[1]:g}")
@@ -568,6 +576,9 @@ class SinglePlotPage(QtWidgets.QWidget):
         self.fit_style.setCurrentIndex(max(0, self.fit_style.findData(s.get("fit_style", "dash"))))
         self.fit_where.setCurrentIndex(max(0, self.fit_where.findData(s.get("fit_where", "tl"))))
         self.fit_span.setCurrentIndex(max(0, self.fit_span.findData(s.get("fit_span", "plot"))))
+        self.fit_digits.blockSignals(True)
+        self.fit_digits.setValue(F.fit_digits(s))
+        self.fit_digits.blockSignals(False)
         for k, b in self.fit_show.items():
             b.blockSignals(True)
             b.setChecked(k in (s.get("fit_show") or []))
@@ -587,11 +598,10 @@ class SinglePlotPage(QtWidgets.QWidget):
         for w in (self.kind, self.btn_add):
             w.setVisible(not drawn)
         self.from_chart.setVisible(drawn)
-        self.from_chart.setText(("The live chart: these settings change it as you go, and Send to Canvas "
-                                 "takes them along. What it shows is set in the Chart tab." if live else
-                                 "The lines of a quick chart, as they were when you made the figure. "
-                                 "Make it again from the chart to update it.") if drawn else "")
+        self.from_chart.setText("The lines of a quick chart, as they were when you made the figure. "
+                                "Make it again from the chart to update it." if drawn and not live else "")
         self._loading = False
+        self._mark_changed()
         self.data_changed()
 
     def _only_what_applies(self, s: dict, live: bool, own: bool) -> None:
@@ -605,16 +615,15 @@ class SinglePlotPage(QtWidgets.QWidget):
         L.setRowVisible(self.marker, own)
         L.setRowVisible(self.join_pts, pad == "Scatter")
         L.setRowVisible(self.err_style, own)
-        L.setRowVisible(self._cap_row, own or bool(self.data.get("errorbars")))
-        L.setRowVisible(self.ms.parentWidget(), pad != "Histogram")
-        L.setRowVisible(self.smooth.parentWidget(), xy or (s["kind"] == "curves" and not pad))
+        self._cap_cell.setVisible(own or bool(self.data.get("errorbars")))
+        self._ms_cell.setVisible(pad != "Histogram")
         self._axis_form.setRowVisible(self._xrange_row, not cats)
         self._axes_form.setRowVisible(self.zero, pad not in ("Groups", "Histogram"))
         self._axes_form.setRowVisible(self.points, bar)
-        for title, on in (("Colors", own), ("Color bar", own or bool(self.data.get("key")))):
-            head, body, fold = self._sections[title]
-            head.setVisible(on)
-            body.setVisible(on and fold.isChecked())
+        self._na = {title for title, on in (("Colors", own), ("Color bar", own or bool(self.data.get("key"))),
+                                            ("Plotted", not live),
+                                            ("Smoothing", xy or (s["kind"] == "curves" and not pad))) if not on}
+        self._find_setting()
         self.right.setTabVisible(self.right.indexOf(self._fit_page),
                                  not bar and pad not in ("Groups", "Histogram"))
 
@@ -658,9 +667,56 @@ class SinglePlotPage(QtWidgets.QWidget):
         if self._live():
             s.update(changed)
             self._to_look(changed)
+        else:
+            s.update(self._shaped(changed))
+            self.draw()
+        self._mark_changed()
+
+    # -- the cards: what's changed in each, Reset, Find a setting -----------------------------
+    def _defaults(self) -> dict:
+        d = {**F.LOOK_DEFAULTS, **F.new_spec()}
+        d["box"] = F._box(d)
+        return d
+
+    def _mark_changed(self) -> None:
+        """A dot on each card with a setting that isn't as a new figure starts."""
+        if self.spec is None:
             return
-        s.update(self._shaped(changed))
-        self.draw()
+        ui, d = self._ui_values(), self._defaults()
+        for title, keys in SECTION_KEYS.items():
+            c = self._cards.get(title)
+            if c is not None:
+                c.set_changed(any(_norm(ui.get(k)) != _norm(d.get(k)) for k in keys if k in ui))
+
+    def _reset_section(self, title: str) -> None:
+        """One card's settings as a new figure starts (Reset, on its title)."""
+        if self.spec is None:
+            return
+        d = self._defaults()
+        self._loading = True
+        try:
+            if title == "Labels":
+                for w in (self.t_title, self.t_x, self.t_y):
+                    w.clear()
+            elif title == "Ranges":
+                for w in (self.x0, self.x1, self.y0, self.y1):
+                    w.clear()
+                self.xlog.setChecked(False)
+                self.ylog.setChecked(False)
+            else:
+                self._show_look({k: d[k] for k in SECTION_KEYS[title] if k in d})
+        finally:
+            self._loading = False
+        self._edited()
+
+    def _find_setting(self, *_) -> None:
+        """Only the cards that mention what's typed in Find a setting (and only those this figure uses)."""
+        q = self.find.text().strip().lower() if hasattr(self, "find") else ""
+        for title, c in self._cards.items():
+            hit = not q or q in c.words() or not self.side.isAncestorOf(c)    # (Find is the Style tab's)
+            c.setVisible(title not in self._na and hit)
+            if q and hit and not c.fold.isChecked():
+                c.set_open(True)
 
     def _show_shape(self, aspect, near: float = 1e-3) -> None:
         """Shape shows this height / width (none of them: its first, Fill the window or Free)."""
@@ -693,6 +749,17 @@ class SinglePlotPage(QtWidgets.QWidget):
                     **self._look_values(),
                     w_mm=self.w_mm.value(), h_mm=self.h_mm.value())
 
+    def _smooth_unit_changed(self, *_, keep: bool = False) -> None:
+        """The amount box in points (whole, to 201) or ms (to 0.1, to 10 s); a new unit starts off."""
+        ms = self.smooth_unit.currentData() == "ms"
+        self.smooth.blockSignals(True)
+        v = self.smooth.value()
+        self.smooth.setDecimals(1 if ms else 0)
+        self.smooth.setRange(0, 10000 if ms else 201)
+        self.smooth.setSingleStep(0.5 if ms else 2)
+        self.smooth.setValue(v if keep else 0)
+        self.smooth.blockSignals(False)
+
     def _look_values(self) -> dict:
         """The Look boxes as figure-spec keys."""
         box, grid = self.box.currentData(), self.grid.currentData()
@@ -700,7 +767,8 @@ class SinglePlotPage(QtWidgets.QWidget):
                     font_title=self.font_title.value(), font_legend=self.font_legend.value(),
                     bold=self.bold.currentData(), lw=self.lw.value(), axw=self.axw.value(), ms=self.ms.value(),
                     marker=self.marker.currentData(), cap=self.cap.value(), err_style=self.err_style.currentData(),
-                    smooth=self.smooth.value(), connect=self.join_pts.currentData() == "on",
+                    smooth=self.smooth.value(), smooth_unit=self.smooth_unit.currentData(),
+                    smooth_method=self.smooth_method.currentData(), connect=self.join_pts.currentData() == "on",
                     box=box, despine=box == "open", ticks=self.ticks.currentData(), tick_len=self.tick_len.value(),
                     nticks=self.nticks.value(), grid={"none": False, "y": "y", "xy": True}[grid],
                     zero=self.zero.isChecked(), palette=self.palette.currentData(),
@@ -732,9 +800,17 @@ class SinglePlotPage(QtWidgets.QWidget):
                      ("w_mm", self.w_mm),
                      ("h_mm", self.h_mm)):
             if v.get(k) is not None:
-                w.setValue(int(v[k]) if k in ("nticks", "smooth") else float(v[k]))
+                w.setValue(int(v[k]) if k == "nticks" else float(v[k]))
         if "connect" in v:
             self.join_pts.setCurrentIndex(1 if v["connect"] else 0)
+        for k, w in (("smooth_unit", self.smooth_unit), ("smooth_method", self.smooth_method)):
+            if v.get(k) is not None and w.findData(v[k]) >= 0:
+                w.blockSignals(True)
+                w.setCurrentIndex(w.findData(v[k]))
+                w.blockSignals(False)
+        self._smooth_unit_changed(keep=True)             # its range in that unit, then its amount
+        if v.get("smooth") is not None:
+            self.smooth.setValue(float(v["smooth"]))
         for k, w in (("family", self.family), ("bold", self.bold), ("marker", self.marker),
                      ("err_style", self.err_style), ("box", self.box), ("ticks", self.ticks), ("palette", self.palette)):
             if k in v:
@@ -871,7 +947,7 @@ class SinglePlotPage(QtWidgets.QWidget):
 
     # -- the live chart: its look is chart.look (chartstyle), the same record its figure reads --
     _LOOK_KEYS = {"title", "xlabel", "ylabel", "xlog", "ylog", "font", "font_ticks", "font_title", "ticks",
-                  "tick_len", "ms", "despine", "grid", "zero", "legend", "connect", "fit", "fit_degree", "fit_line", "fit_vs", "fit_x",
+                  "tick_len", "ms", "despine", "grid", "zero", "legend", "connect", "fit", "fit_degree", "fit_line", "fit_vs", "fit_line_name", "fit_vs_name", "fit_x",
                   *F.FIT_LOOK}
 
     def _to_look(self, changed: dict) -> None:
@@ -884,6 +960,11 @@ class SinglePlotPage(QtWidgets.QWidget):
         again = False                             # its own grid, labels or view to draw again (as set_look):
         for k, v in changed.items():              # the trials read and averaged once more, so only then
             before = L.get(k)
+            if k == "title":                      # the title is the chart's name: blank keeps the name
+                if str(v or "").strip():
+                    chart.rename(str(v))
+                    self.focus_title.setText(f"<b>{chart.name}</b> · its settings are on the right")
+                continue
             if k == "lw":
                 L["thick"] = CS.thick_of(v)
             elif k in ("xlim", "ylim"):
@@ -911,9 +992,15 @@ class SinglePlotPage(QtWidgets.QWidget):
             elif k in self._LOOK_KEYS:
                 L[k] = list(v) if isinstance(v, list) else v
                 again |= (k in ("title", "xlabel", "ylabel") and bool(before) and not v) or k == "connect"
+        if not again and all(k == "fit" or k.startswith("fit_") for k in changed):
+            chart.saved()                         # only the fit: its curve redrawn, not every trace restyled
+            self._apply_live()
+            return
         if again:
             chart.refresh()                       # its own labels, view and grid, drawn again under the look
         chart.apply_look()
+        if not again and not {"xlog", "ylog", "connect"} & set(changed):
+            self._live_stale = False              # a look alone: its lines are as they were, not read again
         chart.saved()
         if "aspect" in changed or "w_mm" in changed:     # the chart's own text, in pt on the figure, changed
             QtCore.QTimer.singleShot(150, lambda: self.focus_chart is chart and self.show_spec(self._live_spec(chart),
@@ -1006,9 +1093,10 @@ class SinglePlotPage(QtWidgets.QWidget):
             style = {"dash": QtCore.Qt.PenStyle.DashLine, "dot": QtCore.Qt.PenStyle.DotLine}.get(
                 s.get("fit_style"), QtCore.Qt.PenStyle.SolidLine)
             item = pg.PlotDataItem(xs / kx, f.predict(xs) / ky,
-                                   pen=pg.mkPen(color, width=float(s.get("fit_width", 1.5)) * CS.PT_PX, style=style))
+                                   pen=pg.mkPen(color, width=float(s.get("fit_width", 1.5)) * chart.px_per_pt(),
+                                                style=style))           # its pt on the figure, as it prints
             item.setZValue(30)
-            item._follow = None
+            item._follow, item._own_width = None, True
             if s.get("fit_span", "plot") == "plot":       # across the whole plot, as you zoom and pan too
                 xlog = bool(s.get("xlog"))
 
@@ -1053,7 +1141,7 @@ class SinglePlotPage(QtWidgets.QWidget):
         text = F.fit_text(s, f)
         chart.show_fit({"x": [float(v) for v in xs], "y": [float(v) if np.isfinite(v) else None for v in ys],
                         "color": s.get("fit_color") or F.FIT_LOOK["fit_color"],
-                        "width_px": float(s.get("fit_width", 1.5)) * CS.PT_PX,
+                        "width_px": float(s.get("fit_width", 1.5)) * chart.px_per_pt(),   # as it prints
                         "dash": s.get("fit_style", "dash") != "solid",
                         "html": "<br>".join(text) if text else "", "where": s.get("fit_where", "tl"),
                         "pos": list(s.get("fit_pos") or [])})
@@ -1104,7 +1192,7 @@ class SinglePlotPage(QtWidgets.QWidget):
             self.tool_btns[key] = b
         row.addSpacing(10)
         home = QtWidgets.QToolButton(text="Reset view")
-        home.setToolTip("Back to the whole of the data, or the ranges set in the Figure tab (as a double-click on the plot)")
+        home.setToolTip("Back to the whole of the data, or the ranges set in the Data tab (as a double-click on the plot)")
         home.clicked.connect(self._reset_view)
         row.addWidget(home)
         row.addStretch(1)
@@ -1179,7 +1267,10 @@ class SinglePlotPage(QtWidgets.QWidget):
     def _view_changed(self, *_) -> None:
         """The view changed (zoomed, panned, made bigger or smaller): the one before it is a step
         to go back to. A run of changes (a drag, a spin of the wheel) is one step."""
-        self._live_stale = True                   # (the axes' units, mV or V, follow the view)
+        units = self._axis_units()                # (the axes' units, mV or V, follow the view): read the
+        if units is None or units != getattr(self, "_units_now", None):    # lines again only when those changed, not every pan
+            self._units_now = units
+            self._live_stale = True
         if self._undoing or self.focus_chart is None:
             return
         now = self._view()
@@ -1190,6 +1281,19 @@ class SinglePlotPage(QtWidgets.QWidget):
         if self._view_now is not None and self.on_view_step is not None and not fixed:   # (fixed: the look keeps it)
             self.on_view_step((self.focus_chart.id, self._view_now), (self.focus_chart.id, now))
         self._view_now = now
+
+    def _axis_units(self):
+        """The SI scale each of the open chart's axes shows now (×1000 for mV); None for a web chart."""
+        chart = self.focus_chart
+        if chart is None or getattr(chart, "web", False):
+            return None
+        out = []
+        for p in chart.plots():
+            pi = p.getPlotItem() if hasattr(p, "getPlotItem") else p
+            for side in ("left", "bottom"):
+                ax = pi.getAxis(side)
+                out.append((getattr(ax, "autoSIPrefixScale", 1.0), getattr(ax, "scale", 1.0)))
+        return tuple(out)
 
     def put_view(self, step: tuple) -> None:
         """A chart's view as it was (Undo): (chart id, view). The chart is brought here first."""
@@ -1227,14 +1331,22 @@ class SinglePlotPage(QtWidgets.QWidget):
 
     # -- fitting -------------------------------------------------------------------------------
     def _fit_tab(self) -> QtWidgets.QWidget:
-        """Fit a curve through one line of the figure, over an x range: its equation, each
-        parameter ± standard error, and R²; drawn on the figure as a red dashed line."""
-        w = QtWidgets.QWidget()
+        """Fit a curve through one line of the figure, over an x range: its result first (the
+        equation, each parameter ± standard error, R²), then how it's drawn and written on the
+        plot, and comparing it with another line, each folded away."""
+        w = QtWidgets.QWidget(objectName="psPage")
         v = QtWidgets.QVBoxLayout(w)
-        v.setContentsMargins(14, 10, 14, 14)
-        f = QtWidgets.QFormLayout()
+        v.setContentsMargins(10, 8, 10, 12)
+        v.setSpacing(8)
+
+        def card(title: str, open_: bool = True) -> QtWidgets.QFormLayout:
+            c = PK.Card(title, open_)
+            v.addWidget(c)
+            self._cards["Fit · " + title] = c
+            return c.form
+        f = card("Fit")
         self.fit_line = QtWidgets.QComboBox()
-        self.fit_line.setToolTip("Which line (or series) to fit")
+        self.fit_line.setToolTip("Which line (or series, or group) to fit")
         self.fit.setToolTip("The curve to fit. A straight line (slope and intercept), a polynomial, exponential decay or rise "
                             "(time constants), Boltzmann (activation curves), power and log laws")
         self.fit_degree = QtWidgets.QSpinBox(minimum=0, maximum=9, value=1)
@@ -1242,66 +1354,63 @@ class SinglePlotPage(QtWidgets.QWidget):
         self.fit_x0, self.fit_x1 = QtWidgets.QLineEdit(), QtWidgets.QLineEdit()
         for e in (self.fit_x0, self.fit_x1):
             e.setPlaceholderText("all")
-            e.setMaximumWidth(80)
-        use = QtWidgets.QPushButton("Use the x-axis range")
-        use.setToolTip("Fit just what the figure's x axis shows")
+        use = PK.link_button("Use the x-axis range", "Fit just what the figure's x axis shows")
+        self.fit_eq = QtWidgets.QLabel(wordWrap=True)
+        self.fit_eq.setToolTip("The model's equation; the link opens the Plots guide's Fitting curves")
+        self.fit_eq.linkActivated.connect(self._fit_guide)
         f.addRow("Model", self.fit)
+        f.addRow("", self.fit_eq)
         f.addRow("Degree", self.fit_degree)
         f.addRow("Series", self.fit_line)
-        self.fit_vs = QtWidgets.QComboBox()
-        self.fit_vs.setToolTip("Another line to test against: the extra-sum-of-squares F test asks whether one "
-                               "curve of this model through both lines fits as well as a curve through each")
-        f.addRow(guide_label("Compare with", self._fit_guide, "stats-relationships.html#curves",
-                             "Are two curves different?"), self.fit_vs)
-        f.addRow("x range", _row(self.fit_x0, QtWidgets.QLabel("to"), self.fit_x1))
+        f.addRow("X range", _row(self.fit_x0, QtWidgets.QLabel("to"), self.fit_x1))
         f.addRow("", use)
+        # the result, right under what it's of
+        self.fit_result = QtWidgets.QLabel("Pick a model to fit.", objectName="psResult")
+        self.fit_result.setWordWrap(True)
+        self.fit_result.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
+        v.addWidget(self.fit_result)
+        copy = PK.link_button("Copy the results", "The equation, the table and R², as text")
+        copy.clicked.connect(lambda: QtWidgets.QApplication.clipboard().setText(
+            QtGui.QTextDocumentFragment.fromHtml(self.fit_result.text()).toPlainText()))
+        v.addWidget(copy, 0, QtCore.Qt.AlignmentFlag.AlignRight)
         # how the fitted curve looks, and what's written beside it
+        f = card("On the plot", open_=False)
         self.fit_color = QtWidgets.QPushButton("Color…")
         self.fit_color.setToolTip("The fitted curve's color (and its text's)")
         self.fit_color.clicked.connect(self._pick_fit_color)
         self.fit_width = QtWidgets.QDoubleSpinBox(decimals=2, minimum=0.25, maximum=6, singleStep=0.25, suffix=" pt")
         self.fit_width.setToolTip("How thick the fitted curve is")
-        self.fit_style = QtWidgets.QComboBox()
-        for k, lab in F.FIT_STYLES.items():
-            self.fit_style.addItem(lab, k)
-        f.addRow("Line", _row(self.fit_color, self.fit_width, self.fit_style))
-        self.fit_span = QtWidgets.QComboBox()
-        for k, lab in F.FIT_SPANS.items():
-            self.fit_span.addItem(lab, k)
-        self.fit_span.setToolTip("Draw the fitted curve over the full axis range (extrapolated past the data), or "
-                                 "only over the range fitted, between the first and last points it went through")
+        self.fit_style = PK.Segmented([(lab, k) for k, lab in F.FIT_STYLES.items()], "The fitted curve's line")
+        f.addRow("Line", _row(self.fit_color, self.fit_width))
+        f.addRow("", self.fit_style)
+        self.fit_span = PK.Segmented([("Full axis", "plot"), ("Fitted range", "data")],
+                                     "Draw the fitted curve over the full axis range (extrapolated past the data), or "
+                                     "only over the range fitted, between the first and last points it went through")
         f.addRow("Draw over", self.fit_span)
-        self.fit_show = {}
-        for k, lab in F.FIT_SHOW.items():
-            b = QtWidgets.QCheckBox(lab)
+        short = {"eq": "Equation", "coef": "Values", "p": "p", "r2": "R²", "r": "r"}
+        self.fit_show = {k: PK.toggle(short.get(k, lab), lab) for k, lab in F.FIT_SHOW.items()}
+        for b in self.fit_show.values():
             b.toggled.connect(self._fit_edited)
-            self.fit_show[k] = b
         self.fit_show["r"].setToolTip("For a straight line, Pearson's correlation coefficient r (signed like the "
                                       "slope); for other curves, R = √R²")
         self.fit_show["coef"].setToolTip("Each parameter ± its standard error (SE)")
-        show = QtWidgets.QWidget()                    # on two lines: five in a row were squeezed to half their width
-        grid = QtWidgets.QGridLayout(show)
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setColumnStretch(3, 1)
-        for i, b in enumerate(self.fit_show.values()):
-            grid.addWidget(b, *((0, i) if i < 2 else (1, i - 2)))
-        f.addRow("Annotate", show)
+        self.fit_show["p"].setToolTip("Each parameter's p-value against 0")
+        f.addRow("Write", PK.toggles_row(list(self.fit_show.values())))
         self.fit_where = QtWidgets.QComboBox()
         for k, lab in F.FIT_WHERE.items():
             self.fit_where.addItem(lab, k)
         self.fit_where.setToolTip("Which corner of the plot the text goes in; Custom: where you dragged it")
         f.addRow("Position", self.fit_where)
-        v.addLayout(f)
-        self.fit_result = QtWidgets.QLabel("Pick a model to fit.")
-        self.fit_result.setWordWrap(True)
-        self.fit_result.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.fit_result.setFrameShape(QtWidgets.QFrame.Shape.StyledPanel)
-        self.fit_result.setMargin(8)
-        v.addWidget(self.fit_result)
-        copy = QtWidgets.QPushButton("Copy the results")
-        copy.clicked.connect(lambda: QtWidgets.QApplication.clipboard().setText(
-            QtGui.QTextDocumentFragment.fromHtml(self.fit_result.text()).toPlainText()))
-        v.addWidget(copy)
+        self.fit_digits = QtWidgets.QSpinBox(minimum=1, maximum=10)
+        self.fit_digits.setToolTip("Significant figures for the equation and the parameters written on the plot "
+                                   "and shown above (the table's values stay rounded to their standard error)")
+        f.addRow("Sig. figures", self.fit_digits)
+        f = card("Compare with another series", open_=False)
+        self.fit_vs = QtWidgets.QComboBox()
+        self.fit_vs.setToolTip("Another line to test against: the extra-sum-of-squares F test asks whether one "
+                               "curve of this model through both lines fits as well as a curve through each")
+        f.addRow(guide_label("Against", self._fit_guide, "stats-relationships.html#curves",
+                             "Are two curves different?"), self.fit_vs)
         v.addStretch(1)
         self.fit_degree.valueChanged.connect(self._fit_edited)
         self.fit_line.currentIndexChanged.connect(self._fit_edited)
@@ -1310,10 +1419,19 @@ class SinglePlotPage(QtWidgets.QWidget):
         self.fit_style.currentIndexChanged.connect(self._fit_edited)
         self.fit_where.currentIndexChanged.connect(self._fit_edited)
         self.fit_span.currentIndexChanged.connect(self._fit_edited)
+        self.fit_digits.valueChanged.connect(self._fit_edited)
         for e in (self.fit_x0, self.fit_x1):
             e.editingFinished.connect(self._fit_edited)
         use.clicked.connect(self._fit_use_view)
-        return w
+        return scroll_column(w)
+
+    def _show_fit_model(self, model) -> None:
+        """Degree only for a polynomial; the chosen model's equation and its help under the selector."""
+        self.fit_degree.setEnabled(model == "poly")
+        eq = FIT.MODEL_HTML.get(model)
+        self.fit_eq.setVisible(bool(eq))
+        if eq:
+            self.fit_eq.setText(f'{eq}<br><a href="plots.html#fits">How each model works</a>')
 
     def _fit_guide(self, page: str) -> None:
         """Open a guide's section in the drawer beside the window."""
@@ -1325,15 +1443,17 @@ class SinglePlotPage(QtWidgets.QWidget):
         self.spec.update(fit=self.fit.currentData(), fit_degree=self.fit_degree.value(),
                          fit_line=max(0, self.fit_line.currentIndex()),
                          fit_vs=self.fit_vs.currentIndex() - 1,
+                         fit_line_name=self.fit_line.currentText(),
+                         fit_vs_name=self.fit_vs.currentText() if self.fit_vs.currentIndex() > 0 else "",
                          fit_x=[_opt_float(self.fit_x0.text()), _opt_float(self.fit_x1.text())],
                          fit_width=self.fit_width.value(), fit_style=self.fit_style.currentData(),
                          fit_where=self.fit_where.currentData(),
                          fit_pos=list(self.spec.get("fit_pos") or []) if self.fit_where.currentData() == "custom" else [],
-                         fit_span=self.fit_span.currentData(),
+                         fit_span=self.fit_span.currentData(), fit_digits=self.fit_digits.value(),
                          fit_show=[k for k, b in self.fit_show.items() if b.isChecked()])
-        self.fit_degree.setEnabled(self.spec["fit"] == "poly")
+        self._show_fit_model(self.spec["fit"])
         if self._live():
-            self._to_look({k: self.spec[k] for k in ("fit", "fit_degree", "fit_line", "fit_vs", "fit_x", *F.FIT_LOOK)})
+            self._to_look({k: self.spec[k] for k in ("fit", "fit_degree", "fit_line", "fit_vs", "fit_line_name", "fit_vs_name", "fit_x", *F.FIT_LOOK)})
         else:
             self.draw()
         self._show_fit()
@@ -1368,13 +1488,12 @@ class SinglePlotPage(QtWidgets.QWidget):
         if self.spec is None:
             return
         names = F.fit_names(self.spec, self.data)
-        keep = self.spec.get("fit_line", 0)
+        keep, vs = F.fit_picks(self.spec, names)
         self.fit_line.blockSignals(True)
         self.fit_line.clear()
         self.fit_line.addItems(names)
         self.fit_line.setCurrentIndex(min(keep, len(names) - 1) if names else -1)
         self.fit_line.blockSignals(False)
-        vs = int(self.spec.get("fit_vs", -1))
         self.fit_vs.blockSignals(True)
         self.fit_vs.clear()
         self.fit_vs.addItems(["None", *names])
@@ -1382,6 +1501,59 @@ class SinglePlotPage(QtWidgets.QWidget):
         self.fit_vs.blockSignals(False)
         self.fit_result.setText(F.fit_report(self.spec, self.data) if self.spec.get("fit") else
                                 "Pick a model to fit: the fitted curve shows on the figure as a red dashed line.")
+
+    # -- a live chart's own settings, as a card of Data ------------------------------------------
+    def _borrow_settings(self, chart) -> None:
+        """What only the chart sets (a Scatter's Y and X, Exclude points…) as a card of Data, under
+        Labels; what Style already sets (Log X/Y, Dot size) left out there."""
+        box = getattr(chart, "settings_box", None)
+        if box is None or getattr(chart, "hide_settings", False) or not box.layout() or box.layout().rowCount() == 0:
+            self._borrowed = None
+            return
+        lay = chart._side
+        self._borrowed = (box, lay.indexOf(box), box.title(), box.styleSheet(), not box.isHidden())
+        lay.removeWidget(box)
+        c = PK.Card(getattr(chart, "kind", "") or "Chart")
+        box.setTitle("")
+        box.setStyleSheet("QGroupBox { border: 0; margin: 0; padding: 0; background: transparent; }")
+        c.form.addRow(box)
+        box.show()
+        self._borrowed_card = c
+        self._data_lay.insertWidget(1, c)
+        self._borrowed_hidden = []
+        dups = list(getattr(chart, "logs", {}).values()) + [chart._fields.get("dots")]
+        form = box.layout()
+        for i in range(form.rowCount()):
+            for role in (QtWidgets.QFormLayout.ItemRole.FieldRole, QtWidgets.QFormLayout.ItemRole.SpanningRole):
+                it = form.itemAt(i, role)
+                if it is None:
+                    continue
+                w, l = it.widget(), it.layout()
+                inside = [w] if w is not None else [l.itemAt(k).widget() for k in range(l.count())] if l else []
+                if any(d is not None and (d in inside or any(x is not None and x.isAncestorOf(d) for x in inside))
+                       for d in dups):
+                    form.setRowVisible(i, False)
+                    self._borrowed_hidden.append(i)
+
+    def _return_settings(self, chart) -> None:
+        b = getattr(self, "_borrowed", None)
+        if not b:
+            return
+        box, at, title, sheet, shown = b
+        form = box.layout()
+        for i in self._borrowed_hidden:
+            form.setRowVisible(i, True)
+        self._borrowed_card.form.removeWidget(box)
+        self._data_lay.removeWidget(self._borrowed_card)
+        self._borrowed_card.deleteLater()
+        box.setTitle(title)
+        box.setStyleSheet(sheet)
+        try:
+            chart._side.insertWidget(at, box)
+            box.setVisible(shown)
+        except RuntimeError:                     # the chart was closed
+            pass
+        self._borrowed = None
 
     # -- chart focus --------------------------------------------------------------------------
     def focus(self, chart) -> None:
@@ -1394,20 +1566,20 @@ class SinglePlotPage(QtWidgets.QWidget):
         if frame is None:
             return
         self.focus_chart, self._home = chart, frame
+        chart.print_preview = True                    # drawn here as its figure prints: lines, fit, text in pt
+        chart.installEventFilter(self._preview_sizer)
         self._view_now = None
         self._replacing = []
         frame.layout().removeWidget(chart)
         self.chart_box.put(chart, chart.look.get("aspect"))
         chart.show()
         self.page.canvas.select(chart)
-        # beside it: the chart's own settings (Chart), and the look (Figure) and Fit, on this chart
+        # beside it: Data, Style and Fit (the chart's own settings panel is not shown here)
         self._fig_lay.removeWidget(self.right)
-        self.right.insertTab(0, self.page.side_scroll, "Chart")
-        self.page.side_scroll.show()
-        self.page.side.look.hide()                    # thickness, grid, ranges: in the Figure tab instead
         self.focus_side.addWidget(self.right)
         self.right.show()
         self.right.setCurrentIndex(0)
+        self._borrow_settings(chart)
         self._hook = lambda: (setattr(self, "_live_stale", True), self._live_soon.start(), self.chart_box.recheck(),
                               self._sync_logs(chart)) if self.focus_chart is chart else None
         chart.look_hooks.append(self._hook)           # it redrew: the fitted curve over it again
@@ -1540,6 +1712,13 @@ class SinglePlotPage(QtWidgets.QWidget):
                 if isinstance(getattr(self, "_shown", None), dict):
                     self._shown[key] = on             # (so unticking it here counts as a change)
 
+    def _preview_resized(self) -> None:
+        """The chart in focus changed size: its print preview (pt on the figure) at the new scale."""
+        chart = self.focus_chart
+        if chart is not None:
+            chart.apply_look()
+            self._apply_live()
+
     def leave_focus(self, switch: bool = True) -> None:
         chart = self.focus_chart
         if chart is None:
@@ -1548,13 +1727,13 @@ class SinglePlotPage(QtWidgets.QWidget):
             chart.look_hooks.remove(self._hook)
         self._grab(chart, False)
         self.focus_chart = None
-        i = self.right.indexOf(self.page.side_scroll)        # the tabs go back to the figure page
-        if i >= 0:
-            self.right.removeTab(i)
+        chart.print_preview = False                   # back on the board: its screen look
+        chart.removeEventFilter(self._preview_sizer)
+        chart.apply_look()
+        self._return_settings(chart)
         self.focus_side.removeWidget(self.right)
         self._fig_lay.addWidget(self.right)
         self.right.hide()
-        self.page.side_scroll.setParent(self.page)
         self.chart_box.take()
         home = self._home
         try:
@@ -1562,8 +1741,6 @@ class SinglePlotPage(QtWidgets.QWidget):
             chart.show()
         except RuntimeError:                     # its frame went (the chart was closed)
             pass
-        self.page.side_scroll.hide()
-        self.page.side.look.show()
         self.mode.setCurrentIndex(0)
         self.data = {}
         self.show_spec(None)
@@ -1667,8 +1844,40 @@ TOOLS = (("select", "Select", "Drag the legend or the fit's numbers to move them
                                 "legend entry to type over it"),
          ("pan", "Pan", "Drag the plot to move the data (the wheel zooms)"),
          ("zoom", "Zoom box", "Drag a box to zoom to it (Ctrl/⌘-click: back a zoom)"))
+# what each card holds, as figure-spec keys: its dot (changed) and its Reset
+SECTION_KEYS = {"Labels": ("title", "xlabel", "ylabel"), "Ranges": ("xlim", "ylim", "xlog", "ylog"),
+                "Text": F.SECTIONS["text"], "Lines and markers": (*(k for k in F.SECTIONS["lines"] if not k.startswith("smooth")), "connect"),
+                "Smoothing": ("smooth", "smooth_unit", "smooth_method"),
+                "Ticks and frame": ("box", "ticks", "tick_len", "nticks", "grid", "zero"),
+                "Colors": F.SECTIONS["colors"], "Legend": F.SECTIONS["legend"],
+                "Color bar": ("colorbar", "colorbar_labels", "colorbar_text", "colorbar_title")}
+
+
+def _norm(v):
+    """A setting as compared with its starting value: 0, None, False and "" alike; lists by value."""
+    if isinstance(v, (list, tuple)):
+        return tuple(_norm(x) for x in v)
+    if v in (None, False, "", 0, 0.0):
+        return None
+    return round(v, 6) if isinstance(v, float) else v
+
+
 SHAPES = [("Fill the window", None), ("4 : 3", 0.75), ("3 : 2", 2 / 3), ("16 : 9", 9 / 16),       # width : height
           ("1 : 1 (square)", 1.0), ("3 : 4 (portrait)", 4 / 3), ("2 : 3 (portrait)", 1.5)]
+
+
+class _Resized(QtCore.QObject):
+    """Calls back (once it has settled) when the widget it watches changes size."""
+
+    def __init__(self, then):
+        super().__init__()
+        self._timer = QtCore.QTimer(self, singleShot=True, interval=120)
+        self._timer.timeout.connect(then)
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == QtCore.QEvent.Type.Resize:
+            self._timer.start()
+        return False
 
 
 class _AspectBox(QtWidgets.QWidget):

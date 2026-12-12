@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mock-up: how much of the ion simulation to show (lesson 2)</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f3f4f1;--surface:#fff;--ink:#1c2220;--muted:#5b6662;--line:#d6dcd8;--accent:#0d6b7c;
+  --k:#6b3fb8;--na:#d07a1f;--cl:#2e8b57;--a:#9aa29e;--cyto:#edf0f6;--bath:#e8f2ef;--mem:#cdbd92;--memdark:#a8946a}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "IBM Plex Sans",sans-serif}
+main{max-width:1240px;margin:0 auto;padding:28px 24px 60px}
+h1{font-size:22px;margin:0 0 6px}
+p.lead{color:var(--muted);margin:0 0 22px;max-width:860px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+.card h2{font-size:16px;margin:0 0 2px}
+.card .sub{color:var(--muted);font-size:13.5px;margin:0 0 10px}
+canvas{display:block;width:100%;border-radius:8px;background:var(--bg)}
+table{border-collapse:collapse;margin-top:10px;font-size:13.5px;width:100%}
+td{padding:3px 0;border-top:1px solid var(--line)}
+td:last-child{text-align:right;font-family:"IBM Plex Mono",monospace;font-size:13px}
+.better{color:var(--cl);font-weight:600}.worse{color:#b4462b;font-weight:600}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--muted);margin:0 0 18px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+.mode{margin:0 0 16px;font-size:14px}
+.mode button{font:inherit;border:1px solid var(--line);background:var(--surface);border-radius:6px;padding:4px 12px;cursor:pointer}
+.mode button.on{background:var(--ink);color:var(--surface);border-color:var(--ink)}
+.note{font-size:13.5px;color:var(--muted);margin-top:22px;max-width:900px}
+</style>
+</head>
+<body>
+<main>
+<h1>How much of the ion simulation to show</h1>
+<p class="lead">Each panel is drawn at the size the lesson shows the simulation (about 560 px wide on a laptop), with ions at their real density and channels where the model puts them. All four simulate the same 720 × 1728 px patch with 48 channel slots, so all cost the same. They differ only in how much of the patch you see and which way the membrane runs.</p>
+<div class="mode">Channels: <button data-m="na" class="on">Na⁺ channels (21)</button> <button data-m="full">Complete membrane (36)</button> <button data-m="max">Twice the channels (42)</button></div>
+<div class="legend"><span><i style="background:var(--k)"></i>K⁺</span><span><i style="background:var(--na)"></i>Na⁺</span><span><i style="background:var(--cl)"></i>Cl⁻</span><span><i style="background:var(--a)"></i>A⁻ (cannot cross)</span></div>
+<div class="grid" id="grid"></div>
+<p class="note">How steady the voltage is depends on how many ions must cross for each mV, not on how much you see. With the whole membrane on screen, every channel the sliders add is one you can see, up to 48. Doubling the channels and the capacitance together keeps τ the same and makes the voltage about 30% steadier (1/√2), at almost no extra cost per step. Twice the channels shows that case for Na⁺ channels mode.</p>
+</main>
+<script>
+const css = n => getComputedStyle(document.documentElement).getPropertyValue('--' + n).trim();
+const C = {}; ['bg','surface','ink','muted','k','na','cl','a','cyto','bath','mem','memdark'].forEach(n => C[n] = css(n));
+const mix = (a, b, t) => { const p = h => [1,3,5].map(i => parseInt(h.slice(i, i + 2), 16)); const A = p(a), B = p(b); return 'rgb(' + A.map((v, i) => Math.round(v + (B[i] - v) * t)).join(',') + ')'; };
+
+// the model's geometry (rc_membrane.html, after the resize)
+const W = 720, MX = W / 2, MW = 8, XIN = MX - MW, XOUT = MX + MW, SLOT = 36, NSLOT = 48, H = NSLOT * SLOT, PH = 18, BW = 8, BH = SLOT * 0.74;
+const RAD = [2.8, 2.8, 3.6, 3.2].map(v => v * 1.1), SPC = ['k', 'na', 'a', 'cl'];
+const perPx2 = c => c * 0.5 / 92500;
+const CONC = { na: [[140, 14, 154, 0], [5, 145, 150, 0]], full: [[140, 14, 144, 10], [5, 145, 40, 110]] };
+
+// ions at their real density (fixed seed, so every panel shows the same ions)
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+function makeIons(mode) {
+  seed = 7; const ions = [], [cin, cout] = CONC[mode === 'full' ? 'full' : 'na'];
+  cin.forEach((c, s) => { const n = Math.round(perPx2(c) * XIN * H); for (let k = 0; k < n; k++) ions.push([5 + rnd() * (XIN - BW - 12), rnd() * H, s]); });
+  cout.forEach((c, s) => { const n = Math.round(perPx2(c) * (W - XOUT) * H); for (let k = 0; k < n; k++) ions.push([XOUT + BW + 7 + rnd() * (W - XOUT - BW - 12), rnd() * H, s]); });
+  return ions;
+}
+// channels spread evenly down the membrane, interleaved, as buildChannels() does (s: 0 K, 1 Na, 3 Cl, 4 mixed)
+const NCH = { na: [9, 12, 0, 0, 0], full: [20, 1, 0, 3, 12], max: [18, 24, 0, 0, 0] };
+function makeChannels(mode) {
+  const items = []; NCH[mode].forEach((n, s) => { for (let j = 0; j < n; j++) items.push({ s, f: (j + 0.5) / n }); });
+  items.sort((a, b) => a.f - b.f || a.s - b.s);
+  const assign = new Array(NSLOT).fill(-1); items.forEach((it, k) => { assign[Math.floor((k + 0.5) * NSLOT / items.length)] = it.s; });
+  return assign.map((s, i) => ({ s, yc: (i + 0.5) * SLOT })).filter(p => p.s >= 0);
+}
+const PCOL = ['k', 'na', null, 'cl', 'ink'];
+const gated = (p, mode) => mode === 'full' ? p.s === 4 : p.s === 1;
+
+// view: canvas size (css px), the sim rectangle shown, and whether the membrane runs across (horizontal)
+const PANELS = [
+  { t: 'Today: starts zoomed in', sub: 'The view the lesson opens with (1.25×). Drag to see the rest.', cw: 900, ch: 860, view: [0, 0, 720, 688], horiz: false },
+  { t: 'A. Whole patch, membrane upright', sub: 'Same canvas, zoomed out to fit all 1728 px of membrane.', cw: 900, ch: 860, view: null, horiz: false },
+  { t: 'B. Whole patch, membrane across', sub: 'Turned like the membrane cartoons in the other lessons: extracellular above, intracellular below. A wide, short canvas.', cw: 900, ch: 400, view: null, horiz: true },
+  { t: 'C. Whole membrane, only near it, two rows', sub: 'Membrane across, cut in half and stacked (both rows are one membrane). Only 200 px each side is shown: the far reservoirs are still simulated but off screen.', cw: 900, ch: 860, view: null, horiz: true, rows: 2, band: 200 },
+];
+
+function draw(cv, P, mode) {
+  const dpr = devicePixelRatio || 1, cw = P.cw, ch = P.ch;
+  cv.width = cw * dpr; cv.height = ch * dpr; cv.style.aspectRatio = cw + '/' + ch;
+  const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.fillStyle = C.bg; c.fillRect(0, 0, cw, ch);
+  const ions = makeIons(mode), chans = makeChannels(mode), rows = P.rows || 1;
+  const lipid = mix(C.mem, C.surface, 0.45), tint = PCOL.map(n => n && mix(C[n] || C.ink, C.surface, n === 'ink' ? 0.14 : 0.24));
+  let stats = { ions: 0, ch: 0, scale: 0 };
+  for (let r = 0; r < rows; r++) {
+    // the sim rectangle this row shows: [x0, y0, x1, y1] in sim px
+    const v = P.view || (P.band ? [MX - P.band, r * H / rows, MX + P.band, (r + 1) * H / rows] : [0, r * H / rows, W, (r + 1) * H / rows]);
+    const vw = v[2] - v[0], vh = v[3] - v[1];
+    let s, ox, oy, rowH = ch / rows;
+    c.save();
+    if (!P.horiz) { s = Math.min(cw / vw, ch / vh); ox = (cw - vw * s) / 2; oy = (ch - vh * s) / 2; c.translate(ox, oy); c.scale(s, s); c.translate(-v[0], -v[1]); }
+    else {   // canvas x = y (along the membrane); canvas y = W − x, so the intracellular side (small x) is at the bottom
+      const gap = rows > 1 ? 16 : 0; s = Math.min(cw / vh, (rowH - gap) / vw); ox = (cw - vh * s) / 2; oy = r * rowH + (rowH - gap - vw * s) / 2 + (r ? gap : 0);
+      // a point (x, y) of the sim is drawn at (y − v1, W − x), then scaled and placed
+      c.translate(ox, oy); c.scale(s, s); c.transform(0, -1, 1, 0, -v[1], v[2]);
+    }
+    stats.scale = s;
+    c.beginPath(); c.rect(v[0], v[1], vw, vh); c.clip();
+    c.fillStyle = C.cyto; c.fillRect(0, v[1], MX, vh); c.fillStyle = C.bath; c.fillRect(MX, v[1], W - MX, vh);
+    c.fillStyle = lipid; c.fillRect(XIN, v[1], XOUT - XIN, vh);
+    c.fillStyle = C.mem; c.beginPath();
+    for (let y = Math.floor(v[1] / 6) * 6 + 3; y < v[3] + 6; y += 6) { c.moveTo(XIN + 4.5, y); c.arc(XIN + 2.2, y, 2.3, 0, 6.283); c.moveTo(XOUT + 0.1, y); c.arc(XOUT - 2.2, y, 2.3, 0, 6.283); }
+    c.fill();
+    for (const p of chans) {
+      if (p.yc < v[1] || p.yc > v[3]) continue;
+      stats.ch++;
+      const col = C[PCOL[p.s]], bx = XIN - BW, bw = XOUT - XIN + 2 * BW, by = p.yc - BH / 2;
+      c.fillStyle = tint[p.s]; c.strokeStyle = col; c.lineWidth = 1.4;
+      c.beginPath(); c.roundRect(bx, by, bw, BH, BH * 0.32); c.fill(); c.stroke();
+      c.fillStyle = C.surface; c.fillRect(bx, p.yc - PH / 2, bw, PH);
+      if (gated(p, mode)) { c.strokeStyle = col; c.lineWidth = 2.6; c.lineCap = 'round'; c.beginPath(); c.moveTo(bx + 1, p.yc - PH / 2 + 1); c.lineTo(bx + 1, p.yc + PH / 2 - 1); c.stroke(); c.lineCap = 'butt'; }
+    }
+    for (const sp of [2, 3, 1, 0]) {
+      c.fillStyle = C[SPC[sp]]; c.strokeStyle = C.surface; c.lineWidth = 0.6; c.beginPath();
+      for (const [x, y, s2] of ions) { if (s2 !== sp || y < v[1] - 4 || y > v[3] + 4 || x < v[0] - 4 || x > v[2] + 4) continue; c.moveTo(x + RAD[sp], y); c.arc(x, y, RAD[sp], 0, 6.283); if (y >= v[1] && y < v[3]) stats.ions++; }
+      c.fill(); c.stroke();
+    }
+    c.restore();
+  }
+  // side labels, as the lesson draws them, scaled to the panel
+  c.font = '700 22px "IBM Plex Sans", sans-serif';
+  const tag = (t, x, y, align) => { const w = c.measureText(t).width + 22, h = 34, bx = align === 'left' ? x : x - w; c.fillStyle = C.ink; c.beginPath(); c.roundRect(bx, y, w, h, 6); c.fill(); c.fillStyle = C.surface; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(t, bx + w / 2, y + h / 2 + 1); c.textAlign = 'left'; c.textBaseline = 'alphabetic'; };
+  if (!P.horiz) { tag('INTRACELLULAR', 12, 12, 'left'); tag('EXTRACELLULAR', cw - 12, 12, 'right'); }
+  else if (!P.rows) { tag('EXTRACELLULAR', 12, 10, 'left'); tag('INTRACELLULAR', 12, ch - 44, 'left'); }
+  else for (let r = 0; r < P.rows; r++) { const y = r * ch / P.rows + (r ? 16 : 0); tag('EXTRACELLULAR', 12, y + 8, 'left'); tag('INTRACELLULAR', 12, (r + 1) * ch / P.rows - (r ? 0 : 16) - 42, 'left'); }
+  return stats;
+}
+
+function render(mode) {
+  const g = document.getElementById('grid'); g.innerHTML = '';
+  const total = NCH[mode].reduce((a, b) => a + b, 0);
+  for (const P of PANELS) {
+    const card = document.createElement('div'); card.className = 'card';
+    card.innerHTML = `<h2>${P.t}</h2><p class="sub">${P.sub}</p><canvas></canvas><table></table>`;
+    g.appendChild(card);
+    const st = draw(card.querySelector('canvas'), P, mode);
+    const shown = 560 / P.cw;   // the canvas is shown about 560 css px wide
+    const ionPx = 2 * RAD[0] * st.scale * shown;
+    card.querySelector('table').innerHTML =
+      `<tr><td>Channels on screen</td><td>${st.ch} of ${total}</td></tr>` +
+      `<tr><td>Ions on screen</td><td>${st.ions.toLocaleString()}</td></tr>` +
+      `<tr><td>A K⁺ or Na⁺ ion on screen</td><td class="${ionPx < 3 ? 'worse' : ''}">${ionPx.toFixed(1)} px across</td></tr>`;
+  }
+}
+document.querySelectorAll('.mode button').forEach(b => b.onclick = () => { document.querySelectorAll('.mode button').forEach(x => x.classList.toggle('on', x === b)); render(b.dataset.m); });
+document.fonts.ready.then(() => render('na'));
+</script>
+</body>
+</html>

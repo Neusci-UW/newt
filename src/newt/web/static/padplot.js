@@ -175,6 +175,8 @@ class PadPlot {
   setState(partial) {
     const redraw = ['theme', 'aspect', 'legend'].some((k) => k in partial);
     Object.assign(this.state, partial);
+    if ('picks' in partial) this._showPicks();
+    if ('xpicks' in partial && this.u) this.u.redraw(false, false);
     if (redraw) this.render();
     else {
       this._chrome();
@@ -376,13 +378,16 @@ class PadPlot {
       axes: [xAxis, yAxis],
       series: [{}, {stroke: 'transparent', points: {show: false}, paths: () => null}],
       padding: [6, 8, 0, 0],
-      hooks: {draw: [(u) => this._paint(u)]},
+      hooks: {draw: [(u) => this._paint(u), (u) => this._paintXPicks(u)]},
     };
     this.u = new uPlot(opts, [[xr[0], xr[1]], [yr[0], yr[1]]], this.plotEl);
     this.u.root.style.left = this.u.root.style.top = '0px';
     this.u.over.addEventListener('mousemove', (e) => this._move(e));
     this.u.over.addEventListener('mouseleave', () => { this.hover = null; this._hideTip(); this.u && this.u.redraw(false, false); });
-    requestAnimationFrame(() => this._layout());       // once its axes know how wide they are
+    // once its axes know how wide they are (uPlot lays out on a microtask), and before the frame is
+    // painted: a frame at the full box first, then its shape, jitters at every change of look
+    const u = this.u;
+    queueMicrotask(() => { if (this.u === u) this._layout(); });
   }
 
   // The plot box's shape: square on a Scatter, a shape picked in chart focus, else it fills. A
@@ -561,7 +566,8 @@ class PadPlot {
   _curve(ctx, c, X, Y, C, dpr, lw) {
     ctx.strokeStyle = rgba(this._color(c.color, C), c.alpha != null ? c.alpha : 1);
     ctx.lineWidth = (c.width_px || 1.5) * lw * dpr;
-    ctx.setLineDash(c.dash ? [5 * dpr, 4 * dpr] : []);
+    const lwd = ctx.lineWidth;                         // dashes as the figure's (matplotlib's: 3.7, 1.6 × the width)
+    ctx.setLineDash(c.dash ? [Math.max(5 * dpr, 3.7 * lwd), Math.max(4 * dpr, 1.6 * lwd)] : []);
     ctx.beginPath();
     let pen = false;
     for (let i = 0; i < c.x.length; i++) {
@@ -646,6 +652,41 @@ class PadPlot {
     const inside = where !== 'best' && where !== 'outside';
     el.className = 'pp-legend ' + (inside ? 'in' : 'out') + ((L.fig || {}).legend_frame ? ' frame' : '');
     (inside ? this.plotEl : this.root).appendChild(el);
+    this._showPicks();
+  }
+
+  // a group under the X axis (Groups, one column), picked on the board: a box round its name
+  _paintXPicks(u) {
+    const S = this.scene, ids = S && S.xpick, on = new Set(this.state.xpicks || []);
+    if (!ids || !on.size) return;
+    const ctx = u.ctx, dpr = uPlot.pxRatio || devicePixelRatio, {top, height, width} = u.bbox;
+    const slot = width / Math.max(1, ids.length), hot = getComputedStyle(this.root).getPropertyValue('--hot').trim() || '#378add';
+    ctx.save();
+    ids.forEach((id, i) => {
+      if (!on.has(id)) return;
+      const x = u.valToPos(S.xticks[i], 'x', true);
+      ctx.globalAlpha = 0.16; ctx.fillStyle = hot;
+      ctx.fillRect(x - slot / 2 + 3 * dpr, top + height + 2 * dpr, slot - 6 * dpr, 20 * dpr);
+      ctx.globalAlpha = 1; ctx.strokeStyle = hot; ctx.lineWidth = 1.5 * dpr;
+      ctx.strokeRect(x - slot / 2 + 3 * dpr, top + height + 2 * dpr, slot - 6 * dpr, 20 * dpr);
+    });
+    ctx.restore();
+  }
+
+  _xPickClick(e) {                                     // a click on a group's name under the X axis
+    const S = this.scene;
+    if (!this.u || this.state.grab || !S || !S.xpick || !S.xpick.length) return;
+    const [x, y, o] = this._plotXY(e);
+    if (y < o.height || y > o.height + 26) return;
+    const slot = o.width / S.xpick.length;
+    const i = S.xpick.findIndex((_, k) => Math.abs(this.u.valToPos(S.xticks[k], 'x') - x) <= slot / 2);
+    if (i >= 0) this.call('legend', JSON.stringify({op: 'pick', id: S.xpick[i], add: e.shiftKey || e.metaKey}));
+  }
+
+  // the entries picked on the board, to split off to a chart of their own
+  _showPicks() {
+    const on = new Set(this.state.picks || []);
+    this.legendEl.querySelectorAll('.e').forEach((d) => d.classList.toggle('on', on.has(d.dataset.k)));
   }
 
   _legendPlace() {
@@ -691,6 +732,7 @@ class PadPlot {
     this.legendEl.addEventListener('mousedown', (e) => this._legendDown(e));
     this.plotEl.addEventListener('mousedown', (e) => { if (e.target.closest('.pp-fit')) this._fitDown(e); });
     this.legendEl.addEventListener('click', (e) => this._legendClick(e));
+    this.plotEl.addEventListener('click', (e) => this._xPickClick(e));
   }
 
   _plotXY(e) {                                         // the mouse, in px within the plot box
@@ -923,6 +965,10 @@ class PadPlot {
     if (!entry || this._legendDragged) return;
     const key = entry.dataset.k;
     if (e.target.closest('.x')) { this.call('legend', JSON.stringify({op: 'hide', key})); return; }
+    if (!this.state.grab && !e.target.closest('.sw')) {      // on the board: pick it (Split off)
+      this.call('legend', JSON.stringify({op: 'pick', key, add: e.shiftKey || e.metaKey}));
+      return;
+    }
     if (e.target.closest('.sw') && !e.target.closest('.sw.line')) {
       const item = this._entries().find((i) => i.key === key);
       if (!item || item.patch || item.line) return;

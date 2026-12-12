@@ -587,6 +587,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self.quest = Quest(self)       # the getting started quest: nothing is made until it is offered
         self.start_page.set_quest(self.quest)
         self.questbook = None          # Quests & Rewards: made the first time it is opened
+        self.dictionary = None         # Help › Newt Dictionary: made the first time it is opened
         self.user_badge.open_quests = self.open_quests
         self.user_badge.open_suggestions = lambda: suggestions.open_window(self)
         self.user_badge.suggestions_count = lambda: suggestions.waiting(self)
@@ -719,6 +720,19 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
             self.act_trace_mode[key] = a
         tm.setToolTipsVisible(True)
         v.setToolTipsVisible(True)
+        h = self.menuBar().addMenu("&Help")
+        a = h.addAction("Newt &Dictionary…", self.open_dictionary)
+        a.setToolTip("What each word in Newt means, and what other software and textbooks call it")
+        h.setToolTipsVisible(True)
+
+    def open_dictionary(self) -> None:
+        """Help › Newt Dictionary (dictionaryview.py): Newt's words, their meanings and other names."""
+        from .dictionaryview import DictionaryWindow
+        if self.dictionary is None:
+            self.dictionary = DictionaryWindow(self)
+        self.dictionary.show()
+        self.dictionary.raise_()
+        self.dictionary.activateWindow()
 
     def open_quests(self, tab: int = 0) -> None:
         """Quests & Rewards (questbook.py): the quest journal, and the logos, frames and titles to win."""
@@ -1515,7 +1529,15 @@ def run(cfg: Config, config_path: str | Path | None = None, open_path: str | Non
         QtCore.QTimer.singleShot(int(SPLASH_S * 1000) + 200, lambda: instructors.ask_who(w))
     left = SPLASH_S - (time.monotonic() - shown)       # long enough to see, on a fast computer too
     QtCore.QTimer.singleShot(max(0, int(left * 1000)), lambda: splash.finish(w))
+    prof = None
+    if os.environ.get("NEWT_PROFILE"):                 # a developer's profile of the session (os._exit skips cProfile's own)
+        import cProfile
+        prof = cProfile.Profile()
+        prof.enable()
     code = app.exec()
+    if prof is not None:
+        prof.disable()
+        prof.dump_stats(os.environ["NEWT_PROFILE"])
     # closeEvent has already stopped the hardware and saved/closed every file. Exit
     # here rather than through Python's shutdown: PyQt's exit cleanup walks every Qt
     # wrapper still alive, and one whose C++ object Qt already freed (pyqtgraph,

@@ -27,7 +27,7 @@ SUFFIXES = (SUFFIX, ".argus")   # .argus: saved before the rename to Newt; opens
 STATE, MANIFEST, FILES = "state.json", "manifest.json", "session/"
 SOURCE = ".newt-source.json"      # in a working folder: the file it came from, and what was in it
 STORED = {".h5", ".npz", ".mp4", ".avi", ".mov", ".mkv", ".png", ".jpg"}   # already packed: not compressed again
-LEFT_OUT = {".mat"}                # remade from the recordings when needed
+LEFT_OUT = {".mat", ".nc"}         # exports: remade from the recordings when needed
 VERSION = 1
 
 

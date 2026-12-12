@@ -119,17 +119,95 @@ class MinStrip(QtWidgets.QWidget):
                            f"#minStrip QToolButton {{ padding: 5px 4px; color: {t['ink']}; }}")
 
 
+class _DragRow(QtWidgets.QWidget):
+    """One group's row in GroupColors: drag it by its name to move the group."""
+    MIME = "application/x-newt-group"
+
+    def __init__(self, name: str):
+        super().__init__()
+        self.name = name
+        self._press = None
+        self.setCursor(QtCore.Qt.CursorShape.OpenHandCursor)
+
+    def mousePressEvent(self, e) -> None:
+        if e.button() == QtCore.Qt.MouseButton.LeftButton:
+            self._press = e.position().toPoint()
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e) -> None:
+        if self._press is None or (e.position().toPoint() - self._press).manhattanLength() \
+                < QtWidgets.QApplication.startDragDistance():
+            return
+        self._press = None
+        drag = QtGui.QDrag(self)
+        mime = QtCore.QMimeData()
+        mime.setData(self.MIME, self.name.encode())
+        drag.setMimeData(mime)
+        drag.setPixmap(self.grab())
+        drag.setHotSpot(QtCore.QPoint(10, self.height() // 2))
+        drag.exec(QtCore.Qt.DropAction.MoveAction)
+
+    def mouseReleaseEvent(self, e) -> None:
+        self._press = None
+        super().mouseReleaseEvent(e)
+
+
 class GroupColors(QtWidgets.QWidget):
-    """The color of each group ticked in the Trials list (click to change)."""
+    """The color of each group ticked in the Trials list (click to change); drag a row to
+    reorder the groups (the same order as the Trials list's)."""
 
     def __init__(self, page):
         super().__init__()
         self.page = page
         self.lay = QtWidgets.QVBoxLayout(self)
-        self.lay.setContentsMargins(0, 0, 0, 0)
+        self.lay.setContentsMargins(0, 0, 0, 28)       # room under the last row to drop a group last
         self.lay.setSpacing(2)
+        self.rows: list[tuple[QtWidgets.QWidget, int]] = []   # (row, its place in page.shown)
+        self.setAcceptDrops(True)
+        self.mark = QtWidgets.QFrame(self)                      # where a dragged row will land
+        self.mark.setFixedHeight(2)
+        self.mark.setStyleSheet("background: palette(highlight);")
+        self.mark.hide()
+
+    def _target(self, y: float) -> tuple[int, int]:
+        """(place in page.shown to insert before, y of the line) for a drop at y."""
+        for row, g in self.rows:
+            if y < row.geometry().center().y():
+                return g, row.geometry().top() - 1
+        if not self.rows:
+            return len(self.page.shown), 0
+        last = self.rows[-1][0].geometry()
+        return len(self.page.shown), last.bottom() + 1
+
+    def dragEnterEvent(self, e) -> None:
+        if e.mimeData().hasFormat(_DragRow.MIME):
+            e.acceptProposedAction()
+
+    def dragMoveEvent(self, e) -> None:
+        if not e.mimeData().hasFormat(_DragRow.MIME):
+            return
+        _, y = self._target(e.position().y())
+        self.mark.setGeometry(0, max(0, y), self.width(), 2)
+        self.mark.show()
+        self.mark.raise_()
+        e.acceptProposedAction()
+
+    def dragLeaveEvent(self, e) -> None:
+        self.mark.hide()
+
+    def dropEvent(self, e) -> None:
+        self.mark.hide()
+        if not e.mimeData().hasFormat(_DragRow.MIME):
+            return
+        name = bytes(e.mimeData().data(_DragRow.MIME)).decode()
+        at, _ = self._target(e.position().y())
+        e.acceptProposedAction()
+        names = [n for n, _ in self.page.shown]
+        if name in names and at not in (names.index(name), names.index(name) + 1):
+            QtCore.QTimer.singleShot(0, lambda: self.page.move_group(name, at))   # after the drag ends
 
     def fill(self) -> None:
+        self.rows = []
         while self.lay.count():
             w = self.lay.takeAt(0).widget()
             if w is not None:
@@ -145,19 +223,20 @@ class GroupColors(QtWidgets.QWidget):
         for g, (name, blocks) in enumerate(page.shown):
             if name in hidden and all(b in out for b in blocks):
                 continue                       # unticked in the Trials list: nothing of it is drawn
-            row = QtWidgets.QWidget()
+            row = _DragRow(name)
             h = QtWidgets.QHBoxLayout(row)
             h.setContentsMargins(0, 0, 0, 0)
             label = QtWidgets.QLabel(name)
             label.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Fixed)
             label.setMinimumWidth(60)
-            label.setToolTip(f"{name} ({len(blocks)} trial(s)). Tick or untick it in the Trials list")
+            label.setToolTip(f"{name} ({len(blocks)} trial(s)). Drag to move it; tick or untick it in the Trials list")
             pick = ColorButton(page.group_color(g), lambda c, n=name: page.set_page_color(n, c),
                                f"Pick {name}'s color, used in every chart")
             pick.setFixedWidth(34)
             h.addWidget(label, 1)
             h.addWidget(pick)
             self.lay.addWidget(row)
+            self.rows.append((row, g))
         if not self.lay.count():
             note = QtWidgets.QLabel("No groups are ticked: tick some in the Trials list.")
             note.setWordWrap(True)

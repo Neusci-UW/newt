@@ -33,7 +33,8 @@ const GUIDES = [              // the same steps as index.html's cards
   for (const [title, pages] of GUIDES) {
     html.push(`<h3>${title}</h3>`);
     for (const [file, name] of pages)
-      html.push(`<a class="g" href="${file}"${file === here ? ' aria-current="page"' : ''}>${name}</a>`);
+      html.push(`<a class="g" href="${file}"${file === here ? ' aria-current="page"' : ''}>` +
+        `<span class="gthumb" data-draw="${file.replace('.html', '')}"></span>${name}</a>`);
   }
   const heads = [...document.querySelectorAll('.gmain h2[id]')];
   if (heads.length) {
@@ -42,6 +43,27 @@ const GUIDES = [              // the same steps as index.html's cards
     html.push('</nav>');
   }
   side.innerHTML = html.join('');
+
+  // the page: its title and lede in a card with the guide's thumbnail, then each h2 and what follows it a card
+  const main = document.querySelector('.gmain'), h1 = main && main.querySelector('h1');
+  if (h1) {
+    const head = document.createElement('header'), words = document.createElement('div');
+    head.className = 'ghead';
+    h1.before(head);
+    const lede = h1.nextElementSibling;
+    words.append(h1);
+    if (lede && lede.classList.contains('lede')) words.append(lede);
+    head.append(words);
+    head.insertAdjacentHTML('beforeend', `<span class="gthumb" data-draw="${here.replace('.html', '')}"></span>`);
+    let sec = null;
+    for (const n of [...main.children]) {
+      if (n.tagName === 'H2') { sec = document.createElement('section'); sec.className = 'gsec'; n.before(sec); }
+      if (sec && !n.classList.contains('qz-bar')) sec.append(n);
+    }
+  }
+  const thumbs = document.createElement('script');   // draws the thumbnails (the index loads it itself)
+  thumbs.src = 'thumbs.js';
+  document.body.append(thumbs);
 })();
 
 /* Figures: a box in an SVG, data mapped into it, drawn as paths. */
@@ -83,3 +105,4 @@ const Fig = {
     return r;
   },
 };
+

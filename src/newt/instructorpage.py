@@ -4,6 +4,7 @@ A sidebar picks a section:
     Students   Usage, Suggestions        (usageview.py: one web page for both)
                Questions                 (questions.QuestionsSection: students' questions to answer)
     Course     What Students See         (visibilitypanel.py, in place)
+               To publish                (publishqueue.QueueSection: saved changes, sent together)
                Edit Trace                (instructors.TraceWindow, in place)
     Setup      Users                     (users.ManageUsers in place, the class list: rosterview.py)
                This computer             (recording student use, quest testing)
@@ -19,7 +20,7 @@ from . import usage
 
 PURPLE = "#7a4fd0"
 SECTIONS = (("Students", (("usage", "Usage"), ("suggest", "Suggestions"), ("questions", "Questions"))),
-            ("Course", (("vis", "What Students See"), ("trace", "Edit Trace"))),
+            ("Course", (("vis", "What Students See"), ("queue", "To publish"), ("trace", "Edit Trace"))),
             ("Setup", (("users", "Users"), ("computer", "This computer"))))
 TA_SECTIONS = {"questions"}     # what a TA sees here (roster.py): answering students' questions
 
@@ -152,6 +153,15 @@ class InstructorPage(QtWidgets.QWidget):
         self.current = "usage"
         self._waiting = 0
         self._show_who()
+        if "queue" in self.buttons:
+            from . import publishqueue
+            publishqueue.signals.changed.connect(self._queued)
+            self._queued()
+
+    def _queued(self) -> None:
+        from . import publishqueue
+        n = len(publishqueue.items())
+        self.buttons["queue"].setText(f"To publish   ({n})" if n else "To publish")
 
     # -- sections, made the first time each is shown ---------------------------------------------
     def show_section(self, key: str) -> None:
@@ -196,6 +206,9 @@ class InstructorPage(QtWidgets.QWidget):
             panel = _in_place(self.main._vis_panel)
             panel.fill()
             return panel
+        if key == "queue":
+            from .publishqueue import QueueSection
+            return QueueSection(self.main, self)
         if key == "trace":
             from .instructors import TraceWindow
             return _in_place(TraceWindow(self.main))

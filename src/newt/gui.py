@@ -281,6 +281,9 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         from .bell import Bell
         self.bell = Bell(self)                  # what's unread: replies, What's New, suggestions waiting
         cb2.addWidget(self.bell)
+        from .publishqueue import Pill
+        self.publish_pill = Pill(self)          # the instructor's changes waiting to be published
+        cb2.addWidget(self.publish_pill)
         self.btn_theme.setIconSize(QtCore.QSize(32, 32))
         cb2.addWidget(self.btn_theme)
         from .users import UserBadge

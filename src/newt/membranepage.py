@@ -264,7 +264,53 @@ class LessonBridge(QtCore.QObject):
             taken = [a for a in json.loads(accepted or "[]") if isinstance(a, dict)]
         except ValueError:
             taken = []
-        hub.publish(name, text, taken, self._answer(tag))
+        problem = hub.save(name, text)            # kept on this computer; queued for every copy (publishqueue.py)
+        if problem:
+            return self._answer(tag)({"error": problem})
+        from . import publishqueue
+        n = len(taken)
+        publishqueue.add(f"quiz:{name}", "quiz", f"Quiz · {name.replace('-', ' ').capitalize()}",
+                         "Edited" + (f"; {n} suggestion{'s' * (n != 1)} taken in" if n else ""),
+                         text, {"accepted": taken})
+        self._answer(tag)({"ok": True, "queued": True})
+
+    # -- a lesson page's class defaults (lessons/floatbar.js; quizzes.QuizHub publishes) -----------
+    defaultsReply = QtCore.pyqtSignal(str, str)   # the answer to saveDefaults: its tag, JSON
+
+    @QtCore.pyqtSlot(result=bool)
+    def isInstructor(self) -> bool:
+        """An instructor is signed in and not previewing as a student: the page offers Save as class defaults."""
+        from . import visibility
+        from .users import is_admin
+        s = getattr(self.main, "settings", None)
+        return s is not None and is_admin(s) and not visibility.preview
+
+    @QtCore.pyqtSlot(str, str, str)
+    def saveDefaults(self, page: str, text: str, tag: str) -> None:
+        """Queue the page's settings as its class defaults (publishqueue.py): {values, summary, title}."""
+        answer = lambda r: self.defaultsReply.emit(tag, json.dumps(r))
+        if not self.isInstructor():
+            return answer({"error": "only the instructor publishes"})
+        if not re.fullmatch(r"[a-z0-9_-]{1,64}", page or ""):
+            return answer({"error": "that isn't a lesson page"})
+        try:
+            data = json.loads(text)
+        except ValueError:
+            data = None
+        if not (isinstance(data, dict) and isinstance(data.get("values"), dict)):
+            return answer({"error": "those aren't lesson settings"})
+        from . import publishqueue
+        body = json.dumps({"newt": "defaults", "values": data["values"]}, indent=1, ensure_ascii=False) + "\n"
+        title = " ".join(str(data.get("title") or page).split())[:120]
+        publishqueue.add(f"defaults:{page}", "defaults", f"Class defaults · {title}",
+                         " ".join(str(data.get("summary") or "").split())[:300], body)
+        answer({"ok": True, "queued": True})
+
+    @QtCore.pyqtSlot(str, result=str)
+    def queuedDefaults(self, page: str) -> str:
+        """The page's class defaults waiting in the instructor's queue ("" if none): the instructor sees them."""
+        from . import publishqueue
+        return publishqueue.text_of(f"defaults:{page}") or ""
 
     @QtCore.pyqtSlot(str, result=str)
     def openLesson(self, file: str) -> str:

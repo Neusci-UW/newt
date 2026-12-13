@@ -90,10 +90,27 @@ def text_of(rules: dict[str, str], notes: dict[str, str] | None = None) -> str:
 
 
 def rules() -> dict[str, str]:
-    """The rules followed now: the published ones, or the instructor's draft while previewing."""
+    """The rules followed now: the published ones (on the instructor's copy, the queued ones,
+    publishqueue.py), or the instructor's draft while previewing."""
     if preview and _draft is not None:
         return _draft
-    return live_rules()
+    return base_rules()
+
+
+def _queued() -> str | None:
+    from . import publishqueue
+    return publishqueue.text_of("visibility")
+
+
+def base_rules() -> dict[str, str]:
+    """What the instructor's changes start from: the queued list if there is one, else the live one."""
+    q = _queued()
+    return (parse(q) or {}) if q is not None else live_rules()
+
+
+def base_notes() -> dict[str, str]:
+    q = _queued()
+    return parse_notes(q) if q is not None else live_notes()
 
 
 def live_rules() -> dict[str, str]:

@@ -221,7 +221,9 @@ class QuizHub(QtCore.QObject):
     # -- what the page asks first ---------------------------------------------------------------
     def source(self, name: str) -> dict:
         s = self.main.settings
-        return {"live": bool(getattr(self.main, "lessons_live", False)), "local": load_local(name),
+        from . import publishqueue
+        queued = publishqueue.text_of(f"quiz:{name}") is not None      # the instructor sees their queued quiz
+        return {"live": bool(getattr(self.main, "lessons_live", False)) and not queued, "local": load_local(name),
                 "role": "instructor" if is_admin(s) else "student", "user": str(getattr(s, "user", "") or ""),
                 "mode": self.mode, "suggest": bool(app_token(s))}
 
@@ -326,6 +328,24 @@ class QuizHub(QtCore.QObject):
                 self.trace(rec, f"**{rec['by']}** published what students see: {n} change{'s' * (n != 1)}.",
                            None, lambda _r: None)
         self._publish_file("visibility.json", text, "What students see", traced, done)
+
+    def publish_defaults(self, page: str, text: str, done) -> None:
+        """Put a lesson page's class defaults (its starting settings, lessons/floatbar.js) on the live
+        site as defaults/<page>.json, which every copy reads when it opens the page."""
+        if not re.fullmatch(r"[a-z0-9_-]{1,64}", page or ""):
+            return done({"error": "that isn't a lesson page"})
+        try:
+            data = json.loads(text)
+        except ValueError:
+            data = None
+        if not (isinstance(data, dict) and data.get("newt") == "defaults" and isinstance(data.get("values"), dict)):
+            return done({"error": "those aren't lesson settings"})
+        text = json.dumps({"newt": "defaults", "values": data["values"]}, indent=1, ensure_ascii=False) + "\n"
+
+        def traced():
+            rec = {"trace": "defaults", "by": self.editor(), "page": page}
+            self.trace(rec, f"**{rec['by']}** published the class defaults for **{page}**.", None, lambda _r: None)
+        self._publish_file(f"defaults/{page}.json", text, f"Class defaults for {page}", traced, done)
 
     def _publish_file(self, name: str, text: str, what: str, traced, done) -> None:
         """Put one file at the top of the live site (LESSONS_REPO) with the instructor's key."""

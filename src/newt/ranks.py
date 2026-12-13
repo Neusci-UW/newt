@@ -142,7 +142,9 @@ def points() -> Points:
     if _active is None:
         s = machine()
         live = s.value("lessons_live", True, type=bool)
-        texts = (str(s.value(HERE, "") or ""), str(s.value(LIVE, "") or "") if live else "", local_text())
+        from . import publishqueue
+        queued = publishqueue.text_of("points") or ""          # the instructor's, waiting to be published
+        texts = (queued, str(s.value(HERE, "") or ""), str(s.value(LIVE, "") or "") if live else "", local_text())
         _active = next((p for p in map(parse, texts) if p is not None), None) or Points()
     return _active
 

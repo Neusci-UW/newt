@@ -15,7 +15,7 @@ from pyqtgraph.Qt import QtCore, QtWidgets
 
 from . import ranks
 from .questbook import own_rewards
-from .quizzes import LESSONS_REPO, hub
+from .quizzes import LESSONS_REPO
 from .startpage import GUIDES
 
 KINDS = {"logo": "Logo", "frame": "Frame", "title": "Title"}
@@ -127,7 +127,7 @@ class PointsForm(QtWidgets.QWidget):
         self.b_own.setToolTip("Fill the form with the values Newt comes with (nothing is kept until you save or publish).")
         self.b_save = QtWidgets.QPushButton("Save here")
         self.b_save.setToolTip("Count with these on this computer only, until they are published.")
-        self.b_pub = QtWidgets.QPushButton("Publish to every Newt", objectName="qbGo")
+        self.b_pub = QtWidgets.QPushButton("Add to publish queue", objectName="qbGo")
         self.b_pub.setToolTip(f"Put these on the lessons site ({LESSONS_REPO}): every Newt reading the lessons live "
                               "counts with them the next time it asks for the course.")
         for b in (self.b_own, self.b_save, self.b_pub):
@@ -255,8 +255,11 @@ class PointsForm(QtWidgets.QWidget):
         text = ranks.text_of(p)
         s = ranks.machine()
         live = str(s.value(ranks.LIVE, "") or "") if s.value("lessons_live", True, type=bool) else ""
+        from . import publishqueue
         if text != self._loaded:
             self._say("Changes not saved yet.")
+        elif publishqueue.text_of("points") == text:
+            self._say("Queued, not yet published (Instructor › To publish).")
         elif s.value(ranks.HERE, ""):
             self._say("Saved on this computer, not yet published.")
         elif live and text == live:
@@ -307,47 +310,23 @@ class PointsForm(QtWidgets.QWidget):
         self._counted(text)
 
     def publish(self) -> None:
+        """Queue the points and rewards (publishqueue.py), to go out with the instructor's other changes."""
         text = self._ready()
-        if not text or self._busy:
+        if not text:
             return
+        from . import publishqueue
         s = ranks.machine()
-        before = ranks.parse(str(s.value(ranks.LIVE, "") or "")) or ranks.parse(ranks.local_text()) or ranks.Points()
+        before = ranks.parse(publishqueue.text_of("points") or "") or ranks.parse(str(s.value(ranks.LIVE, "") or "")) \
+            or ranks.parse(ranks.local_text()) or ranks.Points()
         after = ranks.parse(text)
         was, now = self._flat(before), self._flat(after)
         changes = [{"what": k, "from": was.get(k, ""), "to": v} for k, v in now.items() if was.get(k) != v]
-        self._busy = True
-        for b in (self.b_own, self.b_save, self.b_pub):
-            b.setEnabled(False)
-        self._say("Publishing…")
-        hub(self.main).publish_points(text, changes, lambda r: self._published(text, r))
-
-    def _published(self, text: str, r: dict) -> None:
-        self._busy = False
-        for b in (self.b_own, self.b_save, self.b_pub):
-            b.setEnabled(True)
-        if r.get("error") == "token":
-            key, ok = QtWidgets.QInputDialog.getText(
-                self, "Publish", f"Your GitHub key, one that can write {LESSONS_REPO}.\n"
-                "It is kept on this computer, for you, the first time you publish.",
-                QtWidgets.QLineEdit.EchoMode.Password)
-            if not ok or not key.strip():
-                return self._changed()
-            problem = hub(self.main).set_token(key)
-            if problem:
-                QtWidgets.QMessageBox.warning(self, "Publish", problem[0].upper() + problem[1:] + ".")
-                return self._changed()
-            return self.publish()
-        if "error" in r:
-            QtWidgets.QMessageBox.warning(self, "Publish", f"They weren’t published: {r['error']}")
-            return self._changed()
-        s = ranks.machine()
-        s.setValue(ranks.LIVE, text)
-        s.remove(ranks.HERE)
-        try:                                     # Newt's own copy of the lessons follows the site
-            ranks.POINTS_FILE.write_text(text, encoding="utf-8")
-        except OSError:
-            pass
+        if not changes:
+            return self._say("Nothing new to queue.")
+        publishqueue.add("points", "points", "Points and rewards", "", text, {"changes": changes})
+        ranks.reload()
         self._counted(text)
+        self._say("Queued. Publish it from Instructor › To publish.")
 
     def _flat(self, p: ranks.Points) -> dict:
         """Every value, in words, for the Edit Trace: {what: value}."""

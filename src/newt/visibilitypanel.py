@@ -15,7 +15,6 @@ from datetime import date, timedelta
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 from . import visibility as V
-from .quizzes import LESSONS_REPO, hub
 from .startpage import GUIDES
 
 SIM_PAGES = ("board", "bristle", "sim")          # app pages listed with the simulators
@@ -225,7 +224,7 @@ class VisibilityPanel(QtWidgets.QDialog):
         self.b_preview.setToolTip("See this Newt as students would, with your unpublished changes")
         self.b_preview.toggled.connect(self._preview)
         foot.addWidget(self.b_preview)
-        self.b_pub = QtWidgets.QPushButton("Publish to every copy", objectName="publish")
+        self.b_pub = QtWidgets.QPushButton("Add to publish queue", objectName="publish")
         self.b_pub.clicked.connect(self.publish)
         foot.addWidget(self.b_pub)
         v.addLayout(foot)
@@ -259,9 +258,9 @@ class VisibilityPanel(QtWidgets.QDialog):
             if w is not None:
                 w.deleteLater()
         self.rows, self.cards = [], []
-        self.draft = dict(V.live_rules())
-        self.notes = dict(V.live_notes())
-        live = V.live_rules()
+        self.draft = dict(V.base_rules())
+        self.notes = dict(V.base_notes())
+        live = V.base_rules()
         for title, items in self._items():
             card = QtWidgets.QFrame(objectName="card")
             cv = QtWidgets.QVBoxLayout(card)
@@ -316,7 +315,7 @@ class VisibilityPanel(QtWidgets.QDialog):
             hid = sum(1 for r in rows if self._hidden(r))
             count.setText(f"{len(rows) - hid} shown · {hid} hidden" if rows else "")
         n = len(self._changes())
-        self.status.setText(f"{n} unpublished change{'s' * (n != 1)}" if n else "Everything here is published")
+        self.status.setText(f"{n} change{'s' * (n != 1)} not yet queued" if n else "Nothing new here")
         self.b_pub.setEnabled(bool(n) and not self._busy)
 
     @staticmethod
@@ -337,11 +336,11 @@ class VisibilityPanel(QtWidgets.QDialog):
             card.setVisible(any_on or (not words and want == 0))
 
     def _changes(self) -> list[dict]:
-        live = V.live_rules()
+        live = V.base_rules()
         names = {r.key: r.name for r in self.rows}
         out = [{"what": names.get(k, k), "from": V.when_text(live.get(k, V.HIDDEN)), "to": V.when_text(self.draft.get(k, V.HIDDEN))}
                for k in sorted(set(live) | set(self.draft)) if live.get(k, V.HIDDEN) != self.draft.get(k, V.HIDDEN)]
-        was = V.live_notes()
+        was = V.base_notes()
         now = {k: v.strip() for k, v in self.notes.items() if v.strip()}
         out += [{"what": names.get(k, k), "from": "Note: " + (was.get(k) or "none"), "to": "Note: " + (now.get(k) or "none")}
                 for k in sorted(set(was) | set(now)) if was.get(k, "") != now.get(k, "")]
@@ -360,34 +359,13 @@ class VisibilityPanel(QtWidgets.QDialog):
         super().reject()
 
     def publish(self) -> None:
+        """Queue the list (publishqueue.py): it goes to every copy with the instructor's other changes."""
         changes = self._changes()
-        if not changes or self._busy:
+        if not changes:
             return
-        text = V.text_of(self.draft, self.notes)
-        self._busy = True
-        self.b_pub.setEnabled(False)
-        self.status.setText("Publishing…")
-        hub(self.main).publish_visibility(text, changes, lambda r: self._published(text, r))
-
-    def _published(self, text: str, r: dict) -> None:
-        self._busy = False
-        if r.get("error") == "token":
-            key, ok = QtWidgets.QInputDialog.getText(
-                self, "Publish", f"Your GitHub key, one that can write {LESSONS_REPO}.\n"
-                "It is kept on this computer, for you, the first time you publish.",
-                QtWidgets.QLineEdit.EchoMode.Password)
-            if not ok or not key.strip():
-                return self._counts()
-            problem = hub(self.main).set_token(key)
-            if problem:
-                QtWidgets.QMessageBox.warning(self, "Publish", problem[0].upper() + problem[1:] + ".")
-                return self._counts()
-            return self.publish()
-        if "error" in r:
-            QtWidgets.QMessageBox.warning(self, "Publish", f"It wasn’t published: {r['error']}")
-            return self._counts()
-        V.store_live(text)                       # this Newt follows it now; the others within minutes
+        from . import publishqueue
+        publishqueue.add("visibility", "visibility", "What students see", "",
+                         V.text_of(self.draft, self.notes), {"changes": changes})
+        V.signals.changed.emit()                 # this Newt shows it now
         self._counts()
-        self.status.setText("Published. Other copies follow it when they next open, or within three hours.")
-        from .classmail import offer_notice
-        offer_notice(self.main, self)
+        self.status.setText("Queued. Publish it from Instructor › To publish.")

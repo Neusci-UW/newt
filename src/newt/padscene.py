@@ -257,9 +257,11 @@ RIGHT = " (right)"                 # after the name of what's drawn against the 
 
 
 def scatter_scene(snap: dict, *, x: str, ys: list[str], shown: dict, look: dict, size: float,
-                  typed: list[dict] = (), removed: list[dict] = ()) -> dict:
+                  typed: list[dict] = (), removed: list[dict] = (), series: list | None = None,
+                  series_colors: dict | None = None, skip=()) -> dict:
     """Y columns against X (or the row order), a point per row. Rows left out from here stay as
-    hollow circles; points typed in by hand are ◆s."""
+    hollow circles; points typed in by hand are ◆s. series (each row's series, Color by series):
+    each series its own color and legend line (id: column SEP series), any in skip left out."""
     rows = snap["rows"]
     xv = np.arange(1, len(rows) + 1, dtype=float) if x == ROW_ORDER \
         else np.asarray(snap["cols"].get(x, [np.nan] * len(rows)), float)
@@ -292,35 +294,50 @@ def scatter_scene(snap: dict, *, x: str, ys: list[str], shown: dict, look: dict,
     hand = _marks(size + 3)
     color_of = {c: SERIES[k % len(SERIES)] for k, c in enumerate(ys)}
     xu = "" if x == ROW_ORDER else snap["units"].get(x, "")
-    for c in ys:
-        name = shown.get(c, c)
-        mark = _mark_of(look, name)
-        since = _drawn_so_far(S, [dots])
+    ser = [str(v or "none") for v in series] if series is not None and len(series) == len(rows) else None
+    order = list(dict.fromkeys(ser)) if ser else [None]
+    for k, c in enumerate(ys):
         y = np.asarray(snap["cols"].get(c, [np.nan] * len(rows)), float)
-        keep = np.isfinite(xv) & np.isfinite(y)
-        if xlog:
-            keep &= xv > 0
-        if ylog:
-            keep &= y > 0
-        idx = np.flatnonzero(keep)
         mine = [t for t in typed if t.get("xcol") == x and t["col"] == c]
-        if look.get("connect") and len(idx) > 1:      # a line through them, left to right
-            o = idx[np.argsort(xv[idx], kind="stable")]
-            S["curves"].append(_curve(xv[o], y[o], color_of[c], 1.5))
-        if c not in right:                            # (a fit draws against the left axis)
-            S["points"].append({"name": plain_name(name), "x": [float(v) for v in xv[idx]] + [t["x"] for t in mine],
-                                "y": [float(v) for v in y[idx]] + [t["y"] for t in mine]})
         yu = snap["units"].get(c, "")
-        for i in idx:
-            S["hits"].append([rows[i], c])
-            _add(dots, xv[i], y[i], color_of[c], symbol=mark, id_=["row", len(S["hits"]) - 1, rows[i]],
-                 tip=f"Trial {rows[i]}\n{name} {_num(y[i], yu)}\n{xname} "
-                     + (words[i] if words is not None else _num(xv[i], xu)))
-        if c in right:
-            _onto_left(S, since, [dots], a, b)
-        S["legend"].append({"key": name, "name": name + (RIGHT if c in right else ""), "marker": mark,
-                            "color": color_of[c], "filled": True, "id": c})
-        S["ids"].append(c)
+        for j, s in enumerate(order):
+            eid = c if s is None else f"{c}{SEP}{s}"
+            if s is not None and eid in skip:
+                continue
+            color = color_of[c]
+            if s is not None:                         # each series its own color (one Y: the Colors tab's)
+                color = SERIES[(k * len(order) + j) % len(SERIES)]
+                if len(ys) == 1 and (series_colors or {}).get(s):
+                    color = series_colors[s]
+            name = shown.get(c, c) if s is None else s if len(ys) == 1 else f"{shown.get(c, c)} · {s}"
+            mark = _mark_of(look, name)
+            since = _drawn_so_far(S, [dots])
+            keep = np.isfinite(xv) & np.isfinite(y)
+            if s is not None:
+                keep &= np.array([v == s for v in ser])
+            if xlog:
+                keep &= xv > 0
+            if ylog:
+                keep &= y > 0
+            idx = np.flatnonzero(keep)
+            hand_in = mine if j == 0 else []          # (typed points go with the column's first entry)
+            if look.get("connect") and len(idx) > 1:  # a line through them, left to right
+                o = idx[np.argsort(xv[idx], kind="stable")]
+                S["curves"].append(_curve(xv[o], y[o], color, 1.5))
+            if c not in right:                        # (a fit draws against the left axis)
+                S["points"].append({"name": plain_name(name),
+                                    "x": [float(v) for v in xv[idx]] + [t["x"] for t in hand_in],
+                                    "y": [float(v) for v in y[idx]] + [t["y"] for t in hand_in]})
+            for i in idx:
+                S["hits"].append([rows[i], c])
+                _add(dots, xv[i], y[i], color, symbol=mark, id_=["row", len(S["hits"]) - 1, rows[i]],
+                     tip=f"Trial {rows[i]}\n" + (f"{s}\n" if s is not None else "") + f"{shown.get(c, c)} {_num(y[i], yu)}\n{xname} "
+                         + (words[i] if words is not None else _num(xv[i], xu)))
+            if c in right:
+                _onto_left(S, since, [dots], a, b)
+            S["legend"].append({"key": name, "name": name + (RIGHT if c in right else ""), "marker": mark,
+                                "color": color, "filled": True, "id": eid})
+            S["ids"].append(eid)
     for k, e in enumerate(removed):
         if e.get("xcol") == x and e["col"] in ys:
             _add(hollow, e["x"], up(e["col"], e["y"]), "", edge=color_of[e["col"]], filled=False,
@@ -426,7 +443,9 @@ def scatter_groups_scene(got: list[tuple], *, spec: dict, x: str, ys: list[str],
                                     "y": [float(v) for v in y[idx]]})
             for i in idx:
                 g = got[i][0]
-                tip = (f"{s}\n" if s is not None else "") + f"{what} {g}\n{shown.get(c, c)} {center} {_num(y[i], units.get(c, ''))}"
+                head = f"{what} {g}\n" if by != "group" else "" if x in (ROW_ORDER, SERIES_KEY, STIM_KEY) \
+                    else f"{xname} {_num(xv[i], units.get(x, ''))}\n"     # (a group's number means nothing: its X does)
+                tip = (f"{s}\n" if s is not None else "") + head + f"{shown.get(c, c)} {center} {_num(y[i], units.get(c, ''))}"
                 if e is not None and np.isfinite(e[i]):
                     tip += f" ± {_num(e[i])} ({spread})"
                 _add(dots, xv[i], y[i], color, symbol=mark, tip=tip)
@@ -442,7 +461,7 @@ def scatter_groups_scene(got: list[tuple], *, spec: dict, x: str, ys: list[str],
                 lo = np.maximum(y[o] - ee, y[o] * 1e-3) if ylog else y[o] - ee
                 S["polys"].append({"x": [float(v) for v in np.r_[xv[o], xv[o][::-1]]],
                                    "y": [float(v) for v in np.r_[y[o] + ee, lo[::-1]]],
-                                   "color": color, "alpha": 0.2, "edge": "", "width": 0})
+                                   "color": color, "alpha": 0.2, "edge": "", "width": 0, "wash": True})
             elif e is not None:
                 bx, by_ = _bars_err(xv[idx], y[idx], e[idx], cap)
                 if bx:
@@ -555,7 +574,7 @@ def groups_scene(snap: dict, *, cols: list[str], show: str, error: str, each: bo
                     S["curves"].append(_curve([at - 0.35, at + 0.35], [mean, mean], color, 2.0))
                     if e > 0:
                         bx, by_ = _bars_err([at], [mean], [e], 0.12)
-                        S["curves"].append(_curve(bx, by_, color, 1.5))       # in the bar's own color
+                        S["curves"].append(_curve(bx, by_, "ink", 1.5))       # dark: seen over a solid bar
                 else:                                   # mean and error bar just right of the dots, box or violin
                     x0 = at + {"dots": 0.24, "box": 0.31}[show]
                     ink = color if show == "dots" else "ink"    # beside dots: in the dots' own color
@@ -660,7 +679,7 @@ def _box(S: dict, at: float, v: np.ndarray, color: str) -> None:
     st = box_stats(v)
     w = 0.25
     S["polys"].append({"x": [at - w, at + w, at + w, at - w], "y": [st["q1"], st["q1"], st["q3"], st["q3"]],
-                       "color": color, "alpha": 0.2, "edge": color, "width": 1.5})
+                       "color": color, "alpha": 0.2, "edge": color, "width": 1.5, "wash": True})
     S["curves"].append(_curve([at - w, at + w], [st["med"], st["med"]], color, 2.5))
     cap = 0.1
     S["curves"].append(_curve([at, at, np.nan, at, at, np.nan, at - cap, at + cap, np.nan, at - cap, at + cap],
@@ -766,7 +785,7 @@ def histogram_scene(snap: dict, *, col: str, bins: tuple, stat: str, shown: dict
         S["ids"].append(g)
         S["rects"].append({"x0": [float(a) for a in edges[:-1]], "x1": [float(b) for b in edges[1:]],
                            "y0": [0.0] * len(h), "y1": [float(c) for c in h], "color": color,
-                           "alpha": 0.35 if several else 0.85, "radius": 2, "gap": 2,
+                           "alpha": 0.35 if several else 0.85, "wash": several, "radius": 2, "gap": 2,
                            "tips": [f"{g or NO_GROUP}\n{_num(a)} to {_num(b, unit)}\n"
                                     + ({"percent": f"{c:.3g}% of its rows", "fraction": f"{c:.3g} of its rows"}
                                        .get(stat) or f"{int(round(c))} row{'s' if round(c) != 1 else ''}")

@@ -285,6 +285,12 @@ TOOLS = (("select", "Select", "Pick, move and resize things (Delete removes what
          ("artboard", "Artboard", "Drag to mark out an area of the page in mm (or type its place and size once "
                                   "it's picked): the figures in it move with it, and Export with it picked saves it "
                                   "alone. Its background is white; Color recolors the picked one. Its outline isn't printed"))
+# The desk round the page, the page's edge and the hint, by theme (style.LIGHT / DARK). The page
+# itself stays white in both: it is the paper, as exported.
+LIGHT, DARK = "light", "dark"
+DESK = {LIGHT: "#d9dce1", DARK: "#131519"}
+SHEET_EDGE = {LIGHT: "#b0b4ba", DARK: "#000000"}
+HINT = {LIGHT: "#888888", DARK: "#8b929c"}
 ARTBOARD = "#2f7de1"                    # an artboard's outline and size: a guide on the screen, never exported
 
 
@@ -582,7 +588,7 @@ class _View(QtWidgets.QGraphicsView):
         self.canvas = canvas
         self.setRenderHints(QtGui.QPainter.RenderHint.Antialiasing | QtGui.QPainter.RenderHint.SmoothPixmapTransform)
         self.setDragMode(QtWidgets.QGraphicsView.DragMode.RubberBandDrag)
-        self.setBackgroundBrush(QtGui.QColor("#d9dce1"))
+        self.setBackgroundBrush(QtGui.QColor(DESK[LIGHT]))
         self.setTransformationAnchor(QtWidgets.QGraphicsView.ViewportAnchor.AnchorUnderMouse)
         self._pan = None
 
@@ -962,11 +968,11 @@ class PlotCanvasPage(QtWidgets.QWidget):
         self._body.addWidget(rail_box)
         self._body.addWidget(self.view, 1)
         lay.addLayout(self._body, 1)
-        self.sheet = self.scene.addRect(QtCore.QRectF(), QtGui.QPen(QtGui.QColor("#b0b4ba")),
+        self.sheet = self.scene.addRect(QtCore.QRectF(), QtGui.QPen(QtGui.QColor(SHEET_EDGE[LIGHT])),
                                         QtGui.QBrush(QtGui.QColor("white")))
         self.sheet.setZValue(-100)
         self.hint = self.scene.addText("Send figures here from Single Plot (Send to Canvas).")
-        self.hint.setDefaultTextColor(QtGui.QColor("#888"))
+        self.hint.setDefaultTextColor(QtGui.QColor(HINT[LIGHT]))
         self._guides = [self.scene.addLine(QtCore.QLineF(), QtGui.QPen(QtGui.QColor(GUIDE), 0)) for _ in (0, 1)]
         for g in self._guides:                            # shown where a dragged figure lines up (snapped)
             g.setZValue(200)
@@ -1930,6 +1936,15 @@ class PlotCanvasPage(QtWidgets.QWidget):
                     d[k] -= o
             anns.append(d)
         figpage.save_page(path, (r.width(), r.height()), panels, anns, self.letters.isChecked(), dpi)
+
+    # -- looks ---------------------------------------------------------------------------------
+    def apply_theme(self, mode: str) -> None:
+        """The desk, the page's edge and the hint follow the theme; the page stays white paper."""
+        mode = mode if mode in DESK else LIGHT
+        self.view.setBackgroundBrush(QtGui.QColor(DESK[mode]))
+        self.sheet.setPen(QtGui.QPen(QtGui.QColor(SHEET_EDGE[mode])))
+        self.hint.setDefaultTextColor(QtGui.QColor(HINT[mode]))
+        self.view.viewport().update()
 
     # -- saving with the session ---------------------------------------------------------------
     def _text_pt(self) -> float:

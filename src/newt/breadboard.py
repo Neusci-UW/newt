@@ -496,7 +496,7 @@ def to_toml_lines(board: Board) -> list[str]:
 def from_toml(sim: dict) -> Board:
     raw = sim.get("breadboard")
     if raw is None:
-        return default_board()
+        return Board()                                 # a clear board is the default
     parts = []
     for d in raw:
         kind = d.get("part", "")

@@ -57,6 +57,17 @@
   background:var(--swatch, var(--ink3))}
 .pp-tip b{font-weight:500}
 .pp-tip .act{color:var(--ink3); margin-top:2px}
+.pp-pin{position:absolute; z-index:21; background:var(--card); color:var(--ink);
+  border:1px solid var(--card-line); box-shadow:var(--shadow); border-radius:8px; padding:6px 24px 7px 12px;
+  font:12px/1.45 var(--chrome); white-space:nowrap; font-variant-numeric:tabular-nums; display:none; cursor:default}
+.pp-pin::before{content:""; position:absolute; left:4px; top:7px; bottom:7px; width:3px; border-radius:2px;
+  background:var(--swatch, var(--ink3))}
+.pp-pin b{font-weight:500}
+.pp-pin button{font:inherit; border:0; background:none; cursor:pointer; padding:0}
+.pp-pin .x{position:absolute; right:6px; top:3px; color:var(--ink3); font-size:14px; line-height:1}
+.pp-pin .x:hover{color:var(--ink)}
+.pp-pin .go{display:block; margin-top:3px; color:var(--hot)}
+.pp-pin .go:hover{text-decoration:underline}
 
 /* zoom buttons, while the mouse is over a picked chart */
 .pp-btns{position:absolute; right:6px; bottom:6px; z-index:15; display:flex; gap:2px; opacity:0;

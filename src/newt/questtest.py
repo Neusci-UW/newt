@@ -278,38 +278,6 @@ class QuestTester(QtCore.QObject):
         q.unfold()
         q.tick()
 
-    # -- the menu (the user card's Quest Testing, the instructor's only) ----------------
-    def fill_menu(self, menu: QtWidgets.QMenu) -> None:
-        menu.clear()
-        q = self.main.quest
-        q._build()
-        snap = menu.addAction("Save Bug Snapshot…", self.bug_snapshot)
-        snap.setShortcut(QtGui.QKeySequence("Ctrl+Shift+B"))
-        menu.addAction("Load Bug Snapshot…", self._load_bug)
-        menu.addSeparator()
-        cps = self.checkpoints()
-        load = menu.addMenu("Load Checkpoint")
-        load.setEnabled(bool(cps))
-        for f, meta in cps:
-            when = meta.get("time", "")[5:16].replace("T", " ")
-            text = f"{f.name}. {meta.get('objective', '')}   ({meta.get('trials', 0)} trials, {when})"
-            load.addAction(text.replace("&", "&&"), lambda f=f: self.load(f))
-        jump = menu.addMenu("Jump to Objective (nothing done)")
-        for i, lv in enumerate(q.levels):
-            sub = jump.addMenu(lv.title) if len(q.levels) > 1 else jump
-            for o, name in enumerate(lv.objectives):
-                sub.addAction(f"{o + 1}. {_plain(name)}".replace("&", "&&"), lambda o=o, i=i: self.jump(o, i))
-        done = done_levels(self.main.settings)
-        marks = menu.addMenu("Quests Done")
-        for lv in q.levels:
-            a = marks.addAction(_plain(lv.title).replace("&", "&&"))
-            a.setCheckable(True)
-            a.setChecked(lv.key in done)
-            a.toggled.connect(lambda on, k=lv.key: self.set_done(k, on))
-        menu.addSeparator()
-        menu.addAction("Open Checkpoints Folder", lambda: self._reveal("quest_checkpoints"))
-        menu.addAction("Open Bug Snapshots Folder", lambda: self._reveal("quest_bugs"))
-
     def set_done(self, key: str, on: bool) -> None:
         """A quest marked done or not, as if finished or never begun: rank, rewards and Guide tab follow."""
         m = self.main

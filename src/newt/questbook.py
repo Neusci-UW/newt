@@ -35,6 +35,17 @@ SHELF_TITLES = {"Build": "Circuit builder", "Record": "Clean signal", "Analyze":
 ORGANISMS = {"squid": ("🦑", "#f2edff"), "lobster": ("🦞", "#fff0ea"), "owl": ("🦉", "#f6f0e6")}
 
 
+
+def _vis_mark(it: QtWidgets.QTreeWidgetItem, key: str) -> None:
+    """A row students don't see today, tinted for the instructor (visibility.mark)."""
+    m = visibility.mark(key)
+    if m:
+        c = QtGui.QColor(m[0])
+        c.setAlpha(40)
+        for col in range(it.columnCount()):
+            it.setBackground(col, c)
+        it.setToolTip(0, f"Students: {m[1].lower()}")
+
 class Got:
     """What a person has so far: quests done, guides read, points and rank."""
 
@@ -542,7 +553,8 @@ class QuestBook(QtWidgets.QDialog):
         for i, lv in enumerate(q.levels):
             if not visibility.shown(f"quest:{lv.key}"):
                 continue
-            item(start, lv.title, f"{lv.xp}", ("level", i), "done" if lv.key in g.done else "half" if i == on else "todo")
+            _vis_mark(item(start, lv.title, f"{lv.xp}", ("level", i),
+                           "done" if lv.key in g.done else "half" if i == on else "todo"), f"quest:{lv.key}")
         course = self._lessons()
         if course:
             les = item(self.tree, "Lessons", f"{sum(1 for c in course if lesson_done(self._rows(c))) * p.lesson} XP",
@@ -551,8 +563,9 @@ class QuestBook(QtWidgets.QDialog):
                 rows = self._rows(c)
                 asked = [r for r in rows.values() if r[2] > 0]
                 state = "done" if lesson_done(rows) else "half" if any(r[1] for r in asked) else "todo"
-                item(les, f"{n} · {c.get('title') or c.get('tab') or c['id']}",
-                     "—" if rows and not asked else f"{p.lesson}", ("lesson", c["id"]), state)
+                _vis_mark(item(les, f"{n} · {c.get('title') or c.get('tab') or c['id']}",
+                               "—" if rows and not asked else f"{p.lesson}", ("lesson", c["id"]), state),
+                          f"lesson:{c['id']}")
         read = sum(1 for _, pages in GUIDES for f, _ in pages if f in g.read)
         total = sum(len(pages) for _, pages in GUIDES)
         guides = item(self.tree, "Guides", f"{read * p.guide} / {total * p.guide} XP", ("chapter", "guides"))
@@ -562,7 +575,7 @@ class QuestBook(QtWidgets.QDialog):
             for f, name in pages:
                 if not visibility.shown(f"guide:{f}"):
                     continue
-                item(sh, name, f"{p.guide}", ("guide", f), "done" if f in g.read else "todo")
+                _vis_mark(item(sh, name, f"{p.guide}", ("guide", f), "done" if f in g.read else "todo"), f"guide:{f}")
         self.tree.expandAll()
         pick = None
         it = QtWidgets.QTreeWidgetItemIterator(self.tree)

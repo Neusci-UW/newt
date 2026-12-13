@@ -606,7 +606,7 @@ class Chart(View):
                 item.setPen(pen)
             for side in ("left", "bottom"):
                 ax = pi.getAxis(side)
-                want = {"tickLength": CS.tick_px(L), "tickFont": tf}
+                want = {"tickLength": CS.tick_px(L), "tickTextOffset": CS.tick_pad_px(L), "tickFont": tf}
                 if any(ax.style.get(a) != b for a, b in want.items()):      # only what changed (no relayout)
                     ax.setStyle(**want)
                 text, units = ax.labelText, ax.labelUnits

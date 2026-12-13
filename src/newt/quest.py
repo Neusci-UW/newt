@@ -485,7 +485,9 @@ class Quest(QtCore.QObject):
             bar = m.menuBar()
             if not bar.isNativeMenuBar() and bar.isVisible():
                 return bar, bar.actionGeometry(m.setup_menu.menuAction()), False
-            return w(m.simple_page.level)           # (a Mac's menu bar is outside the window): where the units show
+            # a Mac's menu bar is outside the window: the window's top edge, under it (not the Level box,
+            # which looks like the thing to change)
+            return m, QtCore.QRect(m.width() // 2 - 110, 0, 220, 3), False
 
         # Setup ▸ Stimulus units…, one thing at a time while it is open: tick, units, Import, OK
         def units_at() -> str:
@@ -505,12 +507,13 @@ class Quest(QtCore.QObject):
             return "ok" if vin is not None and vin.r_s > 0 and abs(scale * vin.r_s * k - 1) < 1e-3 else "import"
 
         UNITS_SAY = {
-            "": ("Open Setup ▸ Stimulus units…",
-                 "Newt’s stimulator makes volts, but what your circuit gets is a current: those volts over the "
+            "": (lambda: "Open Setup ▸ Stimulus units…, in the menu bar at the top of your screen"
+                 if m.menuBar().isNativeMenuBar() else "Open Setup ▸ Stimulus units…",
+                 lambda: ("Setup is marked ● in the menu bar, above this window. " if m.menuBar().isNativeMenuBar() else "")
+                 + "Newt’s stimulator makes volts, but what your circuit gets is a current: those volts over the "
                  "source’s series resistance, I = V / R<sub>s</sub>. Say so before you set the pulse, and Newt shows "
                  "the stimulus in µA: the pulse’s Level is then typed in µA, and the stimulus you record reads in "
-                 "µA too. Three things there: tick Convert the stimulus; pick <code>V / R</code>, in µA; and for "
-                 "Resistance (R), press Import from breadboard."),
+                 "µA too. The window that opens takes you through it a step at a time."),
             "tick": ("Tick Convert the stimulus",
                      "Newt then shows the stimulus in units you choose, not the stimulator’s volts."),
             "unit": ("Pick V / R, in µA",
@@ -521,6 +524,10 @@ class Quest(QtCore.QObject):
                        "R<sub>s</sub>."),
             "ok": ("Press OK", "The stimulus now reads as the current the source sends."),
         }
+
+        def units_say(i: int) -> str:
+            x = UNITS_SAY[units_at()][i]
+            return x() if callable(x) else x
 
         first = [
             S(0, lambda: m.cfg.backend == "simulated", "acq", lambda: w(m.btn_input_mode),
@@ -561,8 +568,7 @@ class Quest(QtCore.QObject):
             S(5, lambda: any(p.kind == "probe" and p.input for p in parts()), "board", probe_target,
               probe_title, "In Records on, pick a channel: Newt records this point of the circuit on it."),
             S(5, in_mv, "acq", mv_target, mv_title, mv_text),
-            S(6, current_from_rs, "simple", setup_target, lambda: UNITS_SAY[units_at()][0],
-              lambda: UNITS_SAY[units_at()][1], menu=("setup_menu", "act_stim_units")),
+            S(6, current_from_rs, "simple", setup_target, lambda: units_say(0), lambda: units_say(1), menu=("setup_menu", "act_stim_units")),
             S(7, lambda: abs(volts(m.simple_page.level.value()) - 10) < 1e-6, "simple",
               lambda: w(m.simple_page.level), lambda: f"Set the pulse’s Level to {in_units(10)}",
               level_text, zero=lambda: [m.simple_page.level]),
@@ -684,9 +690,8 @@ class Quest(QtCore.QObject):
         stim_chs = lambda: {P.SENT, ap.stim_channel.currentData() or P.SENT}
         probe_cols = lambda: [c for c in cols("measure") if c.channel not in stim_chs()]
         def plus() -> tuple:
-            """The table's last column name, +: where a column is added."""
-            k, hd = pv.first_col + len(pv.pad.columns), pv.header
-            return hd.viewport(), QtCore.QRect(hd.sectionViewportPosition(k), 0, hd.sectionSize(k), hd.height()), False
+            """+ Column, over the table: where a column is added."""
+            return pv.btn_col, None, False
 
         def head(c) -> tuple:
             """Column c's header on the table (+ while it has none)."""
@@ -727,7 +732,7 @@ class Quest(QtCore.QObject):
         v_cols = lambda: [c for c in probe_cols() if c.key not in not_level]
 
         def vmax_text() -> str:
-            say = ("The + after the last column name, then Measure, on the probe’s channel: which measure gives "
+            say = ("+ Column ▸ Measure, on the probe’s channel: which measure gives "
                    "the voltage the capacitor settles at, once it has charged?")
             c = next((c for c in reversed(probe_cols()) if c.key in not_level and not is_when(c)), None)
             if c is not None and not v_cols():
@@ -831,7 +836,7 @@ class Quest(QtCore.QObject):
             c = off_b()
             if c is None:
                 return ("τ, the time constant: how long the capacitor takes to charge 63% of the way (95% by 3 τ, "
-                        "99% by 5 τ). Fit it: the + after the last column name ▸ Fit ▸ Exponential decay/rise ▸ τ, "
+                        "99% by 5 τ). Fit it: + Column ▸ Fit ▸ Exponential decay/rise ▸ τ, "
                         "on the probe’s channel. With its settings open, click B on the strip under the preview: "
                         "the strip cuts each trial into A (before the pulse), B (the pulse, where the capacitor "
                         "charges) and C (after it). Press Done when it’s set.")
@@ -944,7 +949,7 @@ class Quest(QtCore.QObject):
                         f"{pulse_i():.3g} {m.cfg.stim_units}. Measure it while the pulse is on, where the current "
                         "flows. Press Done when it’s set.")
             on = f"{rec_stim()}, the channel that recorded the stimulus" if rec_stim() else rec   # said once, named or not
-            return (f"The + after the last column name ▸ Measure, on {on}, "
+            return (f"+ Column ▸ Measure, on {on}, "
                     "over the same flat top as V<sub>max</sub>: "
                     "the current sent while the pulse was on, as recorded, not worked out from the Level. Name it "
                     "Max Current, with the Variable name <code>I_max</code>. Press Done when it’s set.")
@@ -958,7 +963,7 @@ class Quest(QtCore.QObject):
             hint = (f" Your <code>{c.name}</code> column comes out right, but with a number for the current: use "
                     "<code>I_max</code>, the current you measured." if c is not None and not uses_i(c)
                     else off(res(), "Ω", 0.1))
-            return ("The + after the last column name ▸ Formula. Once the capacitor has charged, all of I<sub>max</sub> flows through the resistor, so "
+            return ("+ Column ▸ Formula. Once the capacitor has charged, all of I<sub>max</sub> flows through the resistor, so "
                     "V<sub>max</sub> = I<sub>max</sub> R. Solve for R with <code>V_max</code> and <code>I_max</code>, and give the column "
                     f"its Unit: {unit_of('V_max', 'V')} over {unit_of(i_name(), 'A')} makes what?" + hint + " Press Done when it’s set.")
 
@@ -1058,7 +1063,7 @@ class Quest(QtCore.QObject):
                       "Type tau and it becomes τ. The formula for C calls it by this name.", also=("tau",)),
             S(15, lambda: solved(cap(), 0.2) is not None and not editing(), "analysis", lambda: plus(),
               "Add a Formula column for C",
-              lambda: "The + after the last column name ▸ Formula. τ is R times C. Solve for C with <code>τ</code> and your R "
+              lambda: "+ Column ▸ Formula. τ is R times C. Solve for C with <code>τ</code> and your R "
                       "column’s Variable name, and give the column its Unit: "
                       f"{unit_of(getattr(tau_col(), 'name', 'τ'), 's')} over {r_unit()} makes what?"
                       + off(cap(), "F", 0.2, solved(res(), 0.1)) + " Press Done when it’s set."),

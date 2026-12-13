@@ -23,17 +23,22 @@ GUEST = ""                     # the guest's name: nothing kept
 ENV = "NEWT_USER"              # set by Switch User for the relaunch, so it doesn't ask again
 # Keys that belong to the computer, not the person (a key, or a prefix ending in /).
 MACHINE = ("daq_setup", "board_folder", "plot_theme", "live_input", "lessons_live",
-           "lessons_live_course", "users", "stim_channel/", "instructor_pw", "points_here", "points_live")
-INSTRUCTOR = "Instructor"      # the one name signed in with the instructor password
+           "lessons_live_course", "users", "stim_channel/", "instructor_pw", "points_here", "points_live",
+           "usage_off", "usage_url", "usage_key", "usage_computer", "roster_cache")
+INSTRUCTOR = "Instructor"      # the old shared instructor card (before the class list, roster.py): hidden
 # Students are known by their UW NetID: a letter, then letters and digits, 8 at most, lowercase.
 _NETID = re.compile(r"[a-z][a-z0-9]{0,7}")
 NETID_RULE = ("A NetID is 1–8 letters and digits, starting with a letter and with no spaces: "
               "the part of your UW email before @uw.edu.")
-# What's recorded, said where a student first gives their NetID. Shown once usage.py records
-# (docs/usage-tracking.md): until then Newt records nothing, so it says nothing.
-RECORDS = False
+# What's recorded, said where a student first gives their NetID, on a computer that records
+# (usage.py, docs/usage-tracking.md). One that doesn't says nothing.
 RECORDS_NOTE = ("Newt records what you do in it (pages, your answers and what you write in them, "
                 "analysis steps) for your instructor. Not your data or files.")
+
+
+def _records() -> bool:
+    from . import usage
+    return usage.records(QtCore.QSettings(ORG, APP))
 
 
 def tidy_netid(text: str) -> str:
@@ -64,7 +69,8 @@ class UserSettings(QtCore.QSettings):
     def __init__(self, name: str):
         super().__init__(ORG, APP)
         self.user = name
-        self.admin = False         # set by sign_in once the instructor password was right
+        self.admin = False         # set by sign_in: an instructor on the class list, password right
+        self.role = "student"      # "instructor", "ta" or "student" (roster.py)
         if name == GUEST:
             self._dir = tempfile.mkdtemp(prefix="newt-guest-")
             self._own = QtCore.QSettings(os.path.join(self._dir, "guest.ini"), QtCore.QSettings.Format.IniFormat)
@@ -370,11 +376,6 @@ class UserBadge(QtWidgets.QToolButton):
         self.setStyleSheet("QToolButton { border: 0; background: transparent; } "
                            "QToolButton::menu-indicator { image: none; width: 0; }")
         self.open_quests = None                 # set by the window: opens Quests & Rewards
-        self.open_suggestions = None            # set by the window: the instructor's Suggestions window
-        self.suggestions_count = None           # set by the window: how many wait (None if not known yet)
-        self.open_trace = None                  # set by the window: the instructors' Edit Trace
-        self.change_instructor = None           # set by the window: Which instructor are you?
-        self.open_visibility = None             # set by the window: What Students See (visibility.py)
         m = QtWidgets.QMenu(self)
         self.head = m.addAction("")
         self.head.setEnabled(False)
@@ -384,14 +385,7 @@ class UserBadge(QtWidgets.QToolButton):
         m.addAction(rank)
         m.addSeparator()
         self.act_quests = m.addAction("Quests && Rewards…", lambda: self.open_quests and self.open_quests())
-        self.act_suggest = m.addAction("Suggestions…", lambda: self.open_suggestions and self.open_suggestions())
-        self.act_trace = m.addAction("Edit Trace…", lambda: self.open_trace and self.open_trace())
-        self.act_vis = m.addAction("What Students See…", lambda: self.open_visibility and self.open_visibility())
-        self.act_who = m.addAction("Change Instructor…", lambda: self.change_instructor and self.change_instructor())
         self.act_edit = m.addAction("Edit My Card…", self._edit)
-        self.act_manage = m.addAction("Manage Users…", self._manage)
-        self.act_pw = m.addAction("Change Instructor Password…", self._change_pw)
-        self.menu_quest_test = m.addMenu("Quest Testing")       # filled by the window (questtest): the instructor's only
         m.addAction("Switch User…", switch)
         m.addSeparator()
         m.addAction("Log Out", log_out)
@@ -409,8 +403,6 @@ class UserBadge(QtWidgets.QToolButton):
         except Exception:
             n = 0
         self.act_quests.setText("Quests && Rewards…" + (f"   ({n} new)" if n else ""))
-        waiting = self.suggestions_count() if is_admin(self.settings) and self.suggestions_count else None
-        self.act_suggest.setText("Suggestions…" + (f"   ({waiting} waiting)" if waiting else ""))
         title = ranks.title_shown(str(self.settings.value("wear_title", "") or ""))
         self.head.setText(f"Signed in as {self._who()}" + (f" · “{title}”" if title else "") if self.name
                           else "Guest (nothing is kept)")
@@ -418,29 +410,15 @@ class UserBadge(QtWidgets.QToolButton):
                         + f" · {ranks.rank_name(ranks.rank_of(xp))}")
 
     def _who(self) -> str:
-        """The name, and for the instructor which instructor ("Instructor · Kyobi")."""
-        who = str(self.settings.value("instructor_name", "") or "") if is_admin(self.settings) else ""
+        """The NetID, and the rank for staff ("kyobi · Instructor", "jlee · TA")."""
+        who = {"instructor": "Instructor", "ta": "TA"}.get(getattr(self.settings, "role", ""), "")
         return f"{self.name} · {who}" if who else self.name
 
     def _named(self) -> None:
         self.head.setText(f"Signed in as {self._who()}" if self.name else "Guest (nothing is kept)")
         self.act_edit.setVisible(bool(self.name))
-        self.act_manage.setVisible(is_admin(self.settings))     # the instructor's only
-        for act in (self.act_suggest, self.act_trace, self.act_vis, self.act_who):
-            act.setVisible(is_admin(self.settings))
-        self.act_pw.setVisible(is_admin(self.settings))
-        self.menu_quest_test.menuAction().setVisible(is_admin(self.settings))
         self.setToolTip(f"Signed in as {self.name}" if self.name else "Using Newt as a guest: nothing is kept")
         self.update()
-
-    def _change_pw(self) -> None:
-        if instructor_check(self.window()) and new_password(self.window(), "Change instructor password"):
-            QtWidgets.QMessageBox.information(self.window(), "Newt", "The instructor password is changed.")
-
-    def _manage(self) -> None:
-        ManageUsers(self.settings, self.window()).exec()
-        self.name = getattr(self.settings, "user", "")
-        self._named()
 
     def _edit(self) -> None:
         if CardEditor(self.name, self.window()).exec():
@@ -690,14 +668,143 @@ class NetIdField(QtWidgets.QWidget):
             self.submitted.emit(netid)
 
 
+def _rank_line(netid: str, r: dict) -> str:
+    """Under an instructor's or TA's card: "Instructor", "TA · AB, AC"."""
+    p = r["people"].get(netid, {})
+    if p.get("role") == "instructor":
+        return "Instructor"
+    if p.get("role") == "ta":
+        return "TA" + (f" · {', '.join(p['sections'])}" if p.get("sections") else "")
+    return ""
+
+
+class _StaffPanel(QtWidgets.QWidget):
+    """Under the NetID box, for an instructor or TA on the class list: their password, or, the first
+    time, the setup code an instructor gave them and a password of their own. Also says when a
+    NetID was refused. Students never see it."""
+
+    def __init__(self, dialog):
+        super().__init__()
+        self.d, self.netid, self.mode = dialog, "", ""
+        v = QtWidgets.QVBoxLayout(self)
+        v.setContentsMargins(0, 12, 0, 0)
+        v.setSpacing(5)
+        self.who = _label("", "lab", True)
+        v.addWidget(self.who)
+        self.boxes = []
+        for _ in range(3):
+            lab = _label("", "help")
+            box = QtWidgets.QFrame(objectName="idbox")
+            h = QtWidgets.QHBoxLayout(box)
+            h.setContentsMargins(0, 0, 0, 0)
+            edit = QtWidgets.QLineEdit()
+            edit.returnPressed.connect(self._go)
+            h.addWidget(edit)
+            v.addWidget(lab)
+            v.addWidget(box)
+            self.boxes.append((lab, box, edit))
+        self.err = _label("", "err", True)
+        v.addWidget(self.err)
+        row = QtWidgets.QHBoxLayout()
+        self.help = _label("", "help", True)
+        row.addWidget(self.help, 1)
+        self.go = QtWidgets.QPushButton("Sign in", objectName="go")
+        self.go.clicked.connect(self._go)
+        row.addWidget(self.go, 0, QtCore.Qt.AlignmentFlag.AlignTop)
+        v.addLayout(row)
+        self.hide()
+
+    def open(self, netid: str, mode: str) -> None:
+        from . import roster
+        self.netid, self.mode = netid, mode
+        rank = "an instructor" if roster.role_in(netid, self.d.r) == "instructor" else "a TA"
+        fields = {"pw": ["Your password"],
+                  "setup": ["Setup code from your instructor", "Choose your password (8 characters or more)",
+                            "Type it again"],
+                  "first": ["This computer's instructor password"]}[mode]
+        self.who.setText({"first": f"{netid} becomes the class list's first instructor."}.get(
+            mode, f"{netid} is {rank}."))
+        for i, (lab, box, edit) in enumerate(self.boxes):
+            on = i < len(fields)
+            lab.setVisible(on)
+            box.setVisible(on)
+            edit.clear()
+            edit.setEchoMode(QtWidgets.QLineEdit.EchoMode.Normal if mode == "setup" and i == 0
+                             else QtWidgets.QLineEdit.EchoMode.Password)
+            if on:
+                lab.setText(fields[i])
+        self.help.setText({"pw": "The same on every Newt computer. Forgot it? Ask an instructor for a new setup code.",
+                           "setup": "Only the first time. Needs the internet.",
+                           "first": "It becomes your own password, on every Newt computer. Needs the internet."}[mode])
+        self.help.show()
+        self.err.hide()
+        self.go.show()
+        self.go.setEnabled(True)
+        self.go.setText("Sign in")
+        self.show()
+        self.boxes[0][2].setFocus()
+        self.d.adjustSize()
+
+    def refused(self, netid: str) -> None:
+        self.who.setText(f"{netid} isn't confirmed for this course.")
+        for lab, box, _ in self.boxes:
+            lab.hide()
+            box.hide()
+        self.err.setText("If that's wrong, ask your instructor to let you back in.")
+        self.err.show()
+        self.help.hide()
+        self.go.hide()
+        self.show()
+        self.d.adjustSize()
+
+    def close_panel(self) -> None:
+        self.hide()
+
+    def _say(self, text: str) -> None:
+        self.err.setText(text)
+        self.err.show()
+        self.go.setEnabled(True)
+        self.go.setText("Sign in")
+
+    def _go(self) -> None:
+        from . import roster
+        a, b, c = (e.text() for _, _, e in self.boxes)
+        n, r = self.netid, self.d.r
+        role = roster.role_in(n, r)
+        if self.mode == "pw":
+            if roster.password_right(n, a, r):
+                return self.d.signed_in(n, role)
+            self.boxes[0][2].selectAll()
+            return self._say("That isn't your password.")
+        if self.mode == "first":
+            if not password_right(a):
+                return self._say("That isn't this computer's instructor password.")
+            done = lambda res: self._say(res["error"]) if "error" in res else self.d.signed_in(n, "instructor")  # noqa: E731
+            self.go.setEnabled(False)
+            self.go.setText("Saving…")
+            return roster.make_first(n, a, done)
+        if not roster.code_right(n, a, r):
+            return self._say("That code isn't right, or it's more than a week old. Ask your instructor for a new one.")
+        if len(b) < roster.MIN_PW:
+            return self._say(f"Use at least {roster.MIN_PW} characters.")
+        if b != c:
+            return self._say("Those two passwords weren't the same.")
+        self.go.setEnabled(False)
+        self.go.setText("Saving…")
+        roster.set_password(n, b, lambda res: self._say(res["error"]) if "error" in res else self.d.signed_in(n, role))
+
+
 class SignInDialog(QtWidgets.QDialog):
     """Who's using Newt? A card for each person here, Add me for someone new (by UW NetID), or
-    Guest. A card from before NetIDs asks once for its NetID (MoveToNetId)."""
+    Guest. A card from before NetIDs asks once for its NetID (MoveToNetId). An instructor or TA on
+    the class list (roster.py) gives their password in the card itself (_StaffPanel).
+    ask: open straight at this NetID's password (Switch User to an instructor or TA)."""
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, ask: str | None = None):
         super().__init__(parent)
         self.setWindowTitle("Newt")
         self.name: str | None = None
+        self.role = "student"
         self.setObjectName("signin")
         self.setStyleSheet(_SIGNIN_CSS)
         v = QtWidgets.QVBoxLayout(self)
@@ -716,8 +823,11 @@ class SignInDialog(QtWidgets.QDialog):
         grid = QtWidgets.QGridLayout()
         grid.setSpacing(12)
         known = [p for p in people(QtCore.QSettings(ORG, APP)) if p["name"] != INSTRUCTOR][:11]
-        tiles = [_Tile(p["name"], _progress(p["name"]), look_of(p["name"]), old=needs_netid(p["name"]))
-                 for p in known]
+        from . import roster
+        self.r = roster.cached()
+        self._first_next = False                  # the NetID box leads to First instructor sign-in (_first)
+        tiles = [_Tile(p["name"], _rank_line(p["name"], self.r) or _progress(p["name"]), look_of(p["name"]),
+                       old=needs_netid(p["name"])) for p in known]
         for t in tiles:
             t.clicked.connect(lambda _=False, n=t.name: self._card(n))
         add = _Tile("Add me", "", None)
@@ -733,26 +843,39 @@ class SignInDialog(QtWidgets.QDialog):
         self.field = NetIdField("Start")
         self.field.submitted.connect(self._typed)
         nv.addWidget(self.field)
-        if RECORDS:
+        if _records():
             nv.addWidget(_label(RECORDS_NOTE, "rec", True))
         v.addWidget(self.new_row)
         self.new_row.setVisible(not known)          # nobody yet: the NetID box straight away
         v.addSpacing(8)
         v.addWidget(_link("Use as guest", "Starts fresh and keeps nothing", lambda: self._pick(GUEST)),
                     0, QtCore.Qt.AlignmentFlag.AlignHCenter)
-        v.addWidget(_link("Instructor sign-in", "Needs the instructor password", lambda: self._pick(INSTRUCTOR)),
-                    0, QtCore.Qt.AlignmentFlag.AlignHCenter)
+        self.staff = _StaffPanel(self)
+        v.addWidget(self.staff)
+        self.first = _link("First instructor sign-in", "No instructor on the class list yet: type your NetID, "
+                           "then this computer's instructor password", self._first)
+        self.first.setVisible(_stored() is not None and not roster.has_instructor(self.r))
+        v.addWidget(self.first, 0, QtCore.Qt.AlignmentFlag.AlignHCenter)
         v.addSpacing(10)
         v.addWidget(_label("Not a password: use your own NetID. Switch later from your card at the top right.",
                            "note"), 0, QtCore.Qt.AlignmentFlag.AlignHCenter)
         if not known:
             self.field.setFocus()
+        roster.fetch(self._got)
+        if ask:                                   # Switch User to an instructor or TA: their password
+            QtCore.QTimer.singleShot(0, lambda: self._pick(ask))
 
     def _add_me(self) -> None:
+        if self._first_next:                      # back to a plain NetID box
+            self._first_next = False
+            self.field.go.setText("Start")
+            self.field.help.setText("The part of your UW email before @uw.edu. Typing the whole email works too.")
         self.new_row.show()
         self.field.setFocus()
 
     def _typed(self, netid: str) -> None:
+        if self._first_next:                      # First instructor sign-in asked for the NetID: its password next
+            return self.staff.open(netid, "first")
         known = {p["name"].lower(): p["name"] for p in people(QtCore.QSettings(ORG, APP))}
         self._pick(known.get(netid, netid))       # a NetID with a card here opens that card
 
@@ -763,8 +886,42 @@ class SignInDialog(QtWidgets.QDialog):
         if d.exec() == QtWidgets.QDialog.DialogCode.Accepted and d.name:
             self._pick(d.name)
 
+    def _got(self, r: dict) -> None:
+        """The class list as GitHub has it now (the cached one until then)."""
+        if "error" not in r:
+            self.r = r
+            from . import roster
+            self.first.setVisible(_stored() is not None and not roster.has_instructor(r))
+
+    def _first(self) -> None:
+        """Your NetID, then this computer's instructor password. With no NetID typed yet, the box asks for
+        it first (its button says Next), so the link never seems to do nothing."""
+        netid = tidy_netid(self.field.edit.text())
+        if is_netid(netid):
+            return self.staff.open(netid, "first")
+        self._first_next = True
+        self.staff.close_panel()
+        self.field.go.setText("Next")
+        self.field.help.setText("First instructor: type your NetID, then Next. "
+                                "After it, this computer's instructor password.")
+        self.new_row.show()
+        self.field.setFocus()
+        self.adjustSize()
+
     def _pick(self, name: str) -> None:
-        self.name = name
+        from . import roster
+        self.staff.close_panel()
+        if name and name in self.r["refused"]:
+            self.staff.refused(name)
+            return
+        if name and roster.is_staff(name, self.r):
+            self.staff.open(name, "setup" if roster.needs_setup(name, self.r) else "pw")
+            return
+        self.name, self.role = name, "student"
+        self.accept()
+
+    def signed_in(self, name: str, role: str) -> None:
+        self.name, self.role = name, role
         self.accept()
 
 
@@ -796,7 +953,7 @@ class MoveToNetId(QtWidgets.QDialog):
         self.field = NetIdField("Move to my NetID")
         self.field.submitted.connect(self._move)
         v.addWidget(self.field)
-        if RECORDS:
+        if _records():
             v.addSpacing(4)
             v.addWidget(_label(RECORDS_NOTE, "rec", True))
         v.addSpacing(6)
@@ -887,19 +1044,21 @@ class SessionChoice(QtWidgets.QDialog):
 
 def sign_in(parent=None) -> UserSettings | None:
     """Ask who's using Newt (unless Switch User already did); None if the window was closed."""
-    name = os.environ.pop(ENV, None)
-    while True:
-        if name is None:
-            d = SignInDialog(parent)
-            if d.exec() != QtWidgets.QDialog.DialogCode.Accepted or d.name is None:
-                return None
-            name = d.name
-        if name != INSTRUCTOR or instructor_check(parent):   # (checked here, so a relaunch asks too)
-            break
-        name = None                                          # wrong or cancelled: back to the cards
+    from . import roster
+    name, role, r = os.environ.pop(ENV, None), "student", roster.cached()
+    ask = None
+    if name is not None and (roster.is_staff(name, r) or name in r["refused"] or name == INSTRUCTOR):
+        ask, name = (name if name != INSTRUCTOR else None), None   # a relaunch asks staff for the password too
+    if name is None:
+        d = SignInDialog(parent, ask=ask)
+        if d.exec() != QtWidgets.QDialog.DialogCode.Accepted or d.name is None:
+            return None
+        name, role = d.name, d.role
     s = UserSettings(name)
-    s.admin = name == INSTRUCTOR
+    s.role = role
+    s.admin = role == "instructor"
     if s.admin:
+        s.setValue("instructor_name", roster.entry(name).get("name") or name)   # who's named in the Edit Trace
         ranks.save_done(s, set())    # each sign-in starts with no quest done: Quest Testing sets them
     s.load_path = None         # the session to open at start (SessionChoice), if any
     if name != GUEST:
@@ -914,11 +1073,13 @@ def sign_in(parent=None) -> UserSettings | None:
 
 
 def is_admin(settings) -> bool:
-    """Whether the instructor is signed in: for anything only the instructor may do."""
-    return bool(getattr(settings, "admin", False))
+    """Whether the instructor is signed in: for anything only the instructor may do.
+    False while the instructor previews as a student (visibility.py), so instructor tools hide."""
+    from . import visibility
+    return bool(getattr(settings, "admin", False)) and not visibility.preview
 
 
-# -- the instructor password: only a salted hash is kept -------------------------------------------
+# -- this computer's old instructor password (before the class list): only for the first instructor ------
 def _hash(pw: str, salt: bytes) -> str:
     return hashlib.pbkdf2_hmac("sha256", pw.encode(), salt, 200_000).hex()
 
@@ -934,50 +1095,6 @@ def _stored() -> dict | None:
 def password_right(pw: str) -> bool:
     d = _stored()
     return d is not None and hmac.compare_digest(_hash(pw, bytes.fromhex(d["salt"])), d["hash"])
-
-
-def set_password(pw: str) -> None:
-    salt = os.urandom(16)
-    s = QtCore.QSettings(ORG, APP)
-    s.setValue("instructor_pw", json.dumps({"salt": salt.hex(), "hash": _hash(pw, salt)}))
-    s.sync()
-
-
-def _ask(parent, title: str, label: str) -> str | None:
-    pw, ok = QtWidgets.QInputDialog.getText(parent, title, label, QtWidgets.QLineEdit.EchoMode.Password)
-    return pw if ok else None
-
-
-def new_password(parent, title: str = "Instructor password") -> bool:
-    """Ask for a new instructor password, twice. True once it's set."""
-    while True:
-        pw = _ask(parent, title, "Choose an instructor password (at least 6 characters):")
-        if pw is None:
-            return False
-        if len(pw) < 6:
-            QtWidgets.QMessageBox.information(parent, title, "Use at least 6 characters.")
-            continue
-        if _ask(parent, title, "Type it again:") != pw:
-            QtWidgets.QMessageBox.information(parent, title, "Those weren't the same. Try again.")
-            continue
-        set_password(pw)
-        return True
-
-
-def instructor_check(parent=None) -> bool:
-    """The instructor password, asked for (or made, the first time). True if it was right."""
-    if _stored() is None:
-        QtWidgets.QMessageBox.information(parent, "Instructor sign-in",
-                                          "No instructor password on this computer yet: choose one now.")
-        return new_password(parent)
-    for _ in range(3):
-        pw = _ask(parent, "Instructor sign-in", "Instructor password:")
-        if pw is None:
-            return False
-        if password_right(pw):
-            return True
-        QtWidgets.QMessageBox.information(parent, "Instructor sign-in", "That isn't the instructor password.")
-    return False
 
 
 def relaunch_as(name: str | None) -> None:

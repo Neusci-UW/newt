@@ -45,6 +45,12 @@ _SEE = re.compile(r"[A-Za-z0-9_-]{1,40}")
 _LONG = 2000            # the most characters in any one text
 _MARK = "newt-suggestion"
 _TRACE = "newt-trace"   # an instructor's edit or answer, in a comment (the Edit Trace reads them)
+_REPLY = "newt-reply"   # the instructor's reply to the student, in a comment (the student's Newt reads it)
+_QUESTION = "newt-question"   # a student's question (Questions and answers: questions.py), in the issue
+_ANSWER = "newt-answer"       # an answer to it, in a comment of its own, read by every Newt
+_METOO = "newt-metoo"         # I have this question too (or taking it back), one comment each press
+_HIDDEN = "newt-hidden"       # why an instructor hid a question (or, with "answer", one student answer)
+STAFF = ("instructor", "ta")  # the roles whose answer counts as the answer; any other is a student's
 ROSTER = "instructors.json"
 # Leave a suggestion here…: what kind of suggestion it is
 NOTE_KINDS = (("wrong", "Something’s wrong"), ("confusion", "Confusion point"), ("idea", "An idea"))
@@ -155,6 +161,16 @@ def hub(main) -> "QuizHub":
 def instructor_of(settings) -> str:
     """Which instructor is signed in (the name picked after the Instructor password), or ""."""
     return str(settings.value("instructor_name", "") or "") if is_admin(settings) else ""
+
+
+def answerer_role(settings) -> str:
+    """Who may answer students' questions, and the badge shown with the answer: "instructor" or "ta"
+    (from the class list, roster.role_of), or "" for students and while previewing as a student."""
+    from . import roster, visibility
+    if visibility.preview:
+        return ""
+    role = roster.role_of(settings)
+    return role if role in ("instructor", "ta") else ""
 
 
 def _key_name(settings) -> str:
@@ -380,12 +396,18 @@ class QuizHub(QtCore.QObject):
                                                        {"error": problem or self._say(code, data, SUGGEST_REPO)}))
 
     def editor(self) -> str:
-        """The name an edit is traced under."""
-        return instructor_of(self.main.settings) or "Instructor"
+        """The name an edit or an answer is traced under: the instructor's, or a TA's from the class list."""
+        name = instructor_of(self.main.settings)
+        if not name and answerer_role(self.main.settings) == "ta":
+            from . import roster
+            who = str(getattr(self.main.settings, "user", "") or "")
+            name = str(roster.entry(who).get("name") or who)
+        return name or "Instructor"
 
-    def answer(self, number: int, reason: str, how: str, about: dict, done) -> None:
+    def answer(self, number: int, reason: str, how: str, about: dict, done, reply: str = "") -> None:
         """Done or Dismiss, with how it was addressed: a comment on the suggestion (traced under
-        the instructor's name), then the suggestion is closed. about: what the suggestion was."""
+        the instructor's name), the reply to the student (a comment of its own, which the student's
+        Newt reads: mine()), then the suggestion is closed. about: what the suggestion was."""
         token = app_token(self.main.settings)
         if not self._admin():
             return done({"error": "only the instructor answers suggestions"})
@@ -397,8 +419,73 @@ class QuizHub(QtCore.QObject):
         rec = {"trace": "answer", "by": self.editor(), "number": int(number), "reason": reason, "how": how,
                "about": {k: about.get(k) for k in keep if isinstance(about, dict) and about.get(k) not in (None, "")}}
         verb = "Done" if reason == "completed" else "Dismissed"
-        self.trace(rec, f"**{verb}** by {rec['by']}" + (f": {how}" if how else "."), int(number),
-                   lambda r: done(r) if "error" in r else self.close(number, reason, done))
+        reply = str(reply or "").strip()[:_LONG]
+        student = str(about.get("by") or "the student") if isinstance(about, dict) else "the student"
+
+        def replied(r):
+            if "error" in r:
+                return done(r)
+            if not reply:
+                return self.close(number, reason, done)
+            body = f"**Reply to {student}:** {reply}\n\n" + _hidden({"reply": reply, "by": rec["by"]}, _REPLY)
+            self._request("POST", f"/repos/{SUGGEST_REPO}/issues/{int(number)}/comments", token, {"body": body},
+                          lambda c, d, p: self.close(number, reason, done) if c == 201
+                          else done({"error": p or self._say(c, d, SUGGEST_REPO)}))
+        self.trace(rec, f"**{verb}** by {rec['by']}" + (f": {how}" if how else "."), int(number), replied)
+
+    def mine(self, done) -> None:
+        """This user's own suggestions (notes and quiz suggestions), newest first, each with its
+        state (open, completed, not_planned) and the instructor's replies: done({items}) or done({error})."""
+        token = app_token(self.main.settings)
+        who = str(getattr(self.main.settings, "user", "") or "")
+        if not token or not who:
+            return done({"error": "suggestions aren't set up in this copy of Newt" if not token else "no one is signed in"})
+        from urllib.parse import quote
+        q = quote(f'repo:{SUGGEST_REPO} is:issue "{who}" in:body', safe="")
+
+        def got(code, data, problem):
+            found = data.get("items") if code == 200 and isinstance(data, dict) else None
+            if not isinstance(found, list):
+                return done({"error": problem or self._say(code, data, SUGGEST_REPO)})
+            items = []
+            for issue in found:
+                rec = _record(str(issue.get("body") or "")) if isinstance(issue, dict) else None
+                m = re.match(r"\[([a-z0-9-]{1,40})\]", str(issue.get("title", ""))) if rec else None
+                if not m or str(rec.get("by") or "") != who:
+                    continue
+                item = {"number": issue.get("number"), "when": _age(str(issue.get("created_at", ""))),
+                        "state": "open" if issue.get("state") == "open" else (issue.get("state_reason") or "completed"),
+                        "comments": int(issue.get("comments") or 0), "replies": []}
+                if m.group(1) == "newt" and rec.get("note"):
+                    item.update(type=str(rec.get("type") or ""), text=str(rec.get("text") or ""),
+                                where=str(rec.get("where") or ""), picture=str(rec.get("picture") or ""))
+                elif isinstance(rec.get("change"), dict):
+                    item.update(type="quiz", text=str(rec.get("why") or "") or "Suggested: " + str(rec["change"].get("q") or ""),
+                                where=f"Guide: {m.group(1)}", picture="")
+                else:
+                    continue
+                items.append(item)
+            self._mine_pictures = {i["picture"] for i in items if i["picture"]}
+            ask = [i for i in items if i["comments"]]
+            left = [len(ask)]
+            if not ask:
+                return done({"items": items})
+
+            def comments(item):
+                def back(code, data, problem):
+                    for c in data if code == 200 and isinstance(data, list) else []:
+                        r = _record(str(c.get("body") or ""), _REPLY) if isinstance(c, dict) else None
+                        if r and r.get("reply"):
+                            item["replies"].append({"id": c.get("id"), "text": str(r["reply"]),
+                                                    "by": str(r.get("by") or "The instructor")})
+                    left[0] -= 1
+                    if not left[0]:
+                        done({"items": items})
+                return back
+            for i in ask:
+                self._request("GET", f"/repos/{SUGGEST_REPO}/issues/{int(i['number'])}/comments?per_page=100", token, None, comments(i))
+
+        self._request("GET", f"/search/issues?q={q}&sort=created&order=desc&per_page=100", token, None, got)
 
     def trace(self, rec: dict, words: str, number: int | None, done) -> None:
         """Add one entry to the trace: a comment on suggestion `number`, or on the Edit trace
@@ -425,7 +512,7 @@ class QuizHub(QtCore.QObject):
             self._request("POST", f"/repos/{SUGGEST_REPO}/issues", token,
                           {"title": "[trace] Edit trace",
                            "body": "Every instructor's quiz edits, one comment each, written by Newt. "
-                                   "Read them in Newt: the avatar menu, Edit Trace…"}, made)
+                                   "Read them in Newt: the Instructor tab, Edit Trace"}, made)
 
         def made(code, data, problem):
             n = data.get("number") if code == 201 and isinstance(data, dict) else None
@@ -481,20 +568,6 @@ class QuizHub(QtCore.QObject):
             self._request("PUT", f"/repos/{SUGGEST_REPO}/contents/{ROSTER}", token, body, put)
         self.roster(got)
 
-    def add_instructor(self, name: str, look: dict, done) -> None:
-        """Add me (or a new card for a name already there)."""
-        if not self._admin():
-            return done({"error": "only the instructor adds instructors"})
-        name = " ".join(str(name or "").split())[:40]
-        if not name:
-            return done({"error": "Type your name first."})
-
-        def change(r):
-            people = [p for p in r.get("instructors", []) if p["name"].lower() != name.lower()]
-            old = next((p for p in r.get("instructors", []) if p["name"].lower() == name.lower()), {})
-            return {**r, "instructors": [*people, {**old, "name": old.get("name", name), "look": dict(look or {})}]}
-        self._change_roster(change, done)
-
     def trace_list(self, page: int, done) -> None:
         """The trace, newest first, 100 comments a page: {entries: [...], more}."""
         token = app_token(self.main.settings)
@@ -509,7 +582,7 @@ class QuizHub(QtCore.QObject):
             entries = []
             for c in data:
                 rec = _record(str(c.get("body") or ""), _TRACE) if isinstance(c, dict) else None
-                if rec and rec.get("trace") in ("publish", "points", "visibility", "answer") and _text(rec.get("by")):
+                if rec and rec.get("trace") in ("publish", "points", "visibility", "answer", "question") and _text(rec.get("by")):
                     entries.append({**rec, "at": str(c.get("created_at", "")), "url": c.get("html_url") or ""})
             done({"entries": entries, "more": len(data) == 100})
         self._request("GET", f"/repos/{SUGGEST_REPO}/issues/comments?sort=created&direction=desc&per_page=100"
@@ -625,10 +698,231 @@ class QuizHub(QtCore.QObject):
 
         self._request("GET", f"/repos/{SUGGEST_REPO}/issues?state=open&per_page=100&sort=created&direction=desc", token, None, got)
 
+    # -- Questions and answers (questions.py) ----------------------------------------------------
+    def ask(self, text: str, where: str, named: bool, done) -> None:
+        """Ask a question every student can read: an issue "[qa] …". named: whether other students
+        see the NetID (instructors always do)."""
+        token = app_token(self.main.settings)
+        who = str(getattr(self.main.settings, "user", "") or "")
+        if not token:
+            return done({"error": "Questions aren't set up in this copy of Newt yet."})
+        text = str(text or "").strip()
+        if not text or len(text) > _LONG:
+            return done({"error": "Write the question first." if not text else "That's too long for one question."})
+        from . import __version__
+        where = str(where or "")[:200]
+        rec = {"question": text, "by": who, "named": bool(named), "where": where, "version": __version__}
+        first = text.splitlines()[0]
+        title = f"[qa] {where}: {first[:70]}" + ("…" if len(first) > 70 else "")
+        body = "\n\n".join((f"**From:** {who}" + ("" if named else " (other students see “A student”)")
+                             + f"  \n**Where:** {where}  \n**Newt:** {__version__}",
+                             f"**Question:** {text}", _hidden(rec, _QUESTION)))
+        self._request("POST", f"/repos/{SUGGEST_REPO}/issues", token, {"title": title[:200], "body": body},
+                      lambda c, d, p: done({"ok": True, "number": d.get("number")} if c == 201 and isinstance(d, dict)
+                                           else {"error": p or self._say(c, d, SUGGEST_REPO)}))
+
+    def questions(self, done, page: int = 1, found: list | None = None) -> None:
+        """Every question, newest first, with its answers and how many have it too:
+        done({items}) or done({error}). The asker's NetID is left out ("") for other students
+        unless they chose to show it. Also kept as self.qa_items."""
+        token = app_token(self.main.settings)
+        if not token:
+            return done({"error": "questions aren't set up in this copy of Newt"})
+        found = [] if found is None else found
+
+        def got(code, data, problem):
+            if code != 200 or not isinstance(data, list):
+                return done({"error": problem or self._say(code, data, SUGGEST_REPO)})
+            found.extend(i for i in data if isinstance(i, dict) and not i.get("pull_request")
+                         and str(i.get("title", "")).startswith("[qa]"))
+            if len(data) == 100 and page < 10:
+                return self.questions(done, page + 1, found)
+            self._question_items(found, token, done)
+        self._request("GET", f"/repos/{SUGGEST_REPO}/issues?state=all&per_page=100&sort=created&direction=desc"
+                             f"&page={page}", token, None, got)
+
+    def _question_items(self, issues: list, token: str, done) -> None:
+        me = str(getattr(self.main.settings, "user", "") or "")
+        answerer = bool(answerer_role(self.main.settings))
+        items = []
+        for issue in issues:
+            rec = _record(str(issue.get("body") or ""), _QUESTION)
+            if not rec or not _text(rec.get("question")):
+                continue
+            by = str(rec.get("by") or "")
+            mine = bool(me) and by == me
+            closed = issue.get("state") != "open"
+            items.append({"number": issue.get("number"), "url": issue.get("html_url") or "",
+                          "at": str(issue.get("created_at", "")), "when": _age(str(issue.get("created_at", ""))),
+                          "text": str(rec["question"]), "where": str(rec.get("where") or ""),
+                          "by": by if (answerer or mine or rec.get("named")) else "", "named": bool(rec.get("named")),
+                          "mine": mine, "version": str(rec.get("version") or ""),
+                          "state": "hidden" if closed and issue.get("state_reason") == "not_planned" else "open",
+                          "comments": int(issue.get("comments") or 0), "answers": [], "too": 0, "too_me": False, "why": ""})
+        ask = [i for i in items if i["comments"]]
+        left = [len(ask)]
+
+        def finish():
+            for i in items:
+                if i["state"] != "hidden" and any(a["role"] in STAFF for a in i["answers"]):
+                    i["state"] = "answered"
+            self.qa_items = items
+            done({"items": items})
+        if not ask:
+            return finish()
+
+        def comments(item):
+            def back(code, data, problem):
+                last, gone = {}, {}
+                for c in data if code == 200 and isinstance(data, list) else []:
+                    body = str(c.get("body") or "") if isinstance(c, dict) else ""
+                    a, t, h = _record(body, _ANSWER), _record(body, _METOO), _record(body, _HIDDEN)
+                    if a and _text(a.get("answer")):
+                        role = str(a.get("role") or "")
+                        student = role not in STAFF
+                        who = str(a.get("by") or "")
+                        item["answers"].append({
+                            "id": c.get("id"), "text": str(a["answer"]), "role": role if not student else "student",
+                            "by": (who if (answerer or who == me or a.get("named")) else "") if student else (who or "The instructor"),
+                            "mine": bool(me) and student and who == me, "named": bool(a.get("named")),
+                            "when": _age(str(c.get("created_at", ""))), "hidden": False, "why": ""})
+                    elif t and t.get("by"):
+                        last[str(t["by"])] = bool(t.get("on"))
+                    elif h and h.get("answer"):
+                        gone[h["answer"]] = str(h.get("why") or "")
+                    elif h:
+                        item["why"] = str(h.get("why") or "")
+                for a in item["answers"]:
+                    if a["id"] in gone:
+                        a["hidden"], a["why"] = True, gone[a["id"]]
+                if not answerer:        # a hidden student answer is gone for students, but for the one who wrote it
+                    item["answers"] = [a for a in item["answers"] if not a["hidden"] or a["mine"]]
+                item["answers"].sort(key=lambda a: a["role"] not in STAFF)      # instructors' and TAs' first
+                item["too"] = sum(1 for who, on in last.items() if on and who != item["by"])
+                item["too_me"] = bool(last.get(me))
+                left[0] -= 1
+                if not left[0]:
+                    finish()
+            return back
+        for i in ask:
+            self._request("GET", f"/repos/{SUGGEST_REPO}/issues/{int(i['number'])}/comments?per_page=100", token, None, comments(i))
+
+    def me_too(self, number: int, on: bool, done) -> None:
+        """I have this question too (on), or take it back: one comment; each NetID's last one counts."""
+        token = app_token(self.main.settings)
+        who = str(getattr(self.main.settings, "user", "") or "")
+        if not token or not who:
+            return done({"error": "questions aren't set up in this copy of Newt" if not token else "no one is signed in"})
+        body = ("I have this question too." if on else "Taken back.") + "\n\n" + _hidden({"by": who, "on": bool(on)}, _METOO)
+        self._request("POST", f"/repos/{SUGGEST_REPO}/issues/{int(number)}/comments", token, {"body": body},
+                      lambda c, d, p: done({"ok": True} if c == 201 else {"error": p or self._say(c, d, SUGGEST_REPO)}))
+
+    def student_answer(self, item: dict, text: str, named: bool, done) -> None:
+        """A student's answer: shown to everyone as a student answer; the question stays waiting for
+        the instructors. named: whether other students see the NetID."""
+        token = app_token(self.main.settings)
+        who = str(getattr(self.main.settings, "user", "") or "")
+        if not token or not who:
+            return done({"error": "Questions aren't set up in this copy of Newt." if not token else "Sign in with your NetID first."})
+        if item.get("mine"):
+            return done({"error": "You can't answer your own question."})
+        text = str(text or "").strip()[:4 * _LONG]
+        if not text:
+            return done({"error": "Write the answer first."})
+        body = ("**A student answer**" + ("" if named else " (other students see “A student”)") + f" from {who}:\n\n{text}\n\n"
+                + _hidden({"answer": text, "by": who, "role": "student", "named": bool(named)}, _ANSWER))
+        self._request("POST", f"/repos/{SUGGEST_REPO}/issues/{int(item['number'])}/comments", token, {"body": body},
+                      lambda c, d, p: done({"ok": True} if c == 201 else {"error": p or self._say(c, d, SUGGEST_REPO)}))
+
+    def hide_answer(self, item: dict, answer: dict, why: str, done) -> None:
+        """Take one student answer off the board: why (the student who wrote it reads it), traced."""
+        token = app_token(self.main.settings)
+        role = answerer_role(self.main.settings)
+        if not role:
+            return done({"error": "only instructors hide answers"})
+        if not token:
+            return done({"error": "questions aren't set up in this copy of Newt"})
+        n, me, why = int(item["number"]), self.editor(), " ".join(str(why or "").split())[:_LONG]
+        rec = {"trace": "question", "by": me, "role": role, "number": n, "did": "hid_answer", "why": why,
+               "answer": str(answer.get("text") or ""), "about": {**{k: item.get(k) for k in ("by", "where", "text")},
+                                                                  "answerer": answer.get("by")}}
+
+        def posted(c, d, p):
+            if c != 201:
+                return done({"error": p or self._say(c, d, SUGGEST_REPO)})
+            self.trace(rec, f"**Hid a student answer** ({me})" + (f": {why}" if why else "."), n, done)
+        self._request("POST", f"/repos/{SUGGEST_REPO}/issues/{n}/comments", token,
+                      {"body": "A student answer hidden" + (f": {why}" if why else ".") + "\n\n"
+                               + _hidden({"answer": answer.get("id"), "why": why, "by": me}, _HIDDEN)}, posted)
+
+    def answer_question(self, item: dict, text: str, done) -> None:
+        """Post an answer (or change this answerer's own last one), trace it, and close the
+        question as answered."""
+        token = app_token(self.main.settings)
+        role = answerer_role(self.main.settings)
+        if not role:
+            return done({"error": "only instructors answer questions"})
+        if not token:
+            return done({"error": "questions aren't set up in this copy of Newt"})
+        text = str(text or "").strip()[:4 * _LONG]
+        if not text:
+            return done({"error": "Write the answer first."})
+        n, me = int(item["number"]), self.editor()
+        old = next((a for a in reversed(item.get("answers") or []) if a.get("by") == me and a.get("role") in STAFF), None)
+        body = text + "\n\n" + _hidden({"answer": text, "by": me, "role": role}, _ANSWER)
+        about = {k: item.get(k) for k in ("by", "where", "text")}
+        rec = {"trace": "question", "by": me, "role": role, "number": n, "did": "changed" if old else "answered",
+               "answer": text, "about": about}
+
+        def closed(c, d, p):
+            done({"ok": True} if c == 200 else {"error": p or self._say(c, d, SUGGEST_REPO)})
+
+        def traced(r):
+            if "error" in r:
+                return done(r)
+            self._request("PATCH", f"/repos/{SUGGEST_REPO}/issues/{n}", token,
+                          {"state": "closed", "state_reason": "completed"}, closed)
+
+        def posted(c, d, p):
+            if c not in (200, 201):
+                return done({"error": p or self._say(c, d, SUGGEST_REPO)})
+            self.trace(rec, f"**{'Changed the answer' if old else 'Answered'}** ({me}).", n, traced)
+        if old and old.get("id"):
+            self._request("PATCH", f"/repos/{SUGGEST_REPO}/issues/comments/{int(old['id'])}", token, {"body": body}, posted)
+        else:
+            self._request("POST", f"/repos/{SUGGEST_REPO}/issues/{n}/comments", token, {"body": body}, posted)
+
+    def hide_question(self, item: dict, why: str, done) -> None:
+        """Take a question off the board: why (the student who asked reads it), traced, closed as not planned."""
+        token = app_token(self.main.settings)
+        role = answerer_role(self.main.settings)
+        if not role:
+            return done({"error": "only instructors hide questions"})
+        if not token:
+            return done({"error": "questions aren't set up in this copy of Newt"})
+        n, me, why = int(item["number"]), self.editor(), " ".join(str(why or "").split())[:_LONG]
+        rec = {"trace": "question", "by": me, "role": role, "number": n, "did": "hid", "why": why,
+               "about": {k: item.get(k) for k in ("by", "where", "text")}}
+
+        def traced(r):
+            if "error" in r:
+                return done(r)
+            self._request("PATCH", f"/repos/{SUGGEST_REPO}/issues/{n}", token, {"state": "closed", "state_reason": "not_planned"},
+                          lambda c, d, p: done({"ok": True} if c == 200 else {"error": p or self._say(c, d, SUGGEST_REPO)}))
+
+        def posted(c, d, p):
+            if c != 201:
+                return done({"error": p or self._say(c, d, SUGGEST_REPO)})
+            self.trace(rec, f"**Hidden** by {me}" + (f": {why}" if why else "."), n, traced)
+        self._request("POST", f"/repos/{SUGGEST_REPO}/issues/{n}/comments", token,
+                      {"body": "Hidden from students" + (f": {why}" if why else ".") + "\n\n" + _hidden({"why": why, "by": me}, _HIDDEN)},
+                      posted)
+
     def picture(self, path: str, done) -> None:
         """A note's picture, as PNG bytes (b"" if it can't be had)."""
         token = app_token(self.main.settings)
-        if not (self._admin() and token and re.fullmatch(r"notes/[0-9-]+/[a-z0-9-]+\.png", path or "")):
+        if not ((self._admin() or path in getattr(self, "_mine_pictures", ()))
+                and token and re.fullmatch(r"notes/[0-9-]+/[a-z0-9-]+\.png", path or "")):
             return done(b"")
         self._request("GET", f"/repos/{SUGGEST_REPO}/contents/{path}", token, None,
                       lambda code, data, problem: done(data if code == 200 and isinstance(data, bytes) else b""), raw=True)

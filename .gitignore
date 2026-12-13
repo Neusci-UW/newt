@@ -8,4 +8,5 @@ Argus.app/
 /build/
 /dist/
 /src/newt/suggest_token
+/src/newt/usage_endpoint
 github-recovery-codes.txt

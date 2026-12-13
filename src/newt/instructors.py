@@ -1,11 +1,10 @@
 """Instructors and the Edit Trace.
 
-Signing in as Instructor asks which instructor you are: a card for each instructor, from one
-list in the private suggestions repository (quizzes.ROSTER), so every Newt shows the same
-instructors, and Add me for someone new. The name says who did what (the Instructor password
-is still the lock): each quiz published and each suggestion answered is traced under it.
+Each instructor signs in with their own NetID and password (the class list, roster.py); the name
+the list gives them (or the NetID) says who did what: each quiz published and each suggestion
+answered is traced under it.
 
-The Edit Trace (the avatar menu's Edit Trace…) shows every instructor's edits, newest first:
+The Edit Trace (the Instructor tab's Edit Trace) shows every instructor's edits, newest first:
 the words a quiz edit changed, and how each suggestion was answered.
 """
 from __future__ import annotations
@@ -19,7 +18,7 @@ from datetime import datetime
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 from .quizzes import hub
-from .users import APP, ORG, CardEditor, _Avatar, _Tile, clean_look, is_admin
+from .users import APP, ORG, _Avatar, clean_look
 
 _CACHE = "instructors_cache"        # the list as last read, shown at once while GitHub is asked
 _STYLE = """
@@ -75,132 +74,6 @@ def _day(at: str) -> datetime | None:
 def _when(at: str) -> str:
     t = _day(at)
     return f"{t.day} {t:%b}, {t:%H:%M}" if t else ""
-
-
-# -- which instructor are you? ---------------------------------------------------------------------
-class InstructorPicker(QtWidgets.QDialog):
-    """Which instructor are you? A card for each instructor (the same in every Newt), and Add me."""
-
-    def __init__(self, main):
-        super().__init__(main)
-        self.main, self.people, self.last = main, cached(), {}
-        self.setWindowTitle("Newt")
-        self.setObjectName("who")
-        self.setStyleSheet(_STYLE)
-        v = QtWidgets.QVBoxLayout(self)
-        v.setContentsMargins(30, 22, 30, 16)
-        v.setSpacing(6)
-        v.addWidget(_bold("Which instructor are you?", 20), 0, QtCore.Qt.AlignmentFlag.AlignHCenter)
-        sub = QtWidgets.QLabel("Your edits and answers to suggestions are kept under your name.", objectName="sub")
-        v.addWidget(sub, 0, QtCore.Qt.AlignmentFlag.AlignHCenter)
-        v.addSpacing(12)
-        self.grid = QtWidgets.QGridLayout()
-        self.grid.setSpacing(12)
-        self.grid.setAlignment(QtCore.Qt.AlignmentFlag.AlignHCenter)
-        v.addLayout(self.grid)
-        self.new_row = QtWidgets.QWidget()
-        row = QtWidgets.QHBoxLayout(self.new_row)
-        row.setContentsMargins(0, 10, 0, 0)
-        self.edit = QtWidgets.QLineEdit(placeholderText="Your name, as other instructors know you")
-        self.edit.returnPressed.connect(self._add)
-        self.go = QtWidgets.QPushButton("Make my card…", objectName="go")
-        self.go.clicked.connect(self._add)
-        row.addWidget(self.edit, 1)
-        row.addWidget(self.go)
-        self.new_row.hide()
-        v.addWidget(self.new_row)
-        self.error = QtWidgets.QLabel("", objectName="error")
-        self.error.setWordWrap(True)
-        self.error.hide()
-        v.addWidget(self.error)
-        v.addSpacing(6)
-        self.note = QtWidgets.QLabel("Asking GitHub for the instructors…", objectName="note")
-        v.addWidget(self.note, 0, QtCore.Qt.AlignmentFlag.AlignHCenter)
-        self._fill()
-        h = hub(main)
-        h.roster(self._got)
-        h.trace_list(1, self._traced)
-
-    def _fill(self) -> None:
-        while self.grid.count():
-            w = self.grid.takeAt(0).widget()
-            if w is not None:
-                w.deleteLater()
-        tiles = []
-        for p in self.people:
-            t = self.last.get(p["name"].lower())
-            sub = f"last edit {t.day} {t:%b}" if t else "no edits yet"
-            tile = _Tile(p["name"], sub, clean_look(p["name"], p.get("look")))
-            tile.clicked.connect(lambda _=False, n=p["name"]: self._pick(n))
-            tiles.append(tile)
-        add = _Tile("Add me", "a new instructor", None)
-        add.clicked.connect(self._add_me)
-        for i, t in enumerate([*tiles, add]):
-            self.grid.addWidget(t, i // 3, i % 3)
-        self.adjustSize()
-
-    def _got(self, answer: dict) -> None:
-        if "error" in answer:
-            self.note.setText("The list couldn't be had from GitHub: these are the instructors as last seen here.")
-            return
-        self.people = answer["instructors"]
-        _keep(self.people)
-        self.note.setText("The list comes from GitHub: every Newt shows the same instructors.")
-        if not self.people:
-            self._add_me()
-        self._fill()
-
-    def _traced(self, answer: dict) -> None:
-        for e in answer.get("entries", []):
-            t, key = _day(e.get("at", "")), str(e.get("by", "")).lower()
-            if t and key not in self.last:
-                self.last[key] = t
-        if self.last:
-            self._fill()
-
-    def _add_me(self) -> None:
-        self.new_row.show()
-        self.edit.setFocus()
-
-    def _add(self) -> None:
-        name = " ".join(self.edit.text().split())[:40]
-        if not name:
-            return
-        known = next((p for p in self.people if p["name"].lower() == name.lower()), None)
-        if known is not None:
-            return self._pick(known["name"])
-        card = CardEditor(name, self)
-        if card.exec() != QtWidgets.QDialog.DialogCode.Accepted:
-            return
-        self.go.setEnabled(False)
-        self.go.setText("Adding…")
-        self.error.hide()
-
-        def added(answer):
-            self.go.setEnabled(True)
-            self.go.setText("Make my card…")
-            if "error" in answer:
-                self.error.setText(f"You couldn't be added to the list on GitHub ({answer['error']}).")
-                self.error.show()
-                return
-            self.people = answer.get("instructors", self.people)
-            _keep(self.people)
-            self._pick(name)
-        hub(self.main).add_instructor(name, card.look, added)
-
-    def _pick(self, name: str) -> None:
-        self.main.settings.setValue("instructor_name", name)
-        self.accept()
-
-
-def ask_who(main) -> None:
-    """After the Instructor password, and Change Instructor…: which instructor this is."""
-    if not is_admin(main.settings):
-        return
-    InstructorPicker(main).exec()
-    badge = getattr(main, "user_badge", None)
-    if badge is not None:
-        badge.show_rank()
 
 
 # -- the Edit Trace --------------------------------------------------------------------------------
@@ -329,6 +202,20 @@ class _Entry(QtWidgets.QFrame):
             detail = "".join(f'<div style="margin:4px 0"><b>{html.escape(str(c.get("what", "")))}</b>: '
                              f'{html.escape(str(c.get("from", "")))} → {html.escape(str(c.get("to", "")))}</div>'
                              for c in changes)
+        elif e["trace"] == "question":
+            a = e.get("about") or {}
+            verb = {"answered": "answered a question", "changed": "changed an answer", "hid": "hid a question",
+                    "hid_answer": "hid a student answer"}.get(e.get("did"), "answered a question")
+            role = ' <span style="color:#1a5fd0;background-color:#e5eefc;font-weight:700;font-size:10px">&nbsp;TA&nbsp;</span>' \
+                if e.get("role") == "ta" else ""
+            words = str(a.get("text") or "").strip()
+            line = (f"{by}{role} {verb}<br><span style=\"color:#5c6370\">{html.escape(str(a.get('by') or 'a student'))}"
+                    + (f" · {html.escape(str(a['where']))}" if a.get("where") else "")
+                    + f": “{html.escape(words[:80])}{'…' if len(words) > 80 else ''}”</span>")
+            if e.get("why"):
+                line += f'<br><i style="color:#5c6370">{html.escape(e["why"])}</i>'
+            detail = (f"<div>“{html.escape(words)}”</div>"
+                      + (f'<div style="margin-top:6px"><b>Answer:</b> {html.escape(str(e["answer"]))}</div>' if e.get("answer") else ""))
         else:
             a = e.get("about") or {}
             verb = "marked done" if e.get("reason") == "completed" else "dismissed"
@@ -408,7 +295,8 @@ class TraceWindow(QtWidgets.QDialog):
         lv.addWidget(QtWidgets.QLabel("SHOW", objectName="note"))
         row = QtWidgets.QHBoxLayout()
         self.show_kind = QtWidgets.QButtonGroup(self)
-        for key, text in (("all", "All"), ("publish", "Quizzes"), ("points", "Points"), ("visibility", "Visibility"), ("answer", "Suggestions")):
+        for key, text in (("all", "All"), ("publish", "Quizzes"), ("points", "Points"), ("visibility", "Visibility"), ("answer", "Suggestions"),
+                          ("question", "Questions")):
             b = QtWidgets.QPushButton(text, objectName="chip")
             b.setCheckable(True)
             b.setChecked(key == "all")
@@ -518,15 +406,6 @@ class TraceWindow(QtWidgets.QDialog):
 
 
 def open_trace(main) -> None:
-    """The avatar menu's Edit Trace…: instructors only."""
-    if not is_admin(main.settings):
-        return
-    win = getattr(main, "_trace_window", None)
-    if win is None:
-        win = main._trace_window = TraceWindow(main)
-    else:
-        win.refresh()
-    win.show()
-    win.raise_()
-    win.activateWindow()
+    """The Instructor tab's Edit Trace (instructorpage.py): instructors only."""
+    main.open_instructor("trace")
 

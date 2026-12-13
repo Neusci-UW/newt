@@ -134,6 +134,20 @@ class LiveMixin:
         for p in self.plots:
             p.vb.set_box_tool(on)
 
+    def _box_zoom_toggled(self, on: bool) -> None:
+        """Time bar › Zoom box. With a stretch already highlighted, it zooms to that
+        stretch at once (time only) and stays off; otherwise it arms the drag tool."""
+        at = self._readout_at
+        if on and at is not None and at[1] is not None and self.plots:
+            self.btn_box_zoom.blockSignals(True)
+            self.btn_box_zoom.setChecked(False)
+            self.btn_box_zoom.blockSignals(False)
+            x0, x1 = sorted(at)
+            self.plots[0].vb.zoom_box(x0, x1, None, None)
+            return
+        self.settings.setValue("box_zoom", on)
+        self.set_box_tool(on)
+
     def _zoom_back(self) -> None:
         """Time bar › Back: undo the last box zoom, on whichever plot it was drawn."""
         live = {p.vb for p in self.plots}

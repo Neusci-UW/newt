@@ -114,6 +114,12 @@ jobs:
           TOKEN: ${{ secrets.NEWT_SUGGEST_TOKEN }}
         run: |
           [ -z "$TOKEN" ] || printf '%s' "$TOKEN" > src/newt/suggest_token
+      - name: Where usage is sent (the Apps Script URL and key, as JSON; usage.py)
+        shell: bash
+        env:
+          ENDPOINT: ${{ secrets.NEWT_USAGE_ENDPOINT }}
+        run: |
+          [ -z "$ENDPOINT" ] || printf '%s' "$ENDPOINT" > src/newt/usage_endpoint
       - name: Install
         run: |
           python -m pip install --upgrade pip

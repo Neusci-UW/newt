@@ -616,6 +616,11 @@ class Preview(QtWidgets.QWidget):
         for p in (self.p_stim, self.p_resp):          # on both: either can be the lower plot
             p.getAxis("bottom").setLabel(text, unit)
 
+    def set_empty(self, on: bool) -> None:
+        """No trials yet: a blank chart, no axes or fit button."""
+        for w in (self.p_stim, self.p_resp, self.btn_all):
+            w.setVisible(not on)
+
     def fit_all(self) -> None:
         """Both plots out to the whole recording, in time and in voltage."""
         for p in (self.p_stim, self.p_resp):
@@ -2123,6 +2128,7 @@ class PadView(QtWidgets.QWidget):
         self.preview._avg_cache.clear()           # (any other redraw: the trials, baseline or scale may have changed)
         self._follow_channel()
         self.preview.order_plots()
+        self.preview.set_empty(not any(b is not None for b in self.page.blocks))
         k = self.cur_row - len(self.tab.rows)
         rows = getattr(self, "_sum_rows", [])
         if 0 <= k < len(rows) and rows[k][1]:         # a summary row picked: its average
@@ -3586,7 +3592,9 @@ class PadView(QtWidgets.QWidget):
         looks = getattr(self.page, "_looks", None)
         if not looks:
             return {n: PS.SERIES[i % len(PS.SERIES)] for i, n in enumerate(names)}
-        return {n: C.page_color(i, names, looks) for i, n in enumerate(names)}
+        series = set(self.page.series_order()) if hasattr(self.page, "series_order") else set()
+        return {n: self.page.series_color(n) if n in series else C.page_color(i, names, looks)
+                for i, n in enumerate(names)}
 
     def snapshot(self, cols: list[str], spec: str = "") -> dict:
         """The numbers a figure plots: these columns of the ticked rows, their groups and the
@@ -3606,11 +3614,7 @@ class PadView(QtWidgets.QWidget):
             at = {n: g for g, (n, _) in enumerate(self.page.shown)}     # the Trials list's own groups, its colors
             colors = ({n: self.page.group_color(at[n]) for n in names} if all(n in at for n in names)
                       else {n: PS.SERIES[g % len(PS.SERIES)] for g, n in enumerate(names)})
-            ser = self.series_of(list(range(1, len(names) + 1)))
-            order = list(dict.fromkeys(ser))
-            if len(order) > 1:                        # a color for each series, its groups all in it (one: the list's)
-                of = self._series_colors(order)
-                colors = {n: of[s] for n, s in zip(names, ser)}
+            # (Color by Series in the Colors tab: page.group_color gives each group its series' color)
         out = {"rows": [r.trial + 1 for r in tab.rows], "groups": groups, "colors": colors,
                "alpha": self.page.trial_opacity() or 1.0,       # the Groups' Opacity (Auto: solid)
                "cols": {c: [float(v) for v in tab.column(c)] for c in cols if c in tab.values},

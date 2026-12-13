@@ -309,14 +309,26 @@ def scale_icon(kind: str, ink: str | None = None, size: int = 16) -> QtGui.QIcon
     elif kind == "end":
         arrow(P(1.5, m), P(s - 4.5, m))
         p.drawLine(P(s - 2, 3), P(s - 2, s - 3))
-    elif kind == "box":                         # a dashed box with a magnifier on its corner
+    elif kind == "box":                         # a dashed box under a bold magnifier with +
         dash = QtGui.QPen(pen)
         dash.setDashPattern([2, 1.6])
         p.setPen(dash)
-        p.drawRect(QtCore.QRectF(1.5, 1.5, s - 6, s - 6))
-        p.setPen(pen)
-        c, r = P(s - 5, s - 5), 2.6
+        p.drawRect(QtCore.QRectF(1.5, 1.5, s - 3, s - 3))   # edges on the fit buttons' bars
+        c, r = P(s - 6.2, s - 6.2), 4.0
+        p.setCompositionMode(QtGui.QPainter.CompositionMode.CompositionMode_Clear)
+        p.setPen(QtCore.Qt.PenStyle.NoPen)
+        p.setBrush(QtCore.Qt.GlobalColor.black)
+        p.drawEllipse(c, r + 1.4, r + 1.4)      # clear the box's corner under the lens
+        p.setCompositionMode(QtGui.QPainter.CompositionMode.CompositionMode_SourceOver)
+        p.setBrush(QtCore.Qt.BrushStyle.NoBrush)
+        bold = QtGui.QPen(pen)
+        bold.setWidthF(1.7)
+        p.setPen(bold)
         p.drawEllipse(c, r, r)
+        p.drawLine(P(c.x() - 2, c.y()), P(c.x() + 2, c.y()))
+        p.drawLine(P(c.x(), c.y() - 2), P(c.x(), c.y() + 2))
+        bold.setWidthF(2.4)
+        p.setPen(bold)
         p.drawLine(P(c.x() + r * 0.72, c.y() + r * 0.72), P(s - 1, s - 1))
     elif kind == "overlay":                     # two traces drawn on top of each other
         for y0, amp, ph in ((m - 1.5, 3.2, 0.0), (m + 1.5, 3.2, 2.2)):

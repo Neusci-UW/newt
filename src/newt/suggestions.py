@@ -2,21 +2,28 @@
 where the click was, and sends it to the instructor with a note (a kind and the student's words).
 
 The notes go to the private suggestions repository (quizzes.SUGGEST_REPO), the same place as the
-guides' quiz suggestions. Only the instructor reads them, in the Suggestions window (the avatar
-menu's Suggestions…): every note, newest first, with its picture; Done or Dismiss takes it off
-the list.
+guides' quiz suggestions. Only the instructor reads them, in the Instructor tab's
+Suggestions (usageview.py): every note, newest first, with its picture; Done or Dismiss takes it off
+the list, with an optional reply to the student.
+
+The student's side: Your suggestions and replies (in every right-click menu) lists what they sent,
+whether it was done, dismissed or is still waiting, and the instructor's replies; soon after Newt
+opens, the bell in the corner (bell.py) counts the replies they haven't read.
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 from . import codeview
 from .quizzes import NOTE_KINDS, hub
-from .users import is_admin
+from .users import is_admin, is_netid
 
 ENTRY = "✎ Leave a suggestion here…"
+MINE = "Your suggestions and replies"
+SEEN = "suggest_replies_seen"   # settings: the replies this user has read (comment ids, as JSON)
 PURPLE = "#7a4fd0"
 WIDEST = 1600            # the picture sent, at most this many pixels across
 
@@ -25,6 +32,56 @@ def install() -> None:
     """Put Leave a suggestion here… in every right-click menu of Newt (once for the app)."""
     if all(text != ENTRY for text, _ in codeview._EXTRAS):
         codeview.add_menu_entry(ENTRY, lambda widget, point: leave(main_of(widget), widget, point))
+        codeview.add_menu_entry(_mine_entry, lambda widget, point: open_mine(main_of(widget)))
+
+
+def _mine_entry() -> str:
+    main = main_of(None)
+    if main is None or not is_netid(str(getattr(main.settings, "user", "") or "")):
+        return ""
+    n = len(unread(main))
+    return f"{MINE} ({n} new)" if n else MINE
+
+
+# -- the student's replies -------------------------------------------------------------------------
+def _seen(main) -> set:
+    try:
+        return set(json.loads(str(main.settings.value(SEEN, "") or "[]")))
+    except (ValueError, TypeError):
+        return set()
+
+
+def unread(main) -> list:
+    """The replies not yet read, from the last time this user's suggestions were fetched."""
+    seen = _seen(main)
+    return [r for i in getattr(hub(main), "mine_items", []) for r in i["replies"] if r["id"] not in seen]
+
+
+def mark_read(main) -> None:
+    ids = _seen(main) | {r["id"] for i in getattr(hub(main), "mine_items", []) for r in i["replies"]}
+    main.settings.setValue(SEEN, json.dumps(sorted(ids)))
+    from . import bell
+    bell.refresh(main)
+
+
+def check_replies(main) -> None:
+    """Soon after Newt opens: fetch this user's suggestions; unread replies show on the bell (bell.py)."""
+    if not is_netid(str(getattr(main.settings, "user", "") or "")):
+        return              # replies follow a NetID: not a guest, nor a card from before NetIDs
+
+    def got(answer):
+        if "error" in answer:
+            return
+        hub(main).mine_items = answer["items"]
+        from . import bell
+        bell.refresh(main)
+    hub(main).mine(got)
+
+
+def open_mine(main) -> None:
+    if main is None:
+        return
+    MineDialog(main, main).exec()
 
 
 def main_of(widget):
@@ -225,178 +282,6 @@ _KIND_TAG = {"wrong": ("Something’s wrong", "#b42318", "#fdecea"),
              "quiz": ("Quiz", PURPLE, "#f1ebfd")}
 
 
-class SuggestionsWindow(QtWidgets.QDialog):
-    """Every suggestion waiting for the instructor: notes from anywhere in Newt and the guides'
-    quiz suggestions, newest first. Done or Dismiss takes one off the list."""
-
-    def __init__(self, main):
-        super().__init__(main)
-        self.main, self.items, self.shown, self.problem = main, [], None, ""
-        self._pictures: dict[str, QtGui.QPixmap] = {}
-        self.setWindowTitle("Suggestions")
-        self.setObjectName("sugg")
-        self.setStyleSheet(_STYLE + """
-            #sugg QListWidget { border: 1px solid #d0d5dc; border-radius: 8px; background: #fff; color: #1f2328; }
-            #sugg QListWidget::item { padding: 8px 6px; border-bottom: 1px solid #eef0f3; }
-            #sugg QListWidget::item:selected { background: #f1ebfd; color: #1f2328; }""")
-        self.resize(980, 640)
-        v = QtWidgets.QVBoxLayout(self)
-        v.setContentsMargins(20, 16, 20, 14)
-        top = QtWidgets.QHBoxLayout()
-        top.addWidget(_bold("Suggestions", 16))
-        top.addSpacing(16)
-        self.filters = QtWidgets.QButtonGroup(self)
-        for key, text in (("all", "All"), ("note", "From Newt"), ("quiz", "Quiz")):
-            b = QtWidgets.QPushButton(text)
-            b.setObjectName("kind")
-            b.setCheckable(True)
-            b.setProperty("key", key)
-            b.setChecked(key == "all")
-            self.filters.addButton(b)
-            top.addWidget(b)
-        top.addStretch(1)
-        self.count = QtWidgets.QLabel()
-        self.count.setObjectName("sub")
-        top.addWidget(self.count)
-        refresh = QtWidgets.QPushButton("Refresh")
-        refresh.clicked.connect(self.refresh)
-        top.addWidget(refresh)
-        v.addLayout(top)
-        split = QtWidgets.QHBoxLayout()
-        self.list = QtWidgets.QListWidget()
-        self.list.setFixedWidth(340)
-        self.list.currentRowChanged.connect(self._show)
-        split.addWidget(self.list)
-        right = QtWidgets.QVBoxLayout()
-        self.tag = QtWidgets.QLabel()
-        self.head = QtWidgets.QLabel()
-        self.head.setObjectName("sub")
-        self.body = QtWidgets.QLabel()
-        self.body.setWordWrap(True)
-        self.body.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
-        f = self.body.font()
-        f.setPointSizeF(f.pointSizeF() + 2)
-        self.body.setFont(f)
-        self.shot = QtWidgets.QLabel()
-        self.shot.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-        self.shot.setMinimumHeight(260)
-        for w in (self.tag, self.head, self.body):
-            right.addWidget(w)
-        right.addWidget(self.shot, 1)
-        acts = QtWidgets.QHBoxLayout()
-        self.guide = QtWidgets.QPushButton("Open the guide in Edit")
-        self.guide.clicked.connect(self._open_guide)
-        self.github = QtWidgets.QPushButton("Open on GitHub")
-        self.github.clicked.connect(lambda: self.shown and QtGui.QDesktopServices.openUrl(QtCore.QUrl(self.shown["url"])))
-        self.dismiss = QtWidgets.QPushButton("Dismiss")
-        self.dismiss.clicked.connect(lambda: self._close("not_planned"))
-        self.done = QtWidgets.QPushButton("Done")
-        self.done.setObjectName("send")
-        self.done.clicked.connect(lambda: self._close("completed"))
-        for b in (self.guide, self.github):
-            acts.addWidget(b)
-        acts.addStretch(1)
-        acts.addWidget(self.dismiss)
-        acts.addWidget(self.done)
-        right.addLayout(acts)
-        split.addLayout(right, 1)
-        v.addLayout(split, 1)
-        self.filters.buttonToggled.connect(lambda *_: self._fill())
-        self.refresh()
-
-    def refresh(self) -> None:
-        self.count.setText("Asking GitHub…")
-        hub(self.main).inbox(self._got)
-
-    def _got(self, answer: dict) -> None:
-        self.problem = answer.get("error", "")
-        self.items = answer.get("items", [])
-        self._fill()
-
-    def _fill(self) -> None:
-        key = self.filters.checkedButton().property("key")
-        keep = self.shown["number"] if self.shown else None
-        self.list.blockSignals(True)
-        self.list.clear()
-        self.visible = [i for i in self.items if key == "all" or i["kind"] == key]
-        for item in self.visible:
-            first = item["text"].strip().splitlines()[0] if item["text"].strip() else ""
-            label = _KIND_TAG.get(item["type"], _KIND_TAG["idea"])[0]
-            self.list.addItem(f"{label} · {item['by']} · {item['when']}\n{first[:70]}")
-        self.list.blockSignals(False)
-        self.count.setText(self.problem or f"{len(self.items)} waiting")
-        row = next((n for n, i in enumerate(self.visible) if i["number"] == keep), 0 if self.visible else -1)
-        self.list.setCurrentRow(row)
-        self._show(row)
-
-    def _show(self, row: int) -> None:
-        self.shown = self.visible[row] if 0 <= row < len(self.visible) else None
-        item = self.shown
-        for w in (self.done, self.dismiss, self.github):
-            w.setEnabled(item is not None)
-        self.guide.setVisible(bool(item and item["kind"] == "quiz"))
-        if item is None:
-            for w in (self.tag, self.head, self.body, self.shot):
-                w.clear()
-            return
-        text, ink, fill = _KIND_TAG.get(item["type"], _KIND_TAG["idea"])
-        self.tag.setText(f'<span style="color:{ink};background:{fill};font-weight:600">&nbsp;{text}&nbsp;</span>')
-        self.head.setText(" · ".join(x for x in (f"From {item['by']}", item["when"], item["where"], item["file"],
-                                                  f"Newt {item['version']}" if item["version"] else "") if x))
-        self.body.setText(item["text"])
-        self.shot.clear()
-        path = item.get("picture")
-        if path in self._pictures:
-            self._picture(path)
-        elif path:
-            self.shot.setText("Fetching the picture…")
-            hub(self.main).picture(path, lambda data, path=path: self._fetched(path, data))
-
-    def _fetched(self, path: str, data: bytes) -> None:
-        pix = QtGui.QPixmap()
-        if data and pix.loadFromData(data):
-            self._pictures[path] = pix
-        if self.shown and self.shown.get("picture") == path:
-            self._picture(path) if path in self._pictures else self.shot.setText("The picture couldn't be fetched.")
-
-    def _picture(self, path: str) -> None:
-        self.shot.setPixmap(self._pictures[path].scaled(
-            self.shot.width(), max(self.shot.height(), 260), QtCore.Qt.AspectRatioMode.KeepAspectRatio,
-            QtCore.Qt.TransformationMode.SmoothTransformation))
-
-    def _close(self, reason: str) -> None:
-        item = self.shown
-        if item is None:
-            return
-        ask = AnswerDialog(item, reason, self)
-        if ask.exec() != QtWidgets.QDialog.DialogCode.Accepted:
-            return
-        reason = ask.reason()
-        for w in (self.done, self.dismiss):
-            w.setEnabled(False)
-
-        def closed(answer):
-            if "error" in answer:
-                self.count.setText(answer["error"])
-                for w in (self.done, self.dismiss):
-                    w.setEnabled(True)
-                return
-            self.items = [i for i in self.items if i["number"] != item["number"]]
-            self.shown = None
-            hub(self.main).inbox_count = len(self.items)
-            self._fill()
-        hub(self.main).answer(item["number"], reason, ask.how.toPlainText(), item, closed)
-
-    def _open_guide(self) -> None:
-        item = self.shown
-        if not item or item["kind"] != "quiz":
-            return
-        self.main.open_guide(f"{item['guide']}.html")
-        drawer = getattr(self.main, "guide_drawer", None)
-        if drawer is not None:
-            QtCore.QTimer.singleShot(400, lambda: drawer.set_mode("edit"))
-
-
 class AnswerDialog(QtWidgets.QDialog):
     """Done or Dismiss, and how it was addressed (a line other instructors read in the Edit Trace)."""
 
@@ -429,6 +314,17 @@ class AnswerDialog(QtWidgets.QDialog):
             row.addWidget(b)
         row.addStretch(1)
         v.addLayout(row)
+        student = item.get("by") or "the student"
+        v.addWidget(_bold(f"Reply to {student}", 10))
+        self.reply = QtWidgets.QPlainTextEdit()
+        self.reply.setPlaceholderText(f"What you'd like {student} to know")
+        self.reply.setFixedHeight(64)
+        v.addWidget(self.reply)
+        hint = QtWidgets.QLabel(f"Optional. {student} sees this in Newt, with their suggestion.", objectName="hint")
+        hint.setWordWrap(True)
+        v.addWidget(hint)
+        v.addSpacing(6)
+        v.addWidget(_bold("How it was addressed", 10))
         self.how = QtWidgets.QPlainTextEdit()
         self.how.setPlaceholderText("How it was addressed")
         self.how.setFixedHeight(64)
@@ -449,21 +345,125 @@ class AnswerDialog(QtWidgets.QDialog):
         v.addLayout(buttons)
         self.choice.buttonToggled.connect(lambda *_: self.ok.setText("Mark done" if self.reason() == "completed" else "Dismiss"))
         self.ok.setText("Mark done" if reason == "completed" else "Dismiss")
-        self.how.setFocus()
+        self.reply.setFocus()
 
     def reason(self) -> str:
         return self.choice.checkedButton().property("key")
 
 
 def open_window(main) -> None:
-    """The avatar menu's Suggestions…: the instructor's only."""
-    if not is_admin(main.settings):
-        return
-    win = getattr(main, "_suggestions_window", None)
-    if win is None:
-        win = main._suggestions_window = SuggestionsWindow(main)
-    else:
-        win.refresh()
-    win.show()
-    win.raise_()
-    win.activateWindow()
+    """The Instructor tab's Suggestions (instructorpage.py, usageview.py)."""
+    main.open_instructor("suggest")
+
+
+_STATE = {"open": ("Waiting", "#9a6700"), "completed": ("✓ Done", "#1a7f37"), "not_planned": ("Dismissed", "#5c6370")}
+
+
+class MineDialog(QtWidgets.QDialog):
+    """Your suggestions and replies: what this user sent, newest first, its state and the instructor's replies.
+    Opening it marks every reply read."""
+
+    def __init__(self, main, parent=None):
+        super().__init__(parent)
+        self.main = main
+        self.setWindowTitle(MINE)
+        self.setObjectName("sugg")
+        self.setStyleSheet(_STYLE + f"""
+            #sugg QLabel#reply {{ background: #f6f2fe; border-radius: 6px; padding: 7px 10px; }}
+            #sugg QFrame#item {{ border-top: 1px solid #eceef1; }}""")
+        self.resize(600, 560)
+        v = QtWidgets.QVBoxLayout(self)
+        v.setContentsMargins(22, 18, 22, 14)
+        v.addWidget(_bold(MINE, 15))
+        self.status = QtWidgets.QLabel("Asking GitHub…", objectName="hint")
+        v.addWidget(self.status)
+        scroll = QtWidgets.QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
+        body = QtWidgets.QWidget(objectName="sugg")
+        self.list = QtWidgets.QVBoxLayout(body)
+        self.list.setContentsMargins(0, 0, 8, 0)
+        self.list.addStretch(1)
+        scroll.setWidget(body)
+        v.addWidget(scroll, 1)
+        row = QtWidgets.QHBoxLayout()
+        row.addStretch(1)
+        close = QtWidgets.QPushButton("Close", objectName="send")
+        close.clicked.connect(self.accept)
+        row.addWidget(close)
+        v.addLayout(row)
+        self._seen = _seen(main)
+        if getattr(hub(main), "mine_items", None):
+            self._fill(hub(main).mine_items)
+        hub(main).mine(self._got)
+
+    def _got(self, answer: dict) -> None:
+        try:
+            if "error" in answer:
+                return self.status.setText(f"Couldn't fetch your suggestions: {answer['error']}")
+            hub(self.main).mine_items = answer["items"]
+            self._fill(answer["items"])
+            mark_read(self.main)
+        except RuntimeError:            # closed before GitHub answered
+            pass
+
+    def _fill(self, items: list) -> None:
+        while self.list.count() > 1:
+            w = self.list.takeAt(0).widget()
+            if w is not None:
+                w.deleteLater()
+        n = sum(len(i["replies"]) for i in items)
+        self.status.setText("You haven't left a suggestion yet: right-click anywhere in Newt, then "
+                            "Leave a suggestion here…" if not items else
+                            f"{len(items)} suggestion{'s' * (len(items) != 1)}, {n} repl{'ies' if n != 1 else 'y'}")
+        for i, item in enumerate(items):
+            self.list.insertWidget(i, self._row(item))
+
+    def _row(self, item: dict) -> QtWidgets.QWidget:
+        f = QtWidgets.QFrame(objectName="item")
+        h = QtWidgets.QHBoxLayout(f)
+        h.setContentsMargins(0, 10, 0, 10)
+        h.setSpacing(12)
+        if item["picture"]:
+            thumb = QtWidgets.QLabel(objectName="shot")
+            thumb.setFixedSize(110, 70)
+            thumb.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+            h.addWidget(thumb, 0, QtCore.Qt.AlignmentFlag.AlignTop)
+
+            def shown(png, thumb=thumb):
+                try:
+                    pix = QtGui.QPixmap()
+                    if png and pix.loadFromData(png):
+                        thumb.setPixmap(pix.scaled(108, 68, QtCore.Qt.AspectRatioMode.KeepAspectRatio,
+                                                   QtCore.Qt.TransformationMode.SmoothTransformation))
+                except RuntimeError:
+                    pass
+            hub(self.main).picture(item["picture"], shown)
+        col = QtWidgets.QVBoxLayout()
+        col.setSpacing(5)
+        text, ink, fill = _KIND_TAG.get(item["type"], _KIND_TAG["idea"])
+        state, sink = _STATE.get(item["state"], _STATE["completed"])
+        new = any(r["id"] not in self._seen for r in item["replies"])
+        head = QtWidgets.QLabel(
+            (f'<span style="color:{PURPLE}">●</span> ' if new else "")
+            + f'<span style="color:{ink};background-color:{fill};font-weight:600">&nbsp;{text}&nbsp;</span>'
+            f'&nbsp; <span style="color:#5c6370">{_esc(item["where"])} · {item["when"]}</span>'
+            f'&nbsp; <span style="color:{sink};font-weight:600">{state}</span>')
+        col.addWidget(head)
+        words = item["text"].strip()
+        said = QtWidgets.QLabel(f"“{words[:400]}{'…' if len(words) > 400 else ''}”")
+        said.setWordWrap(True)
+        said.setTextFormat(QtCore.Qt.TextFormat.PlainText)
+        col.addWidget(said)
+        for r in item["replies"]:
+            rep = QtWidgets.QLabel(f'<b style="color:{PURPLE}">{_esc(r["by"])}:</b> {_esc(r["text"])}', objectName="reply")
+            rep.setWordWrap(True)
+            rep.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
+            col.addWidget(rep)
+        h.addLayout(col, 1)
+        return f
+
+
+def _esc(text: str) -> str:
+    import html
+    return html.escape(str(text))

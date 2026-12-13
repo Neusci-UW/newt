@@ -74,7 +74,9 @@ class _Toolbar(QtWidgets.QFrame):
         self.btn_tidy.setToolTip("Line the charts up in rows, keeping their sizes")
         row.addWidget(self.btn_tidy)
         self.btn_merge = QtWidgets.QToolButton(text="Merge", autoRaise=True)
-        self.btn_split = QtWidgets.QToolButton(text="Split off", autoRaise=True)
+        self.btn_split = QtWidgets.QToolButton(text="Split axes", autoRaise=True)
+        self.btn_split.setMinimumWidth(self.btn_split.sizeHint().width())   # (its text changes; the row stays put)
+        self.btn_split.setText("Split off")
         row.addWidget(self.btn_merge)
         row.addWidget(self.btn_split)
         row.addSpacing(8)
@@ -635,11 +637,22 @@ class ChartCanvas(QtWidgets.QWidget):
     def _split_chart(self):
         return next((c for c in self.here() if getattr(c, "entry_picks", None)), None)
 
+    def _axes_chart(self):
+        """The one picked chart with two Y axes, when no entries are picked: Split off splits its axes."""
+        picked = self.picked()
+        if self._split_chart() is None and len(picked) == 1 and hasattr(picked[0], "split_axes_why") \
+                and not picked[0].split_axes_why():
+            return picked[0]
+        return None
+
     def _split_why(self) -> str:
         c = self._split_chart()
         if c is None:
+            if self._axes_chart() is not None:
+                return ""
             return ("Click entries in a chart's legend, or a Groups chart's group names under its X axis "
-                    "(shift-click for more), to move them to a chart of their own")
+                    "(shift-click for more), to move them to a chart of their own; a picked chart with "
+                    "two Y axes splits into two")
         return c.split_why(c.entry_picks)
 
     def show_merge_split(self) -> None:
@@ -652,7 +665,10 @@ class ChartCanvas(QtWidgets.QWidget):
         f.btn_merge.setToolTip(why or "Put these charts' entries on the first one, and close the others")
         why = self._split_why()
         f.btn_split.setEnabled(not why)
-        f.btn_split.setToolTip(why or "Move the picked legend entries to a chart of their own, beside this one")
+        f.btn_split.setText("Split axes" if not why and self._axes_chart() is not None else "Split off")
+        f.btn_split.setToolTip(why or ("Split its left and right Y axes into two charts, side by side"
+                                       if self._axes_chart() is not None else
+                                       "Move the picked legend entries to a chart of their own, beside this one"))
 
     def merge_picked(self) -> None:
         if self._merge_why():
@@ -676,9 +692,23 @@ class ChartCanvas(QtWidgets.QWidget):
 
     def split_picked(self) -> None:
         chart = self._split_chart()
-        if chart is None or chart.split_why(chart.entry_picks):
+        if chart is None:
+            if self._axes_chart() is not None:
+                self.split_axes(self._axes_chart())
             return
-        mine, theirs = chart.split_states(chart.entry_picks)
+        if chart.split_why(chart.entry_picks):
+            return
+        self._split_into(chart, *chart.split_states(chart.entry_picks))
+
+    def split_axes(self, chart) -> None:
+        """A chart with two Y axes becomes two: the left axis's columns stay, the right's move beside it."""
+        if chart.split_axes_why():
+            return
+        if chart.entry_picks:
+            chart.set_entry_picks([])
+        self._split_into(chart, *chart.split_axes_states())
+
+    def _split_into(self, chart, mine: dict, theirs: dict) -> None:
         chart.restore({**mine, "name": chart.name})
         chart.channels_changed()
         chart.refresh()

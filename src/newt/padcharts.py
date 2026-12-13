@@ -142,6 +142,7 @@ class PadChart(Chart):
     def __init__(self, page, cid: str = ""):
         super().__init__(page, cid)
         self.plotview = PadPlotView(self, picked=self._picked)
+        self.plotview.menu_entries = self.menu_entries
         self.plotview.bridge.got_ticks.connect(self._ticked_preview)
         self.plotview.clicked.connect(self._clicked)
         self.plotview.view_changed.connect(lambda *v: self.view_moved.emit(bool(v[4])))
@@ -573,6 +574,54 @@ class PadChart(Chart):
             mine[key] = [t for t in mine.get(key) or [] if t.get("col") not in gone]
         return mine, new
 
+    def _sides(self) -> tuple[list[str], list[str]]:
+        """(the ticked columns up the left Y axis, those up the right): right empty with one axis."""
+        pad = getattr(self.page, "pad_view", None)
+        ticked = self.state()["fields"].get(self.list_key)
+        if pad is None or not isinstance(ticked, list) or not self.scene.get("y2"):
+            return list(ticked or []), []
+        return PS.twin_split(ticked, pad.tab.units, bool(self.look.get("ylog")))
+
+    def split_axes_why(self) -> str:
+        """Why its two Y axes can't split into two charts ("": they can)."""
+        left, right = self._sides()
+        return "" if left and right else "It has one Y axis: there's nothing to split by axis"
+
+    def split_axes_states(self) -> tuple[dict, dict]:
+        """(this chart's state keeping its left-axis columns, a new chart's with the right-axis ones)."""
+        left, right = self._sides()
+        k = self.list_key
+        mine = self.state()
+        new = copy.deepcopy(mine)
+        mine["fields"][k], new["fields"][k] = left, right
+        for s, cols in ((mine, set(left)), (new, set(right))):
+            if self.per_column:
+                s["skip"] = sorted(i for i in s.get("skip") or [] if self._col_of(i) in cols)
+            for key in ("typed", "removed"):
+                if key in s:
+                    s[key] = [t for t in s[key] or [] if t.get("col") in cols]
+        return mine, new
+
+    def menu_entries(self) -> list[tuple[str, object, str]]:
+        """Its right-click menu: (text, act, why not: "" when it can)."""
+        canvas = getattr(self.page, "canvas", None)
+        if canvas is None or self not in canvas.here():
+            return []
+        out = []
+        if self.entry_picks:
+            out.append(("Split off picked entries", lambda: canvas.split_picked(),
+                        self.split_why(self.entry_picks)))
+        if self.scene.get("y2"):
+            out.append(("Split the two Y axes into two charts", lambda: canvas.split_axes(self),
+                        self.split_axes_why()))
+        if not out:
+            out.append(("Split off…", None, "Click entries in its legend (shift-click for more) to split "
+                                            "them off; a chart with two Y axes splits into two"))
+        why = canvas._merge_why()
+        out.append((f"Merge {len(canvas.picked())} picked charts" if not why else "Merge picked charts",
+                    lambda: canvas.merge_picked(), why))
+        return out
+
     def _pick_keys(self) -> list[str]:
         on = set(self.entry_picks)
         return [e["key"] for e in self.scene.get("legend") or [] if e.get("id") in on]
@@ -808,13 +857,15 @@ class ScatterChart(PadChart):
             order = [s for s in dict.fromkeys(series or []) if s] if len(ys) == 1 else []
             looks = getattr(self.page, "_looks", None)
             self._series_order = order
-            tint = {s: colors.page_color(j, order, looks) for j, s in enumerate(order)} if looks else None
+            tint = ({s: self.page.series_color(s) for s in order} if hasattr(self.page, "series_color")
+                    else {s: colors.page_color(j, order, looks) for j, s in enumerate(order)}) if looks else None
             self._set_scene(PS.scatter_groups_scene(rows, spec=spec, x=xk, ys=ys,
                                                     err=OWN_SPREAD, shown=self._shown(names),
                                                     units=pad.tab.units, look=self.look, size=size, series=series,
                                                     skip=self.skip, series_colors=tint))
             return
         self._series_order = []
+        # its colors: the groups' (or, Color by Series in the Colors tab, their series'), as every chart's
         snap = pad.snapshot([c for c in ys + [xk] if c != ROW_ORDER])
         self._set_scene(PS.scatter_scene(snap, x=xk, ys=ys, shown=self._shown(ys + [xk]), look=self.look, size=size,
                                          typed=self.typed, removed=self._still_out()))

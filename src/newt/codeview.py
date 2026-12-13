@@ -22,7 +22,8 @@ _EXTRAS: list = []
 
 def add_menu_entry(text: str, act) -> None:
     """Put `text` in every right-click menu; choosing it calls act(the widget right-clicked,
-    the point right-clicked, in screen coordinates)."""
+    the point right-clicked, in screen coordinates). text may be a function giving the words each
+    time the menu opens (or "" to leave the entry out)."""
     _EXTRAS.append((text, act))
 _PACKAGE = __name__.split(".")[0]
 _MATH = {f"{_PACKAGE}.{m}" for m in ("analysis", "dsp", "fitting")}      # where the arithmetic lives
@@ -403,6 +404,10 @@ class ShowTheCode(QtCore.QObject):
         if menu.actions() and not menu.actions()[-1].isSeparator():
             menu.addSeparator()
         for text, act in _EXTRAS:
+            if callable(text):          # words that change (a count), or None to leave it out
+                text = text()
+                if not text:
+                    continue
             menu.addAction(text).triggered.connect(lambda _=False, act=act: act(widget, point))
         menu.addAction(ENTRY).triggered.connect(lambda: self.open(widget))
         menu.adjustSize()

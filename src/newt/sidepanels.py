@@ -213,6 +213,13 @@ class GroupColors(QtWidgets.QWidget):
     def _series_shown(self) -> list[str]:
         """The series (or a column's words) the chart open in Single Plot groups its rows by, in
         order; [] when it groups by the Trials list's groups, or no DataPad chart is open."""
+        if self.page._looks.get("color_by") == "series":   # Color by Series: every chart's colors are theirs
+            hidden, out = set(self.page.hidden_blocks()), []
+            of, _ = self.page._series_map()
+            for name, blocks in self.page.shown:
+                if name in of and not all(b in hidden for b in blocks) and of[name] not in out:
+                    out.append(of[name])
+            return out
         chart = getattr(getattr(self.page, "single_plot", None), "focus_chart", None)
         if getattr(chart, "_series_order", None):        # a Scatter of groups, a line per series
             return list(chart._series_order)
@@ -252,7 +259,8 @@ class GroupColors(QtWidgets.QWidget):
                 label = QtWidgets.QLabel(name)
                 label.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Fixed)
                 label.setMinimumWidth(60)
-                pick = ColorButton(C.page_color(g, series, page._looks), lambda c, n=name: page.set_page_color(n, c),
+                pick = ColorButton(page.series_color(name) if hasattr(page, "series_color") and name in page.series_order()
+                                   else C.page_color(g, series, page._looks), lambda c, n=name: page.set_page_color(n, c),
                                    f"Pick {name}'s color, used in every chart")
                 pick.setFixedWidth(34)
                 h.addWidget(label, 1)

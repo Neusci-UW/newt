@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Suggestion replies: mock-up</title>
+<style>
+body{font:13px -apple-system,"Segoe UI",sans-serif;background:#eef0f3;color:#1f2328;margin:0;padding:28px;display:flex;flex-wrap:wrap;gap:36px;align-items:flex-start}
+h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#5c6370;margin:0 0 8px}
+.dlg{background:#fff;border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.16);padding:18px 22px 14px;width:470px}
+.tag{font-weight:600;padding:1px 6px;border-radius:4px}
+.wrong{color:#b42318;background:#fdecea}.idea{color:#1a7f37;background:#e6f4ea}.conf{color:#9a6700;background:#fff4d6}
+.muted{color:#5c6370}.said{margin:8px 0 10px}
+.seg{display:flex;gap:6px;margin-bottom:10px}
+.seg button{border:1px solid #c9ced6;background:#fff;border-radius:6px;padding:4px 12px;font:inherit}
+.seg .on{background:#e6f4ea;border-color:#1a7f37;color:#1a7f37}
+label{display:block;font-weight:600;margin:10px 0 4px}
+textarea{width:100%;box-sizing:border-box;border:1px solid #c9ced6;border-radius:6px;padding:6px 8px;font:inherit;height:58px;resize:none}
+.hint{font-size:11.5px;color:#5c6370;margin-top:3px}
+.new{border-left:3px solid #7a4fd0;padding-left:10px;margin-left:-13px}
+.btns{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+.btns button{border:1px solid #c9ced6;background:#fff;border-radius:6px;padding:5px 14px;font:inherit}
+.btns .go{background:#7a4fd0;border-color:#7a4fd0;color:#fff}
+.win{width:560px;background:#fff;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.12);overflow:hidden}
+.page{height:120px;background:repeating-linear-gradient(#fafbfc 0 22px,#f3f4f6 22px 23px)}
+.bar{display:flex;align-items:center;gap:10px;padding:5px 10px;border-top:1px solid #dfe2e6;background:#f6f7f9;font-size:12px}
+.bar a{color:#7a4fd0;font-weight:600;text-decoration:none}
+.badge{background:#7a4fd0;color:#fff;border-radius:9px;padding:0 7px;font-size:11px;font-weight:600}
+.menu{background:#fff;border:1px solid #d0d4da;border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.14);width:250px;padding:4px 0}
+.menu div{padding:5px 14px}.menu .hot{background:#7a4fd0;color:#fff}
+.menu hr{border:0;border-top:1px solid #e3e5e8;margin:4px 0}
+.item{display:flex;gap:12px;padding:12px 0;border-top:1px solid #eceef1}
+.item:first-of-type{border-top:0}
+.thumb{width:96px;height:62px;border-radius:5px;background:#dde3ea;position:relative;flex:none}
+.thumb:after{content:"";position:absolute;left:52px;top:20px;width:20px;height:20px;border:2px solid #7a4fd0;border-radius:50%}
+.reply{background:#f6f2fe;border-radius:6px;padding:7px 10px;margin-top:6px}
+.reply b{color:#7a4fd0}
+.unread{width:8px;height:8px;border-radius:50%;background:#7a4fd0;display:inline-block;margin-right:4px}
+.state{font-size:11.5px;font-weight:600}.done{color:#1a7f37}.dis{color:#5c6370}.wait{color:#9a6700}
+</style></head><body>
+
+<div>
+<h2>1 · Instructor: Answer the suggestion</h2>
+<div class="dlg">
+ <span class="tag wrong">&nbsp;Something’s wrong&nbsp;</span>&nbsp; <span class="muted">from Ana Ruiz · Membrane · 2 days ago</span>
+ <div class="said">“The τ readout says ms but the axis is in s.”</div>
+ <div class="seg"><button class="on">✓ Done</button><button>Dismiss</button></div>
+ <div class="new">
+  <label>Reply to Ana</label>
+  <textarea>Good catch, fixed: both are in ms now. It's in the next update.</textarea>
+  <div class="hint">Optional. Ana sees this in Newt, with their suggestion.</div>
+ </div>
+ <label>How it was addressed</label>
+ <textarea placeholder="How it was addressed"></textarea>
+ <div class="hint">Optional, one or two lines. Ana doesn’t see it; other instructors do, in the Edit Trace.</div>
+ <div class="btns"><button>Cancel</button><button class="go">Mark done</button></div>
+</div>
+</div>
+
+<div>
+<h2>2 · Student: when Newt opens</h2>
+<div class="win">
+ <div class="page"></div>
+ <div class="bar"><span class="badge">2</span> Your instructor replied to 2 suggestions <a href="#">Read the replies</a><span style="flex:1"></span><span class="muted">✕</span></div>
+</div>
+<div class="hint" style="margin-top:6px">Stays in the status bar until read or closed; it comes back next time only if a new reply arrives.</div>
+
+<h2 style="margin-top:26px">3 · Student: from any right-click</h2>
+<div class="menu">
+ <div>Copy</div><div>Save picture…</div><hr>
+ <div>✎ Leave a suggestion here…</div>
+ <div class="hot">Your suggestions and replies (2 new)</div>
+</div>
+</div>
+
+<div>
+<h2>4 · Student: Your suggestions</h2>
+<div class="dlg" style="width:520px">
+ <div class="item"><div class="thumb"></div><div style="flex:1">
+  <span class="unread"></span><span class="tag wrong">&nbsp;Something’s wrong&nbsp;</span> <span class="muted">Membrane · 2 days ago</span>
+  <span class="state done" style="float:right">✓ Done</span>
+  <div class="said" style="margin:5px 0 0">“The τ readout says ms but the axis is in s.”</div>
+  <div class="reply"><b>Dr. Skutt-Kakaria:</b> Good catch, fixed: both are in ms now. It's in the next update.</div>
+ </div></div>
+ <div class="item"><div class="thumb"></div><div style="flex:1">
+  <span class="unread"></span><span class="tag idea">&nbsp;An idea&nbsp;</span> <span class="muted">DataPad · 5 days ago</span>
+  <span class="state dis" style="float:right">Dismissed</span>
+  <div class="said" style="margin:5px 0 0">“Could the fit draw itself as soon as I pick X and Y?”</div>
+  <div class="reply"><b>Dr. Skutt-Kakaria:</b> Not this one. Choosing when to fit is part of the exercise.</div>
+ </div></div>
+ <div class="item"><div class="thumb"></div><div style="flex:1">
+  <span class="tag conf">&nbsp;Confusion point&nbsp;</span> <span class="muted">Quest 2 · today</span>
+  <span class="state wait" style="float:right">Waiting</span>
+  <div class="said" style="margin:5px 0 0">“What does ‘series resistance’ mean here?”</div>
+ </div></div>
+ <div class="btns"><button class="go">Close</button></div>
+</div>
+</div>
+
+</body></html>

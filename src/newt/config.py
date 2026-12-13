@@ -75,7 +75,7 @@ class Config:
     stim_formula_unit: str = ""   # the units typed there, kept while unticked (stim_units is then "V")
     # Simulated backend only: the cells it simulates and what each input records
     sim_network: simulation.Network = field(default_factory=simulation.default_network)
-    sim_breadboard: breadboard.Board = field(default_factory=breadboard.default_board)
+    sim_breadboard: breadboard.Board = field(default_factory=breadboard.Board)
     sim_bristle: bristle.Bristle = field(default_factory=bristle.Bristle)
     # Calculated channels (filters, arithmetic: see dsp.py), shown and analyzed, never recorded
     calculations: list = field(default_factory=list)
@@ -261,7 +261,7 @@ def dumps(cfg: Config) -> str:
                   f"width = {float(c.width):g}"] + ([f"color = {_s(c.color)}"] if c.color else [])
     if cfg.sim_network != simulation.default_network():      # only when it's been changed
         lines += ["", "[simulated]"] + simulation.to_toml_lines(cfg.sim_network)
-    if cfg.sim_breadboard != breadboard.default_board():
+    if cfg.sim_breadboard != breadboard.Board():      # empty: the default
         lines += breadboard.to_toml_lines(cfg.sim_breadboard)
     if cfg.sim_bristle != bristle.Bristle():
         lines += bristle.to_toml_lines(cfg.sim_bristle)

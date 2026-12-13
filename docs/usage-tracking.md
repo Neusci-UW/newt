@@ -1,8 +1,9 @@
 # Tracking student use of Newt (plan)
 
 What Newt would record about how students use lessons, guides, quizzes, quests and
-analysis, how it gets to the instructor, and the decisions made. Nothing here is built
-yet.
+analysis, how it gets to the instructor, and the decisions made. Step 1 is built
+(`usage.py`, `tools/usage_sheet.gs`); no events are logged from the app beyond
+`session_start` / `session_end` yet.
 
 ## How it works
 
@@ -26,14 +27,28 @@ Newt (each computer)                                UW Google
 - **Lessons and guides are web pages.** They report through one new bridge slot,
   `usage(event, json)`, beside the one that already reports lesson progress
   (`gui.py:737`).
-- **The Apps Script** (`doPost`) checks a shared key and adds one row per event to the
-  `events` sheet, with a new sheet each month. The key ships in the app like the
+- **The Apps Script** (`doPost`, `tools/usage_sheet.gs`) checks a shared key and adds one
+  row per event to two tabs: **All usage** (every event) and one tab per student, named
+  by NetID (`guest` for guest sittings). The copy doubles the cells used: still ~2 million
+  of 10. The key ships in the app like the
   suggestion token does, so anyone could fake events. That's acceptable for spotting
   patterns, not for grades.
-- **The instructor reads the Sheet:** filters and pivot tables first. A Newt window like
-  Suggestions can come later.
-- **Off switch:** a setting on the computer, `usage_off`, for demos and the instructor's
-  own computer.
+- **The instructor reads it in Newt:** the Instructor tab's Usage section (`usageview.py`,
+  `web/static/usage.html`) fetches the rows from the Apps Script with the same key. The Sheet's
+  own filters and pivot tables work too.
+- **Off switch:** a setting on the computer, `usage_off`: the Instructor tab → This
+  computer → Record student use. The instructor's own sittings are never
+  recorded.
+
+### Setting up the Sheet
+
+1. In the Sheet: Extensions → Apps Script, paste `tools/usage_sheet.gs`, save.
+2. Project Settings → Script Properties: `USAGE_KEY` = a long random string.
+3. Deploy → New deployment → Web app, execute as Me, access Anyone. Copy the URL.
+4. Give Newt `{"url": "<web app URL>", "key": "<USAGE_KEY>"}`: as the repository secret
+   `NEWT_USAGE_ENDPOINT` for releases, or as the file `src/newt/usage_endpoint` for a
+   copy run from source (ignored by git). `NEWT_USAGE_URL` / `NEWT_USAGE_KEY` work too.
+5. Share the Sheet itself only with named instructors and TAs, never by link.
 
 ### Fields on every row
 

@@ -73,7 +73,7 @@ from . import colors
 from . import visibility
 from .channelsetup import ChannelSetupMixin
 from .commentcontrol import CommentsMixin
-from . import instructors, suggestions
+from . import questions, suggestions
 from .codeview import ShowTheCode
 from .liveview import LiveMixin
 from .mainparts import LIVE, REVIEW, WINDOW_MAX, PlotArea, WindowBox, _CommentEdit  # noqa: F401 (LIVE, REVIEW: for importers)
@@ -273,11 +273,14 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         cl2.setContentsMargins(0, 2, 0, 2)
         cl2.setSpacing(6)
         cl2.addWidget(self.stim_chip, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
-        # The light/dark switch, your card and the logo, together in one soft box.
+        # The bell, the light/dark switch, your card and the logo, together in one soft box.
         self.corner_box = QtWidgets.QFrame(objectName="cornerBox")
         cb2 = QtWidgets.QHBoxLayout(self.corner_box)
         cb2.setContentsMargins(10, 0, 8, 0)
         cb2.setSpacing(8)
+        from .bell import Bell
+        self.bell = Bell(self)                  # what's unread: replies, What's New, suggestions waiting
+        cb2.addWidget(self.bell)
         self.btn_theme.setIconSize(QtCore.QSize(32, 32))
         cb2.addWidget(self.btn_theme)
         from .users import UserBadge
@@ -393,13 +396,13 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self.btn_box_zoom = QtWidgets.QToolButton(checkable=True)
         self.btn_box_zoom.setToolTip("Zoom box: drag a box on a plot to zoom to it (every channel "
                                      "follows in time); double-click shows all the data. "
+                                     "With a stretch highlighted, it zooms to that stretch. "
                                      "Without it, Cmd+drag does the same")
         self.btn_box_zoom.setAccessibleName("Zoom box")
         self.btn_box_zoom.setObjectName("tool")               # accent blue while on
         self.btn_box_zoom.setFixedSize(30, 26)
         self.btn_box_zoom.setChecked(self.settings.value("box_zoom", False, type=bool))
-        self.btn_box_zoom.toggled.connect(lambda on: (self.settings.setValue("box_zoom", on),
-                                                      self.set_box_tool(on)))
+        self.btn_box_zoom.toggled.connect(self._box_zoom_toggled)
         self._time_buttons["box"] = self.btn_box_zoom
         self._time_buttons["overlay"] = self.btn_overlay_ch
         b = QtWidgets.QToolButton()
@@ -551,6 +554,13 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         # Start: the getting started quests and the guides. Last in the list of pages (Record is still
         # what a split or a plain start shows first), first along the tabs.
         self.start_page = StartPage(self)
+        from .users import is_admin
+        self.instructor_page = None             # the Instructor tab: instructors, and TAs in part (instructorpage.py)
+        from .roster import is_ta
+        if is_admin(self.settings) or is_ta(self.settings):    # a TA sees only its Questions (TA_SECTIONS)
+            from .instructorpage import InstructorPage
+            self.instructor_page = InstructorPage(self)
+        instructor = [("instructor", "Instructor", self.instructor_page)] if self.instructor_page else []
         self.tabs = TabArea([
             ("acq", "Record", central),
             ("simple", "Simple Stimulus", self.simple_page),
@@ -564,13 +574,21 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
             ("lessonhome", "Overview", self.home_page),
             *lesson_tabs,
             ("course", "Choose lessons", self.course_page),
-            ("start", "Guide", self.start_page)], groups=[
+            ("start", "Guide", self.start_page),
+            *instructor], groups=[
             ("start", "Guide", ["start"]),
             ("acquisition", "Acquisition", ["acq", "simple", "stim"]),
             ("analysis", "Analysis", ["analysis", "singleplot", "plotcanvas"]),
             ("datasim", "Data Simulation", ["board", "bristle", "sim"]),   # data sources Acquisition can record
             ("lessons", "Lessons", ["lessonhome", *self.lesson_pages, "course"]),
+            ("instructor", "Instructor", ["instructor"]),
         ])
+        if self.instructor_page is not None:
+            self.instructor_page.count.connect(self._suggestions_waiting)
+            self.instructor_page.asked.connect(self._questions_waiting)
+            QtCore.QTimer.singleShot(4000, self.instructor_page.prefetch)   # the count, without opening the tab
+        QtCore.QTimer.singleShot(8000, lambda: suggestions.check_replies(self))   # replies to this user's suggestions
+        QtCore.QTimer.singleShot(9000, lambda: questions.check(self))   # answers to this user's questions; questions waiting
         self.tabs.changed.connect(self._tabs_changed)
         self._build_undo()
         self.tabs.set_corner(self.tab_corner)
@@ -588,14 +606,8 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self.questbook = None          # Quests & Rewards: made the first time it is opened
         self.dictionary = None         # Help › Newt Dictionary: made the first time it is opened
         self.user_badge.open_quests = self.open_quests
-        self.user_badge.open_suggestions = lambda: suggestions.open_window(self)
-        self.user_badge.suggestions_count = lambda: suggestions.waiting(self)
-        self.user_badge.open_trace = lambda: instructors.open_trace(self)
-        self.user_badge.change_instructor = lambda: instructors.ask_who(self)
         from .questtest import QuestTester
-        self.quest_tester = QuestTester(self)   # the instructor's: checkpoints, bug snapshots, jumps
-        qt_menu = self.user_badge.menu_quest_test
-        qt_menu.aboutToShow.connect(lambda: self.quest_tester.fill_menu(qt_menu))
+        self.quest_tester = QuestTester(self)   # the instructor's: checkpoints, bug snapshots, jumps (Instructor tab)
         self._setup_visibility()
         if self.settings.value("wear_logo", ""):
             self.wear_logo(str(self.settings.value("wear_logo", "")))
@@ -720,6 +732,8 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         tm.setToolTipsVisible(True)
         v.setToolTipsVisible(True)
         h = self.menuBar().addMenu("&Help")
+        a = h.addAction("&Questions and answers…", lambda: questions.open_board(self))
+        a.setToolTip("Every student's questions and the instructors' answers; ask your own")
         a = h.addAction("Newt &Dictionary…", self.open_dictionary)
         a.setToolTip("What each word in Newt means, and what other software and textbooks call it")
         h.setToolTipsVisible(True)
@@ -806,6 +820,8 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
             self.corner_box.setStyleSheet(f"#cornerBox {{ border: 1px solid {t['line']}; border-radius: 12px; "
                                           f"background: {t['tabbar']}; }}")
         self.btn_theme.setIcon(theme.toggle_icon(self.plot_mode, ink))
+        if hasattr(self, "bell"):
+            self.bell.set_ink(ink)
         self.btn_theme.setToolTip("Dark mode: click for light mode" if self.plot_mode == theme.DARK
                                   else "Light mode: click for dark mode")
         for kind, b in getattr(self, "_time_buttons", {}).items():
@@ -817,6 +833,21 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         for strip in getattr(self, "strips", []):
             if hasattr(strip, "set_ink"):
                 strip.set_ink(ink)
+
+    def _suggestions_waiting(self, n: int) -> None:
+        self._suggest_waiting = n
+        self._instructor_badge()
+
+    def _questions_waiting(self, n: int) -> None:
+        """Students' questions waiting for an answer (questions.py): the Instructor tab and the bell."""
+        self._questions_open = n
+        if self.instructor_page is not None and self.sender() is not self.instructor_page:
+            self.instructor_page.buttons["questions"].setText(f"Questions   ({n})" if n else "Questions")
+        self._instructor_badge()
+
+    def _instructor_badge(self) -> None:
+        """Waiting counts show on the bell only, never on the Instructor tab."""
+        self.bell.refresh()
 
     def _app_mode(self) -> str:
         return style.DARK if self.plot_mode == theme.DARK else style.LIGHT
@@ -855,13 +886,12 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         return [c for c in self._course_all() if visibility.shown(f"lesson:{c['id']}")]
 
     # -- what students see (visibility.py) ------------------------------------------------------
-    VISIBILITY_EVERY = 10 * 60 * 1000          # ask the site again this often (and see if the day changed)
+    VISIBILITY_EVERY = 3 * 60 * 60 * 1000      # ask the site again this often (and see if the day changed)
     LESSON_GROUP = "lessons"
 
     def _setup_visibility(self) -> None:
         from .users import is_admin
         visibility.instructor = is_admin(self.settings)
-        self.user_badge.open_visibility = lambda: self.open_visibility()
         visibility.signals.changed.connect(self.apply_visibility)
         self._vis_timer = QtCore.QTimer(self)
         self._vis_timer.setInterval(self.VISIBILITY_EVERY)
@@ -869,20 +899,27 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self._vis_timer.timeout.connect(self.apply_visibility)      # a date may have come
         self._vis_timer.start()
         self._vis_shown = None
+        from .whatsnew import WhatsNew
+        self.whats_new = WhatsNew(self)
         self.apply_visibility()
         QtCore.QTimer.singleShot(0, self._fetch_visibility)
 
     def apply_visibility(self) -> None:
         """Show and hide pages, lessons, guides, quests and controls as the list says."""
+        self._apply_preview()
         lessons = set(self.tabs.groups and next((k for g, _, k in self.tabs.groups if g == self.LESSON_GROUP), []))
         pages = [p for p in self.tabs.ids if p not in lessons]
-        hidden = {p for p in pages if not visibility.shown(f"page:{p}")}
+        hidden = {p for p in pages if not visibility.shown(f"page:{p}") and p != "instructor"}
+        if visibility.preview and self.instructor_page is not None:
+            hidden.add("instructor")                # as a student sees Newt: no Instructor tab
         hid_lessons = {c["id"] for c in self._course_all() if not visibility.shown(f"lesson:{c['id']}")}
         state = (frozenset(hidden), frozenset(hid_lessons),
-                 tuple(sorted((k, visibility.shown(k)) for k in visibility.rules())))
+                 tuple(sorted((k, visibility.shown(k), visibility.mark(k)) for k in visibility.rules())))
         if state == self._vis_shown:
             return
         self._vis_shown = state
+        self.tabs.set_mark_of(lambda pid: visibility.mark(f"lesson:{pid}" if pid in lessons else f"page:{pid}")
+                              if pid != "instructor" else None)
         self.tabs.set_hidden(hidden)
         if set(self.lesson_pages) & hid_lessons or any(
                 c["id"] not in self.lesson_pages for c in self._course() if c.get("on")):
@@ -892,6 +929,25 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         visibility.apply_controls()
         if getattr(self, "questbook", None) is not None and self.questbook.isVisible():
             self.questbook.refresh()
+
+    def _apply_preview(self) -> None:
+        """Preview as a student: instructor tools go away, an outlined window with End preview."""
+        on = visibility.preview
+        if on == getattr(self, "_previewing", False):
+            return
+        self._previewing = on
+        from .visibilitypanel import PreviewFrame
+        if getattr(self, "_preview_frame", None) is None:
+            self._preview_frame = PreviewFrame(self, self.end_preview)
+        self._preview_frame.set_on(on)
+        # the Instructor tab (What Students See in it) goes while previewing; End preview brings it back
+
+    def end_preview(self) -> None:
+        panel = getattr(self, "_vis_panel", None)
+        if panel is not None:
+            panel.b_preview.setChecked(False)       # (ends the preview)
+        visibility.set_preview(False)
+        self.open_visibility()
 
     def _fetch_visibility(self) -> None:
         """Ask the lessons site for visibility.json; the answer comes back on the event loop."""
@@ -915,17 +971,21 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
             visibility.store_live(bytes(reply.readAll()).decode("utf-8", "replace"))
         elif err == reply.NetworkError.ContentNotFoundError:
             visibility.store_live(None)                    # the site has none: everything shown
+        elif not visibility.has_live():
+            return                                         # offline, never read: nothing to compare
         # offline or the site is down: keep following the list as last read
+        self.whats_new.check()                             # newly shown things (whatsnew.py)
 
     def open_visibility(self) -> None:
-        """The avatar menu's What Students See…: instructors only."""
-        from .visibilitypanel import VisibilityPanel
-        if getattr(self, "_vis_panel", None) is None:
-            self._vis_panel = VisibilityPanel(self)
-        self._vis_panel.fill()
-        self._vis_panel.show()
-        self._vis_panel.raise_()
-        self._vis_panel.activateWindow()
+        """What Students See, in the Instructor tab: instructors only."""
+        self.open_instructor("vis")
+
+    def open_instructor(self, section: str = "usage") -> None:
+        """The Instructor tab, at one of its sections (instructorpage.SECTIONS)."""
+        if self.instructor_page is None:
+            return
+        self.tabs.show_tab("instructor")
+        self.instructor_page.show_section(section)
 
     def start_live_lessons(self) -> None:
         """Called once the window is up: follow the live site if the Overview's switch says to."""
@@ -1441,6 +1501,8 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         for pw in (self.stim_page.preview, self.stim_page.preview2):
             pw.setParent(None)
             pw.deleteLater()
+        from . import usage
+        usage.stop()                                     # the last events to disk, and one try at sending
         super().closeEvent(ev)
 
 
@@ -1490,6 +1552,7 @@ def run(cfg: Config, config_path: str | Path | None = None, open_path: str | Non
     app = pg.mkQApp("NEWT")
     opener = _FileOpener(app)
     ShowTheCode(app)                                   # Show the Code… in every right-click menu
+    questions.install()                                # Ask a question here…, Questions and answers
     suggestions.install()                              # and Leave a suggestion here…
     # pyqtgraph sets its own icon and Windows taskbar ID in mkQApp; replace both
     # before the window opens, or the taskbar keeps showing pyqtgraph's icon.
@@ -1525,10 +1588,15 @@ def run(cfg: Config, config_path: str | Path | None = None, open_path: str | Non
         opener.waiting.append(str(Path(open_path).resolve()))
     QtCore.QTimer.singleShot(0, lambda: opener.ready(w))
     QtCore.QTimer.singleShot(0, w.start_live_lessons)
-    if settings.admin:                                 # after the Instructor password: which instructor?
-        QtCore.QTimer.singleShot(int(SPLASH_S * 1000) + 200, lambda: instructors.ask_who(w))
+    from . import roster, rosterview
+    QtCore.QTimer.singleShot(4000, lambda: roster.report_unlisted(settings))   # not on the class list: tell the instructor
+    QtCore.QTimer.singleShot(3000, lambda: rosterview.check_unlisted(w))       # the instructor: who's waiting
+    QtCore.QTimer.singleShot(4000, lambda: classmail.offer_notice(w))          # a From-a-date day arrived
     left = SPLASH_S - (time.monotonic() - shown)       # long enough to see, on a fast computer too
     QtCore.QTimer.singleShot(max(0, int(left * 1000)), lambda: splash.finish(w))
+    from . import jitterlog, usage
+    jitterlog.install(app)                             # NEWT_JITTER=<file>: Single Plot's sizes and ranges, as they change
+    usage.start(settings, app)                         # what students do, for the instructor (if this computer records)
     prof = None
     if os.environ.get("NEWT_PROFILE"):                 # a developer's profile of the session (os._exit skips cProfile's own)
         import cProfile

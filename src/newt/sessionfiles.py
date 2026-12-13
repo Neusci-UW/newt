@@ -423,6 +423,7 @@ class SessionFilesMixin:
         if not self._leave_live():
             return False
         self.back_to_live()
+        self.analysis_page.clear_charts()
         self.settings.setValue("last_live_session", "")     # a fresh one next start too, until recorded
         self.statusBar().showMessage("New session. Press Record to start; use Save to name it.", 10000)
         getattr(self, "clear_undo", lambda: None)()
@@ -642,6 +643,8 @@ class SessionFilesMixin:
             raise session.SessionError(f"{path} has no block_NNN.h5 files, so it isn't a session.")
         if self.btn_run.isChecked() and not keep_acquiring:
             self.btn_run.setChecked(False)
+        if not keep_acquiring:                   # another file: the last one's charts go
+            self.analysis_page.clear_charts()
         self._flush_review_mat()
         self._review_source = None
         self.review_dir, self.review_blocks = path, blocks

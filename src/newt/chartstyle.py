@@ -20,7 +20,7 @@ import math
 LOOK = {"thick": 1.0, "grid": True, "x": [None, None], "y": [None, None],
         "texts": {},                       # text you edited or deleted on it: key -> text ("" deleted)
         "title": "", "xlabel": "", "ylabel": "", "xlog": False, "ylog": False,
-        "font": None, "font_ticks": None, "font_title": None, "ticks": "out", "tick_len": 3.5,
+        "font": None, "font_ticks": None, "font_title": None, "ticks": "out", "tick_len": 3.5, "tick_pad": 3.5,
         "ms": None, "despine": True, "zero": False, "legend": "best",
         "connect": False,                  # a scatter's points joined by a line, in x order
         # the legend arranged on the chart (padplot.js): [x, y] of a dragged one as shares of the
@@ -101,6 +101,11 @@ def tick_px(look: dict) -> int:
     return int(round(px if look.get("ticks") == "in" else -px))
 
 
+def tick_pad_px(look: dict) -> int:
+    """The gap between a tick mark's end and its number, in px (pyqtgraph's tickTextOffset)."""
+    return int(round(float(look.get("tick_pad", 3.5)) * PT_PX))
+
+
 def print_ms(look: dict) -> float:
     """A marker's diameter on the figure, in pt (figspec's own when you set none)."""
     return float(look.get("ms") or MARK_PT)
@@ -109,6 +114,15 @@ def print_ms(look: dict) -> float:
 def marker_px(look: dict) -> float | None:
     ms = look.get("ms")
     return float(ms) * MARK_PX if ms else None
+
+
+def legend_px(look: dict, px_pt: float | None = None) -> float | None:
+    """A legend marker's diameter on screen, in px: Legend's Marker size (fig legend_ms), or on
+    Auto the plot's markers' (preview: px_pt px per pt). None: as the chart draws its markers."""
+    lms = float((look.get("fig") or {}).get("legend_ms") or 0)
+    if px_pt:
+        return (lms or print_ms(look)) * px_pt
+    return lms * MARK_PX if lms else marker_px(look)
 
 
 def screen_px(look: dict, wpx: float, dpi: float, preview: bool = False, base: float = 1.0) -> dict:
@@ -123,7 +137,9 @@ def screen_px(look: dict, wpx: float, dpi: float, preview: bool = False, base: f
             "title": title * k if title else None,
             "legend": float(leg) * screen_scale(look, wpx, dpi) * k if leg else None,
             "tick_len": float(look.get("tick_len", 3.5)) * PT_PX,
+            "tick_pad": float(look.get("tick_pad", 3.5)) * PT_PX,
             "ms": print_ms(look) * px_per_pt(look, wpx) if preview else marker_px(look),
+            "lms": legend_px(look, px_per_pt(look, wpx) if preview else None),
             "lw": line_pt(look) * px_per_pt(look, wpx) / (base or 1.0) if preview else float(look.get("thick", 1.0)),
             **fig_px(look, px_per_pt(look, wpx) if preview else PT_PX)}
 
@@ -131,12 +147,14 @@ def screen_px(look: dict, wpx: float, dpi: float, preview: bool = False, base: f
 def fig_px(look: dict, px_pt: float) -> dict:
     """The figure's own keys Single Plot sets (figspec.LOOK_DEFAULTS) that a chart on screen
     draws too, its sizes in px (px_pt: px per pt): the markers' fill (solid | light | none) and
-    outline (edge: none | same | dark, edge_w), the axis lines' width (axw), about how many
+    outline (edge: none | same | dark, edge_w), the bars' and shapes' (shape_fill, shape_edge, shape_edge_w), the axis lines' width (axw), about how many
     numbers along each axis (nticks, 0: as it likes) and the x numbers' turn (xrot, degrees)."""
     from .figspec import LOOK_DEFAULTS as D
     fig = {**D, **(look.get("fig") or {})}
     return {"fill": fig["fill"] or "solid", "edge": fig["edge"] or "none",
             "edge_w": float(fig["edge_w"] or D["edge_w"]) * px_pt,
+            "shape_fill": fig["shape_fill"] or "solid", "shape_edge": fig["shape_edge"] or "none",
+            "shape_edge_w": float(fig["shape_edge_w"] or D["shape_edge_w"]) * px_pt,
             "axw": float(fig["axw"] or D["axw"]) * px_pt,
             "nticks": int(fig["nticks"] or 0), "xrot": float(fig["xrot"] or 0)}
 
@@ -175,7 +193,7 @@ def figure_keys(look: dict, kx: float = 1.0, ky: float = 1.0) -> dict:
     lab, tick, title = fonts(look)
     out = {"lw": line_pt(look), "grid": bool(look.get("grid")), "xlog": bool(look.get("xlog")),
            "ylog": bool(look.get("ylog")), "ticks": look.get("ticks", "out"),
-           "tick_len": float(look.get("tick_len", 3.5)), "despine": bool(look.get("despine", True)),
+           "tick_len": float(look.get("tick_len", 3.5)), "tick_pad": float(look.get("tick_pad", 3.5)), "despine": bool(look.get("despine", True)),
            "zero": bool(look.get("zero")), "legend": look.get("legend", "best"), "connect": bool(look.get("connect")),
            "legend_pos": list(look.get("legend_pos") or []), "legend_cols": int(look.get("legend_cols") or 1)}
     for key, v in (("font", lab), ("font_ticks", tick), ("font_title", title)):

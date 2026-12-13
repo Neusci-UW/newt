@@ -285,6 +285,7 @@ class StartPage(QtWidgets.QWidget):
         """What students see (visibility.py): guides and quests the instructor has hidden."""
         for card in self.guide_cards:
             card.setVisible(visibility.shown(f"guide:{card.file}"))
+            visibility.outline(card, f"guide:{card.file}")
         if self.instructor_card is not None:
             self.instructor_card.setVisible(not visibility.preview)     # Preview as a student hides it too
         self.refresh()
@@ -316,6 +317,7 @@ class StartPage(QtWidgets.QWidget):
         nxt = on if on is not None else next((i for i, lv in enumerate(q.levels) if lv.key not in done), None)
         for i, (card, lv) in enumerate(zip(self.cards, q.levels)):
             card.setVisible(visibility.shown(f"quest:{lv.key}"))
+            visibility.outline(card, f"quest:{lv.key}")
             n = len(lv.objectives)
             if i == on:
                 k = lv.steps[q.step].obj if q.step < len(lv.steps) else n

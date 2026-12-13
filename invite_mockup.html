@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Email the class — mock-up</title>
+<style>
+:root{--bg:#f3f4f1;--surface:#fff;--ink:#1c2220;--muted:#5b6662;--line:#d6dcd8;--accent:#0d6b7c;--purple:#7a4fd0;
+  --font-body:"IBM Plex Sans","Helvetica Neue",Arial,sans-serif;--font-mono:"IBM Plex Mono",ui-monospace,Menlo,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 var(--font-body);padding:24px}
+.wrap{max-width:820px;margin:0 auto}
+.crumb{font-size:12px;color:var(--muted);margin-bottom:10px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:16px}
+.card h3{margin:0 0 4px;font-size:15px;font-weight:600}
+.card p.d{margin:0 0 12px;color:var(--muted);font-size:13px}
+.btn{font:inherit;font-size:13px;border:1px solid var(--line);background:var(--surface);border-radius:7px;padding:5px 12px;cursor:pointer}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.row{display:flex;align-items:center;gap:10px;margin:8px 0}
+.row label{width:70px;color:var(--muted);font-size:13px}
+select,input{font:inherit;font-size:13px;border:1px solid var(--line);border-radius:7px;padding:4px 8px;background:#fff}
+input.subj{flex:1}
+textarea{width:100%;height:270px;font:12.5px/1.5 var(--font-mono);border:1px solid var(--line);border-radius:8px;padding:10px;resize:vertical}
+.who{font-size:13px;color:var(--muted)}
+.who b{color:var(--ink);font-weight:500}
+table{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}
+th,td{text-align:left;padding:4px 8px;border-bottom:1px solid #eef0ee}
+th{font-weight:500;color:var(--muted);font-size:12px}
+td.mono{font-family:var(--font-mono)}
+.dim{color:var(--muted)}
+.foot{display:flex;align-items:center;gap:8px;margin-top:12px}
+.grow{flex:1}
+.note{font-size:12px;color:var(--muted)}
+.tog{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:#fafbfa;margin:4px 0 12px}
+.sw{width:34px;height:19px;border-radius:10px;background:#c9cfcb;position:relative;cursor:pointer;flex:none}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:#fff;transition:.15s}
+.sw.on{background:var(--accent)}.sw.on::after{left:17px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<div class="crumb">Instructor tab → Setup → Users &nbsp;(a new card below "Class list")</div>
+
+<div class="card">
+  <h3>Email the class</h3>
+  <p class="d">An email to NetIDs on the class list (@uw.edu). It opens in your own email app, addressed Bcc, for you to read and send.</p>
+
+  <div class="tog"><div class="sw" onclick="this.classList.toggle('on');document.getElementById('st').textContent=this.classList.contains('on')?'On: opening something in Course offers this email, filled in.':'Off until the course opens: opening things in Course sends nothing.'"></div>
+    <div><b style="font-weight:500">Content notices</b><br><span class="note" id="st">Off until the course opens: opening things in Course sends nothing.</span></div></div>
+
+  <div class="row"><label>Message</label>
+    <select><option>Invite to Newt</option><option>Newly opened content</option></select>
+    <span class="note">Newly opened content lists what you've opened in Course since your last notice
+      (e.g. "Quest 4: The time constant, Lesson: GHK"), with a line on where to find it.</span>
+  </div>
+
+  <div class="row"><label>To</label>
+    <select><option>Not invited yet</option><option>Not yet signed in</option><option>Everyone on the list</option><option>Students only</option><option>TAs and instructors</option></select>
+    <select><option>All sections</option><option>AB</option><option>AC</option></select>
+    <span class="who"><b>38</b> people</span>
+  </div>
+
+  <table>
+    <tr><th>NetID</th><th>Name</th><th>Rank</th><th>Sections</th><th>Last emailed</th></tr>
+    <tr><td class="mono">jdoe2</td><td>Jamie Doe</td><td>student</td><td>AB</td><td class="dim">—</td></tr>
+    <tr><td class="mono">apark</td><td>Alex Park</td><td>student</td><td>AB</td><td class="dim">—</td></tr>
+    <tr><td class="mono">mlee7</td><td></td><td>ta</td><td>AB AC</td><td class="dim">—</td></tr>
+    <tr><td class="dim" colspan="5">… 35 more</td></tr>
+  </table>
+
+  <div class="row" style="margin-top:14px"><label>Subject</label><input class="subj" value="Join Newt for BIOL 4xx lab"></div>
+<textarea>Hi,
+
+You're invited to use Newt, the program we use in lab to record and analyze data.
+
+1. Download the latest version:
+   https://github.com/Neusci-UW/newt/releases/latest
+   Mac (Apple silicon): NEWT-&lt;version&gt;.dmg
+   Windows: NEWT-Setup-&lt;version&gt;.exe
+
+2. Install it.
+   Mac: open the .dmg and drag NEWT to Applications. The first time, right-click
+   NEWT and choose Open, then Open again (macOS warns because the app isn't signed).
+   Windows: run the installer. If Windows protects your PC, click More info, then
+   Run anyway.
+
+3. Start Newt and sign in with your NetID (the part of your UW email before @uw.edu).
+
+4. Start with the first quest on the start page.
+
+Questions? Reply to this email.</textarea>
+
+  <div class="foot">
+    <span class="note">Your text is remembered for next time. Long lists open as several emails (about 40 addresses each).</span>
+    <span class="grow"></span>
+    <button class="btn">Copy addresses</button>
+    <button class="btn">Copy message</button>
+    <button class="btn primary">Open in email…</button>
+  </div>
+</div>
+</div>
+</body>
+</html>

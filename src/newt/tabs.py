@@ -15,8 +15,32 @@ from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 ONE, SIDE, STACKED = "off", "h", "v"
 
 
+class _MarkBar(QtWidgets.QTabBar):
+    """A tab bar that outlines the tabs students don't see (visibility.mark), for the instructor."""
+
+    def __init__(self):
+        super().__init__()
+        self.marks: dict[int, tuple[str, str]] = {}
+
+    def set_marks(self, marks: dict[int, tuple[str, str]]) -> None:
+        if marks != self.marks:
+            self.marks = marks
+            for i in range(self.count()):
+                self.setTabToolTip(i, f"Students: {marks[i][1].lower()}" if i in marks else "")
+            self.update()
+
+    def paintEvent(self, ev):
+        super().paintEvent(ev)
+        if self.marks:
+            from . import visibility
+            p = QtGui.QPainter(self)
+            for i, m in self.marks.items():
+                if i < self.count() and self.isTabVisible(i):
+                    visibility.paint_mark(p, self.tabRect(i), m, tag=False)
+
+
 def _tab_bar(name: str = "") -> QtWidgets.QTabBar:
-    bar = QtWidgets.QTabBar()
+    bar = _MarkBar()
     if name:
         bar.setObjectName(name)
     bar.setDrawBase(False)
@@ -44,6 +68,8 @@ class _Pane(QtWidgets.QWidget):
             w.show()
             w.installEventFilter(self)
         self._make_room()
+        if getattr(self, "_sub_ids", None):
+            self.sub_head.setVisible(len(self._sub_ids) > 1 or w is not None)
         QtCore.QTimer.singleShot(0, self._place_held)
 
     def eventFilter(self, obj, ev):
@@ -81,6 +107,7 @@ class _Pane(QtWidgets.QWidget):
         super().__init__()
         self.index, self.groups, self.names = index, groups, names
         self.group_of = {pid: gid for gid, _, kids in groups for pid in kids}
+        self.mark_of = lambda pid: None    # (color, words) for a page students don't see (gui.py)
         self.hidden: set[str] = set()      # pages kept out of the bars (visibility.py); the TabArea's
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -106,6 +133,9 @@ class _Pane(QtWidgets.QWidget):
         sl.setContentsMargins(8, 0, 8, 0)
         self.sub_bar = _tab_bar("subTabs")
         self.sub_bar.tabBarClicked.connect(self._sub_clicked)
+        sp = self.sub_bar.sizePolicy()           # hidden on a one-page tab, its row keeps its height
+        sp.setRetainSizeWhenHidden(True)
+        self.sub_bar.setSizePolicy(sp)
         sl.addWidget(self.sub_bar)
         sl.addStretch(1)
         self.sub_head.hide()
@@ -146,10 +176,21 @@ class _Pane(QtWidgets.QWidget):
             self._sub_ids = list(kids)
         self.sub_bar.setCurrentIndex(kids.index(pid))
         self.sub_bar.blockSignals(False)
+        mark = self.mark_of
+        self.sub_bar.set_marks({i: m for i, k in enumerate(kids) if (m := mark(k))})
+        gm = {}
+        for i, (_, _, ks) in enumerate(self.groups):
+            ms = [mark(k) for k in ks]
+            if ms and all(ms):                  # every page of the tab is kept from students
+                gm[i] = ms[0]
+        self.bar.set_marks(gm)
         # the picked tab's name is bold, so a pixel or two wider than it was: the bar asks for
         # its room again, or a name beside it is cut short ("Single Pl…") for want of a pixel
         self.sub_bar.updateGeometry()
-        self.sub_head.setVisible(len(kids) > 1)
+        # a tab with one page still keeps the (empty) sub row while this pane holds the corner
+        # box, which is two rows tall: else the box hangs over the page (a Refresh button under it)
+        self.sub_bar.setVisible(len(kids) > 1)
+        self.sub_head.setVisible(len(kids) > 1 or self._held is not None)
         QtCore.QTimer.singleShot(0, self._place_held)
 
     def show_page(self, pid: str, widget: QtWidgets.QWidget):
@@ -214,6 +255,11 @@ class TabArea(QtWidgets.QWidget):
                     next(i for i in self.ids if i != first))
 
     hidden: set = frozenset()
+
+    def set_mark_of(self, fn) -> None:
+        """fn(pid) -> (color, words) or None: outline the tabs students don't see (visibility.py)."""
+        for pane in self.panes:
+            pane.mark_of = fn
 
     def set_hidden(self, pids) -> None:
         """Keep these pages out of the tab bars (visibility.py: what students see). A page on
@@ -282,6 +328,13 @@ class TabArea(QtWidgets.QWidget):
             self.shown[1] = self._second(self.shown[0])
         self.layout_mode = mode
         self._place()
+
+    def set_group_name(self, gid: str, name: str) -> None:
+        """A tab's name as the bars show it (the Instructor tab's count of suggestions waiting)."""
+        gi = next((i for i, g in enumerate(self.groups) if g[0] == gid), None)
+        if gi is not None:
+            for pane in self.panes:
+                pane.bar.setTabText(gi, name)
 
     def show_tab(self, pid: str) -> None:
         """Make page `pid` visible (used by shortcuts and menu items)."""

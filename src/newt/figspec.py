@@ -46,8 +46,9 @@ COLORBAR_LABELS = {"auto": "Automatic", "ends": "First and last", "own": "Custom
 FAMILIES = ["Arial", "Helvetica", "Times New Roman", "Courier New"]
 MIN_MARK_PT = 1.0                 # the smallest a chart's marks (a raster's dots) print, across, in pt
 MARKERS = {"circle": "o", "square": "s", "triangle": "^", "diamond": "D", "open": "o", "none": None}
-# every marker's and patch's (bars, bands, histograms, boxes, violins) inside and outline
-FILLS = {"solid": "Solid", "light": "Light", "none": "None"}      # solid: as each is drawn
+# the markers' inside and outline (fill, edge, edge_w), and the shapes' (bars, histograms, violins,
+# and the washed ones: bands, boxes, overlapping histograms) (shape_fill, shape_edge, shape_edge_w)
+FILLS = {"solid": "Solid", "light": "Light", "none": "None"}      # solid: a marker as drawn, a bar opaque
 EDGES = {"none": "None", "same": "Its color", "dark": "Black"}     # none: as each is drawn
 LIGHT = 0.35                      # a Light fill: this much of the drawn opacity
 PALETTES = {"": None,                                         # the groups' own colors
@@ -59,15 +60,16 @@ PALETTES = {"": None,                                         # the groups' own 
 # A chart on screen draws these too (chartstyle.fig_px: padplot.js, livefig), all but cap, err_style
 # and palette: only a figure's own series and bars have them, and Single Plot shows them only there
 LOOK_DEFAULTS = {"family": "Arial", "font_legend": 0.0, "bold": "none", "axw": 0.8, "marker": "circle",
-                 "fill": "solid", "edge": "none", "edge_w": 0.75, "cap": 0.0, "err_style": "bars", "nticks": 0, "xrot": 0, "palette": "", "legend_frame": False,
+                 "fill": "solid", "edge": "none", "edge_w": 0.75,
+                 "shape_fill": "solid", "shape_edge": "none", "shape_edge_w": 0.75, "cap": 0.0, "err_style": "bars", "nticks": 0, "xrot": 0, "palette": "", "legend_frame": False, "legend_ms": 0.0,
                  "smooth": 0, "smooth_unit": "points", "smooth_method": "mean", "colorbar": "off", "colorbar_labels": "auto", "colorbar_text": "",
                  "colorbar_title": ""}
 # the look by section, as Single Plot shows it; a section can be the same on every Canvas figure
 SECTIONS = {"text": ("family", "font", "font_ticks", "font_title", "font_legend", "bold"),
-            "lines": ("lw", "axw", "ms", "marker", "fill", "edge", "edge_w", "cap", "err_style", "smooth", "smooth_unit", "smooth_method"),
-            "axes": ("box", "despine", "ticks", "tick_len", "nticks", "xrot", "grid", "zero"),
+            "lines": ("lw", "axw", "ms", "marker", "fill", "edge", "edge_w", "shape_fill", "shape_edge", "shape_edge_w", "cap", "err_style", "smooth", "smooth_unit", "smooth_method"),
+            "axes": ("box", "despine", "ticks", "tick_len", "tick_pad", "nticks", "xrot", "grid", "zero"),
             "colors": ("palette",),
-            "legend": ("legend", "legend_frame")}
+            "legend": ("legend", "legend_frame", "legend_ms")}
 # a whole look at once: text and lines in pt, size in mm
 PRESETS = {"Paper": {"font": 8.0, "font_ticks": 7.0, "font_title": 9.0, "font_legend": 7.0, "lw": 0.75, "axw": 0.6,
                      "ms": 3.5, "cap": 2.0, "tick_len": 3.0, "w_mm": 85.0, "h_mm": 64.0},
@@ -147,21 +149,27 @@ def _box(spec: dict) -> str:
     return spec.get("box") or ("open" if spec.get("despine", True) else "closed")
 
 
-def paint(spec: dict, color, alpha: float = 1.0, edge=None, width: float = 0.0):
-    """A marker's or patch's inside and outline, as the figure's Fill and Line say: (face, edge,
-    width in pt). `alpha` is the opacity it's drawn at; `edge` and `width` its own outline, kept
-    while Line is None. An Open circle marker is Fill None. Never both none: then the outline is
+def paint(spec: dict, color, alpha: float = 1.0, edge=None, width: float = 0.0, shape: bool = False,
+          wash: bool = False):
+    """A marker's or (shape) a bar's, band's, box's or violin's inside and outline, as the figure's
+    Fill and Outline say (the markers' or the shapes'): (face, edge, width in pt). `alpha` is the
+    opacity it's drawn at; `edge` and `width` its own outline, kept while Outline is None. A shape
+    on Solid is opaque, on Light LIGHT; a washed one (wash: a band, a box) keeps its own opacity,
+    times LIGHT on Light. An Open circle marker is Fill None. Never both none: then the outline is
     its color."""
     from matplotlib.colors import to_rgba
-    fill, line = spec.get("fill") or "solid", spec.get("edge") or "none"
-    if spec.get("marker") == "open":
+    pre = "shape_" if shape else ""
+    fill, line = spec.get(pre + "fill") or "solid", spec.get(pre + "edge") or "none"
+    if not shape and spec.get("marker") == "open":
         fill = "none"
+    if shape and not wash:
+        alpha = 1.0
     face = "none" if fill == "none" else to_rgba(color, alpha * (LIGHT if fill == "light" else 1.0))
     if line == "none" and fill == "none":
         line = "same"
     if line == "none":
         return face, (edge if edge and width else "none"), (width if edge else 0.0)
-    w = float(spec.get("edge_w") or LOOK_DEFAULTS["edge_w"])
+    w = float(spec.get(pre + "edge_w") or LOOK_DEFAULTS[pre + "edge_w"])
     return face, to_rgba("#111111" if line == "dark" else color, max(alpha, 0.6) if fill == "none" else 1.0), w
 
 
@@ -237,7 +245,7 @@ def fit_text(spec: dict, f) -> list[str]:
 def new_spec(x: str = "", y: str = "", kind: str = "xy") -> dict:
     return {"kind": kind, "series": [new_series(x, y)] if y else [], "title": "", "xlabel": "", "ylabel": "",
             "xlim": [None, None], "ylim": [None, None], "xlog": False, "ylog": False,
-            "font": 9.0, "font_ticks": 0.0, "font_title": 0.0, "ticks": "out", "tick_len": 3.5,
+            "font": 9.0, "font_ticks": 0.0, "font_title": 0.0, "ticks": "out", "tick_len": 3.5, "tick_pad": 3.5,
             "lw": LINE_PT, "ms": MARK_PT, "grid": False, "legend": "best", "despine": True,
             "zero": False, "fit": "", "fit_degree": 1, "fit_line": 0, "fit_vs": -1, "fit_line_name": "", "fit_vs_name": "",
             "fit_x": [None, None],
@@ -338,6 +346,7 @@ def draw(fig, spec: dict, data: dict, ax=None, letter: str = "", rect=None, fram
     ticks_pt = float(spec.get("font_ticks") or font * 0.9)
     title_pt = float(spec.get("font_title") or font * 1.1)
     legend_pt = float(spec.get("font_legend") or font * 0.85)
+    pad = float(spec["tick_pad"]) if spec.get("tick_pad") is not None else 3.5 * k   # tick end to its number, pt
     way = spec.get("ticks", "out")                    # tick marks outside, inside or across the axis
     axw = float(spec.get("axw", LOOK_DEFAULTS["axw"]))
     bold = spec.get("bold", "none")
@@ -353,7 +362,7 @@ def draw(fig, spec: dict, data: dict, ax=None, letter: str = "", rect=None, fram
                          "xtick.major.size": float(spec.get("tick_len", 3.5)),
                          "ytick.major.size": float(spec.get("tick_len", 3.5)),
                          "xtick.major.width": axw, "ytick.major.width": axw,
-                         "xtick.major.pad": 3.5 * k, "ytick.major.pad": 3.5 * k, "axes.labelpad": 4.0 * k,
+                         "xtick.major.pad": pad, "ytick.major.pad": pad, "axes.labelpad": 4.0 * k,
                          "axes.titlepad": 6.0 * k, "axes.linewidth": axw,
                          "legend.fontsize": legend_pt,
                          "font.family": _families(family),                # the face, by name
@@ -394,7 +403,7 @@ def on_page(spec: dict, data: dict | None = None) -> dict:
     spec = dict(spec)
     w0, w = spec.get("w0_mm"), spec.get("w_mm")
     k = float(w) / float(w0) if w0 and w else 1.0
-    for key in TEXT_KEYS + ("tick_len",):
+    for key in TEXT_KEYS + ("tick_len", "tick_pad"):
         if spec.get(key):
             spec[key] = round(float(spec[key]) * k, 2)
     lw = float(spec.get("lw", LINE_PT) or LINE_PT)
@@ -476,7 +485,7 @@ def _scaled(spec: dict, data: dict) -> tuple[dict, dict, float]:
     if abs(k - 1.0) < 1e-6:
         return spec, data, 1.0
     spec = dict(spec)
-    for key in (("ms",) if spec.get("on_page") else TEXT_KEYS + ("font_legend", "tick_len", "lw", "ms")):
+    for key in (("ms",) if spec.get("on_page") else TEXT_KEYS + ("font_legend", "tick_len", "tick_pad", "lw", "ms")):
         if spec.get(key):
             spec[key] = float(spec[key]) * k
     data = dict(data)
@@ -517,7 +526,7 @@ def _draw(ax, spec: dict, data: dict, frame=None, pad_pt: float = 10.8) -> None:
                     xs, ys, es = _average(xs, ys, s["average"])
                     how = spec.get("err_style", "bars")
                     if s["average"] in ("sem", "sd") and how == "band":
-                        face, edge, w = paint(spec, color, 0.2)
+                        face, edge, w = paint(spec, color, 0.2, shape=True, wash=True)
                         ax.fill_between(xs, ys - es, ys + es, facecolor=face, edgecolor=edge, linewidth=w, zorder=1)
                     elif s["average"] in ("sem", "sd") and how != "none":
                         ax.errorbar(xs, ys, yerr=es, fmt="none", ecolor=color, elinewidth=lw * 0.8, alpha=alpha,
@@ -660,7 +669,7 @@ def _legend_handles(entries: list[dict], spec: dict) -> list:
     """A chart's own legend entries (padscene.legend_entries) as matplotlib handles: a marker, a line or a patch."""
     from matplotlib.lines import Line2D
     from matplotlib.patches import Patch
-    ms = float(spec.get("ms") or MARK_PT) * 1.2
+    ms = legend_ms(spec)
     lw = float(spec.get("lw") or LINE_PT)
     out = []
     for e in entries:
@@ -680,6 +689,11 @@ def _legend_handles(entries: list[dict], spec: dict) -> list:
     return out
 
 
+def legend_ms(spec: dict) -> float:
+    """A legend marker's diameter, in pt: Legend's Marker size, or on Auto the plot's markers'."""
+    return float(spec.get("legend_ms") or spec.get("ms") or MARK_PT)
+
+
 def _legend(ax, spec: dict, frame=None, pad_pt: float = 10.8, entries: list | None = None) -> None:
     """The legend. One that fits in the figure's height is drawn as it always was. A longer one
     stays in the figure (`frame`, see draw; or all of the Figure), `pad_pt` from its edge, where
@@ -691,11 +705,15 @@ def _legend(ax, spec: dict, frame=None, pad_pt: float = 10.8, entries: list | No
         handles, labels = _legend_handles(entries, spec), [mathify(e.get("name", "")) for e in entries]
         if leg == "off" or not labels:
             return
+        if leg == "best":                                 # Automatic: beside the plot, as the chart shows it
+            leg = "outside"
     else:
         handles, labels = ax.get_legend_handles_labels()
         if leg == "off" or len(labels) < 2:
             return
     kw = {"frameon": bool(spec.get("legend_frame")), "loc": leg}
+    if entries is None and spec.get("legend_ms"):         # the figure's own series: their markers scaled to it
+        kw["markerscale"] = legend_ms(spec) / float(spec.get("ms") or MARK_PT)
     if leg == "outside":
         kw.update(loc="upper left", bbox_to_anchor=(1.02, 1))
     elif leg == "custom":                                 # dragged on the chart: its top-left corner there
@@ -889,7 +907,7 @@ def _bars(ax, spec, data, lw, ms):
             err = (yy.std(ddof=1) / (np.sqrt(yy.size) if how == "sem" else 1)) if yy.size > 1 else np.nan
             color = _series_color(spec, s.get("color"), colors.get(g), k)
             xpos = k + (j - (len(series) - 1) / 2) * width
-            face, edge, w = paint(spec, color, 0.75)
+            face, edge, w = paint(spec, color, 1.0, shape=True)
             ax.bar(xpos, mean, width * 0.9, color=face, edgecolor=edge, linewidth=w,
                    label=mathify(s.get("label") or s["y"]) if k == 0 and len(series) > 1 else None)
             if how in ("sem", "sd") and spec.get("err_style", "bars") != "none":
@@ -916,7 +934,8 @@ def _shapes(ax, spec, data):
     pt_px = float(data.get("pt_px", 0.75))
     for r in data.get("rects", []):
         gap = float(r.get("gap") or 0)
-        face, edge, w = paint(spec, _ink(r.get("color")), float(r.get("alpha", 1.0)), SURFACE, gap * pt_px * 0.5)
+        face, edge, w = paint(spec, _ink(r.get("color")), float(r.get("alpha", 1.0)), SURFACE, gap * pt_px * 0.5,
+                              shape=True, wash=bool(r.get("wash")))
         for x0, x1, y0, y1 in zip(r["x0"], r["x1"], r["y0"], r["y1"]):
             if None in (x0, x1, y0, y1):
                 continue
@@ -925,7 +944,8 @@ def _shapes(ax, spec, data):
     for g in data.get("polys", []):
         xy = np.column_stack([np.asarray(g["x"], float), np.asarray(g["y"], float)])
         face, edge, w = paint(spec, _ink(g.get("color")), float(g.get("alpha", 1.0)),
-                              _ink(g.get("edge"), "") if g.get("edge") else None, float(g.get("width") or 0) * pt_px)
+                              _ink(g.get("edge"), "") if g.get("edge") else None, float(g.get("width") or 0) * pt_px,
+                              shape=True, wash=bool(g.get("wash")))
         ax.add_patch(Polygon(xy, closed=True, facecolor=face, edgecolor=edge, linewidth=w, zorder=3))
     for n in data.get("notes", []):                   # words on the plot: a test's p over its bracket
         ax.annotate(n["text"], (n["x"], n["y"]), xytext=(0, 2), textcoords="offset points", ha="center",
@@ -938,7 +958,7 @@ def _curves(ax, spec, data, lw):
     """A whiteboard chart's lines, as they were when it was made a figure (and the shaded bands
     around its averages)."""
     for f in data.get("fills", []):
-        face, edge, w = paint(spec, f.get("color") or "#888888", float(f.get("alpha", 0.2)))
+        face, edge, w = paint(spec, f.get("color") or "#888888", float(f.get("alpha", 0.2)), shape=True, wash=True)
         ax.fill_between(np.asarray(f["x"], float), np.asarray(f["lo"], float), np.asarray(f["hi"], float),
                         facecolor=face, edgecolor=edge, linewidth=w, zorder=1)
     for k, c in enumerate(data.get("curves", [])):

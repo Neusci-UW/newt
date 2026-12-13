@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>What's New — mock-up</title>
+<style>
+body{margin:0;font:14px -apple-system,system-ui,sans-serif;background:#f3f4f1;color:#1c2220}
+.wrap{display:flex;gap:40px;padding:30px;flex-wrap:wrap;align-items:flex-start}
+h2{font-size:13px;color:#5b6662;letter-spacing:1px;margin:0 0 10px}
+.app{width:560px;height:420px;background:#e9ece8;border:1px solid #d6dcd8;border-radius:10px;position:relative;overflow:hidden}
+.app .bar{height:34px;background:#fff;border-bottom:1px solid #d6dcd8;display:flex;align-items:center;padding:0 12px;gap:14px;color:#5b6662;font-size:12px}
+.dim{position:absolute;inset:34px 0 0 0;background:rgba(20,30,25,.25);display:flex;align-items:center;justify-content:center}
+.card{width:420px;background:#fff;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.18);padding:20px 22px}
+.card h1{font-size:19px;margin:0 0 2px}
+.sub{color:#5b6662;font-size:12px;margin-bottom:14px}
+.item{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-top:1px solid #eef0ee}
+.tag{font-size:10px;font-weight:600;letter-spacing:.5px;padding:2px 7px;border-radius:9px;white-space:nowrap;margin-top:2px}
+.lesson{background:#e6f4f2;color:#0f766e}.quest{background:#f1ebfd;color:#7a4fd0}.guide{background:#fff3e0;color:#a15c00}.page{background:#eef4ff;color:#1a5fd0}
+.t{flex:1}.t b{display:block}.note{color:#5b6662;font-size:12px;margin-top:2px}
+a.go{color:#1a5fd0;text-decoration:none;font-weight:600;white-space:nowrap}
+.foot{display:flex;justify-content:flex-end;margin-top:12px}
+button{background:#0f766e;color:#fff;border:0;border-radius:8px;padding:7px 18px;font-weight:600}
+.toast{position:absolute;right:14px;bottom:14px;background:#fff;border:1px solid #d6dcd8;border-radius:12px;box-shadow:0 6px 18px rgba(0,0,0,.14);padding:12px 14px;width:250px}
+.toast b{display:block;margin-bottom:4px}.toast .row{display:flex;justify-content:space-between;margin-top:8px}
+.x{color:#5b6662}
+.notes{max-width:340px;font-size:13px;line-height:1.5}
+</style></head><body>
+<div class="wrap">
+<div><h2>A · NEWT OPENS, SOMETHING NEW SINCE LAST TIME</h2>
+<div class="app"><div class="bar">Start · Lessons · Record · DataPad</div>
+<div class="dim"><div class="card">
+<h1>What's new</h1><div class="sub">Shown by your instructor since you last opened Newt</div>
+<div class="item"><span class="tag lesson">LESSON</span><div class="t"><b>Cable theory</b><div class="note">Read before Thursday's lab.</div></div><a class="go" href="#">Open →</a></div>
+<div class="item"><span class="tag quest">QUEST</span><div class="t"><b>4. Time constant</b></div><a class="go" href="#">Open →</a></div>
+<div class="item"><span class="tag guide">GUIDE</span><div class="t"><b>How many is enough?</b></div><a class="go" href="#">Open →</a></div>
+<div class="item"><span class="tag page">PAGE</span><div class="t"><b>Analysis › Figure Canvas</b></div><a class="go" href="#">Open →</a></div>
+<div class="foot"><button>Got it</button></div>
+</div></div></div></div>
+
+<div><h2>B · NEWT ALREADY OPEN WHEN YOU PUBLISH (LIVE)</h2>
+<div class="app"><div class="bar">Start · Lessons · <u>Record</u> · DataPad</div>
+<div class="toast"><b>New from your instructor</b><span class="x">Cable theory, and 1 more</span>
+<div class="row"><a class="go" href="#">See what's new</a><span class="x">✕</span></div></div>
+</div></div>
+
+<div class="notes"><h2>HOW IT WORKS</h2>
+<p><b>What's "new":</b> anything What Students See now shows that this student hasn't seen shown before — a Publish that unhides it, or a From-a-date day arriving. Nothing to write; showing it is enough.</p>
+<p><b>Optional note:</b> a one-line note per item, typed in What Students See beside the row, published with visibility.json. Blank = no note line.</p>
+<p><b>Live:</b> the visibility check runs every 3 hours (and when Newt opens); when it finds new things it shows the small toast (B) instead of a dialog, so it never interrupts a recording. The toast opens A.</p>
+<p><b>Open →</b> goes straight there (lesson tab, quest, guide, page; a control's page with the control flashed) and closes the card.</p>
+<p><b>First run:</b> a new student isn't shown everything — the first open just records what's shown.</p>
+<p>Seen items are kept per student, so a shared lab computer works.</p>
+</div></div></body></html>

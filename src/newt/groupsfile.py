@@ -51,7 +51,7 @@ SHAPE_ORDER = ("named", "pc1", "freq", "width", "count", "len", "amp")    # what
 LOOKS = ("colors", "page_map", "trial_map", "base_color", "light_color", "dark_color", "first_color", "last_color",
          "trial_opacity", "gains",
          "stim_fit", "hidden_groups", "hidden_trials", "shown_trials", "order", "sorts", "alike",
-         "avg_each")
+         "avg_each", "color_by")
 
 
 def joined_name(names) -> str:
@@ -109,7 +109,7 @@ def load(folder: str | Path | None) -> dict:
            "gains": {}, "stim_fit": "",
            "hidden_groups": [], "hidden_trials": [], "shown_trials": [], "order": [],
            "sorts": [], "alike": dict(ALIKE), "merged": [], "avg_each": False,
-           "organize": ""}
+           "organize": "", "color_by": ""}
     if folder is None:
         return out
     try:
@@ -132,6 +132,7 @@ def load(folder: str | Path | None) -> dict:
         out["merged"] = [[str(x) for x in m] for m in d.get("merged", [])]
         out["avg_each"] = bool(d.get("avg_each", False))
         out["organize"] = "time" if d.get("organize") == "time" else ""
+        out["color_by"] = "series" if d.get("color_by") == "series" else ""
     except (OSError, ValueError, AttributeError, TypeError):
         pass
     return out

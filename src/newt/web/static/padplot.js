@@ -140,19 +140,26 @@ function symbol(ctx, s, x, y, r) {
 }
 function swatchSVG(e, dark, ink, P = {}) {
   const c = shown(e.color || e.patch || e.line, dark);
-  if (e.patch) return `<svg class="sw line" viewBox="0 0 14 14"><rect x="1" y="2" width="12" height="10" rx="2.5" fill="${rgba(c, 0.35)}" stroke="${c}" stroke-width="1.5"/></svg>`;
+  if (e.patch) {                                    // a bar's key: the shapes' Fill and Outline
+    const sf = P.shape_fill || 'solid', se = P.shape_edge || 'none';
+    const f = sf === 'none' ? 'none' : rgba(c, sf === 'light' ? LIGHT : 1);
+    const st = se === 'dark' ? ink : c, sw = se !== 'none' ? Math.max(P.shape_edge_w || 1, 0.5) : (sf === 'none' ? 1.5 : 0);
+    return `<svg class="sw line" viewBox="0 0 14 14"><rect x="1" y="2" width="12" height="10" rx="2.5" fill="${f}" stroke="${st}" stroke-width="${sw}"/></svg>`;
+  }
   if (e.line) return `<svg class="sw line" viewBox="0 0 14 14"><line x1="0" y1="7" x2="14" y2="7" stroke="${c}" stroke-width="2" stroke-linecap="round"${e.dash ? ' stroke-dasharray="3 2.5"' : ''}/></svg>`;
   // Fill and Outline from Single Plot, as on the plot's markers
   const pFill = P.fill || 'solid', pEdge = P.edge === 'none' && pFill === 'none' ? 'same' : (P.edge || 'none');
   const fill = e.filled === false || pFill === 'none' ? 'none' : rgba(c, pFill === 'light' ? LIGHT : 1);
   const edge = pEdge === 'dark' ? ink : pEdge === 'same' ? c
     : e.edge === 'ink' ? ink : (e.edge ? shown(e.edge, dark) : 'none');
-  const m = e.marker || 'o', at = 'fill="' + fill + '" stroke="' + edge + '" stroke-width="' + (pEdge !== 'none' ? P.edge_w || 1.2 : 1.2) + '"';
+  // its size: Legend's Marker size, or the plot's markers' (P.lms), the shape 9.2 of the 14 across
+  const d = P.lms || P.ms || 8, k = 9.2 / d, box = (14 / k).toFixed(1);
+  const m = e.marker || 'o', at = 'fill="' + fill + '" stroke="' + edge + '" stroke-width="' + ((pEdge !== 'none' ? P.edge_w || 1.2 : 1.2) * k).toFixed(2) + '"';
   const shape = m === 's' ? `<rect x="2.6" y="2.6" width="8.8" height="8.8" ${at}/>`
     : m === 't1' ? `<path d="M7 1.4 L12.8 11.2 L1.2 11.2 Z" ${at}/>`
     : m === 'd' ? `<path d="M7 1 L13 7 L7 13 L1 7 Z" ${at}/>`
     : `<circle cx="7" cy="7" r="4.6" ${at}/>`;
-  return `<svg class="sw" viewBox="0 0 14 14">${shape}</svg>`;
+  return `<svg class="sw" viewBox="0 0 14 14" style="width:${box}px;height:${box}px">${shape}</svg>`;
 }
 
 // ------------------------------------------------------------------------------- the chart
@@ -173,7 +180,7 @@ class PadPlot {
     root.innerHTML =
       '<div class="pp-title" data-key="0:title"></div>' +
       '<div class="pp-ylab" data-key="0:left"></div>' +
-      '<div class="pp-plot"><div class="pp-empty"><span></span></div><div class="pp-tip"></div>' +
+      '<div class="pp-plot"><div class="pp-empty"><span></span></div><div class="pp-tip"></div><div class="pp-pin"></div>' +
       '<div class="pp-box"></div><div class="pp-guide gx"></div><div class="pp-guide gy"></div>' +
       '<div class="pp-btns"><button data-z="out" title="Zoom out">−</button><button data-z="in" title="Zoom in">+</button>' +
       '<button data-z="home" title="Show all the data">⟲</button></div></div>' +
@@ -183,6 +190,8 @@ class PadPlot {
     this.plotEl = this.el('.pp-plot');
     this.legendEl = this.el('.pp-legend');
     this.tipEl = this.el('.pp-tip');
+    this.pinEl = this.el('.pp-pin');                   // the point clicked: its info, kept up till another click
+    this.pinned = null;                                // that point's key (_key), across redraws
     this._wire();
     new ResizeObserver(() => this._resizeSoon()).observe(this.plotEl);
   }
@@ -271,6 +280,7 @@ class PadPlot {
     if (this.u) { this.u.destroy(); this.u = null; }
     this.hits = [];
     this._hideTip();
+    this.pinEl.style.display = 'none';
     const empty = this.el('.pp-empty');
     if (!S || S.empty) {
       empty.style.display = '';
@@ -375,7 +385,7 @@ class PadPlot {
     const S = this.scene, L = this.look, P = this.px, C = this._colors();
     const tickPx = P.tick || 11, face = getComputedStyle(this.root).getPropertyValue('--face');
     const font = `${tickPx}px ${face}`;
-    const grid = L.grid !== false, tickLen = P.tick_len || 4, axW = P.axw || 1;
+    const grid = L.grid !== false, tickLen = P.tick_len || 4, tickGap = P.tick_pad ?? 4.7, axW = P.axw || 1;
     // Number of ticks (Single Plot): about nticks along each axis (niceTicks), else as it likes
     const nt = P.nticks > 1 ? P.nticks : 0;
     const about = (axis) => {                          // its numbers, and their text by the step they keep
@@ -386,7 +396,7 @@ class PadPlot {
     const xr = this.range('x'), yr = this.range('y');
     const box = this.plotEl.getBoundingClientRect();
     const xAxis = {
-      scale: 'x', stroke: C.ink3, font, gap: 4, space: 64, ...(L.xlog ? {} : {incrs: INCRS}),
+      scale: 'x', stroke: C.ink3, font, gap: tickGap, space: 64, ...(L.xlog ? {} : {incrs: INCRS}),
       ...(P.xrot ? {rotate: P.xrot} : {}),       // turned (uPlot ends each at its tick)
       ticks: {show: !S.xcat, stroke: C.axis, width: axW, size: tickLen},
       grid: {show: grid && S.grid !== 'y' && !S.xcat, stroke: C.grid, width: 1},
@@ -395,7 +405,7 @@ class PadPlot {
     };
     if (S.xcat) xAxis.splits = () => (S.xticks || []);
     const yAxis = {
-      scale: 'y', stroke: C.ink3, font, gap: 5, space: 34, ...(L.ylog ? {} : {incrs: INCRS}),
+      scale: 'y', stroke: C.ink3, font, gap: tickGap, space: 34, ...(L.ylog ? {} : {incrs: INCRS}),
       ticks: {show: true, stroke: C.axis, width: axW, size: tickLen},
       grid: {show: grid, stroke: C.grid, width: 1},
       values: L.ylog ? (u, s) => logText(s) : (u, s, a, sp, inc) => tickText(s, inc),
@@ -407,7 +417,7 @@ class PadPlot {
     if (S.y2) {                                        // a second unit, up the right
       let inc = 1;
       axes.push({
-        scale: 'y', side: 1, stroke: C.ink3, font, gap: 5, space: 34,
+        scale: 'y', side: 1, stroke: C.ink3, font, gap: tickGap, space: 34,
         ticks: {show: true, stroke: C.axis, width: axW, size: tickLen},
         grid: {show: false},
         splits: (u, i, lo, hi) => {
@@ -422,6 +432,7 @@ class PadPlot {
     if (S.xcat) {                                      // long group names: as many as fit, the rest cut short
       xAxis.values = (u, splits) => {
         const names = S.xticks_text || [];
+        if (P.xrot) return names.slice();               // turned: each runs down from its tick, never across a slot
         const each = (u.bbox.width / (uPlot.pxRatio || devicePixelRatio)) / Math.max(1, names.length);
         u.ctx.font = font;
         return names.map((t) => {
@@ -517,11 +528,11 @@ class PadPlot {
       ctx.beginPath();
       p.x.forEach((v, i) => (i ? ctx.lineTo(X(v), Y(p.y[i])) : ctx.moveTo(X(v), Y(p.y[i]))));
       ctx.closePath();
-      ctx.fillStyle = rgba(this._color(p.color, C), p.alpha);
-      ctx.fill();
-      if (P.edge && P.edge !== 'none') {            // Outline from Single Plot, as the figure draws it
-        ctx.strokeStyle = P.edge === 'dark' ? C.markInk : this._color(p.edge || p.color, C);
-        ctx.lineWidth = (P.edge_w || 1) * dpr;
+      const sp = this._shapePaint(p, C, dpr);
+      if (sp.fill) { ctx.fillStyle = sp.fill; ctx.fill(); }
+      if (sp.stroke) {                                // Outline from Single Plot, as the figure draws it
+        ctx.strokeStyle = sp.stroke;
+        ctx.lineWidth = sp.width;
         ctx.stroke();
       } else if (p.edge && p.width) {
         ctx.strokeStyle = this._color(p.edge, C);
@@ -579,8 +590,15 @@ class PadPlot {
         }
       }
     }
+    const pin = this.pinned ? this.hits.find((q) => this._key(q) === this.pinned) : null;
+    if (pin && pin.rr) {                               // the point clicked: a ring round it
+      symbol(ctx, pin.s, pin.cx, pin.cy, pin.rr + 3 * dpr);
+      ctx.strokeStyle = C.markInk;
+      ctx.lineWidth = 2 * dpr;
+      ctx.stroke();
+    }
     const h = this.hover;
-    if (h && h.rr) {                                   // the point under the mouse
+    if (h && h.rr && h !== pin) {                      // the point under the mouse
       symbol(ctx, h.s, h.cx, h.cy, h.rr + 3 * dpr);
       ctx.strokeStyle = h.color;
       ctx.lineWidth = 2 * dpr;
@@ -600,12 +618,24 @@ class PadPlot {
     ctx.restore();
     this._fitText();
     this._legendPlace();
+    this._placePin(pin);
     this._report();
   }
 
+  // a bar's, band's, box's or violin's inside and outline, as Single Plot's Bars and shapes say
+  // (figspec.paint, shape=True): Solid opaque, Light LIGHT; a washed one keeps its own opacity
+  _shapePaint(r, C, dpr) {
+    const P = this.px || {}, color = this._color(r.color, C);
+    const sf = P.shape_fill || 'solid', se = sf === 'none' && (P.shape_edge || 'none') === 'none' ? 'same' : (P.shape_edge || 'none');
+    const a = r.wash ? (r.alpha != null ? r.alpha : 0.85) : 1;
+    return {color, fill: sf === 'none' ? '' : rgba(color, a * (sf === 'light' ? LIGHT : 1)),
+            stroke: se === 'none' ? '' : se === 'dark' ? C.markInk : this._color(r.edge || r.color, C),
+            width: (P.shape_edge_w || 1) * dpr};
+  }
+
   _rects(ctx, r, X, Y, C, dpr) {
-    const color = this._color(r.color, C);
-    ctx.fillStyle = rgba(color, r.alpha != null ? r.alpha : 0.85);
+    const sp = this._shapePaint(r, C, dpr), color = sp.color;
+    ctx.fillStyle = sp.fill;
     for (let i = 0; i < r.x0.length; i++) {
       if (!finite(r.y1[i]) || r.y1[i] === r.y0[i]) continue;
       let x0 = X(r.x0[i]), x1 = X(r.x1[i]);
@@ -629,7 +659,8 @@ class PadPlot {
         ctx.lineTo(x1 - rad, top + h); ctx.arcTo(x1, top + h, x1, top + h - rad, rad); ctx.lineTo(x1, top);
       }
       ctx.closePath();
-      ctx.fill();
+      if (sp.fill) ctx.fill();
+      if (sp.stroke) { ctx.strokeStyle = sp.stroke; ctx.lineWidth = sp.width; ctx.stroke(); }
       if (r.tips && r.tips[i]) {
         const dprL = this.u.bbox.left, dprT = this.u.bbox.top;
         this.hits.push({box: [(x0 - dprL) / dpr, (top - dprT) / dpr, (x1 - x0) / dpr, h / dpr], tip: r.tips[i], id: null,
@@ -888,7 +919,7 @@ class PadPlot {
   }
 
   _down(e) {
-    if (!this.u || e.button !== 0 || e.target.closest('.pp-legend, .pp-btns, .pp-fit')) return;
+    if (!this.u || e.button !== 0 || e.target.closest('.pp-legend, .pp-btns, .pp-fit, .pp-pin')) return;
     const [x, y, o] = this._plotXY(e);
     if (x < 0 || y < 0 || x > o.width || y > o.height) return;
     const tool = this._tool();
@@ -954,7 +985,47 @@ class PadPlot {
       return;
     }
     const h = this._hit(p.x, p.y);
-    if (h && h.id) this.call('clicked', h.id[0], h.id[1]);
+    if (h && h.id && this.state.editing) { this.call('clicked', h.id[0], h.id[1]); return; }
+    this._pin(h);                                      // a point: its info stays up; elsewhere: it goes
+  }
+
+  _key(h) { return (h.id ? h.id.join('|') : '') + '\n' + h.tip; }
+
+  _pin(h) {
+    this.pinned = h ? this._key(h) : null;
+    this._hideTip();
+    if (this.u) this.u.redraw(false, false);
+  }
+
+  // the clicked point's card: what its tip says, and what it can do (show its trial…), beside it
+  _placePin(h) {
+    const el = this.pinEl;
+    if (!h) { el.style.display = 'none'; return; }
+    const lines = h.tip.split('\n'), act = this._pinAction(h.id);
+    el.innerHTML = '<button class="x" title="Close">×</button>' + `<b>${sub(lines[0])}</b>` +
+      lines.slice(1).map((l) => `<div>${sub(l)}</div>`).join('') +
+      (act ? `<button class="go">${esc(act)}</button>` : '');
+    el.style.setProperty('--swatch', h.color);
+    el.style.display = 'block';
+    el.querySelector('.x').onclick = () => this._pin(null);
+    const go = el.querySelector('.go');
+    if (go) go.onclick = () => { const id = h.id; this._pin(null); this.call('clicked', id[0], id[1]); };
+    const o = this.u.over.getBoundingClientRect(), b = this.plotEl.getBoundingClientRect();
+    const [px, py] = h.box ? [h.box[0] + h.box[2] / 2, h.box[1]] : [h.x, h.y];
+    const ax = o.left - b.left + px, ay = o.top - b.top + py, gap = (h.r || 6) + 4;
+    const w = el.offsetWidth, ht = el.offsetHeight;
+    let left = ax + gap, top = ay - ht / 2;
+    if (left + w > b.width - 4) left = ax - gap - w;
+    top = Math.min(Math.max(4, top), b.height - ht - 4);
+    el.style.left = Math.max(4, left) + 'px';
+    el.style.top = top + 'px';
+  }
+
+  _pinAction(id) {
+    if (!id) return '';
+    if (id[0] === 'row') return `Show trial ${id[2]}`;
+    if (id[0] === 'hollow') return 'Put it back';
+    return '';
   }
 
   _hit(x, y) {
@@ -981,7 +1052,7 @@ class PadPlot {
       if (had || has) this.u.redraw(false, false);
     }
     this.plotEl.classList.toggle('hot', !!(h && h.id));
-    if (!h) { this._hideTip(); return; }
+    if (!h || (this.pinned && this._key(h) === this.pinned)) { this._hideTip(); return; }
     const act = this._action(h.id);
     const lines = h.tip.split('\n');
     this.tipEl.innerHTML = `<b>${sub(lines[0])}</b>` + lines.slice(1).map((l) => `<div>${sub(l)}</div>`).join('') +
@@ -999,8 +1070,8 @@ class PadPlot {
   _action(id) {
     if (!id) return '';
     const ed = this.state.editing;
-    if (id[0] === 'row') return ed ? `Click to leave trial ${id[2]} out` : 'Click to show the trial';
-    if (id[0] === 'hollow') return 'Click to put it back';
+    if (id[0] === 'row') return ed ? `Click to leave trial ${id[2]} out` : 'Click for its details';
+    if (id[0] === 'hollow') return ed ? 'Click to put it back' : 'Click for its details';
     if (id[0] === 'typed') return ed ? 'Click to delete it' : 'Turn on Edit points to delete it';
     return '';
   }

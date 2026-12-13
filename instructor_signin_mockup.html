@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Instructor sign-in — mock-up</title>
+<style>
+  body { margin: 0; font: 14px -apple-system, "Segoe UI", sans-serif; background: #e9ecf1; color: #1f2328;
+         display: flex; gap: 28px; padding: 28px; align-items: flex-start; }
+  .card { background: #fff; width: 460px; border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,.12);
+          padding: 28px 32px 22px; }
+  h1 { font-size: 22px; margin: 0 0 4px; text-align: center; }
+  .sub { color: #5c6370; text-align: center; margin: 0 0 18px; }
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }
+  .tile { border: 1px solid #dde1e7; border-radius: 10px; padding: 10px 6px; text-align: center; cursor: pointer;
+          background: #fff; position: relative; }
+  .tile:hover { border-color: #1a5fd0; }
+  .tile.sel { border-color: #1a5fd0; box-shadow: 0 0 0 2px #d6e4fb; }
+  .av { width: 40px; height: 40px; border-radius: 50%; margin: 0 auto 6px; color: #fff; font-weight: 600;
+        display: flex; align-items: center; justify-content: center; }
+  .tile .n { font-size: 13px; }
+  .tag { display: inline-block; font-size: 10.5px; color: #7a4fd0; background: #f1ebfd; border-radius: 6px;
+         padding: 1px 6px; margin-top: 3px; }
+  .tag.ta { color: #9a6700; background: #fff4d6; }
+  .tile.add { color: #5c6370; display: flex; flex-direction: column; justify-content: center; }
+  .lab { font-weight: 600; margin: 4px 0 5px; display: block; }
+  .row { display: flex; gap: 8px; }
+  .box { flex: 1; display: flex; align-items: center; border: 1px solid #c9ced6; border-radius: 8px; background: #fff; }
+  .box:focus-within { border-color: #1a5fd0; }
+  .box.bad { border-color: #b42318; }
+  .box input { flex: 1; border: 0; outline: 0; padding: 8px 2px 8px 10px; font: inherit; background: transparent; }
+  .box span { color: #9aa1ab; padding-right: 10px; }
+  .go { background: #1a5fd0; color: #fff; border: 0; border-radius: 8px; padding: 8px 18px; font: inherit;
+        font-weight: 600; cursor: pointer; min-width: 92px; }
+  .go:hover { background: #2d6fe0; } .go:disabled { background: #a9c1ea; cursor: default; }
+  .help { color: #5c6370; font-size: 12.5px; margin-top: 5px; }
+  .err { color: #b42318; font-size: 12.5px; margin-top: 5px; }
+  #pwrow { overflow: hidden; max-height: 0; opacity: 0; transition: max-height .22s ease, opacity .22s ease; }
+  #pwrow.open { max-height: 200px; opacity: 1; }
+  .who { display: flex; align-items: center; gap: 8px; margin: 14px 0 2px; color: #3d434c; }
+  .who .av { width: 24px; height: 24px; font-size: 11px; margin: 0; }
+  .chk { display: flex; align-items: center; gap: 6px; color: #3d434c; font-size: 13px; margin-top: 8px; }
+  .links { text-align: center; margin-top: 16px; }
+  .links a { color: #1a5fb4; text-decoration: none; } .links a:hover { text-decoration: underline; }
+  .note { color: #8a9099; font-size: 12.5px; text-align: center; margin-top: 12px; }
+  .side { width: 300px; font-size: 13px; color: #3d434c; }
+  .side h2 { font-size: 14px; margin: 0 0 8px; }
+  .side button { display: block; width: 100%; text-align: left; margin: 0 0 6px; padding: 7px 10px; font: inherit;
+                 border: 1px solid #c9ced6; border-radius: 8px; background: #fff; cursor: pointer; }
+  .side button:hover { border-color: #1a5fd0; }
+  .side ul { padding-left: 18px; } .side li { margin-bottom: 6px; }
+</style></head><body>
+
+<div class="card">
+  <h1>Who’s using Newt?</h1>
+  <p class="sub">Pick your card, or type your NetID.</p>
+
+  <div class="tiles">
+    <div class="tile" data-id="mchen"><div class="av" style="background:#2f8f5b">MC</div><div class="n">mchen</div></div>
+    <div class="tile" data-id="kyobi"><div class="av" style="background:#7a4fd0">KS</div><div class="n">kyobi</div><div class="tag">Instructor</div></div>
+    <div class="tile" data-id="jlee"><div class="av" style="background:#c0612b">JL</div><div class="n">jlee</div><div class="tag ta">TA · AB, AC</div></div>
+    <div class="tile add" id="addme"><div style="font-size:22px">+</div><div class="n">Add me</div></div>
+  </div>
+
+  <span class="lab">Your UW NetID</span>
+  <div class="row">
+    <div class="box" id="idbox"><input id="netid" autocomplete="off" placeholder="netid"><span>@uw.edu</span></div>
+    <button class="go" id="go" disabled>Start</button>
+  </div>
+  <div class="help" id="idhelp">Your UW NetID: the part of your UW email before the @.</div>
+
+  <div id="pwrow">
+    <div class="who"><div class="av" id="whoav" style="background:#7a4fd0">KS</div><span><b id="whoname">kyobi</b> is <span id="whorole">an instructor</span>.</span></div>
+    <span class="lab">Your password</span>
+    <div class="box" id="pwbox"><input id="pw" type="password" autocomplete="off"></div>
+    <div class="err" id="pwerr" hidden>That isn’t your password.</div>
+    <div class="help" id="pwhelp">The same on every Newt computer. Forgot it? Ask another instructor.</div>
+    <label class="chk"><input type="checkbox" id="remember"> Remember on this computer until tonight</label>
+  </div>
+
+  <div class="links"><a href="#" id="guest">Use as guest</a></div>
+  <div class="note">Students: not a password, just your own NetID. Switch later from your card at the top right.</div>
+</div>
+
+<div class="side">
+  <h2>Try it</h2>
+  <button data-s="student">A student types <b>mchen</b></button>
+  <button data-s="inst">An instructor types <b>kyobi</b></button>
+  <button data-s="tile">An instructor clicks their card</button>
+  <button data-s="ta">A TA types <b>jlee</b></button>
+  <button data-s="first">A new TA, first sign-in</button>
+  <button data-s="wrong">Wrong password</button>
+  <button data-s="offline">Offline, password cached</button>
+  <button data-s="none">No password set yet anywhere</button>
+  <h2 style="margin-top:16px">What changed</h2>
+  <ul>
+    <li>No <i>Instructor sign-in</i> link and no “which instructor?” picker: the NetID says who, the roster says it’s an instructor.</li>
+    <li>The password field opens inside the card only for roster NetIDs, so students never see it.</li>
+    <li>One password for every computer, kept (hashed) beside the roster; a cached copy makes it work offline.</li>
+    <li>Ranked roster: <b>Instructor &gt; TA &gt; student</b>. Each person on it has their own password (hashed, beside the roster), so the Edit Trace name is proven.</li>
+    <li>Nobody claims a password: an instructor adds a TA with a one-time setup code; the TA swaps it for their own password at first sign-in.</li>
+    <li>TAs get the Instructor tab’s Usage only, filtered to their sections; no quiz publishing, no answering suggestions, no Users/password setup.</li>
+    <li>Instructor cards carry a small <span class="tag">Instructor</span> tag; each instructor keeps their own settings.</li>
+  </ul>
+</div>
+
+<script>
+const INSTR = { kyobi: { init: "KS", role: "an instructor", c: "#7a4fd0" }, jlee: { init: "JL", role: "a TA for sections AB and AC", c: "#c0612b" } }, PW = "newt-lab";
+const $ = id => document.getElementById(id);
+let mode = "normal";
+function update() {
+  const id = $("netid").value.trim().toLowerCase(), inst = id in INSTR, ok = /^[a-z][a-z0-9]{1,7}$/.test(id);
+  document.querySelectorAll(".tile[data-id]").forEach(t => t.classList.toggle("sel", t.dataset.id === id));
+  $("pwrow").classList.toggle("open", inst);
+  $("whoname").textContent = id;
+  if (inst) { $("whorole").textContent = INSTR[id].role; $("whoav").textContent = INSTR[id].init; $("whoav").style.background = INSTR[id].c; }
+  document.querySelector("#pwrow .lab").textContent = mode === "first" ? "Setup code from your instructor, then a new password" : "Your password";
+  $("go").textContent = inst ? "Sign in" : "Start";
+  $("go").disabled = !ok || (inst && (!$("pw").value || mode === "none"));
+  $("pw").disabled = mode === "none";
+  $("pwhelp").textContent = mode === "offline"
+    ? "Offline: checked against the copy saved on this computer at the last sign-in."
+    : mode === "first" ? "First time: type the one-time code your instructor gave you; Newt then asks you to choose your own password."
+    : mode === "none" ? "No instructor password is set yet. Sign in on a computer where it is, or ask whoever set up Newt to add it from the Instructor tab."
+    : "The same on every Newt computer. Forgot it? Ask another instructor.";
+}
+function type(id) { $("netid").value = id; update(); if (id in INSTR) setTimeout(() => $("pw").focus(), 230); }
+$("netid").addEventListener("input", update);
+$("pw").addEventListener("input", () => { $("pwerr").hidden = true; $("pwbox").classList.remove("bad"); update(); });
+document.querySelectorAll(".tile[data-id]").forEach(t => t.onclick = () => type(t.dataset.id));
+$("addme").onclick = () => { $("netid").value = ""; update(); $("netid").focus(); };
+$("go").onclick = () => {
+  if ($("netid").value.trim() in INSTR && $("pw").value !== PW) {
+    $("pwerr").hidden = false; $("pwbox").classList.add("bad"); $("pw").select(); return;
+  }
+  alert("Signed in as " + $("netid").value.trim() + (($("netid").value.trim() in INSTR) ? " (instructor)" : ""));
+};
+[$("netid"), $("pw")].forEach(e => e.addEventListener("keydown", ev => { if (ev.key === "Enter" && !$("go").disabled) $("go").click(); }));
+document.querySelectorAll(".side button").forEach(b => b.onclick = () => {
+  const s = b.dataset.s; mode = ["offline", "none", "first"].includes(s) ? s : "normal";
+  $("pw").value = ""; $("pwerr").hidden = true; $("pwbox").classList.remove("bad");
+  if (s === "student") type("mchen");
+  else if (s === "wrong") { type("kyobi"); $("pw").value = "guess"; update(); $("go").click(); }
+  else if (s === "ta" || s === "first") type("jlee");
+  else type("kyobi");
+});
+update();
+</script>
+</body></html>

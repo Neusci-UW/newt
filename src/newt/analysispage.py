@@ -151,6 +151,13 @@ class AnalysisPage(QtWidgets.QWidget):
                                   "faint to solid, first to last; a color map: across its colors, first to "
                                   "last. Saved with the session")
         self.page_map.currentTextChanged.connect(lambda v: self._set_look("page_map", v))
+        # what a color stands for in every chart: the group (one stimulus of one series), or its series
+        self.color_by = QtWidgets.QComboBox()
+        self.color_by.addItem("Group", "")
+        self.color_by.addItem("Series", "series")
+        self.color_by.setToolTip("What each color stands for, in every chart. Group: each group its own color; "
+                                 "Series: every group of a series in that series' color (pick it below). Saved with the session")
+        self.color_by.currentIndexChanged.connect(lambda *_: self._set_look("color_by", self.color_by.currentData() or ""))
         # the colors the Groups setting is made from (colors.PICKS), under it: key: (button, what it's for)
         self.color_btns = QtWidgets.QWidget()
         cbl = QtWidgets.QGridLayout(self.color_btns)       # Color… across; a pair of ends side by side
@@ -274,7 +281,7 @@ class AnalysisPage(QtWidgets.QWidget):
         self.alike.keep_requested.connect(self.keep_alike)
         self.alike.avg_each_picked.connect(lambda v: self._set_look("avg_each", v))
         # every way of coloring the groups: in Single Plot's Colors tab (one place)
-        self.single_plot.add_colors_tab([("Groups", self.page_map), ("", self.color_btns),
+        self.single_plot.add_colors_tab([("Color by", self.color_by), ("Groups", self.page_map), ("", self.color_btns),
                                          ("Trials", self.trial_map),
                                          ("Opacity", op)], self.group_colors)
         self.blocks_panel.btn_groups.clicked.connect(lambda: self.open_panel("groups"))
@@ -444,6 +451,14 @@ class AnalysisPage(QtWidgets.QWidget):
     @property
     def events(self) -> A.Events | None:
         return self.raw.events
+
+    def clear_charts(self) -> None:
+        """A new session or a file opened: every active chart closed, without asking (a .newt
+        file then puts back its own)."""
+        sp = getattr(self, "single_plot", None)
+        if sp is not None and sp.focus_chart is not None:
+            sp.leave_focus(switch=False)
+        self.canvas.clear_all()
 
     def source_changed(self) -> None:
         """The session or its blocks changed: reload when next shown."""
@@ -1350,6 +1365,9 @@ class AnalysisPage(QtWidgets.QWidget):
             box.blockSignals(True)
             box.setCurrentIndex(max(0, box.findText(self._looks.get(key, ""))))
             box.blockSignals(False)
+        self.color_by.blockSignals(True)
+        self.color_by.setCurrentIndex(max(0, self.color_by.findData(self._looks.get("color_by") or "")))
+        self.color_by.blockSignals(False)
         self._show_color_btns()
         self.opacity_slider.blockSignals(True)
         self.opacity_slider.setValue(int(self._looks.get("trial_opacity", 0) or 0))
@@ -1412,11 +1430,42 @@ class AnalysisPage(QtWidgets.QWidget):
         HTML front end colors groups with too."""
         names = [n for n, _ in self.shown] if names is None else names
         looks = self._looks if looks is None else looks
+        if looks.get("color_by") == "series" and g < len(names):    # Color by Series: its series' color
+            of, order = self._series_map()
+            if names[g] in of:
+                return self.series_color(of[names[g]], looks)
         if looks.get("page_map"):                 # a Groups setting you picked
             values = {}
         else:                                       # neither: a sent family along its size
             values = self._family if family is None else family
         return colors.page_color(g, names, looks, values)
+
+    def _series_map(self) -> tuple[dict[str, str], list[str]]:
+        """({group: its series}, the series in the groups' order): a group is one stimulus of one
+        series, so its first trial says which. Kept until the groups or the loaded trials change."""
+        src = getattr(getattr(self, "pad_view", None), "src", None)
+        if src is None:
+            return {}, []
+        key = (id(self.shown), len(self.shown), sum(b is not None for b in self.blocks))
+        cached = getattr(self, "_series_cache", None)
+        if cached is not None and cached[0] == key:
+            return cached[1], cached[2]
+        of = {name: src.series(bl[0]) for name, bl in self.shown if bl}
+        order = list(dict.fromkeys(of.values()))
+        self._series_cache = (key, of, order)
+        return of, order
+
+    def series_order(self) -> list[str]:
+        """The series of the groups here, in the groups' order, each once."""
+        return self._series_map()[1]
+
+    def series_color(self, name: str, looks: dict | None = None) -> str:
+        """A series' color: the one you gave it, else along the Groups setting, else the palette,
+        by its place among the series (colors.page_color, as groups are colored)."""
+        order = list(self.series_order())
+        if name not in order:
+            order.append(name)
+        return colors.page_color(order.index(name), order, self._looks if looks is None else looks)
 
     def family_of(self, groups: list, blocks: list) -> dict[str, float]:
         """{group: its size} when groups hold one stimulus sent at several sizes (grouping.family_values):
@@ -1636,6 +1685,7 @@ class AnalysisPage(QtWidgets.QWidget):
         self.blocks_panel.preview.apply_theme(mode)   # the Trials list's preview, light or dark too
         self.raw.apply_theme(mode)
         self.canvas.apply_theme(mode)
+        self.plot_canvas.apply_theme(mode)
         self.pad_view.apply_theme(mode)
         self.pad_view.refresh()
         self.rail.restyle(mode)

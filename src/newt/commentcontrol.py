@@ -166,8 +166,23 @@ class CommentsMixin:
             offset = self.recorder.block_start + self._t_shift - self._axis_zero
         else:
             return                               # that block isn't on screen
+        spans = self._stim_spans() if self.mode == REVIEW else []
         for c in self._shown_comments:
-            self._add_marker(c["t"] + offset, c["text"])
+            text = c["text"]
+            if any(a <= c["t"] <= b for a, b in spans) and not text.startswith("Stim: "):
+                text = "Stim: " + text           # an older file's stimulus note, saved without "Stim: "
+            self._add_marker(c["t"] + offset, text)
+
+    def _stim_spans(self) -> list[tuple[float, float]]:
+        """The reviewed block's stimuli, (start, end) in s, from what the file says was sent."""
+        out = []
+        for s in (getattr(self, "review_block", None) or {}).get("stimuli", []) or []:
+            try:
+                dur = sum(float(p.get("dur") or 0) for p in s["settings"].get("parts", [])) / 1000.0
+                out.append((float(s["t"]) - 1e-6, float(s["t"]) + dur + 1e-6))
+            except (KeyError, TypeError, ValueError, AttributeError):
+                pass
+        return out
 
     def _save_comments(self, comments: list[dict], block: Path | None = None) -> None:
         block = block or self._comment_block()

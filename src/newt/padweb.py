@@ -103,6 +103,9 @@ class PadPlotView(QWebEngineView):
         self._picked = picked                        # its chart is picked on the board (or not on one)
         self.setPage(QWebEnginePage(_profile(), self))
         codeview.web_view(self)                   # Leave a suggestion / Show the Code, not Chromium's menu
+        self.menu_entries = lambda: []               # its chart's own: [(text, act, why not)], first in the menu
+        self.customContextMenuRequested.disconnect()
+        self.customContextMenuRequested.connect(self._menu)
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Expanding)
         self.setMinimumSize(80, 60)
         self.bridge = _Bridge(self)
@@ -125,6 +128,22 @@ class PadPlotView(QWebEngineView):
         self._input = None
         self.set_theme(style.LIGHT)
         self.setUrl(QtCore.QUrl.fromLocalFile(str(PAGE)))
+
+    def _menu(self, pos: QtCore.QPoint) -> None:
+        """Its chart's entries (Split, Merge), then the ones every menu gets (added as it shows)."""
+        entries = self.menu_entries()
+        if not entries:
+            codeview.offer(self, self.mapToGlobal(pos))
+            return
+        menu = QtWidgets.QMenu(self)
+        menu.setToolTipsVisible(True)
+        for text, act, why in entries:
+            a = menu.addAction(text)
+            a.setEnabled(act is not None and not why)
+            a.setToolTip(why)
+            if act is not None:
+                a.triggered.connect(lambda _=False, f=act: QtCore.QTimer.singleShot(0, f))
+        menu.exec(self.mapToGlobal(pos))
 
     # -- to the page ---------------------------------------------------------------------------
     def draw(self, scene: dict, look: dict, px: dict, state: dict) -> None:

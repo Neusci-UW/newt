@@ -20,6 +20,7 @@ SIM_PAGES = ("board", "bristle", "sim")          # app pages listed with the sim
 _CHOICES = ("Shown", "Hidden", "From a date")
 _STYLE = """
     #vis { background: #ffffff; }
+    #vis QMessageBox, #vis QInputDialog { background: #ffffff; }
     #vis QLabel { color: #1f2328; background: transparent; }
     #vis QLabel#sub, #vis QLabel#kind, #vis QLabel#status, #vis QLabel#empty { color: #5c6370; }
     #vis QLabel#empty { font-style: italic; }

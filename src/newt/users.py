@@ -586,6 +586,7 @@ class _Logo(QtWidgets.QWidget):
 
 _SIGNIN_CSS = """
     #signin { background: #ffffff; }                 /* the logo's own white */
+    #signin QMessageBox, #signin QInputDialog { background: #ffffff; }
     #signin QLabel { color: #1f2328; background: transparent; }
     #signin QLabel#sub, #signin QLabel#help { color: #5c6370; }
     #signin QLabel#note { color: #8a9099; }
@@ -1105,6 +1106,7 @@ class ManageUsers(QtWidgets.QDialog):
         self.setObjectName("manage")
         self.setStyleSheet("""
             #manage { background: #ffffff; }
+            #manage QMessageBox, #manage QInputDialog { background: #ffffff; }
             #manage QLabel { color: #1f2328; background: transparent; }
             #manage QLabel#dim { color: #6b7280; }
             #manage QScrollArea, #manage #rows { background: #ffffff; border: 0; }

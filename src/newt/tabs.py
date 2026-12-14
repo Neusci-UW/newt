@@ -1,6 +1,7 @@
-"""Tabs across the top (Acquisition, Analysis, Data Simulation, Lessons), some with sub-pages
-under them (Acquisition: Record, Stimulator, Trials), and an optional split: two
-pages side by side or one above the other.
+"""Tabs across the top (Guide, Acquisition, Analysis, Data Simulation, Lessons, Instructor),
+some with sub-pages under them (Acquisition: Record, Simple Stimulus, Complex Stimulus), and
+a split: two pages side by side or one above the other. No control turns the split on now;
+a saved file that had one still opens split (set_layout).
 
 A page is one widget, so it can only be in one half at a time. Any page can go in
 either half, two sub-pages of the same tab included. Picking the page that's
@@ -107,6 +108,8 @@ class _Pane(QtWidgets.QWidget):
         super().__init__()
         self.index, self.groups, self.names = index, groups, names
         self.group_of = {pid: gid for gid, _, kids in groups for pid in kids}
+        self.unit_of: dict[str, str] = {}  # page -> its unit ("Unit 1"), the TabArea's; a unit is one sub-tab
+        self.unit_last: dict[str, str] = {}   # the page last shown in each unit
         self.mark_of = lambda pid: None    # (color, words) for a page students don't see (gui.py)
         self.hidden: set[str] = set()      # pages kept out of the bars (visibility.py); the TabArea's
         lay = QtWidgets.QVBoxLayout(self)
@@ -140,7 +143,25 @@ class _Pane(QtWidgets.QWidget):
         sl.addStretch(1)
         self.sub_head.hide()
         lay.addWidget(self.sub_head)
-        self._sub_ids: list[str] = []
+        self._sub_ids: list[str] = []      # what each sub-tab is: a page id, or "unit:<name>"
+        # A third row under a tab that has units: the pages of the unit that's open, set in a little
+        # so it reads as one level down. Kept (empty) on that tab's other sub-pages, so the page
+        # under it doesn't jump when moving between a unit and a sub-page beside it.
+        self.unit_head = QtWidgets.QWidget()
+        self.unit_head.setObjectName("subHead")
+        self.unit_head.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
+        ul = QtWidgets.QHBoxLayout(self.unit_head)
+        ul.setContentsMargins(28, 0, 8, 0)
+        self.unit_bar = _tab_bar("subTabs")
+        self.unit_bar.tabBarClicked.connect(lambda k: 0 <= k < len(self._unit_ids) and self.picked.emit(self.index, self._unit_ids[k]))
+        sp = self.unit_bar.sizePolicy()
+        sp.setRetainSizeWhenHidden(True)
+        self.unit_bar.setSizePolicy(sp)
+        ul.addWidget(self.unit_bar)
+        ul.addStretch(1)
+        self.unit_head.hide()
+        lay.addWidget(self.unit_head)
+        self._unit_ids: list[str] = []
         # The page, in a scroll area: when the window is smaller than the page needs, the
         # page scrolls instead of holding the window bigger than the screen.
         self.body_box = QtWidgets.QWidget()
@@ -156,28 +177,65 @@ class _Pane(QtWidgets.QWidget):
 
     def _sub_clicked(self, k: int) -> None:
         if 0 <= k < len(self._sub_ids):
-            self.picked.emit(self.index, self._sub_ids[k])
+            key = self._sub_ids[k]
+            if key.startswith("unit:"):                # a unit: its page last shown, else its first
+                pages = self._entries[k][2]
+                key = self.unit_last.get(key[5:]) if self.unit_last.get(key[5:]) in pages else pages[0]
+            self.picked.emit(self.index, key)
+
+    def _entries_of(self, kids: list[str]) -> list[tuple[str, str, list[str]]]:
+        """The sub-tabs for these pages: [(key, name, pages)], each run of pages in one unit
+        made into a single sub-tab named for the unit."""
+        out = []
+        for k in kids:
+            u = self.unit_of.get(k)
+            if u and out and out[-1][0] == "unit:" + u:
+                out[-1][2].append(k)
+            else:
+                out.append(("unit:" + u, u, [k]) if u else (k, self.names[k], [k]))
+        return out
 
     def _set_heads(self, pid: str) -> None:
         gid = self.group_of[pid]
         gi = next(i for i, g in enumerate(self.groups) if g[0] == gid)
         kids = [k for k in self.groups[gi][2] if k not in self.hidden or k == pid]
+        entries = self._entries_of(kids)
+        here = next(i for i, e in enumerate(entries) if pid in e[2])
         self.bar.blockSignals(True)
         for i, (_, _, ks) in enumerate(self.groups):
             self.bar.setTabVisible(i, i == gi or any(k not in self.hidden for k in ks))
         self.bar.setCurrentIndex(gi)
         self.bar.blockSignals(False)
         self.sub_bar.blockSignals(True)
-        if kids != self._sub_ids:
+        if [e[0] for e in entries] != self._sub_ids or [e[1] for e in entries] != [self.sub_bar.tabText(i) for i in range(self.sub_bar.count())]:
             while self.sub_bar.count():
                 self.sub_bar.removeTab(0)
-            for k in kids:
-                self.sub_bar.addTab(self.names[k])
-            self._sub_ids = list(kids)
-        self.sub_bar.setCurrentIndex(kids.index(pid))
+            for _, name, _ in entries:
+                self.sub_bar.addTab(name)
+            self._sub_ids = [e[0] for e in entries]
+        self._entries = entries
+        self.sub_bar.setCurrentIndex(here)
         self.sub_bar.blockSignals(False)
         mark = self.mark_of
-        self.sub_bar.set_marks({i: m for i, k in enumerate(kids) if (m := mark(k))})
+        # a unit's sub-tab is outlined when every page in it is kept from students
+        self.sub_bar.set_marks({i: ms[0] for i, e in enumerate(entries) if (ms := [mark(k) for k in e[2]]) and all(ms)})
+        # the unit's own row
+        unit = entries[here][2] if self._sub_ids[here].startswith("unit:") else []
+        if unit:
+            self.unit_last[entries[here][1]] = pid
+        self.unit_bar.blockSignals(True)
+        if unit != self._unit_ids:
+            while self.unit_bar.count():
+                self.unit_bar.removeTab(0)
+            for k in unit:
+                self.unit_bar.addTab(self.names[k])
+            self._unit_ids = list(unit)
+        if unit:
+            self.unit_bar.setCurrentIndex(unit.index(pid))
+        self.unit_bar.blockSignals(False)
+        self.unit_bar.set_marks({i: m for i, k in enumerate(unit) if (m := mark(k))})
+        self.unit_bar.setVisible(bool(unit))
+        self.unit_head.setVisible(any(e[0].startswith("unit:") for e in entries))
         gm = {}
         for i, (_, _, ks) in enumerate(self.groups):
             ms = [mark(k) for k in ks]
@@ -189,8 +247,8 @@ class _Pane(QtWidgets.QWidget):
         self.sub_bar.updateGeometry()
         # a tab with one page still keeps the (empty) sub row while this pane holds the corner
         # box, which is two rows tall: else the box hangs over the page (a Refresh button under it)
-        self.sub_bar.setVisible(len(kids) > 1)
-        self.sub_head.setVisible(len(kids) > 1 or self._held is not None)
+        self.sub_bar.setVisible(len(entries) > 1)
+        self.sub_head.setVisible(len(entries) > 1 or self._held is not None)
         QtCore.QTimer.singleShot(0, self._place_held)
 
     def show_page(self, pid: str, widget: QtWidgets.QWidget):
@@ -236,7 +294,10 @@ class TabArea(QtWidgets.QWidget):
         self.splitter = QtWidgets.QSplitter(QtCore.Qt.Orientation.Horizontal)
         self.splitter.setChildrenCollapsible(False)
         self.splitter.setHandleWidth(7)
+        self.unit_of: dict[str, str] = {}          # page -> its unit (set_units)
         self.panes = [_Pane(i, self.groups, self.names) for i in range(2)]
+        for p in self.panes:
+            p.unit_of = self.unit_of
         for p in self.panes:
             p.picked.connect(self.pick)
             p.group_picked.connect(self.pick_group)
@@ -321,6 +382,15 @@ class TabArea(QtWidgets.QWidget):
                 order = free
         self.pick(pane, order[0])
 
+    def set_units(self, units: dict[str, str]) -> None:
+        """Put pages into units, {page id: unit name} (the lessons' Unit 1): under their tab, a
+        run of pages in one unit is a single sub-tab, with the unit's pages in a row under it."""
+        self.unit_of.clear()
+        self.unit_of.update({pid: u for pid, u in units.items() if u and pid in self.pages})
+        for pane in self.panes:
+            pane._sub_ids = []
+        self._place()
+
     def set_layout(self, mode: str) -> None:
         if mode not in (ONE, SIDE, STACKED):
             raise ValueError(mode)
@@ -328,13 +398,6 @@ class TabArea(QtWidgets.QWidget):
             self.shown[1] = self._second(self.shown[0])
         self.layout_mode = mode
         self._place()
-
-    def set_group_name(self, gid: str, name: str) -> None:
-        """A tab's name as the bars show it (the Instructor tab's count of suggestions waiting)."""
-        gi = next((i for i, g in enumerate(self.groups) if g[0] == gid), None)
-        if gi is not None:
-            for pane in self.panes:
-                pane.bar.setTabText(gi, name)
 
     def show_tab(self, pid: str) -> None:
         """Make page `pid` visible (used by shortcuts and menu items)."""
@@ -419,22 +482,3 @@ class TabArea(QtWidgets.QWidget):
             if other is not pane and other._held is w:
                 other.hold(None)
         pane.hold(w)
-
-
-def layout_icon(mode: str, ink: str, size: int = 16) -> QtGui.QIcon:
-    """One box (one tab), a box split left/right, or a box split top/bottom."""
-    scale = 2.0
-    pix = QtGui.QPixmap(int(size * scale), int(size * scale))
-    pix.setDevicePixelRatio(scale)
-    pix.fill(QtCore.Qt.GlobalColor.transparent)
-    p = QtGui.QPainter(pix)
-    p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
-    p.setPen(QtGui.QPen(QtGui.QColor(ink), 1.3))
-    r = QtCore.QRectF(1.5, 2.5, size - 3, size - 5)
-    p.drawRoundedRect(r, 1.5, 1.5)
-    if mode == SIDE:
-        p.drawLine(QtCore.QPointF(r.center().x(), r.top()), QtCore.QPointF(r.center().x(), r.bottom()))
-    elif mode == STACKED:
-        p.drawLine(QtCore.QPointF(r.left(), r.center().y()), QtCore.QPointF(r.right(), r.center().y()))
-    p.end()
-    return QtGui.QIcon(pix)

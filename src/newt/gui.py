@@ -589,6 +589,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
             ("lessons", "Lessons", ["lessonhome", *self.lesson_pages, "course"]),
             ("instructor", "Instructor", ["instructor"]),
         ])
+        self.tabs.set_units({c["id"]: c.get("unit") for c in course() if c.get("on")})   # the course's units (Unit 1)
         if self.instructor_page is not None:
             self.instructor_page.count.connect(self._suggestions_waiting)
             self.instructor_page.asked.connect(self._questions_waiting)
@@ -955,6 +956,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
                                                  *choose]):
             if w is not self.course_page:
                 w.deleteLater()
+        self.tabs.set_units({c["id"]: c.get("unit") for c in self._course() if c.get("on")})
         self.home_page.reload_fresh()   # its map and list follow the course too
 
     def _course_all(self) -> list[dict]:

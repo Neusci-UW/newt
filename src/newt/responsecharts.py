@@ -22,12 +22,12 @@ SERIES = (("V", 0), ("dV/dt", 1), ("d²V/dt²", 2))
 MAX_MARKED = 2000                  # spikes drawn over the trace when a unit is highlighted
 
 
-def _times_by_block(ev: A.Events | None, units: set[int]) -> dict[int, np.ndarray] | None:
-    """(block -> spike times s) of these units, or None without events."""
+def _times_by_trial(ev: A.Events | None, units: set[int]) -> dict[int, np.ndarray] | None:
+    """(trial -> spike times s) of these units, or None without events."""
     if ev is None:
         return None
     m = np.isin(ev.unit, list(units))
-    return {int(b): ev.t[m & (ev.block == b)] for b in np.unique(ev.block[m])}
+    return {int(b): ev.t[m & (ev.trial == b)] for b in np.unique(ev.trial[m])}
 
 
 class ResponseChart(Chart):
@@ -142,7 +142,6 @@ class ResponseChart(Chart):
             box.blockSignals(True)
             box.setChecked(on)
             box.blockSignals(False)
-        self.saved()
         self.refresh()
 
     def plots(self) -> list:
@@ -212,8 +211,8 @@ class ResponseChart(Chart):
         self.marks = self.event_hl = self.thr_line = self.thr_label = None
 
     def _draw_series(self, p: pg.PlotItem, ys: dict[int, np.ndarray], fs: float) -> list:
-        """One channel of the chosen blocks: a picked page's average (with its Spread), a
-        picked block's trial, in their colors. Returns the curves drawn."""
+        """One channel of the chosen trials: a picked group's average (with its Spread), a
+        picked trial's own trace, in their colors. Returns the curves drawn."""
         page = self.page
         averaged, trials = self.plan(list(ys))
         Y = np.full((len(ys), max(len(y) for y in ys.values())), np.nan)
@@ -230,9 +229,9 @@ class ResponseChart(Chart):
             return page.groups[g][0] if g is not None else "Not in a group"
         if self.show_trials.isChecked():                  # every trial, in its trial color (faint behind averages)
             behind = self.show_average.isChecked()
-            for g, _, blocks in averaged:
+            for g, _, members in averaged:
                 groups: dict[str, tuple[QtGui.QColor, list[int]]] = {}
-                for b, c in self._behind_colors(blocks, behind).items():
+                for b, c in self._behind_colors(members, behind).items():
                     groups.setdefault(c.name(QtGui.QColor.NameFormat.HexArgb), (c, []))[1].append(b)
                 for c, bs in groups.values():
                     item = OverlayCurve()
@@ -242,7 +241,7 @@ class ResponseChart(Chart):
                     item.set_traces(Y[[rows[b] for b in bs]], fs)
                     item._row_groups = [group_name(b) for b in bs]
                     drawn.append(item)
-                    self._recolors.append((item, ("behind", blocks, behind, bs)))
+                    self._recolors.append((item, ("behind", members, behind, bs)))
         for color, bs in by_color.values():
             item = OverlayCurve()
             item.mode = "peak"
@@ -254,8 +253,8 @@ class ResponseChart(Chart):
             self._recolors.append((item, ("trials", trials, None, bs)))
         x = np.arange(Y.shape[1]) / fs
         spread = page.spread()
-        for g, gname, blocks in averaged if self.show_average.isChecked() else []:
-            mean, sd, sem, _ = A.mean_spread(Y[[rows[b] for b in blocks]])
+        for g, gname, members in averaged if self.show_average.isChecked() else []:
+            mean, sd, sem, _ = A.mean_spread(Y[[rows[b] for b in members]])
             color = page.group_color(g)
             if spread:
                 draw_band(p, x, mean, sd if spread == "sd" else sem, color)
@@ -273,10 +272,10 @@ class ResponseChart(Chart):
                 self._recolors.append((item, ("average", g, None, None)))
         return drawn
 
-    def _behind_colors(self, blocks: list[int], behind: bool) -> dict:
+    def _behind_colors(self, trials: list[int], behind: bool) -> dict:
         """These trials' colors, faint behind the averages when the Opacity is Auto."""
         out = {}
-        for b, c in self.page.trial_colors(blocks).items():
+        for b, c in self.page.trial_colors(trials).items():
             c = QtGui.QColor(c)
             if behind and self.page.trial_opacity() is None:
                 c.setAlpha(min(c.alpha(), 80))
@@ -335,13 +334,13 @@ class ResponseChart(Chart):
         self._spike_channel = self.finder.channel.currentText()
         self._spikes_found()
         page = self.page
-        chosen = self.blocks()
+        chosen = self.trials()
         if not chosen:
             self._note_spikes()
             self._note_average()
             return
         fs = self.data[chosen[0]]["sample_rate"]
-        series = []                                   # (label, unit, block -> y, (channel, series))
+        series = []                                   # (label, unit, trial -> y, (channel, series))
         for name, c in sorted(self.ticked(), key=lambda nc: (page.names().index(nc[0])
                                                              if nc[0] in page.names() else 99, nc[1])):
             ys = {b: page.chart_trace(b, name) for b in chosen}
@@ -431,7 +430,7 @@ class ResponseChart(Chart):
         self._show_spikes()
         self.threshold_changed()
         self.page.repeats.listen()
-        self.page.canvas.relink(self)
+        self.page.canvas.relink()
 
     # -- the spikes, on the channel the Spikes panel sorts ------------------------------------------
     def _put_spikes(self, where, faded: list) -> None:
@@ -469,7 +468,6 @@ class ResponseChart(Chart):
             b.blockSignals(True)
             b.setChecked(True)
             b.blockSignals(False)
-        self.saved()
 
     def _note_spikes(self) -> None:
         ev = self.page.events
@@ -494,7 +492,7 @@ class ResponseChart(Chart):
             if overlaid and len(ys) > 1:
                 text = "Layout › Stacked, then Show › All trials, draws each trial."
             elif not overlaid and self.show_average.isChecked() and not self.show_trials.isChecked() \
-                    and any(len(blocks) > 1 for _, _, blocks in self.plan(list(ys))[0]):
+                    and any(len(trials) > 1 for _, _, trials in self.plan(list(ys))[0]):
                 text = "Show › All trials draws each trial."
         if text:
             text = (f"{self._spike_channel} is averaged over trials here: spikes that don't line up from "
@@ -505,13 +503,13 @@ class ResponseChart(Chart):
         return self.page.chart_trace(i, self._spike_channel)
 
     def _event_heights(self, ev: A.Events) -> np.ndarray:
-        """Where each event is on its block's trace (worked out once per search)."""
+        """Where each event is on its trial's trace (worked out once per search)."""
         name = self._spike_channel
         base = (self.page.baseline_on, repr(self.page.baseline_sel)) if hasattr(self.page, "baseline_on") else None
         if self._heights is None or self._heights[0] is not ev or self._heights[1] != (name, base):
             y = np.zeros(len(ev.t))
-            for b in np.unique(ev.block):
-                trace, m = self._trace(int(b)), ev.block == b
+            for b in np.unique(ev.trial):
+                trace, m = self._trace(int(b)), ev.trial == b
                 if trace is not None:
                     k = np.round(ev.t[m] * self.data[int(b)]["sample_rate"]).astype(int)
                     y[m] = trace[np.clip(k, 0, len(trace) - 1)]
@@ -541,7 +539,7 @@ class ResponseChart(Chart):
             ok = np.isfinite(h)
             # well clear of the AP: a tenth of the traces' height (their full swing, spikes included)
             spans = []
-            for b in np.unique(ev.block[show])[:5]:
+            for b in np.unique(ev.trial[show])[:5]:
                 y = self._trace(int(b))
                 if y is not None and np.isfinite(y).any():
                     spans.append(float(np.nanmax(y) - np.nanmin(y)))
@@ -556,14 +554,14 @@ class ResponseChart(Chart):
             self._draw_spikes(ev, np.flatnonzero(show), hl)
 
     def _draw_spikes(self, ev: A.Events, which: np.ndarray, hl: set[int]) -> None:
-        """Events `which`, drawn over their blocks' traces."""
+        """Events `which`, drawn over their trials' traces."""
         which = which[::max(1, -(-len(which) // MAX_MARKED))]
         cuts = []
-        for b in np.unique(ev.block[which]):
+        for b in np.unique(ev.trial[which]):
             y, fs = self._trace(int(b)), self.data[int(b)]["sample_rate"]
             if y is None:
                 continue
-            k = np.round(ev.t[which[ev.block[which] == b]] * fs).astype(int)
+            k = np.round(ev.t[which[ev.trial[which] == b]] * fs).astype(int)
             span = np.arange(-int(round(self.finder.pre.value() / 1000 * fs)),
                              int(round(self.finder.post.value() / 1000 * fs)) + 1)
             at = k[:, None] + span
@@ -629,7 +627,7 @@ class ResponseChart(Chart):
         super().apply_theme(mode)
         if getattr(self, "_multi", None) is not None and self.layout_mode.currentData() == "overlaid":
             self._multi.recolor()
-        if self.dock is not None:
+        if self.listed:
             self._show_spikes()                           # the picked spikes' outline is the ink color
 
 
@@ -652,7 +650,7 @@ class _AverageChart(Chart):
         return [self.plot]
 
     def _times(self) -> dict[int, np.ndarray] | None:
-        return _times_by_block(self.events(), self.units())
+        return _times_by_trial(self.events(), self.units())
 
     def _clear(self) -> None:
         p = self.plot.getPlotItem()
@@ -731,7 +729,7 @@ class PsthChart(_AverageChart):
         page = self.page
         self._clear()
         times = self._times()
-        chosen = self.blocks()
+        chosen = self.trials()
         if times is None or not chosen:
             pp.setTitle("Stimulus-triggered spike rate: find action potentials first", color=self._fg())
             return
@@ -774,16 +772,16 @@ class PsthChart(_AverageChart):
                     **({"fillLevel": 0, "brush": pg.mkBrush(fill)} if filled and not spread else {}))
             return len(rates)
 
-        # the same as the blocks: a picked page's average, a picked block's trial
+        # the same as the traces: a picked group's average, a picked trial's own
         averaged, trials = self.plan([k for k in chosen if k in triggers])
         colors = page.trial_colors(trials)
-        sets = [(label, page.average_color(g), blocks) for g, label, blocks in averaged]
+        sets = [(label, page.average_color(g), members) for g, label, members in averaged]
         sets += [(None, colors[k], [k]) for k in trials]
         self.psth_legend.clear()
         n_trig = 0
-        for label, color, blocks in sets:
-            n = len([t for k in blocks for t in triggers[k]])
-            n_trig += psth({k: triggers[k] for k in blocks}, color, f"{label} (n={n})" if label and len(sets) > 1
+        for label, color, members in sets:
+            n = len([t for k in members for t in triggers[k]])
+            n_trig += psth({k: triggers[k] for k in members}, color, f"{label} (n={n})" if label and len(sets) > 1
                            else None, len(sets) == 1)
         if len(sets) > 1:
             pp.setTitle(f"Stimulus-triggered spike rate by {'stimulus group' if averaged else 'trial'} "
@@ -822,7 +820,7 @@ class StaChart(_AverageChart):
         page = self.page
         self._clear()
         times = self._times()
-        chosen = self.blocks()
+        chosen = self.trials()
         if times is None or not chosen:
             sp.setTitle("Spike-triggered average: find action potentials first", color=self._fg())
             return
@@ -834,10 +832,10 @@ class StaChart(_AverageChart):
         averaged, trials = self.plan(list(traces))
         colors = page.trial_colors(trials)
         total = 0
-        for color, blocks in ([(page.average_color(g), blocks) for g, _, blocks in averaged]
+        for color, members in ([(page.average_color(g), members) for g, _, members in averaged]
                               + [(colors[k], [k]) for k in trials]):
-            t, mean, sd, n = A.triggered_average({k: traces[k] for k in blocks}, fs,
-                                                 {k: v for k, v in times.items() if k in blocks},
+            t, mean, sd, n = A.triggered_average({k: traces[k] for k in members}, fs,
+                                                 {k: v for k, v in times.items() if k in members},
                                                  self.sta_before.value(), self.sta_after.value())
             if n:
                 if spread:
@@ -877,13 +875,10 @@ class FitChart(Chart):
     def plots(self) -> list:
         return [self.fit_plot, self.resid_plot]
 
-    def empty(self) -> bool:
-        return not self.page._looks["stim_fit"]
-
     def draw(self) -> None:
-        """The stimulus fit of the first chosen block over the recording, and what it left out."""
+        """The stimulus fit of the first chosen trial over the recording, and what it left out."""
         page, stim = self.page, self.page.stim_channel.currentData()
-        chosen = self.blocks()
+        chosen = self.trials()
         fit = page._looks["stim_fit"]
         if not chosen or not stim or not fit:
             self.fit_plot.getPlotItem().setTitle("Stimulus fit: pick the Stimulus channel and a Stim fit in Channels",
@@ -968,18 +963,18 @@ class CycleChart(Chart):
         self.fill(self.cycle_resp, names, default=default)
 
     def cycle_sets(self) -> tuple[dict[int, np.ndarray], list[tuple[str, QtGui.QColor, list[int]]]]:
-        """Each block's cycles, and what to draw of them: (block -> cycles, [(name, color, its
-        blocks)]), the same pages and trials as the other charts."""
+        """Each trial's cycles, and what to draw of them: (trial -> cycles, [(name, color, its
+        trials)]), the same groups and trials as the other charts."""
         page = self.page
         skip = page.repeats.cycle_skip.value()
         cycles = {}
-        for b in self.blocks():
+        for b in self.trials():
             found = page.repeats.found(b).bounds[skip:]
             if len(found):
                 cycles[b] = found
         averaged, trials = self.plan(list(cycles))
         colors = page.trial_colors(trials)
-        sets = [(name, QtGui.QColor(page.group_color(g)), blocks) for g, name, blocks in averaged]
+        sets = [(name, QtGui.QColor(page.group_color(g)), members) for g, name, members in averaged]
         return cycles, sets + [(f"Trial {k + 1}", QtGui.QColor(colors[k].rgb()), [k]) for k in trials]
 
     def _shades(self, color: QtGui.QColor, number: np.ndarray) -> list:
@@ -988,19 +983,19 @@ class CycleChart(Chart):
             c.setAlpha(min(c.alpha(), 150))
         return shades
 
-    def _responses(self, cycles: dict, blocks: list[int]):
-        """The stimulus and response cut into these blocks' cycles: (S, R, cycle numbers of
-        R, which rows of S have R). R is None if no block has the response."""
+    def _responses(self, cycles: dict, trials: list[int]):
+        """The stimulus and response cut into these trials' cycles: (S, R, cycle numbers of
+        R, which rows of S have R). R is None if no trial has the response."""
         page = self.page
         stim, resp = page.repeats.channel(), self.cycle_resp.currentText()
-        S = np.vstack([A.cycle_rows(page.chart_trace(b, stim), cycles[b]) for b in blocks])
-        number = np.concatenate([np.arange(len(cycles[b])) for b in blocks])
-        traces = {b: page.chart_trace(b, resp) for b in blocks}
-        have = [b for b in blocks if traces[b] is not None]
+        S = np.vstack([A.cycle_rows(page.chart_trace(b, stim), cycles[b]) for b in trials])
+        number = np.concatenate([np.arange(len(cycles[b])) for b in trials])
+        traces = {b: page.chart_trace(b, resp) for b in trials}
+        have = [b for b in trials if traces[b] is not None]
         if not have:
             return S, None, number, None
         R = np.vstack([A.cycle_rows(traces[b], cycles[b]) for b in have])
-        rows = np.concatenate([np.full(len(cycles[b]), b in have) for b in blocks])
+        rows = np.concatenate([np.full(len(cycles[b]), b in have) for b in trials])
         return S, R, number[rows], rows
 
     @staticmethod
@@ -1055,8 +1050,8 @@ class StimulusCycleChart(CycleChart):
         x = np.arange(A.CYCLE_POINTS) * 360 / A.CYCLE_POINTS
         total = 0
         spread = page.spread()
-        for _, color, blocks in sets:
-            S = np.vstack([A.cycle_rows(page.chart_trace(b, stim), cycles[b]) for b in blocks])
+        for _, color, trials in sets:
+            S = np.vstack([A.cycle_rows(page.chart_trace(b, stim), cycles[b]) for b in trials])
             mean, sd, sem, _ = A.mean_spread(S)              # across the cycles
             if spread:
                 draw_band(p, x, mean, sd if spread == "sd" else sem, color)
@@ -1096,8 +1091,8 @@ class ResponseCycleChart(CycleChart):
         resp = self.cycle_resp.currentText()
         x = np.arange(A.CYCLE_POINTS) * 360 / A.CYCLE_POINTS
         spread = self.page.spread()
-        for name, color, blocks in sets:
-            _, R, number, _ = self._responses(cycles, blocks)
+        for name, color, trials in sets:
+            _, R, number, _ = self._responses(cycles, trials)
             if R is None:
                 continue
             mean, sd, sem, _ = A.mean_spread(R)
@@ -1133,8 +1128,8 @@ class LoopChart(CycleChart):
     def draw_cycles(self, p: pg.PlotItem, cycles: dict, sets: list) -> None:
         page = self.page
         stim, resp = page.repeats.channel(), self.cycle_resp.currentText()
-        for _, color, blocks in sets:
-            S, R, number, rows = self._responses(cycles, blocks)
+        for _, color, trials in sets:
+            S, R, number, rows = self._responses(cycles, trials)
             if R is None:
                 continue
             if self.cycle_each.isChecked():
@@ -1170,10 +1165,10 @@ class SpikeCycleChart(CycleChart):
             return
         row = 0
         size = self.point_size.value()
-        for _, _, blocks in sets:
-            for b in blocks:
+        for _, _, trials in sets:
+            for b in trials:
                 for u in sorted(self.units()):           # in the units' colors
-                    k, deg = A.spike_phases(ev.t[(ev.block == b) & (ev.unit == u)], cycles[b],
+                    k, deg = A.spike_phases(ev.t[(ev.trial == b) & (ev.unit == u)], cycles[b],
                                             self.data[b]["sample_rate"])
                     p.addItem(pg.ScatterPlotItem(deg, row + k + 1, size=size, pen=None,
                                                  brush=pg.mkBrush(self.finder.qcolor(u))))
@@ -1212,12 +1207,12 @@ class PhaseChart(CycleChart):
         spikes = 0
         locks = []
         spread = self.page.spread()
-        for name, color, blocks in sets:
+        for name, color, trials in sets:
             phases, rows = [], []                        # rows: each cycle's spikes in each bin
-            for b in blocks:
+            for b in trials:
                 counts = np.zeros((len(cycles[b]), len(edges) - 1))
                 for u in sorted(self.units()):
-                    k, deg = A.spike_phases(ev.t[(ev.block == b) & (ev.unit == u)], cycles[b],
+                    k, deg = A.spike_phases(ev.t[(ev.trial == b) & (ev.unit == u)], cycles[b],
                                             self.data[b]["sample_rate"])
                     np.add.at(counts, (k, np.clip(np.searchsorted(edges, deg, side="right") - 1, 0,
                                                   len(edges) - 2)), 1)

@@ -1,11 +1,11 @@
-"""One place that reads recorded trials (blocks), shared by review, the Trials browser and
-the Analysis tab, so a block is read from disk once rather than by each of them.
+"""One place that reads recorded trials, shared by review, the Trials browser and
+the Analysis tab, so a trial is read from disk once rather than by each of them.
 
 Everything kept for a trial is tied to its file's modification time and size. Comments and
 colors you change are kept beside the files (trialfile.py) and put over them on every read,
 so a change shows at once without reading the trial again.
-Block data is kept up to a memory budget, least recently used first out; the small
-facts about a trial (trialfile.block_info) and values worked out from it (memo, e.g.
+Trial data is kept up to a memory budget, least recently used first out; the small
+facts about a trial (trialfile.trial_info) and values worked out from it (memo, e.g.
 its stimulus) are kept while the file is unchanged.
 """
 from __future__ import annotations
@@ -16,13 +16,13 @@ from pathlib import Path
 
 from . import trialfile
 
-DEFAULT_BUDGET = 1_000_000_000      # bytes of block data kept in memory
+DEFAULT_BUDGET = 1_000_000_000      # bytes of trial data kept in memory
 
 
 class TrialStore:
     def __init__(self, budget: int = DEFAULT_BUDGET):
         self.budget = budget
-        self._data: OrderedDict[Path, tuple[tuple, dict, int]] = OrderedDict()   # path -> (stamp, block, bytes)
+        self._data: OrderedDict[Path, tuple[tuple, dict, int]] = OrderedDict()   # path -> (stamp, trial, bytes)
         self._info: dict[Path, tuple[tuple, dict]] = {}
         self._memo: dict[tuple[Path, object], tuple[tuple, object]] = {}
         self.used = 0
@@ -33,7 +33,7 @@ class TrialStore:
         return st.st_mtime_ns, st.st_size
 
     def read(self, path: str | Path) -> dict:
-        """trialfile.read_block(path): the file from memory when it hasn't changed, with the
+        """trialfile.read_trial(path): the file from memory when it hasn't changed, with the
         edits kept beside it (comments, colors) put over it each time."""
         path = Path(path)
         return trialfile.with_edits(path, self._read(path))
@@ -46,17 +46,17 @@ class TrialStore:
             return hit[1]
         if hit is not None:
             self.used -= hit[2]
-        block = trialfile.read_file(path)
-        size = int(block["data"].nbytes + block["t"].nbytes)
-        self._data[path] = (stamp, block, size)
+        trial = trialfile.read_file(path)
+        size = int(trial["data"].nbytes + trial["t"].nbytes)
+        self._data[path] = (stamp, trial, size)
         self.used += size
         while self.used > self.budget and len(self._data) > 1:
             _, (_, _, n) = self._data.popitem(last=False)
             self.used -= n
-        return block
+        return trial
 
     def info(self, path: str | Path) -> dict:
-        """trialfile.block_info(path): the small facts (duration, channels...), cached."""
+        """trialfile.trial_info(path): the small facts (duration, channels...), cached."""
         path = Path(path)
         stamp = self._stamp(path)
         hit = self._info.get(path)
@@ -76,7 +76,7 @@ class TrialStore:
         return hit[1]
 
     def forget(self, path: str | Path | None = None) -> None:
-        """Drop what's kept for one block, or everything."""
+        """Drop what's kept for one trial, or everything."""
         if path is None:
             self._data.clear()
             self._info.clear()

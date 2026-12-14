@@ -3,6 +3,12 @@
 #   NEWT-<version>.dmg          macOS (Apple silicon)
 #   NEWT-Setup-<version>.exe    Windows
 #
+# Each is attached a second time without its version (NEWT.dmg, NEWT-Setup.exe), so these
+# links always download the newest one:
+#
+#   https://github.com/Neusci-UW/newt/releases/latest/download/NEWT.dmg
+#   https://github.com/Neusci-UW/newt/releases/latest/download/NEWT-Setup.exe
+#
 # Every push to main that changes the app makes a new version by itself: the last v-tag's
 # patch number plus one (v0.1.0 → v0.1.1). It is published once both installers are built
 # (about 15 minutes), with packaging/release-notes.md as its description. To start a new
@@ -153,6 +159,8 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
         run: |
           shopt -s nullglob
+          for f in dist/NEWT-*.dmg; do cp "$f" dist/NEWT.dmg; done              # the copies
+          for f in dist/NEWT-Setup-*.exe; do cp "$f" dist/NEWT-Setup.exe; done  # without a version
           gh release upload "$TAG" dist/*.dmg dist/*.exe --clobber
 
   publish:                  # a push to main: the new version, once both installers are built
@@ -170,5 +178,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           V: ${{ needs.version.outputs.version }}
         run: |
+          cp "files/NEWT-$V.dmg" files/NEWT.dmg                 # the copies without a version
+          cp "files/NEWT-Setup-$V.exe" files/NEWT-Setup.exe
           gh release create "v$V" files/* --target "$GITHUB_SHA" --title "NEWT $V" \
             --notes-file packaging/release-notes.md --generate-notes

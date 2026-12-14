@@ -71,8 +71,8 @@ def test_example_config_loads():
 
 
 
-def test_blocks_are_labelled_with_the_new_rate_after_a_rate_change(app, win):
-    """The simulated backend used to keep the rate it was made with, so a block
+def test_trials_are_labelled_with_the_new_rate_after_a_rate_change(app, win):
+    """The simulated backend used to keep the rate it was made with, so a trial
     recorded after changing the rate was stored at the old one (10× too long)."""
     from newt import session
     win.apply_setup(sample_rate=20000)
@@ -82,6 +82,6 @@ def test_blocks_are_labelled_with_the_new_rate_after_a_rate_change(app, win):
     pump(app, 0.5)
     win.btn_rec.setChecked(False)
     win.btn_run.setChecked(False)
-    b = trialfile.read_block(win.blocks[-1])
+    b = trialfile.read_trial(win.trials[-1])
     assert b["sample_rate"] == 20000 and win.backend.actual_rate == 20000
     assert 0.3 < b["duration_s"] < 1.5

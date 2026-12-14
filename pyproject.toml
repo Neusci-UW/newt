@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "neusci-daq-visualizer"
+name = "newt-daq-visualizer"
 dynamic = ["version"]
 description = "Newt: the Neuroscience Educational Workflow Toolbox"
 requires-python = ">=3.11"

@@ -22,7 +22,7 @@ The `com` column layout follows LabChart's export as I understand it; neuscitk
 doesn't read comments, so check it against a real LabChart export if your MATLAB
 scripts use them.
 
-Command line:  python -m newt.export session.mat block_001.h5 block_002.h5 ...
+Command line:  python -m newt.export session.mat trial_001.h5 trial_002.h5 ...
 """
 from __future__ import annotations
 

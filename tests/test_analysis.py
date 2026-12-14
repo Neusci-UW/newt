@@ -1,4 +1,4 @@
-"""Analysis: block lists, event detection, spike sorting, and the Analysis tab."""
+"""Analysis: trial lists, event detection, spike sorting, and the Analysis tab."""
 import numpy as np
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 import pytest
@@ -15,8 +15,8 @@ from test_channels import app, make_cfg, pump, win  # noqa: F401  (fixtures)
 FS = 20000
 
 
-def fake_blocks(n=20, per_cell=4, noise=0.02, seed=0):
-    """1 s blocks with spikes from the three default simulated cells (0.4, 0.9, 1.6 V)."""
+def fake_trials(n=20, per_cell=4, noise=0.02, seed=0):
+    """1 s trials with spikes from the three default simulated cells (0.4, 0.9, 1.6 V)."""
     rng = np.random.default_rng(seed)
     cells = sim.default_network().cells
     out, truth = [], []
@@ -33,19 +33,19 @@ def fake_blocks(n=20, per_cell=4, noise=0.02, seed=0):
     return out, truth
 
 
-def test_parse_blocks():
-    assert A.parse_blocks("", 5) == [0, 1, 2, 3, 4] and A.parse_blocks("all", 3) == [0, 1, 2]
-    assert A.parse_blocks("1-3, 5", 10) == [0, 1, 2, 4]
-    assert A.parse_blocks("8-", 10) == [7, 8, 9] and A.parse_blocks("-2", 10) == [0, 1]
-    assert A.parse_blocks("4-40", 6) == [3, 4, 5]
+def test_parse_trials():
+    assert A.parse_trials("", 5) == [0, 1, 2, 3, 4] and A.parse_trials("all", 3) == [0, 1, 2]
+    assert A.parse_trials("1-3, 5", 10) == [0, 1, 2, 4]
+    assert A.parse_trials("8-", 10) == [7, 8, 9] and A.parse_trials("-2", 10) == [0, 1]
+    assert A.parse_trials("4-40", 6) == [3, 4, 5]
     for bad in ("x", "5-2", "0"):
         with pytest.raises(ValueError):
-            A.parse_blocks(bad, 10)
+            A.parse_trials(bad, 10)
 
 
 def test_detect_finds_each_spike_once_at_its_peak():
-    blocks, truth = fake_blocks(n=1)
-    y = blocks[0][1]
+    trials, truth = fake_trials(n=1)
+    y = trials[0][1]
     idx = A.detect(y, FS, 5 * A.noise_sd(y), "negative", dead_ms=1.0)
     true = sorted(t for _, t, _ in truth)
     assert len(idx) == len(true)
@@ -54,8 +54,8 @@ def test_detect_finds_each_spike_once_at_its_peak():
 
 
 def test_sorting_finds_the_three_cells():
-    blocks, truth = fake_blocks()
-    ev = A.find_events(blocks, threshold=5, fixed=False)
+    trials, truth = fake_trials()
+    ev = A.find_events(trials, threshold=5, fixed=False)
     assert ev.n_units == 3
     s = ev.summary()
     assert [round(x["amplitude"], 1) for x in s] == [-0.4, -0.9, -1.6]   # unit 1 is the smallest
@@ -63,23 +63,23 @@ def test_sorting_finds_the_three_cells():
     assert [round(x["width_ms"], 1) for x in s] == [0.3, 0.6, 0.8]
     assert s[0]["rate"] == pytest.approx(4.0)                        # 80 in 20 s
     true = {(b, t): u for b, t, u in truth}
-    got = [true.get((b, int(round(t * FS)))) for b, t in zip(ev.block, ev.t)]
+    got = [true.get((b, int(round(t * FS)))) for b, t in zip(ev.trial, ev.t)]
     assert all(g == u for g, u in zip(got, ev.unit) if g is not None)
 
 
 def test_a_set_number_of_units_and_a_fixed_threshold():
-    blocks, _ = fake_blocks()
-    assert A.find_events(blocks, threshold=5, fixed=False, n_units=1).n_units == 1
-    ev = A.find_events(blocks, threshold=1.2, fixed=True)            # only the biggest cell
+    trials, _ = fake_trials()
+    assert A.find_events(trials, threshold=5, fixed=False, n_units=1).n_units == 1
+    ev = A.find_events(trials, threshold=1.2, fixed=True)            # only the biggest cell
     assert len(ev.t) == 80 and ev.n_units == 1 and ev.level == 1.2
 
 
 def test_positive_events_and_problems():
-    blocks, _ = fake_blocks(n=2)
-    flipped = [(b, -y, fs) for b, y, fs in blocks]
+    trials, _ = fake_trials(n=2)
+    flipped = [(b, -y, fs) for b, y, fs in trials]
     assert len(A.find_events(flipped, threshold=5, fixed=False, polarity="positive").t) == 24
     with pytest.raises(ValueError, match="sample rates"):
-        A.find_events([(0, blocks[0][1], 20000.0), (1, blocks[1][1], 10000.0)], threshold=5, fixed=False)
+        A.find_events([(0, trials[0][1], 20000.0), (1, trials[1][1], 10000.0)], threshold=5, fixed=False)
     with pytest.raises(ValueError):
         A.find_events([], threshold=5, fixed=False)
 
@@ -101,36 +101,36 @@ def test_new_trials_start_unticked_and_their_group_ticks_them(app, win):
     record(app, win, 1)
     ap = win.analysis_page
     ap.catch_up()
-    assert ap.hidden_blocks() == {0}                                 # students find and tick them
-    head = ap.blocks_panel.tree.topLevelItem(0)
+    assert ap.hidden_trials() == {0}                                 # students find and tick them
+    head = ap.trials_panel.tree.topLevelItem(0)
     assert head.checkState(0) == QtCore.Qt.CheckState.Unchecked      # none of its trials ticked: nor is it
     ap.set_hidden(head.data(0, QtCore.Qt.ItemDataRole.UserRole), False)
-    assert ap.hidden_blocks() == set()                               # ticking the group ticks them all
+    assert ap.hidden_trials() == set()                               # ticking the group ticks them all
 
 
-def test_up_down_step_through_the_blocks_panel(app, win):
+def test_up_down_step_through_the_trials_panel(app, win):
     record(app, win, 3)
     win.show()
     assert win.mode == "live"
-    win.step_block(1)                                                # ↓ from Live: the group's Average is first
+    win.step_trial(1)                                                # ↓ from Live: the group's Average is first
     assert win.mode == REVIEW and win._showing_average
-    win.step_block(1)                                                # then its trials
-    assert not win._showing_average and win.block_combo.currentIndex() == 0
-    win.step_block(1)
-    win.step_block(1)
-    assert win.block_combo.currentIndex() == 2
-    win.step_block(1)                                                # past the end: stays
-    assert win.block_combo.currentIndex() == 2
-    win.step_block(-1)
-    assert win.block_combo.currentIndex() == 1
-    win.step_block(-1)
-    win.step_block(-1)                                               # back up to the Average
+    win.step_trial(1)                                                # then its trials
+    assert not win._showing_average and win.trial_shown.index == 0
+    win.step_trial(1)
+    win.step_trial(1)
+    assert win.trial_shown.index == 2
+    win.step_trial(1)                                                # past the end: stays
+    assert win.trial_shown.index == 2
+    win.step_trial(-1)
+    assert win.trial_shown.index == 1
+    win.step_trial(-1)
+    win.step_trial(-1)                                               # back up to the Average
     assert win.mode == REVIEW and win._showing_average
-    win.step_block(-1)                                               # ↑ past the first: Live
-    assert win.mode == "live" and len(win.blocks) == 3
+    win.step_trial(-1)                                               # ↑ past the first: Live
+    assert win.mode == "live" and len(win.trials) == 3
 
 
-def test_analysis_tab_overlays_blocks_and_finds_events(app, win, tmp_path):
+def test_analysis_tab_overlays_trials_and_finds_events(app, win, tmp_path):
     from newt.simpage import SimPage                           # noqa: F401
     net = sim.default_network()
     net.recordings = [sim.Recording("ai0", 1, "extracellular", noise_v=0.02),
@@ -140,14 +140,14 @@ def test_analysis_tab_overlays_blocks_and_finds_events(app, win, tmp_path):
     record(app, win, 3)
     win.resize(1400, 900)
     win.show()
-    win.tabs.pick(0, "analysis")
+    win.tabs.pick("analysis")
     pump(app, 0.2)
     page = win.analysis_page.raw
     assert page.channel.count() == 2 and win.analysis_page.current.maximum() == 3
-    assert len(means(R(page))) == 1 and not trial_curves(R(page))        # nothing picked: the page's average
-    win.analysis_page.select_blocks([1, 2])
-    assert trials_shown(page) == 2 and not means(R(page))           # blocks picked: their trials
-    win.analysis_page.select_blocks([])
+    assert len(means(R(page))) == 1 and not trial_curves(R(page))        # nothing picked: the group's average
+    win.analysis_page.select_trials([1, 2])
+    assert trials_shown(page) == 2 and not means(R(page))           # trials picked: their own traces
+    win.analysis_page.select_trials([])
     ev = page.find()
     assert ev is not None and len(ev.t) > 0 and page.table.rowCount() == ev.n_units
     assert len(C(page, "Raster").raster_dots.data) == len(ev.t)
@@ -160,7 +160,7 @@ def test_analysis_tab_overlays_blocks_and_finds_events(app, win, tmp_path):
 def test_dragging_the_threshold_sets_a_fixed_level(app, win):
     record(app, win, 1)
     win.show()
-    win.tabs.pick(0, "analysis")
+    win.tabs.pick("analysis")
     pump(app, 0.2)
     page = win.analysis_page.raw
     base = page.baseline()
@@ -184,10 +184,10 @@ def test_parse_threshold():
 
 
 def test_bimodal_threshold_sits_between_noise_and_spikes():
-    blocks, truth = fake_blocks()
-    level, note = A.bimodal_level([y for _, y, _ in blocks], FS)
+    trials, truth = fake_trials()
+    level, note = A.bimodal_level([y for _, y, _ in trials], FS)
     assert 0.06 < level < 0.4                                        # above the noise, below the smallest spike
-    ev = A.find_events(blocks, bimodal=True)
+    ev = A.find_events(trials, bimodal=True)
     assert len(ev.t) == len(truth) and ev.n_units == 3 and "Bimodal" in ev.notes[0]
     flat = [(0, 0.02 * np.random.default_rng(1).standard_normal(FS * 5), float(FS))]
     level, note = A.bimodal_level([flat[0][1]], FS)
@@ -197,8 +197,8 @@ def test_bimodal_threshold_sits_between_noise_and_spikes():
 
 
 def test_biphasic_keeps_spikes_and_drops_one_sided_artifacts():
-    blocks, truth = fake_blocks(n=5)
-    y = blocks[0][1].copy()
+    trials, truth = fake_trials(n=5)
+    y = trials[0][1].copy()
     for t in (1100, 7100, 15100):                                    # monophasic dips, 1 ms wide, between spikes
         y[t:t + 20] -= 1.0
     data = [(0, y, float(FS))]
@@ -217,7 +217,7 @@ def test_threshold_field_takes_a_level_with_units(app, win):
     win.apply_setup(sample_rate=20000)
     record(app, win, 2)
     win.show()
-    win.tabs.pick(0, "analysis")
+    win.tabs.pick("analysis")
     pump(app, 0.2)
     page = win.analysis_page.raw
     page.threshold.setText("500 mV")
@@ -242,28 +242,26 @@ def key(widget, k):
         QtWidgets.QApplication.sendEvent(widget, QtGui.QKeyEvent(t, k, QtCore.Qt.KeyboardModifier.NoModifier))
 
 
-def test_arrow_keys_and_slider_step_the_analysis_block(app, win):
+def test_arrow_keys_and_slider_step_the_analysis_trial(app, win):
     from pyqtgraph.Qt import QtCore
     record(app, win, 4)
     win.open_session(win.session_dir)
     win.show()
-    win.tabs.pick(0, "analysis")
+    win.tabs.pick("analysis")
     pump(app, 0.2)
     ap = win.analysis_page
-    assert [ap.canvas.layouts.itemText(i) for i in range(ap.canvas.layouts.count())] == ["Board"]
-    assert not ap.canvas.here()                                      # empty: you choose every chart
+    assert not ap.canvas.charts()                                      # empty: you choose every chart
     R(ap.raw).plots()[0].setFocus()
     key(R(ap.raw).plots()[0], QtCore.Qt.Key.Key_Right)
     pump(app, 0.05)
-    assert ap.current.value() == 2 and win.block_combo.currentIndex() == 0   # Analysis, not review
-    ap.slider.setValue(4)
-    assert ap.current.value() == 4
+    assert ap.current.value() == 2 and win.trial_shown.index == 0   # Analysis, not review
+    ap.current.setValue(4)
     ap.step(1)                                                       # past the end: stays
-    assert ap.current.value() == 4 and ap.slider.value() == 4
-    win.tabs.pick(0, "acq")
+    assert ap.current.value() == 4
+    win.tabs.pick("acq")
     pump(app, 0.05)
-    win.step_block(1)                                                # ↓ on Acquisition: the review block
-    assert win.block_combo.currentIndex() == 1
+    win.step_trial(1)                                                # ↓ on Acquisition: the review trial
+    assert win.trial_shown.index == 1
 
 
 def quiet_start(win):
@@ -300,13 +298,13 @@ def stim_session(app, win, n=3):
 def test_raw_view_shows_rate_histogram_and_waveforms(app, win):
     stim_session(app, win)
     win.show()
-    win.tabs.pick(0, "analysis")
+    win.tabs.pick("analysis")
     pump(app, 0.2)
     raw = win.analysis_page.raw
     raw.channel.setCurrentText("Ch2")
     ev = raw.find()
     assert ev is not None and len(ev.t) > 5
-    assert C(raw, "Rate").plot.getPlotItem().listDataItems()                # spikes/s during a block
+    assert C(raw, "Rate").plot.getPlotItem().listDataItems()                # spikes/s during a trial
     assert C(raw, "AP sizes").plot.getPlotItem().listDataItems()                     # AP sizes
     assert C(raw, "Waveforms").plot.getPlotItem().listDataItems()
 
@@ -314,7 +312,7 @@ def test_raw_view_shows_rate_histogram_and_waveforms(app, win):
 def test_comparison_traces_derivatives_and_triggered_averages(app, win):
     stim_session(app, win)
     win.show()
-    win.tabs.pick(0, "analysis")
+    win.tabs.pick("analysis")
     pump(app, 0.2)
     ap = win.analysis_page
     ap.raw.channel.setCurrentText("Ch2")
@@ -507,12 +505,12 @@ def test_signature_and_notes():
     assert A.pulse_signature(0.002 * np.random.default_rng(1).standard_normal(fs), fs) is None
     assert A.stimulus_notes([(0, "Stim: Pulse 2 V, 1 ms"), (1, "Stim: Pulse 2 V, 1 ms"), (2, "note"),
                              (3, "Trial 4/20: a = 1 V")]) == ("Pulse 2 V, 1 ms", "a = 1 V")
-    groups = A.group_blocks({0: "x", 1: None, 2: "y", 3: "x"}, {"x": "X", "y": "Y"})
+    groups = A.group_trials({0: "x", 1: None, 2: "y", 3: "x"}, {"x": "X", "y": "Y"})
     assert groups == [("X", [0, 3]), ("Y", [2]), ("No stimulus found", [1])]
 
 
 def two_stimulus_session(app, win):
-    """Blocks 1-2: 1 V pulses; blocks 3-4: 2 V pulses (every 0.25 s)."""
+    """Trials 1-2: 1 V pulses; trials 3-4: 2 V pulses (every 0.25 s)."""
     from newt.stim import Stimulus
     net = sim.default_network()
     net.recordings = [sim.Recording("ai1", 0, "extracellular", noise_v=0.02)]
@@ -535,22 +533,22 @@ def two_stimulus_session(app, win):
     win.btn_run.setChecked(False)
 
 
-def test_blocks_are_grouped_by_their_stimulus(app, win):
+def test_trials_are_grouped_by_their_stimulus(app, win):
     two_stimulus_session(app, win)
     win.show()
-    win.tabs.pick(0, "analysis")
+    win.tabs.pick("analysis")
     pump(app, 0.2)
     ap = win.analysis_page
     raw = ap.raw
     assert ap.stim_channel.currentData() == "Stim"                  # a stimulus channel: exact times
     ap.stim_channel.setCurrentIndex(0)                               # None: what each trial saved it sent
-    assert [(label, blocks) for label, blocks in ap.groups] == [("Pulse 1 V", [0, 1]), ("Pulse 2 V", [2, 3])]
+    assert [(label, trials) for label, trials in ap.groups] == [("Pulse 1 V", [0, 1]), ("Pulse 2 V", [2, 3])]
     ap.stim_channel.setCurrentIndex(ap.stim_channel.findData("Stim"))    # the same from the stimulus wire
-    assert [(label, blocks) for label, blocks in ap.groups] == [("Pulse 1 V", [0, 1]), ("Pulse 2 V", [2, 3])]
-    ap.select_blocks([2, 3])                                         # just the 2 V blocks
+    assert [(label, trials) for label, trials in ap.groups] == [("Pulse 1 V", [0, 1]), ("Pulse 2 V", [2, 3])]
+    ap.select_trials([2, 3])                                         # just the 2 V trials
     assert raw.chosen_or_none() == [2, 3]
     assert len(means(R(raw))) == 1 and trials_shown(raw) == 0         # a group ticked whole: its average
-    ap.select_blocks([])                                             # all blocks, then compare groups
+    ap.select_trials([])                                             # all trials, then compare groups
     raw.channel.setCurrentText("Ch2")
     raw.find()
     put(ap, "Response")
@@ -568,7 +566,7 @@ def test_stimulus_channel_is_set_after_recording_and_remembered(app, win, tmp_pa
     two_stimulus_session(app, win)
     win.open_session(win.session_dir)                                # review it
     win.show()
-    win.tabs.pick(0, "analysis")
+    win.tabs.pick("analysis")
     pump(app, 0.2)
     ap = win.analysis_page
     ap.stim_channel.setCurrentIndex(0)                               # None: what each trial saved it sent still groups
@@ -579,7 +577,7 @@ def test_stimulus_channel_is_set_after_recording_and_remembered(app, win, tmp_pa
     w2 = MainWindow(make_cfg(tmp_path), settings=win.settings)        # open it again: remembered
     w2.open_session(win.review_dir)
     w2.show()
-    w2.tabs.pick(0, "analysis")
+    w2.tabs.pick("analysis")
     pump(app, 0.2)
     assert w2.analysis_page.stim_channel.currentData() == "Stim"
     w2.close()
@@ -588,34 +586,34 @@ def test_stimulus_channel_is_set_after_recording_and_remembered(app, win, tmp_pa
 def test_raw_view_shows_the_stimulus_groups(app, win):
     two_stimulus_session(app, win)
     win.show()
-    win.tabs.pick(0, "analysis")
+    win.tabs.pick("analysis")
     pump(app, 0.2)
     ap = win.analysis_page
     assert "2 different stimuli" in ap.group_note.text()
     assert len(means(R(ap.raw))) == 2 and len(C(ap.raw, "Raster").group_marks.opts["x0"]) == 4   # an average each; row marks
-    ap.select_blocks([2, 3])                                         # one group ticked whole: its average
+    ap.select_trials([2, 3])                                         # one group ticked whole: its average
     assert ap.raw.chosen_or_none() == [2, 3] and len(means(R(ap.raw))) == 1
 
 
 def test_isi_histogram():
-    blocks, _ = fake_blocks()
-    ev = A.find_events(blocks)
+    trials, _ = fake_trials()
+    ev = A.find_events(trials)
     isi = A.intervals_ms(ev)
-    assert len(isi) == len(ev.t) - ev.n_units * len(blocks)          # within a unit and a block
+    assert len(isi) == len(ev.t) - ev.n_units * len(trials)          # within a unit and a trial
     assert isi.min() >= 10                                           # the fake spikes are >= 10 ms apart
 
 
 
-def test_analysis_groups_are_the_named_pages(app, win):
+def test_analysis_uses_the_named_groups(app, win):
     two_stimulus_session(app, win)
-    win.rename_page("Pulse 1 V", "Weak")
-    win.move_block(3, "Odd one")
+    win.rename_group("Pulse 1 V", "Weak")
+    win.move_trial(3, "Odd one")
     win.show()
-    win.tabs.pick(0, "analysis")
+    win.tabs.pick("analysis")
     pump(app, 0.2)
     ap = win.analysis_page
     assert [(n, b) for n, b in ap.groups] == [("Weak", [0, 1]), ("Pulse 2 V", [2]), ("Odd one", [3])]
-    assert ap.blocks_panel.tree.topLevelItem(0).text(0) == "⠿ Weak  (2)"
+    assert ap.trials_panel.tree.topLevelItem(0).text(0) == "⠿ Weak  (2)"
 
 
 # ---------------------------------------------------------------- a chosen stimulus channel: any waveform
@@ -625,16 +623,16 @@ def test_any_waveform_on_the_stimulus_channel_is_a_stimulus():
     t = np.arange(fs) / fs
     rng = np.random.default_rng(0)
 
-    def block(y):
+    def trial(y):
         y = y + 0.0002 * rng.standard_normal(fs)
         return {"data": np.vstack([y]), "channel_names": ["Stim"], "units": ["V"], "sample_rate": float(fs),
                 "comments": []}
-    blocks = ([block(0.005 * np.sin(2 * np.pi * 5 * t + ph)) for ph in (0, 1, 2)]         # same sine, any phase
-              + [block(0.007 * np.sin(2 * np.pi * 5 * t)) for _ in range(2)]            # bigger
-              + [block(0.005 * np.sin(2 * np.pi * 10 * t)) for _ in range(2)]           # faster
-              + [block(0.01 * np.sign(np.sin(2 * np.pi * 10 * t)))]                     # square
-              + [block(np.zeros(fs))])                                                  # nothing
-    groups = AnalysisPage._group(blocks, "Stim")
+    trials = ([trial(0.005 * np.sin(2 * np.pi * 5 * t + ph)) for ph in (0, 1, 2)]         # same sine, any phase
+              + [trial(0.007 * np.sin(2 * np.pi * 5 * t)) for _ in range(2)]            # bigger
+              + [trial(0.005 * np.sin(2 * np.pi * 10 * t)) for _ in range(2)]           # faster
+              + [trial(0.01 * np.sign(np.sin(2 * np.pi * 10 * t)))]                     # square
+              + [trial(np.zeros(fs))])                                                  # nothing
+    groups = AnalysisPage._group(trials, "Stim")
     assert [b for _, b in groups] == [[0, 1, 2], [3, 4], [5, 6], [7], [8]]
     names = [n for n, _ in groups]
     assert names[0].startswith("5Hz 5") and names[1].startswith("5Hz 7") and names[2].startswith("10Hz 5")
@@ -651,15 +649,15 @@ def test_a_sine_in_bursts_is_named_as_one_and_grouped_by_frequency():
     rng = np.random.default_rng(0)
     on = (t % 1.0) < 0.4                                             # 400 ms on, every second
 
-    def block(hz, amp=1.0):
+    def trial(hz, amp=1.0):
         y = np.where(on, amp * np.sin(2 * np.pi * hz * t), 0.0) + 0.001 * rng.standard_normal(t.size)
         return {"data": np.vstack([y]), "channel_names": ["Stim"], "units": ["V"], "sample_rate": float(fs),
                 "comments": []}
-    blocks = [block(20), block(20), block(50), block(50, 0.5), block(20, 0.0)]
-    groups = AnalysisPage._group(blocks, "Stim")
+    trials = [trial(20), trial(20), trial(50), trial(50, 0.5), trial(20, 0.0)]
+    groups = AnalysisPage._group(trials, "Stim")
     assert [b for _, b in groups] == [[0, 1], [2], [3], [4]]
     assert [n for n, _ in groups] == ["20Hz 1V bursts", "50Hz 1V bursts", "50Hz 500mV bursts", "No stimulus found"]
-    sig = A.stimulus_signature(blocks[0]["data"][0], fs)
+    sig = A.stimulus_signature(trials[0]["data"][0], fs)
     assert sig[0] == "burst" and sig[1] == pytest.approx(20, abs=0.5) and sig[2] == pytest.approx(1, abs=0.02)
     # a train of pulses one way is still pulses, and its size isn't 0
     pulses = np.where((t % 0.05) < 0.001, 2.0, 0.0)
@@ -684,13 +682,13 @@ def test_stimuli_line_up_on_each_train_or_burst_or_on_every_pulse():
 
 
 def test_the_lab_recording_sorts_into_its_25_sine_stimuli():
-    """AU26_Lab1_Data.mat: 250 blocks, a sine on Channel 1 at 5 frequencies × 5 amplitudes."""
+    """AU26_Lab1_Data.mat: 250 trials, a sine on Channel 1 at 5 frequencies × 5 amplitudes."""
     import glob
     from newt.analysispage import AnalysisPage
     paths = sorted(glob.glob("data/imported/AU26_Lab1_Data/block_*.h5"))
     if len(paths) != 250:
         pytest.skip("the lab recording isn't on this computer")
-    groups = AnalysisPage._group([trialfile.read_block(p) for p in paths], "Channel 1")
+    groups = AnalysisPage._group([trialfile.read_trial(p) for p in paths], "Channel 1")
     assert len(groups) == 25 and all(len(b) == 10 for _, b in groups)
     assert groups[0][1] == list(range(10)) and groups[0][0].startswith("5Hz ")
     assert [n.split()[0] for n, _ in groups[:5]] == ["5Hz", "10Hz", "15Hz", "20Hz", "25Hz"]
@@ -711,7 +709,7 @@ def test_averages_show_and_export_sd_and_sem(app, win, tmp_path):
     import csv
     two_stimulus_session(app, win)
     win.show()
-    win.tabs.pick(0, "analysis")
+    win.tabs.pick("analysis")
     pump(app, 0.2)
     ap = win.analysis_page
     raw = ap.raw
@@ -720,7 +718,7 @@ def test_averages_show_and_export_sd_and_sem(app, win, tmp_path):
     assert len(means(R(raw))) == 2 and len(bands(R(raw))) == 2           # each group: line + band
     chosen = raw.chosen_or_none()
     rows = [ap.trace(i, "Ch1") for i in chosen if i in ap.groups[0][1]][:2]
-    n = min(len(y) for y in rows)                                    # blocks can differ by a chunk
+    n = min(len(y) for y in rows)                                    # trials can differ by a chunk
     Y = np.array([y[:n] for y in rows])
     mean, sd = Y.mean(0), Y.std(0, ddof=1)
     up = bands(R(raw))[0].getOriginalDataset()[1][:n]
@@ -875,7 +873,7 @@ def test_datapad_spike_column_counts_what_the_sorter_found(app, win):
     pump(app, 0.2)
     shown = list(raw.shown_units())
     for r, row in zip(pv.tab.values["n"], pv.tab.rows):
-        assert r == ((ev.block == row.trial) & np.isin(ev.unit, shown)).sum()
+        assert r == ((ev.trial == row.trial) & np.isin(ev.unit, shown)).sum()
 
 
 def test_fitting_models():
@@ -902,16 +900,15 @@ def test_fitting_models():
 def test_spike_sorting_shows_the_stimulus_and_leaves_it_out_of_the_channels(app, win):
     two_stimulus_session(app, win)
     win.show()
-    win.tabs.pick(0, "analysis")
+    win.tabs.pick("analysis")
     pump(app, 0.2)
     ap, raw = win.analysis_page, win.analysis_page.raw
-    assert ap.canvas.layouts.currentText() == "Board"
     channels = [raw.channel.itemText(i) for i in range(raw.channel.count())]
     assert ap.stim_channel.currentData() == "Stim" and "Stim" not in channels and "Ch2" in channels
     assert C(raw, "Stimulus").plot.isVisible()
     x, y = C(raw, "Stimulus").stim_items[0].getOriginalDataset()
     y = y[0]
-    assert len(y) and np.nanmax(y) == pytest.approx(1, abs=0.05)     # the 1 V pulses of block 1
+    assert len(y) and np.nanmax(y) == pytest.approx(1, abs=0.05)     # the 1 V pulses of trial 1
     assert len(C(raw, "Stimulus").stim_onsets.data) == 0            # the trace is enough: no triangles on it
     ap.stim_channel.setCurrentIndex(0)                               # None: what each trial saved it sent
     assert "Stim" in [raw.channel.itemText(i) for i in range(raw.channel.count())]
@@ -921,7 +918,7 @@ def test_spike_sorting_shows_the_stimulus_and_leaves_it_out_of_the_channels(app,
 def test_ticking_units_chooses_what_the_charts_show(app, win):
     two_stimulus_session(app, win)
     win.show()
-    win.tabs.pick(0, "analysis")
+    win.tabs.pick("analysis")
     pump(app, 0.2)
     raw = win.analysis_page.raw
     raw.channel.setCurrentText("Ch2")
@@ -932,12 +929,12 @@ def test_ticking_units_chooses_what_the_charts_show(app, win):
     raw.page.events_changed()
     assert raw.table.rowCount() == 2
     assert R(raw).event_hl.getData()[0] is None or not len(R(raw).event_hl.getData()[0])   # nothing yet
-    assert len(R(raw).marks.data) == len(ev.t)                          # every chosen block's events are marked
+    assert len(R(raw).marks.data) == len(ev.t)                          # every chosen trial's events are marked
     assert raw.table.item(0, 0).checkState() == QtCore.Qt.CheckState.Checked
     raw.table.item(0, 0).setCheckState(QtCore.Qt.CheckState.Unchecked)   # leave out unit 1
     mine = ev.unit == 1
     xs = R(raw).event_hl.getData()[0]
-    assert np.isfinite(xs).sum() > 0 and mine.sum() == np.isnan(xs).sum()   # one segment per event, in any block
+    assert np.isfinite(xs).sum() > 0 and mine.sum() == np.isnan(xs).sum()   # one segment per event, in any trial
     assert len(R(raw).marks.data) == mine.sum() and len(C(raw, "Raster").raster_dots.data) == mine.sum()   # the others are gone
     assert len(C(raw, "AP sizes").plot.getPlotItem().listDataItems()) == 1   # just that unit on the charts
     assert set(C(raw, "Rate")._rate_items) == {1}
@@ -952,7 +949,7 @@ def test_ticking_units_chooses_what_the_charts_show(app, win):
 def test_normalize_options(app, win):
     two_stimulus_session(app, win)
     win.show()
-    win.tabs.pick(0, "analysis")
+    win.tabs.pick("analysis")
     pump(app, 0.2)
     raw = win.analysis_page.raw
     raw.channel.setCurrentText("Ch2")
@@ -1024,9 +1021,9 @@ def bands(chart):
 
 
 def see_board(ap):
-    """The whiteboard is held unseen (each chart opens in Single Plot). Shown here, as the DataPad's
-    quick charts were, so every chart on it draws: a chart draws only while it can be seen."""
-    held = ap.canvas.parentWidget()
+    """The list of charts is never on screen (each chart opens in Single Plot). Shown here, all its
+    charts at once, so every one draws: a chart draws only while it can be seen."""
+    held = ap.canvas
     if not held.isVisible():
         held.resize(1400, 900)
         held.show()
@@ -1063,7 +1060,7 @@ def put(ap, name):
 def _spike_sorting(app, win):
     stim_session(app, win)
     win.show()
-    win.tabs.pick(0, "analysis")
+    win.tabs.pick("analysis")
     pump(app, 0.2)
     ap = win.analysis_page
     ap.raw.channel.setCurrentText("Ch2")
@@ -1073,13 +1070,13 @@ def _spike_sorting(app, win):
 
 def test_ticks_choose_the_trials_and_highlighting_just_looks(app, win):
     ap, raw = _spike_sorting(app, win)
-    assert ap.blocks_panel.isVisible() and ap.blocks_panel.title.text().startswith("<b>Trials</b>")
-    panel, tree = ap.blocks_panel, ap.blocks_panel.tree
+    assert ap.trials_panel.isVisible() and ap.trials_panel.title.text().startswith("<b>Trials</b>")
+    panel, tree = ap.trials_panel, ap.trials_panel.tree
     every = len(raw.chosen_or_none())
     assert not panel.btn_tick_hl.isEnabled() and not panel.btn_only_hl.isEnabled()
-    for item in panel.items():                                       # as a drag across two blocks would
+    for item in panel.items():                                       # as a drag across two trials would
         data = item.data(0, QtCore.Qt.ItemDataRole.UserRole)
-        item.setSelected(data[0] == "block" and data[1] in (0, 2))
+        item.setSelected(data[0] == "trial" and data[1] in (0, 2))
     pump(app, 0.3)
     assert ap.picked == [] and len(raw.chosen_or_none()) == every    # highlighting alone analyzes nothing new
     assert ap.index() in (0, 2) and panel.btn_only_hl.isEnabled()    # but shows the trial you're on
@@ -1088,7 +1085,7 @@ def test_ticks_choose_the_trials_and_highlighting_just_looks(app, win):
     assert ap.picked == [0, 2] and raw.chosen_or_none() == [0, 2]
     assert tree.selectedItems()
     ap.source_changed()                                              # a refill keeps the highlight
-    assert panel.selected_blocks() == [0, 2]
+    assert panel.selected_trials() == [0, 2]
     panel.btn_select.click()                                         # Select all: every trial again
     pump(app, 0.05)
     assert ap.picked == [] and len(raw.chosen_or_none()) == every
@@ -1096,7 +1093,7 @@ def test_ticks_choose_the_trials_and_highlighting_just_looks(app, win):
 
 def test_tick_highlighted_adds_to_the_ticked_trials(app, win):
     ap, raw = _spike_sorting(app, win)
-    ap.select_blocks([0])
+    ap.select_trials([0])
     assert raw.chosen_or_none() == [0]
     ap.tick_highlighted([2], [], False)
     assert raw.chosen_or_none() == [0, 2]                           # added, nothing unticked
@@ -1106,13 +1103,13 @@ def test_spikes_are_found_by_themselves_on_the_ticked_trials(app, win):
     ap, raw = _spike_sorting(app, win)
     raw.clear()
     raw._paused = False
-    ap.select_blocks([0])
+    ap.select_trials([0])
     pump(app, 0.6)                                                   # no Find pressed
-    assert raw.events is not None and set(raw.events.block.tolist()) <= {0}
+    assert raw.events is not None and set(raw.events.trial.tolist()) <= {0}
     found = dict(raw._memo)
     ap.tick_highlighted([1], [], False)
     pump(app, 0.6)
-    assert raw.events is not None and set(raw.events.block.tolist()) <= {0, 1}
+    assert raw.events is not None and set(raw.events.trial.tolist()) <= {0, 1}
     assert all(k in raw._memo for k in found)                        # trial 0 wasn't searched again
     raw.clear()
     ap.tick_highlighted([2], [], False)
@@ -1143,15 +1140,15 @@ def test_units_keep_their_numbers_when_more_trials_are_sorted():
     assert list(np.unique(A.match_units(before, after)[after.unit == 1])) == [0]
 
 
-def test_the_raster_has_a_row_for_each_chosen_block(app, win):
+def test_the_raster_has_a_row_for_each_chosen_trial(app, win):
     ap, raw = _spike_sorting(app, win)
-    ap.select_blocks([0, 2])
+    ap.select_trials([0, 2])
     ev = raw.find()
     vb = C(raw, "Raster").plot.getPlotItem().vb
     assert vb.viewRange()[1] == pytest.approx([0.5, 2.5])
     assert set(C(raw, "Raster").raster_dots.data["y"]) <= {1, 2} and C(raw, "Raster").raster_dots.opts["size"] == 4
-    assert np.array_equal(C(raw, "Raster").raster_dots.data["y"], np.where(ev.block == 0, 1, 2))
-    assert not C(raw, "Raster").plot.getPlotItem().getAxis("left").style["showValues"]   # no block numbers
+    assert np.array_equal(C(raw, "Raster").raster_dots.data["y"], np.where(ev.trial == 0, 1, 2))
+    assert not C(raw, "Raster").plot.getPlotItem().getAxis("left").style["showValues"]   # no trial numbers
     ap.current.setValue(2)                                           # not chosen: no highlighted row
     assert not C(raw, "Raster").cur_band.isVisible()
     ap.current.setValue(3)
@@ -1178,29 +1175,27 @@ def test_the_central_plots_share_one_time_axis_that_stops_at_the_data(app, win):
         assert x(pw) == pytest.approx([0, end], abs=1e-6)
 
 
-def test_spikes_per_second_during_a_block():
-    ev = A.Events(block=np.array([0, 0, 1, 1]), t=np.array([0.1, 0.2, 0.1, 1.2]), unit=np.zeros(4, int),
+def test_spikes_per_second_during_a_trial():
+    ev = A.Events(trial=np.array([0, 0, 1, 1]), t=np.array([0.1, 0.2, 0.1, 1.2]), unit=np.zeros(4, int),
                   amplitude=np.ones(4), waves=np.empty((4, 0)), wave_t_ms=np.empty(0), level=1.0, duration_s=3.0)
-    edges, rates = A.block_rate(ev, {0: 1.5, 1: 1.5}, 1.0)
+    edges, rates = A.trial_rate(ev, {0: 1.5, 1: 1.5}, 1.0)
     assert edges.tolist() == [0, 1, 1.5]                             # the last bin stops at the data
-    assert rates[None].tolist() == [[2.0, 0.0], [1.0, 2.0]]          # each block's
-    assert A.mean_spread(rates[None])[0].tolist() == [1.5, 1.0]      # the mean of the 2 blocks
-    edges, rates = A.block_rate(ev, {0: 1.0, 1: 1.5}, 1.0)           # block 0 stops after 1 s
+    assert rates[None].tolist() == [[2.0, 0.0], [1.0, 2.0]]          # each trial's
+    assert A.mean_spread(rates[None])[0].tolist() == [1.5, 1.0]      # the mean of the 2 trials
+    edges, rates = A.trial_rate(ev, {0: 1.0, 1: 1.5}, 1.0)           # trial 0 stops after 1 s
     assert np.isnan(rates[None][0, 1]) and A.mean_spread(rates[None])[0].tolist() == [1.5, 2.0]   # not pulled down
 
 
-def test_new_charts_go_where_there_is_room_and_the_trials_list_picks_the_trial(app, win):
+def test_the_trials_list_picks_the_trial(app, win):
     ap, raw = _spike_sorting(app, win)
-    places = [c.dock.place for c in ap.canvas.here()]
-    assert all(not a.intersects(b) for i, a in enumerate(places) for b in places[i + 1:])   # none on another
-    assert ap.blocks_panel.isVisible() and not ap.block_bar.isVisible()   # no trial bar: the Trials list picks it
-    ap._block_clicked(("block", 1))                                  # a trial clicked in the Trials list
+    assert ap.trials_panel.isVisible() and not ap.trial_bar.isVisible()   # no trial bar: the Trials list picks it
+    ap._trial_clicked(("trial", 1))                                  # a trial clicked in the Trials list
     assert ap.index() == 1
     ap.step(-1)                                                      # ← and → step from it
     assert ap.index() == 0
     ap.step(1)
     assert ap.index() == 1
-    ap.select_blocks([2, 3])                                         # and it stays among the chosen ones
+    ap.select_trials([2, 3])                                         # and it stays among the chosen ones
     assert ap.index() == 2
 
 
@@ -1217,36 +1212,36 @@ def test_rate_bins_are_in_the_rate_charts_settings(app, win):
     assert len(chart.plot.getPlotItem().listDataItems()[0].getData()[0]) > n
 
 
-def test_a_page_shows_its_average_and_blocks_their_trials(app, win):
+def test_a_group_shows_its_average_and_trials_their_own_traces(app, win):
     ap, raw = _spike_sorting(app, win)
     name = ap.shown[0][0]
-    ap.select_pages([name])
+    ap.select_groups([name])
     assert len(means(R(raw))) == 1 and not trial_curves(R(raw))
     assert means(R(raw))[0].opts["pen"].color() == QtGui.QColor(ap.group_color(0))
-    ap.select_blocks([0, 1])
+    ap.select_trials([0, 1])
     assert not means(R(raw)) and trials_shown(raw) == 2
     alpha = trial_curves(R(raw))[0].opts["pen"].color().alpha()
-    ap.select_blocks([0])
+    ap.select_trials([0])
     assert trial_curves(R(raw))[0].opts["pen"].color().alpha() == 255 > alpha   # one on its own is solid
 
 
-def test_page_colors_are_editable_and_saved_with_the_session(app, win):
+def test_group_colors_are_editable_and_saved_with_the_session(app, win):
     ap, raw = _spike_sorting(app, win)
     name = ap.shown[0][0]
-    ap.set_page_color(name, "#123456")
-    ap.select_pages([name])
+    ap.set_group_color(name, "#123456")
+    ap.select_groups([name])
     assert means(R(raw))[0].opts["pen"].color() == QtGui.QColor("#123456")
     assert groupsfile.load(ap._folder())["colors"] == {name: "#123456"}
-    ap.set_page_color(name, None)
+    ap.set_group_color(name, None)
     assert ap.group_color(0) != "#123456"
 
 
-def test_color_maps_run_across_pages_and_trials(app, win):
+def test_color_maps_run_across_groups_and_trials(app, win):
     ap, raw = _spike_sorting(app, win)
-    ap.page_map.setCurrentText("Viridis")
+    ap.group_map.setCurrentText("Viridis")
     assert ap.group_color(0) == cm.sample("Viridis", 0).name()
     assert groupsfile.load(ap._folder())["page_map"] == "Viridis"
-    ap.select_blocks([0, 1, 2])
+    ap.select_trials([0, 1, 2])
     chart = R(raw)                                                   # a whole group ticked: its average, until
     chart.view_pick.setCurrentIndex(chart.view_pick.findData("trials"))   # the chart's Show is All trials
     ap.trial_map.setCurrentText("Opacity")
@@ -1256,20 +1251,20 @@ def test_color_maps_run_across_pages_and_trials(app, win):
     assert len({item.opts["pen"].color().name() for item in trial_curves(R(raw))}) == 3
 
 
-def test_the_stimulus_chart_shows_every_chosen_block(app, win):
+def test_the_stimulus_chart_shows_every_chosen_trial(app, win):
     ap, raw = _spike_sorting(app, win)
-    assert sum(s.getOriginalDataset()[1].shape[0] for s in C(raw, "Stimulus").stim_items) == len(ap.blocks)
-    ap.select_blocks([0, 1])
+    assert sum(s.getOriginalDataset()[1].shape[0] for s in C(raw, "Stimulus").stim_items) == len(ap.trials)
+    ap.select_trials([0, 1])
     assert sum(s.getOriginalDataset()[1].shape[0] for s in C(raw, "Stimulus").stim_items) == 2
 
 
 def test_the_stimulus_is_the_color_of_its_response(app, win):
     ap, raw = _spike_sorting(app, win)
     name = ap.shown[0][0]
-    ap.select_pages([name])
+    ap.select_groups([name])
     assert C(raw, "Stimulus").stim_items[0].opts["pen"].color() == means(R(raw))[0].opts["pen"].color()
     ap.trial_map.setCurrentText("Plasma")
-    ap.select_blocks([0, 1])
+    ap.select_trials([0, 1])
     trials = {item.opts["pen"].color().name() for item in trial_curves(R(raw))}
     assert {item.opts["pen"].color().name() for item in C(raw, "Stimulus").stim_items} == trials and len(trials) == 2
 
@@ -1331,11 +1326,11 @@ def test_the_threshold_can_be_hidden_without_changing_the_search(app, win):
     assert R(raw).thr_line.isVisible()
 
 
-def test_the_raster_shows_as_many_rows_as_blocks_are_chosen(app, win):
+def test_the_raster_shows_as_many_rows_as_trials_are_chosen(app, win):
     ap, raw = _spike_sorting(app, win)
     vb = C(raw, "Raster").plot.getPlotItem().vb
     for pick in ([0], [0, 1], [0, 1, 2], [1], [0, 2]):
-        ap.select_blocks(pick)
+        ap.select_trials(pick)
         pump(app, 0.05)
         assert vb.viewRange()[1] == [0.5, len(pick) + 0.5]
 
@@ -1353,7 +1348,7 @@ def test_pca_map_shows_every_unit_even_while_one_is_highlighted(app, win):
     raw.show_units({0, 1})
 
 
-def test_charts_open_close_and_are_remembered_with_their_layout(app, win, tmp_path):
+def test_charts_open_close_and_come_back_from_a_file(app, win, tmp_path):
     from newt.gui import MainWindow
     ap, raw = _spike_sorting(app, win)
     canvas = ap.canvas
@@ -1365,25 +1360,24 @@ def test_charts_open_close_and_are_remembered_with_their_layout(app, win, tmp_pa
     assert C(raw, "Intervals").plot.isVisible()
     canvas.clear_all()
     pump(app, 0.1)
-    assert not canvas.here() and canvas.space.hint.isVisible()
+    assert not canvas.charts()
     canvas.add("Raster")
-    canvas.save()
-    w2 = MainWindow(make_cfg(tmp_path), settings=win.settings)        # open it again: an empty board, not
-    w2._ask_unsaved = lambda: "discard"                               # the charts left open last time
+    w2 = MainWindow(make_cfg(tmp_path), settings=win.settings)        # open it again: no charts, not
+    w2._ask_unsaved = lambda: "discard"                               # the ones left open last time
     c2 = w2.analysis_page.canvas
-    assert not c2.here() and c2.layouts.currentText() == "Board"
+    assert not c2.charts()
     c2.restore_app_state(canvas.app_state())                         # a .newt file brings its own back
-    assert [c.kind for c in c2.here()] == ["Raster"]
+    assert [c.kind for c in c2.charts()] == ["Raster"]
     w2.close()
-    canvas.reset()                                                   # Clear: the board is empty again
+    canvas.clear_all()                                               # Clear charts: none again
     pump(app, 0.1)
-    assert not canvas.here() and canvas.layouts.currentText() == "Board"
+    assert not canvas.charts()
 
 
 def test_a_chart_you_open_stays_and_says_why_it_is_empty(app, win):
     ap, raw = _spike_sorting(app, win)
     ap.stim_channel.setCurrentIndex(0)                               # no stimulus channel
-    for c in ap.canvas.here():
+    for c in ap.canvas.charts():
         if c.kind == "Stimulus":
             ap.canvas.close_chart(c)
     ap.groups_changed()
@@ -1391,12 +1385,13 @@ def test_a_chart_you_open_stays_and_says_why_it_is_empty(app, win):
     if not ap.how():
         chart = ap.canvas.add("Stimulus")
         pump(app, 0.2)
-        assert chart.dock.isVisible() and chart.plot.width() > 50
-    copy = ap.canvas.copy(C(raw, "Raster"))
-    assert copy.dock.isVisible()
+        assert chart.isVisible() and chart.plot.width() > 50
+    again = ap.canvas.add("Raster")                                # a second one of a kind
+    pump(app, 0.05)
+    assert again.isVisible()
     fit = ap.canvas.add("Stimulus fit")
     pump(app, 0.2)
-    assert fit.dock.isVisible()
+    assert fit.isVisible()
 
 
 def test_any_chart_can_be_open_twice_with_its_own_settings(app, win):
@@ -1408,9 +1403,9 @@ def test_any_chart_can_be_open_twice_with_its_own_settings(app, win):
     ap.events_changed()
     first = C(raw, "Raster")
     first.point_size.setValue(4)
-    second = canvas.copy(first)
+    second = canvas.add("Raster")                                    # a second one of the kind
     pump(app, 0.2)
-    assert second.name == "Raster 2" and second.point_size.value() == 4 and second.isVisible()
+    assert second.name == "Raster 2" and second.isVisible()
     second.point_size.setValue(7)
     assert first.point_size.value() == 4
     assert first.raster_dots.opts["size"] == 4 and second.raster_dots.opts["size"] == 7
@@ -1420,29 +1415,29 @@ def test_any_chart_can_be_open_twice_with_its_own_settings(app, win):
     raw.show_units({0})                                              # the others follow the ticks; it doesn't
     assert len(first.raster_dots.data) == (ev.unit == 0).sum()
     assert len(second.raster_dots.data) == (ev.unit == 1).sum()
-    assert "Unit 2" in second.dock.bar.tag.text()
+    assert "Unit 2" in second.tag()
     for kind in KINDS:                                               # every kind can be opened again
         chart = canvas.add(kind)
         pump(app, 0.02)
-        assert canvas.copy(chart).kind == KINDS[kind].kind == chart.kind   # ("Bars", an old name, opens as Groups)
+        assert canvas.add(kind).kind == KINDS[kind].kind == chart.kind   # ("Bars", an old name, opens as Groups)
     assert ap.canvas.first("Raster") is first
 
 
-def test_a_pinned_chart_keeps_its_blocks(app, win):
+def test_a_pinned_chart_keeps_its_trials(app, win):
     ap, raw = _spike_sorting(app, win)
-    ap.select_blocks([0])
+    ap.select_trials([0])
     raster = C(raw, "Raster")
     raster.set_pinned(True)
-    assert raster.pin["stems"] == [ap._paths[0].stem] and "1 trial" in raster.dock.bar.tag.text()
-    ap.select_blocks([1, 2])
+    assert raster.pin["stems"] == [ap._paths[0].stem] and "1 trial" in raster.tag()
+    ap.select_trials([1, 2])
     pump(app, 0.1)
-    assert raster.blocks() == [0] and R(raw).blocks() == [1, 2]
+    assert raster.trials() == [0] and R(raw).trials() == [1, 2]
     ev = raw.find()
-    assert set(ev.block.tolist()) <= {0, 1, 2} and 0 in ev.block.tolist()   # its blocks are searched too
-    assert len(raster.raster_dots.data) == (ev.block == 0).sum()
-    assert len(R(raw).marks.data) == (ev.block != 0).sum()
+    assert set(ev.trial.tolist()) <= {0, 1, 2} and 0 in ev.trial.tolist()   # its trials are searched too
+    assert len(raster.raster_dots.data) == (ev.trial == 0).sum()
+    assert len(R(raw).marks.data) == (ev.trial != 0).sum()
     raster.set_pinned(False)
-    assert raster.blocks() == [1, 2]
+    assert raster.trials() == [1, 2]
 
 
 def test_the_left_panel_takes_only_the_room_it_shows(app, win):
@@ -1462,7 +1457,7 @@ def test_the_left_panel_takes_only_the_room_it_shows(app, win):
 def test_the_quick_charts_menu_offers_only_the_basics(app, win):
     """Single Plot's Quick charts ▾: the basic charts (canvas.TOP), then a submenu of the two spike
     sorting checks (canvas.GROUPS). The analyses (Raster, Rate, the cycle charts…) aren't handed
-    out: a student builds them in the DataPad. Their charts are still known, for saved layouts."""
+    out: a student builds them in the DataPad. Their charts are still known, for saved sessions."""
     from newt.canvas import GROUPS, TOP
     ap, raw = _spike_sorting(app, win)
     menu = QtWidgets.QMenu()
@@ -1479,9 +1474,9 @@ def test_the_quick_charts_menu_offers_only_the_basics(app, win):
     check = next(a.menu() for a in menu.actions() if a.text() == "Check the spike sorting")
     assert [a.text() for a in check.actions()] == ["Waveforms", "PCA map"]
     assert items["Histogram"].toolTip() == KINDS["Histogram"].tip
-    n = len(ap.canvas.here())
+    n = len(ap.canvas.charts())
     items["Histogram"].trigger()                                     # a new one, opened here to change
-    assert len(ap.canvas.here()) == n + 1 and ap.single_plot.focus_chart.kind == "Histogram"
+    assert len(ap.canvas.charts()) == n + 1 and ap.single_plot.focus_chart.kind == "Histogram"
 
 
 def test_old_traces_and_trials_charts_open_as_response(app, win):
@@ -1492,12 +1487,9 @@ def test_old_traces_and_trials_charts_open_as_response(app, win):
                        "place": [0, 0, 400, 280]},
                       {"id": "Trials 2", "kind": "Trials", "name": "Trials", "fields": {"channel": "", "dots": 5},
                        "place": [0, 300, 400, 280]}]}
-    ap.canvas.settings.setValue("analysis/layouts", json.dumps(["Old"]))
-    ap.canvas.settings.setValue("analysis/layout/Old", json.dumps(old))
-    ap.canvas._list_layouts()
-    ap.show_layout("Old")
+    ap.canvas.restore_app_state({"layout": "Old", "layouts": {"Old": old}, "own": ["Old"], "lock": False})   # a file's
     pump(app, 0.2)
-    traces, trials = ap.canvas.here()
+    traces, trials = ap.canvas.charts()
     assert traces.kind == trials.kind == "Response" and (traces.name, trials.name) == ("Response", "Response 2")
     assert traces.ticked() == {("Ch1", 0)}                           # the stimulus is left out
     assert not traces.show_thr.isChecked()
@@ -1514,15 +1506,15 @@ def test_a_chart_can_show_its_own_groups(app, win):
     ap, raw = two_stimulus_charts(app, win)
     first, second = ap.shown[0][0], ap.shown[1][0]
     trials = R(raw)
-    assert trials.pin is None and set(trials.blocks()) == set(ap.shown[0][1]) | set(ap.shown[1][1])   # the page's
+    assert trials.pin is None and set(trials.trials()) == set(ap.shown[0][1]) | set(ap.shown[1][1])   # the page's
     trials.set_own_groups([second])
     pump(app, 0.1)
     assert trials.pin["pages"] == [second] and second in trials.tag()
-    assert set(trials.blocks()) == set(ap.shown[1][1])
-    ap.set_hidden(("page", second), True)                            # hidden on the page: still its own
-    assert set(trials.blocks()) == set(ap.shown[1][1]) and not set(C(raw, "Raster").blocks()) & set(ap.shown[1][1])
+    assert set(trials.trials()) == set(ap.shown[1][1])
+    ap.set_hidden(("group", second), True)                            # hidden on the page: still its own
+    assert set(trials.trials()) == set(ap.shown[1][1]) and not set(C(raw, "Raster").trials()) & set(ap.shown[1][1])
     trials.set_own_groups(None)                                      # the page's again
-    assert trials.pin is None and not set(trials.blocks()) & set(ap.shown[1][1])
+    assert trials.pin is None and not set(trials.trials()) & set(ap.shown[1][1])
 
 
 def test_the_repeats_show_with_whichever_phase_chart_is_open(app, win):
@@ -1538,7 +1530,7 @@ def test_the_repeats_show_with_whichever_phase_chart_is_open(app, win):
     assert ap.repeats.cycle_len.isVisible() and ap.single_plot.data_page.isAncestorOf(ap.repeats)
     ap.single_plot._close_chart()                                    # the × at its corner: they outlive it
     pump(app, 0.05)
-    assert other not in ap.canvas.here()
+    assert other not in ap.canvas.charts()
     ap.repeats.cycle_len.setValue(50)
     assert ap.repeats.setting()[0] == pytest.approx(0.05)
 
@@ -1559,15 +1551,13 @@ def test_opening_a_chart_shows_its_settings(app, win):
     ap, raw = _spike_sorting(app, win)
     canvas, sp = ap.canvas, ap.single_plot
     chart = C(raw, "Rate")
-    assert not ap.side.isVisible()                                   # not beside the DataPad
-    canvas.focus_requested.emit(chart)                               # double-clicked (Active charts ▾ does the same)
+    sp.focus(chart)                                                  # as Active charts ▾ does
     pump(app, 0.05)
     assert sp.focus_chart is chart and win.tabs.is_visible("singleplot")
     assert canvas.active is chart and canvas.options.currentWidget() is chart.options_panel
-    assert not ap.side.isVisible()                                   # its settings are cards of Data, not its panel
     assert sp.right.tabText(sp.right.currentIndex()) == "Data"
     sp.leave_focus()
-    assert sp.focus_chart is None and not ap.side.isVisible() and chart.parent() is chart.dock   # back on the board
+    assert sp.focus_chart is None and chart.parent() is canvas       # back in the list
 
 
 def test_a_charts_look_line_thickness_grid_and_axis_ranges(app, win):
@@ -1577,7 +1567,6 @@ def test_a_charts_look_line_thickness_grid_and_axis_ranges(app, win):
     sp = ap.single_plot
     sp.focus(chart)                                                  # its look is Single Plot's Figure tab:
     pump(app, 0.1)
-    assert not ap.side.look.isVisible()                              # not a box among its settings
     pi = chart.plot.getPlotItem()
     assert chart.look["thick"] == 1.0 and pi.ctrl.xGridCheck.isChecked()
     sp.lw.setValue(2 * sp.lw.value())                                # Line width: twice as thick
@@ -1605,10 +1594,10 @@ def test_a_charts_look_line_thickness_grid_and_axis_ranges(app, win):
 
 def test_the_left_strip_folds_out_one_panel_at_a_time(app, win):
     ap, raw = _spike_sorting(app, win)
-    assert ap.panel() == "trials" and ap.blocks_panel.tree.isVisible() and not raw.isVisible()
+    assert ap.panel() == "trials" and ap.trials_panel.tree.isVisible() and not raw.isVisible()
     ap.rail.buttons["spikes"].click()
     pump(app, 0.05)
-    assert ap.panel() == "spikes" and raw.btn_find.isVisible() and not ap.blocks_panel.tree.isVisible()
+    assert ap.panel() == "spikes" and raw.btn_find.isVisible() and not ap.trials_panel.tree.isVisible()
     ap.rail.buttons["channels"].click()
     pump(app, 0.05)
     assert ap.stim_channel.isVisible() and not raw.isVisible()
@@ -1624,7 +1613,7 @@ def two_stimulus_charts(app, win):
     """Two stimuli, so two groups, with the spike-sorting charts on the board."""
     two_stimulus_session(app, win)
     win.show()
-    win.tabs.pick(0, "analysis")
+    win.tabs.pick("analysis")
     pump(app, 0.2)
     ap = win.analysis_page
     ap.raw.channel.setCurrentText("Ch2")
@@ -1648,7 +1637,7 @@ def _sine_session(app, win, n=2):
     win.set_repeat(False)
     win.btn_run.setChecked(False)
     win.show()
-    win.tabs.pick(0, "analysis")
+    win.tabs.pick("analysis")
     pump(app, 0.2)
     ap = win.analysis_page
     ap.raw.channel.setCurrentText("Ch2")
@@ -1778,17 +1767,17 @@ def test_response_traces_follow_spike_sortings_rules(app, win):
     pump(app, 0.1)
     from newt.plotzoom import OverlayCurve, TraceCurve
     name = ap.shown[0][0]
-    ap.select_pages([name])
+    ap.select_groups([name])
     items = ap.chart("Response")._plots[0].getPlotItem().listDataItems()
     assert len(items) == 1 and isinstance(items[0], TraceCurve) and not isinstance(items[0], OverlayCurve)
     assert items[0].opts["pen"].color() == QtGui.QColor(ap.group_color(0))
-    ap.select_blocks([0, 1])
+    ap.select_trials([0, 1])
     ap.trial_map.setCurrentText("Plasma")
     items = ap.chart("Response")._plots[0].getPlotItem().listDataItems()
     assert sum(i.getOriginalDataset()[1].shape[0] for i in items if isinstance(i, OverlayCurve)) == 2
     assert len({i.opts["pen"].color().name() for i in items}) == 2
     ap.spread_box.setCurrentIndex(1)
-    ap.select_pages([name])
+    ap.select_groups([name])
     assert any(isinstance(i, __import__("pyqtgraph").FillBetweenItem) for i in ap.chart("Response")._plots[0].getPlotItem().items)
     ap.spread_box.setCurrentIndex(0)
 
@@ -1815,14 +1804,14 @@ def test_response_uses_the_units_ticked_on_spike_sorting(app, win):
 def test_gain_corrects_every_analysis_and_not_the_recording(app, win):
     ap, raw = _spike_sorting(app, win)
     before = ap.trace(0, "Ch2").copy()
-    stored = ap.blocks[0]["data"][ap.blocks[0]["channel_names"].index("Ch2")].copy()
+    stored = ap.trials[0]["data"][ap.trials[0]["channel_names"].index("Ch2")].copy()
     amplitude = np.abs(raw.find().amplitude).mean()
     ap.gain_channel.setCurrentText("Ch2")
     ap.gain.setValue(2)
     pump(app, 0.3)
     assert ap.trace(0, "Ch2") == pytest.approx(before / 2)
     assert np.abs(raw.find().amplitude).mean() == pytest.approx(amplitude / 2, rel=0.02)
-    assert ap.blocks[0]["data"][ap.blocks[0]["channel_names"].index("Ch2")] == pytest.approx(stored)
+    assert ap.trials[0]["data"][ap.trials[0]["channel_names"].index("Ch2")] == pytest.approx(stored)
     saved = groupsfile.load(ap._folder())
     assert saved["gains"] == {"Ch2": 2}
     ap.gain_channel.setCurrentText("Stim")
@@ -1849,7 +1838,7 @@ def test_a_stimulus_fit_is_read_everywhere_and_shown_against_the_recording(app, 
 
 def test_repeats_can_be_typed_or_marked_and_a_one_off_says_so(app, win):
     ap, cmp = _sine_session(app, win)
-    assert ap.repeats.found(0).method in ("known", "shape")         # depends where the block cut the stimulus
+    assert ap.repeats.found(0).method in ("known", "shape")         # depends where the trial cut the stimulus
     ap.repeats.cycle_len.setValue(50)                                       # 20 Hz
     assert ap.repeats.found(0).method == "hand"
     ap.repeats.cycle_len.setValue(0)
@@ -1947,59 +1936,59 @@ def test_a_unit_color_reaches_every_graph(app, win):
 def test_groups_and_trials_can_be_hidden_and_color_maps_skip_them(app, win):
     two_stimulus_session(app, win)
     win.show()
-    win.tabs.pick(0, "analysis")
+    win.tabs.pick("analysis")
     pump(app, 0.2)
     ap = win.analysis_page
     ap.raw.channel.setCurrentText("Ch2")
-    ap.page_map.setCurrentText(next(n for n in cm.MAPS))
+    ap.group_map.setCurrentText(next(n for n in cm.MAPS))
     first, second = (name for name, _ in ap.shown)
     before = ap.group_color(1)
-    ap.set_hidden(("page", first), True)
+    ap.set_hidden(("group", first), True)
     pump(app, 0.1)
     assert not set(ap.raw.chosen_or_none()) & set(ap.shown[0][1])    # gone from everything
     assert ap.group_color(1) != before                               # the map spreads across what's left
     assert groupsfile.load(ap._folder())["hidden_groups"] == [first]
-    assert ap.blocks_panel.tree.topLevelItem(0).checkState(0) == QtCore.Qt.CheckState.Unchecked
+    assert ap.trials_panel.tree.topLevelItem(0).checkState(0) == QtCore.Qt.CheckState.Unchecked
     one = ap.shown[1][1][0]
-    ap.set_hidden(("block", one), True)
+    ap.set_hidden(("trial", one), True)
     assert one not in ap.raw.chosen_or_none()
     ap.show_all()
     pump(app, 0.1)
-    assert len(ap.raw.chosen_or_none()) == len(ap.blocks) and ap.group_color(1) == before
+    assert len(ap.raw.chosen_or_none()) == len(ap.trials) and ap.group_color(1) == before
 
 
 def test_a_groups_tick_sets_its_trials_unless_you_set_one(app, win):
     two_stimulus_session(app, win)
     win.show()
-    win.tabs.pick(0, "analysis")
+    win.tabs.pick("analysis")
     pump(app, 0.2)
     ap = win.analysis_page
     ap.raw.channel.setCurrentText("Ch2")
     name, members = ap.shown[0]
     keep, out = members[0], members[1]
-    ap.set_hidden(("block", keep), False)                            # you ticked this one yourself
-    ap.set_hidden(("page", name), True)
+    ap.set_hidden(("trial", keep), False)                            # you ticked this one yourself
+    ap.set_hidden(("group", name), True)
     assert keep in ap.raw.chosen_or_none() and out not in ap.raw.chosen_or_none()
-    ap.set_hidden(("block", out), True)                              # and unticked this one
-    ap.set_hidden(("page", name), False)
+    ap.set_hidden(("trial", out), True)                              # and unticked this one
+    ap.set_hidden(("group", name), False)
     assert out not in ap.raw.chosen_or_none() and keep in ap.raw.chosen_or_none()
     ap.hide_all()
     assert ap.raw.chosen_or_none() == []
     ap.show_all()
-    assert len(ap.raw.chosen_or_none()) == len(ap.blocks)
-    assert ap.blocks_panel.btn_select.isVisible() and ap.blocks_panel.btn_deselect.isVisible()
+    assert len(ap.raw.chosen_or_none()) == len(ap.trials)
+    assert ap.trials_panel.btn_select.isVisible() and ap.trials_panel.btn_deselect.isVisible()
 
 
 def test_groups_start_collapsed_and_stay_as_you_left_them(app, win):
     two_stimulus_session(app, win)
     win.show()
-    win.tabs.pick(0, "analysis")
+    win.tabs.pick("analysis")
     pump(app, 0.2)
     ap = win.analysis_page
-    tree = ap.blocks_panel.tree
+    tree = ap.trials_panel.tree
     assert not tree.topLevelItem(0).isExpanded()
     tree.topLevelItem(0).setExpanded(True)
-    ap.set_hidden(("page", ap.shown[1][0]), True)                    # rebuilds the browser
+    ap.set_hidden(("group", ap.shown[1][0]), True)                    # rebuilds the browser
     pump(app, 0.1)
     assert tree.topLevelItem(0).isExpanded() and not tree.topLevelItem(1).isExpanded()
 
@@ -2007,43 +1996,43 @@ def test_groups_start_collapsed_and_stay_as_you_left_them(app, win):
 def test_groups_can_be_dragged_and_sorted(app, win):
     two_stimulus_session(app, win)
     win.show()
-    win.tabs.pick(0, "analysis")
+    win.tabs.pick("analysis")
     pump(app, 0.2)
     ap = win.analysis_page
     names = [n for n, _ in ap.shown]
     ap.move_group(names[1], 0)
     assert [n for n, _ in ap.shown] == names[::-1]
     assert groupsfile.load(ap._folder())["order"] == names[::-1]
-    assert ap.blocks_panel.tree.topLevelItem(0).data(0, QtCore.Qt.ItemDataRole.UserRole) == ("page", names[1])
+    assert ap.trials_panel.tree.topLevelItem(0).data(0, QtCore.Qt.ItemDataRole.UserRole) == ("group", names[1])
     ap.move_group(names[1], 2)                                       # to the end: back again
     assert [n for n, _ in ap.shown] == names
     ap.move_group(names[1], 0)
     ap.sort_groups([["first", 1]])                                   # Sort by Acquisition order: your order set aside
-    assert [n for n, _ in ap.shown] == names and ap.blocks_panel.sort_box.sorts == [["first", 1]]
+    assert [n for n, _ in ap.shown] == names and ap.trials_panel.sort_box.sorts == [["first", 1]]
     ap.sort_groups([["shape", 1]])                                   # Stimulus shape: the smaller pulse first
-    sizes = [abs(ap._signature_of(ap._paths, "Stim")(b[0], ap.recorded(b[0], "Stim"), ap.blocks[b[0]]["sample_rate"])[2])
+    sizes = [abs(ap._signature_of(ap._paths, "Stim")(b[0], ap.recorded(b[0], "Stim"), ap.trials[b[0]]["sample_rate"])[2])
              for _, b in ap.shown]
     assert sizes == sorted(sizes)
-    assert ap.blocks_panel.sort_box.sorts == [["shape", 1]]
+    assert ap.trials_panel.sort_box.sorts == [["shape", 1]]
 
 
 def test_groups_combine_split_and_join_by_likeness(app, win):
     two_stimulus_session(app, win)
     win.show()
-    win.tabs.pick(0, "analysis")
+    win.tabs.pick("analysis")
     pump(app, 0.2)
     ap = win.analysis_page
     one, two = [n for n, _ in ap.shown]                               # Pulse 1 V, Pulse 2 V
-    ap.combine_pages([one, two])
+    ap.combine_groups([one, two])
     pump(app, 0.1)
     both = ap.shown[0][0]
     assert [b for _, b in ap.shown] == [[0, 1, 2, 3]] and ap._kinds == {both: "combined"}
-    assert "combined" in ap.blocks_panel.tree.topLevelItem(0).text(0)
+    assert "combined" in ap.trials_panel.tree.topLevelItem(0).text(0)
     assert [name for _, name, _ in ap.plan([0, 1, 2, 3])[0]] == [both]           # one average of all its trials
     ap._set_look("avg_each", True)                                    # or one for each stimulus in it
     assert [(name, b) for _, name, b in ap.plan([0, 1, 2, 3])[0]] == [(f"{both}: {one}", [0, 1]),
                                                                       (f"{both}: {two}", [2, 3])]
-    ap.split_page(both)
+    ap.split_group(both)
     pump(app, 0.1)
     assert [n for n, _ in ap.shown] == [one, two] and ap._kinds == {}
     # Group alike stimuli: the map joins them live, Keep makes that a group you can split
@@ -2057,14 +2046,14 @@ def test_groups_combine_split_and_join_by_likeness(app, win):
     d = groupsfile.load(ap._folder())
     assert d["merged"] == [] and d["alike"]["n"] == 0 and d["alike"]["feats"] == ["amp"]
     assert list(ap._kinds.values()) == ["combined"]
-    ap.split_page(ap.shown[0][0])
+    ap.split_group(ap.shown[0][0])
     pump(app, 0.1)
     assert [n for n, _ in ap.shown] == [one, two]
     # sorted by stimulus shape (your order set aside)
     ap.move_group(one, 2)
     assert [n for n, _ in ap.shown] == [two, one]
     ap.sort_groups([["shape", 1]])                                    # the smaller pulse first
-    assert [n for n, _ in ap.shown] == [one, two] and ap.blocks_panel.sort_box.sorts == [["shape", 1]]
+    assert [n for n, _ in ap.shown] == [one, two] and ap.trials_panel.sort_box.sorts == [["shape", 1]]
 
 
 def test_saved_order_goes_first_and_new_groups_after():
@@ -2095,12 +2084,12 @@ def test_analysis_saves_with_the_session_and_comes_back(app, win, tmp_path):
     assert ap.save_analysis() and not ap.has_unsaved_analysis()
     folder = ap._folder()
     assert analysisfile.exists(folder)
-    before = sorted(p.name for p in session.list_blocks(folder))
+    before = sorted(p.name for p in session.list_trials(folder))
     w2 = MainWindow(make_cfg(tmp_path), settings=win.settings)
     w2._ask_unsaved = lambda: "discard"
     w2.open_session(folder)
     w2.show()
-    w2.tabs.pick(0, "analysis")
+    w2.tabs.pick("analysis")
     pump(app, 0.3)
     a2 = w2.analysis_page
     assert a2.raw.events is not None and len(a2.raw.events.t) == len(ev.t)
@@ -2108,7 +2097,7 @@ def test_analysis_saves_with_the_session_and_comes_back(app, win, tmp_path):
     assert a2.raw.color_of(0) == "#123456" and a2.raw.opacity_of(0) == 0.5
     assert len(a2.pad_view.pad.columns) == n and a2.pad_view.pad.columns[-1].key == "spikes"
     assert not a2.has_unsaved_analysis()
-    assert sorted(p.name for p in session.list_blocks(folder)) == before
+    assert sorted(p.name for p in session.list_trials(folder)) == before
     w2.close()
 
 
@@ -2142,10 +2131,10 @@ def test_channels_and_groups_settings_fold_out_on_the_left(app, win):
     pump(app, 0.05)
     assert ap.stim_channel.isVisible() and ap.fit_box.isVisible() and ap.gain.isVisible()
     assert not ap.spread_box.isVisible()
-    ap.blocks_panel.btn_groups.click()
+    ap.trials_panel.btn_groups.click()
     pump(app, 0.05)
-    assert ap.spread_box.isVisible() and ap.blocks_panel.btn_reset.isVisible()
-    assert ap.single_plot.isAncestorOf(ap.page_map) and not ap.panels["groups"].isAncestorOf(ap.page_map)   # colors: Single Plot
+    assert ap.spread_box.isVisible() and ap.trials_panel.btn_reset.isVisible()
+    assert ap.single_plot.isAncestorOf(ap.group_map) and not ap.panels["groups"].isAncestorOf(ap.group_map)   # colors: Single Plot
 
 
 def test_a_units_opacity_reaches_the_charts(app, win):

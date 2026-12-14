@@ -5,6 +5,7 @@ What every copy reads from the lessons site (LESSONS_REPO) is queued, not sent w
     points       Points and rewards           points.json          (pointsform.py)
     quiz:<name>  a guide's quiz               quizzes/<name>.json  (the guide's quiz.js, via LessonBridge)
     defaults:<page>  a lesson's class defaults defaults/<page>.json (lessons/floatbar.js, via LessonBridge)
+    page:<file>  a lesson page's text        <file>.html          (Edit text, lessons/textedit.js)
 
 One row per file: saving the same thing again replaces its row, its changes merged with the
 earlier ones (so the trace still says what changed from what is live). The queue is kept in this
@@ -22,7 +23,7 @@ from datetime import datetime
 from pyqtgraph.Qt import QtCore, QtWidgets
 
 KEY = "publish_queue"
-COLORS = {"visibility": "#1a5fd0", "defaults": "#2b8a3e", "quiz": "#e8590c", "points": "#7a4fd0"}
+COLORS = {"visibility": "#1a5fd0", "defaults": "#2b8a3e", "quiz": "#e8590c", "points": "#7a4fd0", "page": "#0b7285"}
 
 
 class _Signals(QtCore.QObject):
@@ -102,22 +103,49 @@ def add(key: str, kind: str, title: str, summary: str, text: str, extra: dict | 
     _store(rows)
 
 
+def add_page(file: str, before: str, after: str) -> None:
+    """Queue a lesson page's text, changed with Edit text: the whole file, and what it was before the
+    first queued edit (so Discard can put it back)."""
+    old = get(f"page:{file}")
+    oe = (old or {}).get("extra") or {}
+    orig = oe.get("orig") if isinstance(oe.get("orig"), str) else before
+    if after == orig:                            # edited back to what it was: nothing to publish
+        return discard(f"page:{file}") if old else None
+    n = int(oe.get("edits", 0) or 0) + 1
+    name = file.rsplit(".", 1)[0].replace("_", " ").capitalize()
+    add(f"page:{file}", "page", f"Page text · {name}", f"{n} edit{'s' * (n != 1)} to {file}", after,
+        {"orig": orig, "edits": n})
+
+
 def discard(key: str) -> None:
-    rows = [d for d in items() if d["key"] != key]
-    _after_discard(key)
-    _store(rows)
+    rows = items()
+    for d in rows:
+        if d["key"] == key:
+            _after_discard(d)
+    _store([d for d in rows if d["key"] != key])
 
 
 def discard_all() -> None:
     for d in items():
-        _after_discard(d["key"])
+        _after_discard(d)
     _store([])
 
 
-def _after_discard(key: str) -> None:
+def _after_discard(row: dict) -> None:
     """The instructor's view goes back to what is live."""
     from . import ranks, visibility
-    if key == "points":
+    key = row["key"]
+    if row.get("kind") == "page":                # this computer's copy of the page, as it was
+        orig = (row.get("extra") or {}).get("orig")
+        if isinstance(orig, str):
+            from .membranepage import LESSON_PAGES
+            f = LESSON_PAGES / key.split(":", 1)[1]
+            try:
+                with open(f, "w", encoding="utf-8", newline="") as fh:
+                    fh.write(orig)
+            except OSError:
+                pass
+    elif key == "points":
         ranks.reload()
     elif key == "visibility":
         visibility.signals.changed.emit()
@@ -179,6 +207,8 @@ class Publisher(QtCore.QObject):
             h.publish(row["key"].split(":", 1)[1], text, extra.get("accepted", []), done)
         elif kind == "defaults":
             h.publish_defaults(row["key"].split(":", 1)[1], text, done)
+        elif kind == "page":
+            h.publish_page(row["key"].split(":", 1)[1], text, int(extra.get("edits", 0) or 0), done)
         else:
             done({"error": "Newt doesn't know how to publish this"})
 

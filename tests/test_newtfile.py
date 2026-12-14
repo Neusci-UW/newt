@@ -81,23 +81,19 @@ def test_save_reopens_newt_as_it_was(app, win, tmp_path):
     from test_analysis import stim_session
     stim_session(app, win)
     win.show()
-    win.tabs.pick(0, "analysis")
+    win.tabs.pick("analysis")
     pump(app, 0.2)
     ap = win.analysis_page
     ap.raw.channel.setCurrentText("Ch2")
     ev = ap.raw.find()
     ap.canvas.add("Response")
-    ap.canvas.copy(ap.chart("Response")).name_box.setText("Mine")
-    place = ap.chart("Response").dock.place.topLeft()
-    ap.canvas.here()[-1]._renamed()
+    ap.canvas.add("Response").rename("Mine")
     win.set_stimulus(Stimulus(shape="sine", amplitude_v=0.5, freq_hz=7, duration_ms=300))
-    from newt.tabs import SIDE
-    win.tabs.set_layout(SIDE)
     path = tmp_path / "lab.newt"
     win.save_newt(path)
     assert path.exists() and not win._has_unsaved() and win._newt() == path.resolve()
     assert "lab.newt" in win.windowTitle()
-    ap.set_page_color(ap.shown[0][0], "#123456")                    # a change since: unsaved
+    ap.set_group_color(ap.shown[0][0], "#123456")                    # a change since: unsaved
     assert win._has_unsaved()
     asked = []
     win._ask_unsaved_file = lambda: asked.append(1) or "cancel"
@@ -112,10 +108,10 @@ def test_save_reopens_newt_as_it_was(app, win, tmp_path):
     pump(app, 0.3)
     a2 = w2.analysis_page
     assert "Couldn't" not in w2.statusBar().currentMessage(), w2.statusBar().currentMessage()
-    assert w2.mode == "review" and len(w2.review_blocks) == len(session.list_blocks(win.session_dir))
-    assert w2.stimulus.freq_hz == 7 and w2.tabs.layout_mode == SIDE
-    assert a2.canvas.space.name == "Board" and "Mine" in [c.name for c in a2.canvas.here()]
-    assert a2.chart("Response").dock.place.topLeft() == place          # where it was on the board
+    assert w2.mode == "review" and len(w2.review_trials) == len(session.list_trials(win.session_dir))
+    sine = next(p for p in w2.stimulus.parts if p["kind"] == "sine")      # kept as a segment, with its frequency
+    assert sine["freq"] == 7 and w2.tabs.visible() == win.tabs.visible()
+    assert "Mine" in [c.name for c in a2.canvas.charts()]
     assert a2.raw.events is not None and len(a2.raw.events.t) == len(ev.t)
     assert a2.group_color(0) == "#123456"
     assert not w2._has_unsaved()

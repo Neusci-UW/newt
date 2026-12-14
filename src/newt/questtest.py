@@ -147,7 +147,7 @@ class QuestTester(QtCore.QObject):
             shutil.copytree(folder, tmp / "session", ignore=shutil.ignore_patterns("*.mat"))
             quest = self._quest()
             meta = {"time": datetime.now().isoformat(timespec="seconds"), "mode": m.mode,
-                    "acquiring": m.btn_run.isChecked(), "trials": len(session.list_blocks(folder)),
+                    "acquiring": m.btn_run.isChecked(), "trials": len(session.list_trials(folder)),
                     "objective": quest.get("objective", ""), "obj": quest.get("obj", -1),
                     "step": quest.get("step", -1), "title": quest.get("title", ""), "note": note}
             state = {"meta": meta, "app": m.app_state(), "settings": self._settings(), "quest": quest}
@@ -203,7 +203,7 @@ class QuestTester(QtCore.QObject):
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(where / "session", dst)
         m.back_to_live()
-        m.session_dir, m.blocks, m.session_saved, m._exported_n = dst, session.list_blocks(dst), False, 0
+        m.session_dir, m.trials, m.session_saved, m._exported_n = dst, session.list_trials(dst), False, 0
         if hasattr(m, "newt_path"):
             m.newt_path, m._newt_folder = None, None
         # the settings the pages read, then the pages that read them only as Newt starts

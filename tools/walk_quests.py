@@ -128,8 +128,8 @@ class Walker:
                 if stuck > 3:
                     try:
                         ap = self.ap
-                        hid = ap.hidden_blocks()
-                        print("series:", [(i, self.pv.src.series(i), i in hid) for i in range(len(ap.blocks))], flush=True)
+                        hid = ap.hidden_trials()
+                        print("series:", [(i, self.pv.src.series(i), i in hid) for i in range(len(ap.trials))], flush=True)
                         print("stimulus name:", self.m.stimulus.name, "board:", self.board_name(), flush=True)
                         pc = ap.plot_canvas
                         for a in pc.artboards():
@@ -143,7 +143,7 @@ class Walker:
                 fn = getattr(self, f"o{g}", None)
                 if fn is None:
                     raise RuntimeError(f"no handler for objective {g}: {self.say(st.title)!r}: {self.say(st.text)!r}")
-                print(f"quest {lv} step {k} objective {g}: {self.say(st.title)}  [unticked {len(self.ap.hidden_blocks())}/{len(self.ap.blocks)}]", flush=True)
+                print(f"quest {lv} step {k} objective {g}: {self.say(st.title)}  [unticked {len(self.ap.hidden_trials())}/{len(self.ap.trials)}]", flush=True)
                 fn(st)
                 pump(0.3)
                 self.q.tick()
@@ -162,7 +162,7 @@ class Walker:
         m = self.m
         if m.cfg.backend != "simulated":
             m.btn_input_mode.click()
-        m.tabs.pick(0, "board")
+        m.tabs.pick("board")
         pump(0.3)
         if self.m.cfg.sim_breadboard.parts:
             self.bp.btn_clear.click()
@@ -230,17 +230,17 @@ class Walker:
 
     def o9(self, st):
         m = self.m
-        m.tabs.pick(0, "acq")
+        m.tabs.pick("acq")
         pump(0.2)
         m.btn_rec.setChecked(True)
         pump(0.2)
-        n0 = len(m.analysis_blocks())
+        n0 = len(m.analysis_trials())
         for _ in range(3):
             m.btn_run.setChecked(True)
             pump(0.3)
             wait(lambda: not m.btn_run.isChecked(), 30, "a Simple pulse to stop")
             pump(0.3)
-        print("trials:", n0, "->", len(m.analysis_blocks()), flush=True)
+        print("trials:", n0, "->", len(m.analysis_trials()), flush=True)
 
 
     # -- Solve R and C (10–15)
@@ -253,12 +253,12 @@ class Walker:
         return self.ap.pad_view
 
     def to_pad(self):
-        self.m.tabs.pick(0, "analysis")
+        self.m.tabs.pick("analysis")
         pump(0.3)
 
     def tick_all(self):
         self.to_pad()
-        self.ap.blocks_panel.btn_select.click()
+        self.ap.trials_panel.btn_select.click()
         pump(0.5)
 
     def probe_ch(self) -> str:
@@ -342,7 +342,7 @@ class Walker:
     def family(self, st=None):
         from newt import stim as S
         m, spg, sp = self.m, self.m.stimulus_page, self.m.simple_page
-        m.tabs.pick(0, "stim")
+        m.tabs.pick("stim")
         pump(0.2)
         spg.n_trials.setValue(11)
         pump()
@@ -364,19 +364,19 @@ class Walker:
 
     def run_family(self, st=None):
         m, tr = self.m, self.m.trials_page
-        m.tabs.pick(0, "acq")
+        m.tabs.pick("acq")
         pump(0.2)
-        n0 = len(m.analysis_blocks())
+        n0 = len(m.analysis_trials())
         m.btn_rec.setChecked(True)
         pump(0.2)
         m.btn_run.setChecked(True)
         pump(1.0)
-        wait(lambda: len(m.analysis_blocks()) - n0 >= 33 and not tr.running, 600, "the family of 33")
+        wait(lambda: len(m.analysis_trials()) - n0 >= 33 and not tr.running, 600, "the family of 33")
         pump(0.5)
         if m.btn_run.isChecked():
             m.btn_run.setChecked(False)
         pump(0.5)
-        print("trials:", n0, "->", len(m.analysis_blocks()), flush=True)
+        print("trials:", n0, "->", len(m.analysis_trials()), flush=True)
 
     o21 = run_family
 
@@ -403,7 +403,7 @@ class Walker:
 
     def vfig(self):
         from newt.padcharts import ScatterChart
-        return next(ch for ch in self.ap.canvas.every() if isinstance(ch, ScatterChart) and not ch.group
+        return next(ch for ch in self.ap.canvas.charts() if isinstance(ch, ScatterChart) and not ch.group
                     and ch.xs.currentData() == "I_max" and "V_max" in ch.columns.ticked())
 
     def o24(self, st):
@@ -459,7 +459,7 @@ class Walker:
         self.settle()
 
     def charts(self, cls):
-        return [ch for ch in self.ap.canvas.every() if isinstance(ch, cls)]
+        return [ch for ch in self.ap.canvas.charts() if isinstance(ch, cls)]
 
     def histogram(self, y, n=8):
         from newt.padcharts import HistogramChart
@@ -514,7 +514,7 @@ class Walker:
     # -- Two more circuits (34–41)
     def o34(self, st):
         if "resistor" in self.say(st.title).lower():
-            self.m.tabs.pick(0, "board")
+            self.m.tabs.pick("board")
             pump(0.2)
             self.select("resistor")
             r = self.part("resistor").value
@@ -522,7 +522,7 @@ class Walker:
             pump(0.3)
         else:
             spg = self.m.stimulus_page
-            self.m.tabs.pick(0, "stim")
+            self.m.tabs.pick("stim")
             pump(0.2)
             spg.name.setText(self.board_name())
             spg._name_edited()
@@ -535,7 +535,7 @@ class Walker:
 
     def o37(self, st):
         if "capacitor" in self.say(st.title).lower():
-            self.m.tabs.pick(0, "board")
+            self.m.tabs.pick("board")
             pump(0.2)
             self.select("capacitor")
             self.bp.farads.setValue(self.part("capacitor").value / 2)
@@ -609,7 +609,7 @@ class Walker:
         pc = self.ap.plot_canvas
         if pc.panels:
             return
-        self.m.tabs.pick(0, "singleplot")
+        self.m.tabs.pick("singleplot")
         pump(0.3)
         self.one.open_quick("Response", new=True)
         pump(1.0)
@@ -624,7 +624,7 @@ class Walker:
     def o45(self, st):
         from newt.plotcanvas import PX
         pc = self.ap.plot_canvas
-        self.m.tabs.pick(0, "plotcanvas")
+        self.m.tabs.pick("plotcanvas")
         pump(0.3)
         panels = list(pc.panels)                  # sent in reading order: raw, per trial, summaries, compared
         x0 = y0 = 10.0
@@ -685,9 +685,9 @@ def check(path: Path) -> bool:
             got = bool(st.done())
             ok &= got
             print(f"  {lv.title}: {wk.say(st.title)}: {'yes' if got else 'NO'}", flush=True)
-    n = len(m.analysis_blocks())
-    print(f"  trials: {n}, unticked: {len(m.analysis_page.hidden_blocks())}, "
-          f"charts: {len(list(m.analysis_page.canvas.every()))}, canvas figures: {len(m.analysis_page.plot_canvas.panels)}, "
+    n = len(m.analysis_trials())
+    print(f"  trials: {n}, unticked: {len(m.analysis_page.hidden_trials())}, "
+          f"charts: {len(list(m.analysis_page.canvas.charts()))}, canvas figures: {len(m.analysis_page.plot_canvas.panels)}, "
           f"artboards: {len(m.analysis_page.plot_canvas.artboards())}", flush=True)
     return ok
 
@@ -696,7 +696,7 @@ def main(out: str) -> int:
     m = make_window()
     wk = Walker(m)
     wk.walk(range(int(os.environ.get("WALK_FROM", 0)), int(os.environ.get("WALK_TO", 8))))
-    m.tabs.pick(0, "analysis")
+    m.tabs.pick("analysis")
     pump(0.5)
     path = m.save_newt(out)
     print("saved:", path, flush=True)

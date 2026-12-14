@@ -1,13 +1,14 @@
-"""The Instructor tab's Users section, the class list part (roster.py): upload the list, give an
-instructor or TA a setup code, change your own password, and confirm or refuse NetIDs that signed
+"""The Instructor tab's Users section, the class list part (roster.py): upload the list or add, edit
+and remove one person at a time, give an instructor or TA a setup code, change your own password, and confirm or refuse NetIDs that signed
 in without being on the list. The bell counts those waiting (main._unlisted)."""
 from __future__ import annotations
 
 from pathlib import Path
 
-from pyqtgraph.Qt import QtWidgets
+from pyqtgraph.Qt import QtCore, QtWidgets
 
 from . import roster
+from .users import is_netid, tidy_netid
 
 ROLE_NAMES = {"instructor": "Instructor", "ta": "TA", "student": "Student"}
 
@@ -31,7 +32,8 @@ def set_unlisted(main, r: dict) -> None:
 
 
 class ClassList(QtWidgets.QWidget):
-    """Four cards: the class list, email the class (classmail.py), NetIDs not on it, your password."""
+    """Five cards: the class list, the join link (joinlink.py), email the class (classmail.py), NetIDs
+    not on it, your password."""
 
     def __init__(self, main, card, label):
         super().__init__()
@@ -41,33 +43,59 @@ class ClassList(QtWidgets.QWidget):
         v.setSpacing(14)
 
         c, cv = card("Class list", "Every NetID's rank (instructor, TA, student) and sections, the same in "
-                                   "every Newt. Upload a CSV with a header row: netid, role, sections "
-                                   "(space-separated, e.g. AB AC), and name if you like. A new upload "
+                                   "every Newt. Add, edit or remove one person here, or upload a CSV with a "
+                                   "header row: netid, rank, sections (space-separated, e.g. AB AC), and "
+                                   "name if you like, under those headings or in that order. A new upload "
                                    "replaces the list; passwords stay with those still on it.")
+        top = QtWidgets.QHBoxLayout()
         self.summary = label("", "dim", True)
-        cv.addWidget(self.summary)
-        self.staff = QtWidgets.QTableWidget(0, 4)
-        self.staff.setHorizontalHeaderLabels(["NetID", "Rank", "Sections", "Sign-in"])
-        self.staff.horizontalHeader().setStretchLastSection(True)
-        self.staff.verticalHeader().hide()
-        self.staff.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.staff.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
-        self.staff.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.SingleSelection)
-        self.staff.setMinimumHeight(140)
-        cv.addWidget(self.staff)
-        row = QtWidgets.QHBoxLayout()
+        top.addWidget(self.summary, 1)
+        self.find = QtWidgets.QLineEdit()
+        self.find.setPlaceholderText("Find a NetID, name or section")
+        self.find.setClearButtonEnabled(True)
+        self.find.setFixedWidth(230)
+        self.find.textChanged.connect(self._filter)
+        top.addWidget(self.find)
+        cv.addLayout(top)
+        self.table = QtWidgets.QTableWidget(0, 5)
+        self.table.setHorizontalHeaderLabels(["NetID", "Name", "Rank", "Sections", "Sign-in"])
+        self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.verticalHeader().hide()
+        self.table.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.table.setMinimumHeight(240)
+        self.table.itemDoubleClicked.connect(lambda _item: self._edit())
+        cv.addWidget(self.table)
         self.status = label("", "dim", True)
-        row.addWidget(self.status, 1)
+        cv.addWidget(self.status)
+        row = QtWidgets.QHBoxLayout()
+        for text, tip, fn in (("Add…", "Put one more NetID on the list", self._add),
+                              ("Edit…", "Change the chosen person's name, rank or sections", self._edit),
+                              ("Remove", "Take the chosen people off the list (Shift- or ⌘-click to choose several)", self._remove)):
+            b = QtWidgets.QPushButton(text)
+            b.setToolTip(tip)
+            b.clicked.connect(fn)
+            row.addWidget(b)
+        row.addStretch(1)
         self.code_b = QtWidgets.QPushButton("Give a setup code…")
         self.code_b.setToolTip("A one-time code for the chosen instructor or TA, good for a week: they "
                                "type it at sign-in and choose their own password")
         self.code_b.clicked.connect(self._give_code)
+        clear = QtWidgets.QPushButton("Clear class list")
+        clear.setToolTip("Take everyone but you off the list")
+        clear.clicked.connect(self._clear)
         up = QtWidgets.QPushButton("Upload CSV…")
         up.clicked.connect(self._upload)
         row.addWidget(self.code_b)
+        row.addWidget(clear)
         row.addWidget(up)
         cv.addLayout(row)
         v.addWidget(c)
+
+        from .joinlink import JoinLinks
+        self.join = JoinLinks(main, card, label, changed=lambda: self.mail._fill())
+        v.addWidget(self.join)
 
         from .classmail import EmailClass
         self.mail = EmailClass(main, card, label)
@@ -95,6 +123,7 @@ class ClassList(QtWidgets.QWidget):
     def refresh(self) -> None:
         self.status.setText("Asking GitHub for the class list…")
         roster.fetch(self._got)
+        self.join.refresh()
 
     def _got(self, r: dict) -> None:
         if "error" in r:
@@ -108,21 +137,30 @@ class ClassList(QtWidgets.QWidget):
     def _fill(self) -> None:
         ppl = self.r["people"]
         self.mail.set_list(self.r)
-        n = {k: sum(1 for p in ppl.values() if p["role"] == k) for k in roster.ROLES}
+        n = {k: sum(1 for p in ppl.values() if p["role"] == k and not p.get("rank")) for k in roster.ROLES}
+        ranks = [p["rank"] for p in ppl.values() if p.get("rank")]
+        own = [(k, ranks.count(k)) for k in sorted(set(ranks))]
         sections = sorted({s for p in ppl.values() for s in p["sections"]})
         self.summary.setText(
             "No class list yet." if not ppl else
             f"{n['instructor']} instructor{'s' * (n['instructor'] != 1)}, {n['ta']} TA{'s' * (n['ta'] != 1)}, "
-            f"{n['student']} student{'s' * (n['student'] != 1)}"
+            f"{n['student']} student{'s' * (n['student'] != 1)}" + "".join(f", {n} {rank}" for rank, n in own)
             + (f" · sections {', '.join(sections)}" if sections else ""))
-        staff = sorted((k, p) for k, p in ppl.items() if p["role"] != "student")
-        staff.sort(key=lambda kp: roster.ROLES.index(kp[1]["role"]))
-        self.staff.setRowCount(len(staff))
-        for i, (netid, p) in enumerate(staff):
-            how = "password set" if p.get("pw") else "setup code given" if p.get("code") else "needs a setup code"
-            for j, text in enumerate((netid, ROLE_NAMES[p["role"]], " ".join(p["sections"]), how)):
-                self.staff.setItem(i, j, QtWidgets.QTableWidgetItem(text))
-        self.staff.resizeColumnsToContents()
+        chosen = set(self._picked())
+        everyone = sorted(ppl.items(), key=lambda kp: (roster.ROLES.index(kp[1]["role"]), kp[0]))
+        self.table.clearSelection()
+        self.table.setRowCount(len(everyone))
+        model, sel = self.table.selectionModel(), QtCore.QItemSelectionModel.SelectionFlag
+        for i, (netid, p) in enumerate(everyone):
+            how = ("" if p["role"] == "student" else "password set" if p.get("pw")
+                   else "setup code given" if p.get("code") else "needs a setup code")
+            for j, text in enumerate((netid, str(p.get("name") or ""), roster.rank_name(p),
+                                      " ".join(p["sections"]), how)):
+                self.table.setItem(i, j, QtWidgets.QTableWidgetItem(text))
+            if netid in chosen:
+                model.select(self.table.model().index(i, 0), sel.Select | sel.Rows)
+        self.table.resizeColumnsToContents()
+        self._filter()
         while self.waiting.count():
             item = self.waiting.takeAt(0)
             w = item.widget() or (item.layout() and _drop(item.layout()))
@@ -148,8 +186,118 @@ class ClassList(QtWidgets.QWidget):
                     h.addWidget(b)
             self.waiting.addWidget(w)
 
+    def _picked(self) -> list[str]:
+        """The NetIDs of the rows chosen in the list, top to bottom (not ones the Find box hides)."""
+        rows = sorted(i.row() for i in self.table.selectionModel().selectedRows())
+        return [self.table.item(i, 0).text() for i in rows if not self.table.isRowHidden(i)]
+
+    def _chosen(self) -> str:
+        """The NetID of the one row chosen in the list ("" if none or several, and the status line says so)."""
+        got = self._picked()
+        if len(got) != 1:
+            self.status.setText("Choose just one person for that." if got else "Choose someone in the list first.")
+        return got[0] if len(got) == 1 else ""
+
+    def _filter(self) -> None:
+        words = self.find.text().lower().split()
+        for i in range(self.table.rowCount()):
+            text = " ".join(self.table.item(i, j).text() for j in range(4)).lower()
+            self.table.setRowHidden(i, not all(w in text for w in words))
+
+    def _ask(self, netid: str = "") -> tuple | None:
+        """The Add box, or the Edit box for netid: (netid, role, sections, name), None if cancelled."""
+        p, me = self.r["people"].get(netid, {}), self.main.settings.user
+        d = QtWidgets.QDialog(self.window())
+        d.setWindowTitle(f"Edit {netid}" if netid else "Add to the class list")
+        form = QtWidgets.QFormLayout(d)
+        who = QtWidgets.QLineEdit(netid)
+        who.setEnabled(not netid)
+        name = QtWidgets.QLineEdit(str(p.get("name") or ""))
+        rank = QtWidgets.QComboBox()
+        for k in reversed(roster.ROLES):
+            rank.addItem(ROLE_NAMES[k], k)
+        for k in sorted({q["rank"] for q in self.r["people"].values() if q.get("rank")}):
+            rank.addItem(k, k)                           # ranks of your own, from the upload
+        rank.setCurrentIndex(rank.findData(p.get("rank") or p.get("role", "student")))
+        if netid and netid == me:
+            rank.setEnabled(False)
+            rank.setToolTip("You can't change your own rank")
+        sections = QtWidgets.QLineEdit(" ".join(p.get("sections", [])))
+        sections.setPlaceholderText("AB AC")
+        err = QtWidgets.QLabel("", objectName="dim")
+        err.setWordWrap(True)
+        form.addRow("NetID", who)
+        form.addRow("Name", name)
+        form.addRow("Rank", rank)
+        form.addRow("Sections", sections)
+        form.addRow(err)
+        box = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Ok
+                                         | QtWidgets.QDialogButtonBox.StandardButton.Cancel)
+        form.addRow(box)
+
+        def ok():
+            n = netid or tidy_netid(who.text())
+            if not is_netid(n):
+                return err.setText(f"“{who.text().strip()}” isn't a NetID.")
+            if not netid and n in self.r["people"]:
+                return err.setText(f"{n} is already on the list: choose them there and use Edit….")
+            d.accept()
+        box.accepted.connect(ok)
+        box.rejected.connect(d.reject)
+        (name if netid else who).setFocus()
+        if d.exec() != QtWidgets.QDialog.DialogCode.Accepted:
+            return None
+        return (netid or tidy_netid(who.text()), rank.currentData(),
+                sections.text().replace(",", " ").replace(";", " ").split(), name.text().strip())
+
+    def _add(self) -> None:
+        self._save(self._ask())
+
+    def _edit(self) -> None:
+        netid = self._chosen()
+        if netid:
+            self._save(self._ask(netid))
+
+    def _save(self, got: tuple | None) -> None:
+        if got is None:
+            return
+        self.status.setText("Saving the class list…")
+        roster.set_person(*got, self.main.settings.user, self._done)
+
+    def _remove(self) -> None:
+        me = self.main.settings.user
+        got = [n for n in self._picked() if n != me]
+        if not got:
+            self.status.setText("You can't take yourself off the list." if self._picked()
+                                else "Choose someone in the list first.")
+            return
+        who = got[0] if len(got) == 1 else f"these {len(got)} people"
+        names = "" if len(got) == 1 else "\n\n" + ", ".join(got[:12]) + ("…" if len(got) > 12 else "")
+        if QtWidgets.QMessageBox.question(self.window(), "Class list", f"Take {who} off the class list?{names}") \
+                != QtWidgets.QMessageBox.StandardButton.Yes:
+            return
+        self.status.setText("Saving the class list…")
+        roster.remove_people(got, me, self._done)
+
+    def _clear(self) -> None:
+        me = self.main.settings.user
+        n = sum(1 for k in self.r["people"] if k != me)
+        if not n:
+            self.status.setText("Nobody else is on the list.")
+            return
+        if QtWidgets.QMessageBox.question(
+                self.window(), "Clear class list",
+                f"Take all {n} others off the class list? Only you stay on it.\n\nInstructors and TAs lose "
+                f"their passwords. Newt keeps no copy to bring the list back: you would upload it again.",
+                QtWidgets.QMessageBox.StandardButton.Yes | QtWidgets.QMessageBox.StandardButton.Cancel,
+                QtWidgets.QMessageBox.StandardButton.Cancel) != QtWidgets.QMessageBox.StandardButton.Yes:
+            return
+        self.status.setText("Saving the class list…")
+        roster.clear(me, self._done)
+
     def _done(self, r: dict) -> None:
         if "error" in r:
+            self.status.setText("")
             QtWidgets.QMessageBox.information(self.window(), "Newt", f"That didn't save: {r['error']}")
             return
         self._got(r)
@@ -182,11 +330,10 @@ class ClassList(QtWidgets.QWidget):
         roster.upload(people, self.main.settings.user, self._done)
 
     def _give_code(self) -> None:
-        row = self.staff.currentRow()
-        if row < 0:
-            self.status.setText("Choose an instructor or TA in the list first.")
+        netid = self._chosen()
+        if not netid or self.r["people"].get(netid, {}).get("role", "student") == "student":
+            self.status.setText("Choose an instructor or TA in the list first: students need no setup code.")
             return
-        netid = self.staff.item(row, 0).text()
         if netid == self.main.settings.user:
             self.status.setText("Use Change password… for your own.")
             return

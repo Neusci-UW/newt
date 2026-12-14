@@ -1,13 +1,13 @@
 """USB camera: watch the preparation (or the animal) while recording, save a video with
-each block, and play it back in step with the traces.
+each trial, and play it back in step with the traces.
 
 The Camera panel (Acquisition tab, Setup › Audio/Video › Camera) shows a USB camera live.
-While Record is on, it also records block_NNN.mp4 next to block_NNN.h5. Its start is
-measured against the block's first sample and saved in block_NNN.video.json:
-time in the block = time in the video + offset_s. It's close (within about one read
+While Record is on, it also records trial_NNN.mp4 next to trial_NNN.h5. Its start is
+measured against the trial's first sample and saved in trial_NNN.video.json:
+time in the trial = time in the video + offset_s. It's close (within about one read
 of data, ~50 ms); Video offset nudges it, and the nudge is saved too.
 
-In review, the panel plays the block's video: clicking a plot (or playing the sound,
+In review, the panel plays the trial's video: clicking a plot (or playing the sound,
 Setup › Audio/Video › Play) shows the frame at that time.
 
 Qt Multimedia does the work (it comes with PyQt6). It sees the cameras the operating
@@ -78,8 +78,8 @@ NONE_FOUND = ("No camera found. Plug it in and it appears here. If it's plugged 
 
 
 class CameraPanel(QtWidgets.QFrame):
-    """The camera, live or played back. The main window calls start_block/stop_block
-    around each block, show_block in review, and seek(t) to show a time."""
+    """The camera, live or played back. The main window calls start_trial/stop_trial
+    around each trial, show_trial in review, and seek(t) to show a time."""
 
     closed = QtCore.Signal()
 
@@ -150,8 +150,8 @@ class CameraPanel(QtWidgets.QFrame):
                                                self.message.setText(f"Video: {self.recorder.errorString()}"))
         if self.player is not None and QVideoWidget is not None:
             self.player.setVideoOutput(self.view)
-        self._block: Path | None = None          # recording (live) or shown (review)
-        self._block_t0 = None                    # monotonic time of the block's first sample
+        self._trial: Path | None = None          # recording (live) or shown (review)
+        self._trial_t0 = None                    # monotonic time of the trial's first sample
         self._video_t0 = None
         self._offset = 0.0
         self._devices = QMediaDevices() if QMediaDevices is not None else None
@@ -166,7 +166,7 @@ class CameraPanel(QtWidgets.QFrame):
 
     # -- live --------------------------------------------------------------------------------
     def set_live(self, live: bool) -> None:
-        """Live: the camera; review: the block's video."""
+        """Live: the camera; review: the trial's video."""
         self.live = live
         self.camera_box.setVisible(live)
         self.record_video.setVisible(live)
@@ -285,7 +285,7 @@ class CameraPanel(QtWidgets.QFrame):
     def _size_picked(self, index: int) -> None:
         if self.amcam is None or index < 0:
             return
-        if self._block is not None and self.live:
+        if self._trial is not None and self.live:
             self.message.setText("Change the size between trials, not while recording one.")
             self.size_box.setCurrentIndex(self.amcam.resolution())
             return
@@ -313,7 +313,7 @@ class CameraPanel(QtWidgets.QFrame):
         now = time.monotonic()
         if self._frames_t0 is None:
             self._frames_t0 = now
-        if self._block is not None and self.live and self._video_t0 is None:
+        if self._trial is not None and self.live and self._video_t0 is None:
             self._video_t0 = now                 # the recording's first frame: lines it up
             self._frames_t0 = now                # and its timestamps start at 0
         h, w, _ = rgb.shape
@@ -346,43 +346,43 @@ class CameraPanel(QtWidgets.QFrame):
         return ((self.camera is not None or self.amcam is not None)
                 and self.record_video.isChecked() and self.recorder is not None)
 
-    def start_block(self, block: Path, block_t0: float) -> bool:
-        """Record video with this block (block_t0: monotonic time of its first sample)."""
+    def start_trial(self, trial: Path, trial_t0: float) -> bool:
+        """Record video with this trial (trial_t0: monotonic time of its first sample)."""
         if not self.recording_on:
             return False
-        self._block, self._block_t0, self._video_t0 = Path(block), block_t0, None
-        self.recorder.setOutputLocation(QtCore.QUrl.fromLocalFile(str(Path(block).with_suffix(".mp4"))))
+        self._trial, self._trial_t0, self._video_t0 = Path(trial), trial_t0, None
+        self.recorder.setOutputLocation(QtCore.QUrl.fromLocalFile(str(Path(trial).with_suffix(".mp4"))))
         self.recorder.record()
         return True
 
     def _first_frames(self, ms: int) -> None:
-        if self._video_t0 is None and ms > 0 and self._block_t0 is not None:
+        if self._video_t0 is None and ms > 0 and self._trial_t0 is not None:
             self._video_t0 = time.monotonic() - ms / 1000      # when the video's first frame was
 
-    def stop_block(self) -> Path | None:
-        """Stop the block's video and note how it lines up. Returns the video file."""
-        if self._block is None or self.recorder is None:
+    def stop_trial(self) -> Path | None:
+        """Stop the trial's video and note how it lines up. Returns the video file."""
+        if self._trial is None or self.recorder is None:
             return None
         self.recorder.stop()
-        out = Path(self.recorder.actualLocation().toLocalFile() or self._block.with_suffix(".mp4"))
-        offset = (self._video_t0 - self._block_t0) if self._video_t0 is not None else 0.0
-        sidecar(self._block).write_text(json.dumps({"file": out.name, "offset_s": offset, "nudge_s": 0.0},
+        out = Path(self.recorder.actualLocation().toLocalFile() or self._trial.with_suffix(".mp4"))
+        offset = (self._video_t0 - self._trial_t0) if self._video_t0 is not None else 0.0
+        sidecar(self._trial).write_text(json.dumps({"file": out.name, "offset_s": offset, "nudge_s": 0.0},
                                                    indent=1))
-        self._block = None
+        self._trial = None
         return out
 
     # -- review ------------------------------------------------------------------------------
-    def show_block(self, block: Path | None) -> bool:
-        """Play back this block's video (if it has one)."""
-        self._block = Path(block) if block else None
-        found = video_of(block) if block else None
+    def show_trial(self, trial: Path | None) -> bool:
+        """Play back this trial's video (if it has one)."""
+        self._trial = Path(trial) if trial else None
+        found = video_of(trial) if trial else None
         if found is None:
             self.message.setText("No video was recorded with this trial.")
             if self.player is not None:
                 self.player.setSource(QtCore.QUrl())
             return False
         path, self._offset = found
-        d = json.loads(sidecar(block).read_text())
+        d = json.loads(sidecar(trial).read_text())
         self.nudge.blockSignals(True)
         self.nudge.setValue(float(d.get("nudge_s", 0.0)))
         self.nudge.blockSignals(False)
@@ -392,13 +392,13 @@ class CameraPanel(QtWidgets.QFrame):
         self.message.setText(f"{path.name}. Click a plot to see that moment.")
         return True
 
-    def seek(self, t_block: float) -> None:
-        if self.player is not None and self._block is not None and not self.live:
-            self.player.setPosition(video_ms(t_block, self._offset))
+    def seek(self, t_trial: float) -> None:
+        if self.player is not None and self._trial is not None and not self.live:
+            self.player.setPosition(video_ms(t_trial, self._offset))
 
-    def play_from(self, t_block: float) -> None:
-        if self.player is not None and self._block is not None and not self.live:
-            self.seek(t_block)
+    def play_from(self, t_trial: float) -> None:
+        if self.player is not None and self._trial is not None and not self.live:
+            self.seek(t_trial)
             self.player.play()
 
     def pause(self) -> None:
@@ -406,10 +406,10 @@ class CameraPanel(QtWidgets.QFrame):
             self.player.pause()
 
     def _nudged(self, v: float) -> None:
-        if self._block is None or self.live or video_of(self._block) is None:
+        if self._trial is None or self.live or video_of(self._trial) is None:
             return
-        save_nudge(self._block, v)
-        self._offset = video_of(self._block)[1]
+        save_nudge(self._trial, v)
+        self._offset = video_of(self._trial)[1]
 
     def shutdown(self) -> None:
         self._stop_camera()

@@ -852,7 +852,7 @@ def key_labels(spec: dict, names: list[str], room: int) -> list[tuple[float, str
 
 
 def _color_bar(ax, spec: dict, data: dict) -> None:
-    """The color bar: the groups' colors as a bar (a block each, first group to last) with labels,
+    """The color bar: the groups' colors as a bar (a trial each, first group to last) with labels,
     right of the plot (first group on top) or inside it in a corner (first group on the left)."""
     where = spec.get("colorbar") or "off"
     key = color_key(spec, data)
@@ -868,7 +868,7 @@ def _color_bar(ax, spec: dict, data: dict) -> None:
     else:
         w, h = 0.36, 0.045
         cax = ax.inset_axes([0.05 if "left" in where else 0.95 - w, 0.86 if "upper" in where else 0.14, w, h])
-    for i, (_, c) in enumerate(key):                   # a block each: every one its own object in a PDF
+    for i, (_, c) in enumerate(key):                   # a trial each: every one its own object in a PDF
         (cax.axhspan if upright else cax.axvspan)(i, i + 1, color=c, linewidth=0)
     labels = key_labels(spec, [name for name, _ in key], 16 if upright else 4)
     at, text = [p + 0.5 for p, _ in labels], [mathify(t) for _, t in labels]
@@ -955,7 +955,7 @@ def _shapes(ax, spec, data):
 
 
 def _curves(ax, spec, data, lw):
-    """A whiteboard chart's lines, as they were when it was made a figure (and the shaded bands
+    """A chart's lines, as they were when it was made a figure (and the shaded bands
     around its averages)."""
     for f in data.get("fills", []):
         face, edge, w = paint(spec, f.get("color") or "#888888", float(f.get("alpha", 0.2)), shape=True, wash=True)
@@ -1179,7 +1179,7 @@ def _pt(css, default: float, dpi: float = 72.0) -> float:
 
 
 def from_chart(chart, max_points: int = 4000, view: bool = True, plot: int | None = None) -> tuple[dict, dict]:
-    """(spec, data): a whiteboard chart's main plot as a figure, looking as it does: every line
+    """(spec, data): a chart's main plot as a figure, looking as it does: every line
     (each trial of a group too) in its color, opacity and width; the axes in the units shown
     (mV, ms…), over the same range; its grid. `plot`: that one of its stacked plots instead (a
     channel, its dV/dt…), under its own title, each to be a figure of its own."""
@@ -1447,7 +1447,7 @@ def _chart_key(chart) -> list[list[str]]:
     "#hex"]]. [] for a chart that isn't of the session's groups."""
     page = getattr(chart, "page", None)
     try:
-        gs = sorted({g for g in map(page.group_of, chart.blocks()) if g is not None})
+        gs = sorted({g for g in map(page.group_of, chart.trials()) if g is not None})
         return [[str(page.groups[g][0]), str(page.group_color(g))] for g in gs]
     except Exception:
         return []
@@ -1552,11 +1552,6 @@ def fit_picks(spec: dict, names: list[str]) -> tuple[int, int]:
     elif spec.get("fit_vs_name"):
         vs = -1                                    # compared with a series no longer here
     return k, vs
-
-
-def fit_lines(spec: dict, data: dict) -> list[tuple[str, np.ndarray, np.ndarray]]:
-    """[(name, x, y)] for each of them (fit_names when only the names are wanted)."""
-    return [(name, *get()) for name, get in _fit_sources(spec, data)]
 
 
 def do_fit(spec: dict, data: dict):

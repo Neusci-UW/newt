@@ -1,8 +1,8 @@
 """DataPad measurements, like LabChart's DataPad: numbers measured from a time window
-of a trace (a recorded block, or a stimulus group's average).
+of a trace (a recorded trial, or a stimulus group's average).
 
 Each measurement takes the window's samples y (and their times t, in seconds from
-the block's start) and returns one number. Units follow the trace's unit u.
+the trial's start) and returns one number. Units follow the trace's unit u.
 """
 from __future__ import annotations
 
@@ -197,7 +197,7 @@ def _when(t: np.ndarray, y: np.ndarray, value) -> float:
 
 
 def window(t: np.ndarray, start: float | None, end: float | None) -> slice:
-    """The samples of t (sorted, s) from start to end (None: the block's start/end)."""
+    """The samples of t (sorted, s) from start to end (None: the trial's start/end)."""
     i0 = 0 if start is None else int(np.searchsorted(t, start, "left"))
     i1 = len(t) if end is None else int(np.searchsorted(t, end, "right"))
     return slice(i0, max(i0, i1))

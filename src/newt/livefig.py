@@ -219,7 +219,7 @@ def legend_frame(pi, frame: bool, ink: QtGui.QColor, bg: QtGui.QColor) -> None:
 # --- the color bar ------------------------------------------------------------------------------
 
 class ColorKey(pg.GraphicsWidget):
-    """The color bar: the groups' colors as a bar, a block each, with labels and a title: right
+    """The color bar: the groups' colors as a bar, a trial each, with labels and a title: right
     of the plot (first group on top) or inside it in a corner (first group on the left), as
     figspec._color_bar draws it on the figure."""
 
@@ -282,7 +282,7 @@ class ColorKey(pg.GraphicsWidget):
         p.setFont(self.font)
         fm = QtGui.QFontMetricsF(self.font)
         p.setPen(QtCore.Qt.PenStyle.NoPen)
-        for i, c in enumerate(self.colors):                # a block each
+        for i, c in enumerate(self.colors):                # a trial each
             p.setBrush(pg.mkBrush(c))
             if up:
                 p.drawRect(QtCore.QRectF(bar.left(), bar.top() + bar.height() * i / n, bar.width(), bar.height() / n))
@@ -293,7 +293,7 @@ class ColorKey(pg.GraphicsWidget):
         p.drawRect(bar)
         p.setPen(pg.mkPen(self.ink))
         h = fm.height()
-        for at, text in self.labels:                       # at each block's middle
+        for at, text in self.labels:                       # at each trial's middle
             f = (at + 0.5) / n
             w = fm.horizontalAdvance(text)
             if up:

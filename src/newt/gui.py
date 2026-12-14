@@ -1,31 +1,36 @@
-"""Chart-recorder window (pyqtgraph) with live and review modes.
+"""Newt's main window: the tabs (tabs.py), the menu bar and the corner box, and the Record
+page with its live and review modes. A recorded trial was once called a "block": files recorded
+before December 2026 are still named block_NNN.h5 (session.py reads both names).
 
-Live mode: acquire, display, record blocks, add comments.
-Review mode: open a saved session and scroll through its blocks.
+Live mode: acquire, display, record trials, add comments.
+Review mode: open a saved session and look through its trials.
 
 File menu:
   New        start a blank session (asks first if the current one is unsaved)
   Open…      review a saved session
   Open .mat File…  review a LabChart export (or one of ours); the file isn't changed
-  Append…    keep recording new blocks into a saved session
-  Save       first time: choose a name and location; afterwards: update the .mat
+  Append…    keep recording new trials into a saved session
+  Save       one .newt file (newtfile.py); the first time, choose a name and location
   Save As…   save a copy under a new name and continue with the copy
-  Export…    write the session's blocks to a .mat file anywhere
+  Export…    write the session's trials to a file anywhere
   Recent Sessions
 
 Setup menu:
   Input wiring   RSE (8 inputs vs AI GND) or DIFF (4 inputs, aiN minus ai(N+4))
   Input device   the NI DAQ, the simulation, or a USB audio input (audio.py)
 
-Setup › Audio/Video menu: listen to a channel, play the shown part of a recorded block (Space),
+Setup › Audio/Video menu: listen to a channel, play the shown part of a recorded trial (Space),
 the output device, and the Camera panel (video.py): a USB camera, recorded with each
-block and played back in step in review.
+trial and played back in step in review.
 
-The toolbar's Sampling rate box sets samples per second per channel. The
-status bar always shows the wiring mode.
+The run bar's Sampling rate box (under the channels) sets samples per second per channel.
+The status bar always shows the wiring mode.
 
-Recording always writes blocks to disk immediately. Until a session is saved,
-its blocks live in <data_dir>/unsaved/<session>/, so nothing is lost if the
+The other menus: Edit (Undo and Redo, undo.py), Setup › Display, and Learn (lessons, guides,
+quests, the Newt Dictionary, Questions and answers).
+
+Recording always writes trials to disk immediately. Until a session is saved,
+its trials live in <data_dir>/unsaved/<session>/, so nothing is lost if the
 program crashes or someone chooses Don't Save.
 """
 from __future__ import annotations
@@ -41,7 +46,7 @@ import pyqtgraph as pg
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 from . import config as cfgmod
-from . import simulation as sim
+from . import users
 from . import style, theme, trialfile
 from .backends import Backend, make_backend, preload_daq
 from .channels import ChannelRow, ChannelStrip, ColorButton
@@ -49,6 +54,7 @@ from .comments import CommentsPanel
 from .config import Config
 from .plotzoom import AxisGroup, TraceCurve
 from .recorder import Recorder
+from .stim import Stimulus
 from .stimout import make_output
 from .analysispage import AnalysisPage
 from .trialsbrowser import TrialsBrowser
@@ -78,7 +84,7 @@ from .codeview import ShowTheCode
 from .liveview import LiveMixin
 from .mainparts import LIVE, REVIEW, WINDOW_MAX, PlotArea, WindowBox, _CommentEdit  # noqa: F401 (LIVE, REVIEW: for importers)
 from .mediacontrol import MediaMixin
-from .reviewview import ReviewMixin
+from .reviewview import ReviewMixin, TrialShown
 from .sessionfiles import SessionFilesMixin
 from .stimcontrol import StimulatorMixin
 from .units import whole
@@ -97,8 +103,8 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         super().__init__()
         self.cfg = cfg   # shared with the backend and recorder; channel changes update it in place
         self.config_path = Path(config_path) if config_path else None
-        self.settings = settings or QtCore.QSettings("neusci", "neusci-daq-visualizer")
-        self.store = TrialStore()    # recorded blocks, read once for review, Blocks and Analysis
+        self.settings = settings or QtCore.QSettings(users.ORG, users.APP)
+        self.store = TrialStore()    # recorded trials, read once for review, Trials and Analysis
         self._axis_group = AxisGroup()   # the plots' left axes, one width, so the plots line up
         preload_daq()            # the NI driver loads in the background, ready for a switch to it
         self.backend: Backend = make_backend(cfg)
@@ -106,42 +112,42 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self.recorder = Recorder(self.backend)
         self.markers: list[tuple[float, str, float]] = []   # comments on the plots: (t, label, height); commentcontrol.CommentLines
         self.mode = LIVE
-        # Live session: each Record press is one block, like LabChart.
+        # Live session: each Record press is one trial (a LabChart "block").
         self.session_dir: Path | None = None
         self.session_saved = False   # False while it lives in data/unsaved/
         self.newt_path: Path | None = None       # the .newt file this session was saved in or opened from
         self._newt_folder: Path | None = None    # ...for this session folder
         self._newt_files: dict | None = None     # what the folder held when it was saved (newtfile.files_of)
-        self.blocks: list[Path] = []
+        self.trials: list[Path] = []
         self._exported_n = 0
         # Review session.
         self.review_dir: Path | None = None
         self._review_source: Path | None = None   # the .mat an imported session came from
-        self._live_state = None              # the live session, while browsing its own blocks
+        self._live_state = None              # the live session, while browsing its own trials
         self._t_shift, self._joins = 0.0, []   # live: a run's stretches end to end (resume_acquiring)
         self._bounds: list[tuple[float, str]] = []   # live: where acquisitions and trials start
         self._sent_bars: list = []           # live: (time, lines, exact) of trials sent but not saved yet
         self._run_window: float | None = None    # live: Window while a run of a known length goes on
         self._run_keep_s: float | None = None    # live: seconds the buffer keeps for that run (until the next Start)
-        self._overlay_sel: list[int] = []    # blocks overlaid on the review plots (2 or more)
+        self._overlay_sel: list[int] = []    # trials overlaid on the review plots (2 or more)
         self._mirrors: list = []             # other channels' copies in the first plot (Overlay channels)
         self._calcs: list = []               # (Calculation, Formula or None, problem) for the plots shown
         self.calc_ring: RingBuffer | None = None   # live calculated values, beside the ring buffer
         self._plot_names: list[str] = []     # what each plot shows: channels, then calculations
         self._overlay_items: list = []
-        self.review_blocks: list[Path] = []
-        self.review_block: dict | None = None
+        self.review_trials: list[Path] = []
+        self.review_trial: dict | None = None
         self.review_color_btns: list[ColorButton] = []
-        # "Recolor recorded blocks?" answer remembered for this session: None (ask), True, False.
+        # "Recolor recorded trials?" answer remembered for this session: None (ask), True, False.
         self._recolor_policy: bool | None = None
         self._live_comments_dirty = False    # a saved session's .mat needs re-exporting
         self._review_mat_stale = False
         self._shown_comments: list[dict] = []
-        self._shown_block = None                 # the block _shown_comments came from
-        # Live time axis: stream time shown as 0. It's the start of the block
+        self._shown_trial = None                 # the trial _shown_comments came from
+        # Live time axis: stream time shown as 0. It's the start of the trial
         # being (or last) recorded, so live times match the saved comment times.
         self._axis_zero = 0.0
-        self._block_on_screen = False      # is the last block's data in this run?
+        self._trial_on_screen = False      # is the last trial's data in this run?
         self._popup = None
         # The channel setup the user edits in the strips next to each plot.
         colors.fill_colors(cfg.channels + cfg.spare_channels)
@@ -188,8 +194,6 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
     # ======================================================================
     def _build_ui(self):
         # No toolbar row: what it held sits at the right end of the tab row (tab_corner).
-        tb = QtWidgets.QToolBar("Controls")
-        tb.setMovable(False)
         self.btn_run = QtWidgets.QPushButton("Start", checkable=True)
         self.btn_run.setObjectName("start")
         self.btn_run.toggled.connect(self._toggle_run)
@@ -204,10 +208,18 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self.rate_box.setMinimumContentsLength(8)
         self.rate_box.lineEdit().editingFinished.connect(self._rate_entered)
         self.rate_box.activated.connect(lambda *_: self._rate_entered())
+        # Window: on the time bar, beside zoom out/in.
         self.window_box = WindowBox(minimum=0.01, maximum=WINDOW_MAX, value=self.cfg.window_s,
                                     suffix=" s", decimals=4)    # 4: wheel zoom at 0.01 s needs 0.0135
-        self.window_box.setToolTip("How many seconds the plots show")
-        self.window_box.setMinimumWidth(76)
+        # No arrows: zoom out/in are beside it. (NoButtons collapses the text to nothing
+        # under the app's stylesheet, so the arrows are there but take no room.)
+        self.window_box.setStyleSheet(
+            "QAbstractSpinBox { padding-right: 4px; }"
+            " QAbstractSpinBox::up-button, QAbstractSpinBox::down-button { width: 0px; border: none; }"
+            " QAbstractSpinBox::up-arrow, QAbstractSpinBox::down-arrow { image: none; width: 0px; }")
+        self.window_box.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+        self.window_box.setKeyboardTracking(False)
+        self.window_box.setToolTip("Window: how many seconds the plots show")
         self.window_box.valueChanged.connect(self._window_changed)
         self._window_wanted = None               # Window before the data's length cut it short
         self._fitting_window = False
@@ -226,25 +238,18 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         cpl.setSpacing(6)
         cpl.addWidget(QtWidgets.QLabel("New comment, saved when you press Enter"))
         cpl.addWidget(self.comment_edit)
-        self.block_combo = QtWidgets.QComboBox()
-        self.block_combo.setMinimumContentsLength(18)
-        self.block_combo.currentIndexChanged.connect(self._show_review_block)
+        self.trial_shown = TrialShown()
+        self.trial_shown.changed.connect(self._show_review_trial)
         self.btn_comments = QtWidgets.QPushButton("Comments (0)", checkable=True)
         self.btn_comments.setToolTip("Show or hide this trial's comments")
         self.btn_comments.toggled.connect(self._toggle_comments)
 
-        # Toolbar groups: shown per mode (live/review) and per visible tab.
-        self.toolbar = tb
-        self.lbl_rate, self.lbl_window = QtWidgets.QLabel("Sampling rate"), QtWidgets.QLabel("Window")
+        self.lbl_rate = QtWidgets.QLabel("Sampling rate")
         self.rate_box.setToolTip("Sampling rate: samples per second, per channel")
         self._short_rec = False          # "0:12" instead of "Stop recording · 0:12" when space is short
         # Start, Record, the rate and which stimulator shows sit in the run bar under the
         # channels (built below). Window isn't on a bar: the time bar's readout mirrors it.
-        self._tb_live = []
-        # The block shown is picked in the Blocks panel (↑ ↓); block_combo just holds which.
-        self._tb_review = []
-        self._tb_acq = []
-        self._tb_acq_live = []
+        # The trial shown is picked in the Trials panel (↑ ↓); trial_shown holds which.
         # Shown on every tab while a stimulus is going, so it can always be stopped.
         self.stim_chip = QtWidgets.QWidget()
         self.stim_chip.setObjectName("stimChip")
@@ -260,7 +265,6 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self.btn_chip_stop.setToolTip("Stop the stimulus and set the output to 0 V (Esc)")
         self.btn_chip_stop.clicked.connect(self.stop_stimulus)
         cl.addWidget(dot); cl.addWidget(self.stim_chip_text); cl.addWidget(self.btn_chip_stop)
-        self._tb_chip = self.stim_chip
         self.stim_chip.hide()
         self.btn_theme = QtWidgets.QToolButton()
         self.btn_theme.setAutoRaise(True)
@@ -309,14 +313,14 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         QtGui.QShortcut(QtGui.QKeySequence("Ctrl+F"), self, activated=lambda: self.fire_stimulus())
         QtGui.QShortcut(QtGui.QKeySequence("Esc"), self, activated=self._escape)
         # Text boxes keep their own arrow keys (Qt lets them claim the key first).
-        # ← → step Analysis's block (on Record, the click cursor one sample); ↑ ↓ step through the Acquisition Blocks panel
+        # ← → step Analysis's trial (on Record, the click cursor one sample); ↑ ↓ step through the Acquisition Trials list
         # (the DataPad's table claims ↑ ↓ for its rows while it has focus: PadView.eventFilter).
         QtGui.QShortcut(QtGui.QKeySequence("Left"), self, activated=lambda: self.analysis_step(-1))
         QtGui.QShortcut(QtGui.QKeySequence("Right"), self, activated=lambda: self.analysis_step(1))
-        QtGui.QShortcut(QtGui.QKeySequence("Up"), self, activated=lambda: self.step_block(-1))
-        QtGui.QShortcut(QtGui.QKeySequence("Down"), self, activated=lambda: self.step_block(1))
-        QtGui.QShortcut(QtGui.QKeySequence("Shift+Up"), self, activated=lambda: self.step_block(-1, extend=True))
-        QtGui.QShortcut(QtGui.QKeySequence("Shift+Down"), self, activated=lambda: self.step_block(1, extend=True))
+        QtGui.QShortcut(QtGui.QKeySequence("Up"), self, activated=lambda: self.step_trial(-1))
+        QtGui.QShortcut(QtGui.QKeySequence("Down"), self, activated=lambda: self.step_trial(1))
+        QtGui.QShortcut(QtGui.QKeySequence("Shift+Up"), self, activated=lambda: self.step_trial(-1, extend=True))
+        QtGui.QShortcut(QtGui.QKeySequence("Shift+Down"), self, activated=lambda: self.step_trial(1, extend=True))
 
         central = QtWidgets.QWidget()
         lay = QtWidgets.QVBoxLayout(central)
@@ -345,7 +349,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         cb.addStretch(1)
         # Bottom of the Acquisition page: channel buttons (live only) on the left,
         # Comments on the right (live and review). It lives here rather than in the
-        # toolbar so it's on screen whenever Acquisition is, even in a split.
+        # toolbar so it's on screen whenever Acquisition is.
         self.bottom_bar = QtWidgets.QWidget()
         bb = QtWidgets.QHBoxLayout(self.bottom_bar)
         bb.setContentsMargins(0, 0, 4, 0)
@@ -417,23 +421,10 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         b.setFixedSize(30, 26)
         b.clicked.connect(self._zoom_back)
         self._time_buttons["back"] = b
-        self.window_readout = WindowBox(minimum=0.01, maximum=WINDOW_MAX, value=self.cfg.window_s,
-                                        suffix=" s", decimals=4)
-        # No arrows: zoom out/in are beside it. (NoButtons collapses the text to nothing
-        # under the app's stylesheet, so the arrows are there but take no room.)
-        self.window_readout.setStyleSheet(
-            "QAbstractSpinBox { padding-right: 4px; }"
-            " QAbstractSpinBox::up-button, QAbstractSpinBox::down-button { width: 0px; border: none; }"
-            " QAbstractSpinBox::up-arrow, QAbstractSpinBox::down-arrow { image: none; width: 0px; }")
-        self.window_readout.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-        self.window_readout.setKeyboardTracking(False)
-        self.window_readout.setToolTip("Window: how many seconds the plots show")
-        self.window_readout.valueChanged.connect(
-            lambda v: v != self.window_box.value() and self.window_box.setValue(v))
         self.window_box.valueChanged.connect(lambda *_: self._sync_time_bar())
         tb_ = self._time_buttons
         for w in (tb_["box"], tb_["back"], tb_["overlay"], None, tb_["end"], tb_["fit_x"], None,
-                  tb_["out"], self.window_readout, tb_["in"]):
+                  tb_["out"], self.window_box, tb_["in"]):
             tl.addSpacing(6) if w is None else tl.addWidget(w)
         bb.addWidget(self.time_bar)
         self._update_theme_button()                 # the time bar's icons
@@ -445,30 +436,30 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self.comments_panel.deleted.connect(self.delete_comment)
         self.comments_panel.jump.connect(self.jump_to)
         self.comments_panel.closed.connect(lambda: self.btn_comments.setChecked(False))
-        # Blocks, always on screen: Live and every block recorded (or, in review, the
-        # session's blocks), on their stimulus pages. Clicking one shows it.
-        self.blocks_panel = TrialsBrowser()
-        self.blocks_panel.activated.connect(self._activate)
-        self.blocks_panel.selection.connect(self.overlay_blocks)
-        self.blocks_panel.rename_requested.connect(self._rename_dialog)
-        self.blocks_panel.move_requested.connect(
-            lambda i, page: self.move_block(i, page) if page else self._new_page_dialog(i))
-        self.blocks_panel.stim_channel_picked.connect(self.set_stim_channel)
-        self.blocks_panel.organize_picked.connect(lambda k: self.set_organize(k, self._panel_folder()))
+        # Trials, always on screen: Live and every trial recorded (or, in review, the
+        # session's trials), in their stimulus groups. Clicking one shows it.
+        self.trials_panel = TrialsBrowser()
+        self.trials_panel.activated.connect(self._activate)
+        self.trials_panel.selection.connect(self.overlay_trials)
+        self.trials_panel.rename_requested.connect(self._rename_dialog)
+        self.trials_panel.move_requested.connect(
+            lambda i, page: self.move_trial(i, page) if page else self._new_group_dialog(i))
+        self.trials_panel.stim_channel_picked.connect(self.set_stim_channel)
+        self.trials_panel.organize_picked.connect(lambda k: self.set_organize(k, self._panel_folder()))
         self.trial_label = str(self.settings.value("trial_label", "") or "")
-        self.blocks_panel.label_box.setText(self.trial_label)
-        self.blocks_panel.label_changed.connect(self.set_trial_label)
-        self.blocks_panel.step_requested.connect(self.step_trials)
-        self.blocks_panel.step_extend_requested.connect(lambda d: self.step_trials(d, extend=True))
-        self.blocks_panel.delete_requested.connect(
+        self.trials_panel.label_box.setText(self.trial_label)
+        self.trials_panel.label_changed.connect(self.set_trial_label)
+        self.trials_panel.step_requested.connect(self.step_record_list)
+        self.trials_panel.step_extend_requested.connect(lambda d: self.step_record_list(d, extend=True))
+        self.trials_panel.delete_requested.connect(
             lambda idx: self.delete_trials([p for i, p in enumerate(self._panel_paths()) if i in idx]))
-        self.blocks_panel.split_requested.connect(
+        self.trials_panel.split_requested.connect(
             lambda idx: self.split_trials([p for i, p in enumerate(self._panel_paths()) if i in idx]))
-        self.blocks_panel.split_rest_requested.connect(
+        self.trials_panel.split_rest_requested.connect(
             lambda idx: self.split_at_rest_dialog([p for i, p in enumerate(self._panel_paths()) if i in idx]))
-        self.blocks_panel.stimuli_of = lambda i: (trialfile.stimuli_count(ps[i])
+        self.trials_panel.stimuli_of = lambda i: (trialfile.stimuli_count(ps[i])
                                                   if 0 <= i < len(ps := self._panel_paths()) else 0)
-        self.blocks_panel.reset_requested.connect(self._reset_pages_dialog)
+        self.trials_panel.reset_requested.connect(self._reset_groups_dialog)
         row = QtWidgets.QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(0)
@@ -486,7 +477,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self._show_input_mode()
         sb.addWidget(self.btn_input_mode)
         self.left_column.addWidget(sim_box)
-        self.left_column.addWidget(self.blocks_panel, 1)
+        self.left_column.addWidget(self.trials_panel, 1)
         # In a scroll area: on a short screen the column scrolls instead of making the
         # window taller than the screen. As wide as the column, plus the bar while it shows.
         left_scroll = QtWidgets.QScrollArea()
@@ -526,8 +517,8 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self.set_record_stim(self.settings.value("record_stim", "none"))
         fit_left()
         self.analysis_page = AnalysisPage(self)
-        self.blocks_panel.color_requested.connect(self.analysis_page.pick_color)
-        self.blocks_panel.color_cleared.connect(lambda name: self.analysis_page.set_page_color(name, None))
+        self.trials_panel.color_requested.connect(self.analysis_page.pick_color)
+        self.trials_panel.color_cleared.connect(lambda name: self.analysis_page.set_group_color(name, None))
         # What the simulated backend records. Always editable; with a real input device a banner
         # over each says so and offers to switch.
         self.sim_page = SimPage(self)
@@ -554,7 +545,6 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
                                          "use and edit this computer's copy: Choose lessons and Edit lesson.")
         self.chk_live_lessons.toggled.connect(self.set_live_lessons)
         self.home_page.add_tool(self.chk_live_lessons)
-        placeholder = lambda title, text: self._placeholder(title, text)
         # Record and Stimulus (the stimulator and its protocols) are sub-pages of Acquisition. Either half of
         # a split can show any page, two of Acquisition's included.
         # Start: the getting started quests and the guides. Last in the list of pages (Record is still
@@ -994,6 +984,8 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         lessons = set(self.tabs.groups and next((k for g, _, k in self.tabs.groups if g == self.LESSON_GROUP), []))
         pages = [p for p in self.tabs.ids if p not in lessons]
         hidden = {p for p in pages if not visibility.shown(f"page:{p}") and p != "instructor"}
+        if not visibility.shown("page:lessonhome"):
+            hidden.add("lessonhome")                # the Overview: listed with the lessons, ruled as a page
         if visibility.preview and self.instructor_page is not None:
             hidden.add("instructor")                # as a student sees Newt: no Instructor tab
         hid_lessons = {c["id"] for c in self._course_all() if not visibility.shown(f"lesson:{c['id']}")}
@@ -1002,7 +994,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         if state == self._vis_shown:
             return
         self._vis_shown = state
-        self.tabs.set_mark_of(lambda pid: visibility.mark(f"lesson:{pid}" if pid in lessons else f"page:{pid}")
+        self.tabs.set_mark_of(lambda pid: visibility.mark(f"lesson:{pid}" if pid in lessons and pid != "lessonhome" else f"page:{pid}")
                               if pid != "instructor" else None)
         self.tabs.set_hidden(hidden)
         if set(self.lesson_pages) & hid_lessons or any(
@@ -1248,19 +1240,6 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self._apply_app_theme()
 
     # -- tabs ----------------------------------------------------------------
-    def _placeholder(self, title: str, text: str) -> QtWidgets.QWidget:
-        w = QtWidgets.QWidget()
-        v = QtWidgets.QVBoxLayout(w)
-        v.addStretch(1)
-        for t, big in ((title, True), (text, False)):
-            lab = QtWidgets.QLabel(t)
-            lab.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-            if big:
-                f = lab.font(); f.setPointSizeF(f.pointSizeF() * 1.4); f.setBold(True); lab.setFont(f)
-            v.addWidget(lab)
-        v.addStretch(1)
-        return w
-
     def _build_undo(self) -> None:
         """One undo history per tab (undo.py): Acquisition's, Analysis's and Data Simulation's,
         each shared by the pages under it. Lessons and Start have none."""
@@ -1327,15 +1306,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         """Show the controls that apply to what's on screen."""
         if not hasattr(self, "tabs"):
             return
-        live, acq = self.mode == LIVE, self.tabs.is_visible("acq")
-        for a in self._tb_live:
-            a.setVisible(live)
-        for a in self._tb_review:
-            a.setVisible(not live and acq)
-        for a in self._tb_acq:
-            a.setVisible(acq)
-        for a in self._tb_acq_live:
-            a.setVisible(live and acq)
+        acq = self.tabs.is_visible("acq")
         if hasattr(self, "run_bar"):
             self.run_bar.setVisible(acq)        # also while looking at trials: Start goes back to live
         self._update_stim_chip()
@@ -1390,7 +1361,6 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self.btn_run.toggled.connect(self._run_toggled)
         self.btn_rec.toggled.connect(lambda *_: self._show_run_plan())
         rl.addStretch(1)
-        self.window_box.hide()                     # kept for its value; the time bar shows it
         self.stim_mode_group.buttonClicked.connect(
             lambda b: self.set_record_stim(next(k for k, x in self.stim_mode_buttons.items() if x is b)))
         return bar
@@ -1404,6 +1374,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         sp.changed.connect(self._show_run_plan)
         sp.state_changed.connect(self._show_run_plan)
         self.trials_page.placed.connect(self._show_run_plan)
+        self.trials_page.progressed.connect(self._show_run_plan)
 
     def _run_toggled(self, on: bool) -> None:
         """Start or Stop (after liveview's _toggle_run): the run bar follows, and when a run
@@ -1415,7 +1386,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
             self._plan_timer.start()
         else:
             self._plan_timer.stop()
-            n = len(self.blocks) - getattr(self, "_blocks_at_start", len(self.blocks))
+            n = len(self.trials) - getattr(self, "_trials_at_start", len(self.trials))
             if n <= 0:
                 err = style.tokens(self._app_mode())["error"]
                 self._run_result = (f"<span style='color:{err}'><b>Nothing was saved</b></span>"
@@ -1531,8 +1502,8 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
             self.stim_chip_text.setText("Stimulating")      # the interval is in the tooltip
             self.stim_chip.setToolTip(f"Repeating every {self.stim_repeat_s:g} s" if self.repeating
                                       else "A stimulus is being sent")
-        if self._tb_chip.isHidden() == on:
-            self._tb_chip.setVisible(on)
+        if self.stim_chip.isHidden() == on:
+            self.stim_chip.setVisible(on)
             self._fit_toolbar()
 
     def switch_user(self) -> None:
@@ -1584,9 +1555,6 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         # pyqtgraph plot can be freed while Qt still has a layout pass queued for
         # it, which crashes Qt (seen when windows are opened and closed repeatedly).
         self._clear_plot_area()
-        for pw in (self.stim_page.preview, self.stim_page.preview2):
-            pw.setParent(None)
-            pw.deleteLater()
         from . import usage
         usage.stop()                                     # the last events to disk, and one try at sending
         super().closeEvent(ev)
@@ -1611,14 +1579,20 @@ _WINDOWS: list = []        # windows opened by Setup › Input device, kept aliv
 
 class _FileOpener(QtCore.QObject):
     """Files macOS asks NEWT to open (a double-clicked .newt file), kept until the window
-    is ready."""
+    is ready. A class join link (newt://join/…, joinlink.py) comes the same way: link holds it
+    until someone is signed in."""
 
     def __init__(self, app):
         super().__init__(app)
-        self.window, self.waiting = None, []
+        self.window, self.waiting, self.link = None, [], None
         app.installEventFilter(self)
 
     def eventFilter(self, obj, ev):
+        if ev.type() == QtCore.QEvent.Type.FileOpen and ev.url().scheme().lower() == "newt":
+            self.link = ev.url().toString()
+            if self.window is not None:
+                self._join()
+            return True
         if ev.type() == QtCore.QEvent.Type.FileOpen and ev.file():
             if self.window is None:
                 self.waiting.append(ev.file())
@@ -1632,6 +1606,13 @@ class _FileOpener(QtCore.QObject):
         for path in self.waiting:
             window.open_requested(path)
         self.waiting = []
+        if self.link:
+            self._join()
+
+    def _join(self) -> None:
+        from . import joinlink
+        link, self.link = self.link, None
+        joinlink.use(self.window, self.window.settings, link)
 
 
 def _mac_app_name(name: str) -> None:
@@ -1650,10 +1631,12 @@ def _mac_app_name(name: str) -> None:
     NSProcessInfo.processInfo().setProcessName_(name)
 
 
-def run(cfg: Config, config_path: str | Path | None = None, open_path: str | None = None):
+def run(cfg: Config, config_path: str | Path | None = None, open_path: str | None = None,
+        link: str | None = None):
     _mac_app_name("NEWT")
     app = pg.mkQApp("NEWT")
     opener = _FileOpener(app)
+    opener.link = link                                 # a class join link Windows started Newt with
     ShowTheCode(app)                                   # Show the Code… in every right-click menu
     questions.install()                                # Ask a question here…, Questions and answers
     suggestions.install()                              # and Leave a suggestion here…
@@ -1663,7 +1646,8 @@ def run(cfg: Config, config_path: str | Path | None = None, open_path: str | Non
         import ctypes
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("neusci.daq.visualizer")
     app.setWindowIcon(app_icon())
-    from .users import sign_in
+    from .users import migrate, sign_in
+    migrate()                                          # an installed Newt: once, from the old neusci name
     settings = sign_in()                               # who's using Newt: their own quests, charts, windows
     if settings is None:
         os._exit(0)
@@ -1674,7 +1658,7 @@ def run(cfg: Config, config_path: str | Path | None = None, open_path: str | Non
     splash.show()
     app.processEvents()                                # the logo, while the window is made
     shown = time.monotonic()
-    saved = QtCore.QSettings("neusci", "neusci-daq-visualizer").value("plot_theme", theme.DARK)
+    saved = QtCore.QSettings(users.ORG, users.APP).value("plot_theme", theme.DARK)
     style.apply(app, style.DARK if saved == theme.DARK else style.LIGHT)
     w = MainWindow(cfg, settings=settings, config_path=config_path)
     # The size it goes back to if un-maximized: always smaller than the display it opens
@@ -1691,7 +1675,7 @@ def run(cfg: Config, config_path: str | Path | None = None, open_path: str | Non
         opener.waiting.append(str(Path(open_path).resolve()))
     QtCore.QTimer.singleShot(0, lambda: opener.ready(w))
     QtCore.QTimer.singleShot(0, w.start_live_lessons)
-    from . import roster, rosterview
+    from . import classmail, roster, rosterview
     QtCore.QTimer.singleShot(4000, lambda: roster.report_unlisted(settings))   # not on the class list: tell the instructor
     QtCore.QTimer.singleShot(3000, lambda: rosterview.check_unlisted(w))       # the instructor: who's waiting
     QtCore.QTimer.singleShot(4000, lambda: classmail.offer_notice(w))          # a From-a-date day arrived

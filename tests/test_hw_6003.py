@@ -93,7 +93,7 @@ def _steps_ms(w) -> list[float]:
     """Where the step starts in each saved trial (ms into its window), from the Stim channel."""
     import h5py
     out = []
-    for b in w.blocks:
+    for b in w.trials:
         with h5py.File(b) as f:
             a = f.attrs
             y = f["raw_volts"][list(a["channel_names"]).index("Stim")]

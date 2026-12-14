@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import queue
 import time
+from pathlib import Path
 from datetime import datetime
 
 import numpy as np
@@ -17,15 +18,14 @@ from . import dsp
 from .channels import CalcStrip, ChannelRow, ChannelRowWidget, ChannelStrip, ColorButton, PlotMenuBox, format_y
 from .config import Channel, valid_inputs
 from .plotzoom import MultiAxis, TraceCurve, light_grid
-from .stim import Stimulus
 from .ringbuffer import RingBuffer
-from . import colors, theme, trialfile
+from . import colors, trialfile
 from .mainparts import LIVE, REVIEW, WINDOW_MAX, _TraceViewBox
 from .units import whole
 
 KEEP_S = 60.0          # seconds the live display always holds, however far you zoom in
 # Live: a bar where each acquisition starts (Start, or carrying on after a wait) and one
-# where each trial starts (a recorded block, or a saved stimulus window)
+# where each trial starts (a recorded trial, or a saved stimulus window)
 BOUND_COLORS = {"acq": "#1fa39a", "trial": "#e8a33d", "trial_end": "#e8a33d"}
 STIM_TAIL_S = 0.5      # acquiring this long after the last stimulus ends, then stopping (Stimulus not None)
 LEAD_MARGIN_MS = 20    # Start with Simple Stimulus: acquiring this much longer than Before, then sending
@@ -108,7 +108,7 @@ class LiveMixin:
             return
         rows = self.row_widgets
         need = sum(rw.full_height for rw in rows) + self.plot_layout.spacing() * max(0, len(rows) - 1)
-        compact = self.tabs.shares_screen("acq") or need > self.plot_area.height()
+        compact = need > self.plot_area.height()
         if compact != self._compact_strips:
             self._compact_strips = compact
             for rw in rows:
@@ -227,9 +227,9 @@ class LiveMixin:
         if self.mode == LIVE:
             self._build_live_plots()
             self._redraw_live()
-        elif self.review_blocks:
-            self._review_names = None               # rebuild the plots for this block
-            self._show_review_block(self.block_combo.currentIndex())
+        elif self.review_trials:
+            self._review_names = None               # rebuild the plots for this trial
+            self._show_review_trial(self.trial_shown.index)
 
     def _apply_channel_overlay(self) -> None:
         """With Overlay channels on, put a copy of each overlaid channel's curve in the
@@ -407,8 +407,8 @@ class LiveMixin:
 
     def _calc_sources(self) -> tuple[list[str], dict[str, str], float]:
         """(recorded channel names, their units, sample rate) of what's shown."""
-        if self.mode == REVIEW and self.review_block:
-            blk = self.review_block
+        if self.mode == REVIEW and self.review_trial:
+            blk = self.review_trial
             return list(blk["channel_names"]), dict(zip(blk["channel_names"], blk["units"])), blk["sample_rate"]
         return ([c.name for c in self.cfg.channels], {c.name: c.units for c in self.cfg.channels},
                 self.cfg.sample_rate)
@@ -423,8 +423,8 @@ class LiveMixin:
         sources = names + [c.name for c in above]
 
         def preview(formula):
-            if self.mode == REVIEW and self.review_block:
-                blk = self.review_block
+            if self.mode == REVIEW and self.review_trial:
+                blk = self.review_trial
                 env, t = dict(zip(blk["channel_names"], blk["data"])), blk["t"]
             elif getattr(self, "ring", None) is not None and len(self.ring):
                 env = {ch.name: ch.to_units(row) for ch, row in zip(self.cfg.channels, self.ring.y)}
@@ -487,9 +487,9 @@ class LiveMixin:
         if self.mode == LIVE:
             self._build_live_plots()
             self._redraw_live()
-        elif self.review_blocks:
+        elif self.review_trials:
             self._review_names = None
-            self._show_review_block(self.block_combo.currentIndex())
+            self._show_review_trial(self.trial_shown.index)
         self.analysis_page.source_changed()
 
     def _finish_plots(self):
@@ -564,7 +564,7 @@ class LiveMixin:
         self.review_strips = []
         widths = {r.ch.name: r.ch.width for r in self.rows}
         stim = self.current_stim_channel()
-        blk = self.review_block or {}
+        blk = self.review_trial or {}
         scales = blk.get("scale") or [1.0] * len(names)
         rescalable = blk.get("backend") != "imported"   # imported values aren't volts × a scale
         for i, (name, unit, color) in enumerate(zip(names, units, colors)):
@@ -596,7 +596,7 @@ class LiveMixin:
             row_w.set_compact(self._compact_strips)
             self.row_widgets.append(row_w)
             self.plot_layout.addWidget(row_w, 1)
-        fs = (self.review_block or {}).get("sample_rate", self.cfg.sample_rate)
+        fs = (self.review_trial or {}).get("sample_rate", self.cfg.sample_rate)
         self._add_calc_rows(list(names), fs, live=False)
         self._finish_plots()
         self._fit_strips()
@@ -651,10 +651,10 @@ class LiveMixin:
         return ring.y if ring is not None else np.empty((len(self.cfg.channels), 0))
 
     def _update_scroll_range(self):
-        if self.review_block is None:
+        if self.review_trial is None:
             return
         win = self.window_box.value()
-        span = max(0.0, self.review_block["duration_s"] - win)
+        span = max(0.0, self.review_trial["duration_s"] - win)
         self.scroll.blockSignals(True)
         self.scroll.setRange(0, int(span * 1000))
         self.scroll.setPageStep(int(win * 1000))
@@ -724,7 +724,7 @@ class LiveMixin:
         self._release_hold()
         start = self.plots[0].vb.viewRange()[0][0] - delta / 120 * 0.1 * self.window_box.value()
         if self.mode == REVIEW:
-            self.scroll.setValue(int(max(0.0, start) * 1000))     # the scrollbar keeps it in the block
+            self.scroll.setValue(int(max(0.0, start) * 1000))     # the scrollbar keeps it in the trial
         else:
             self._show_stopped(start)
 
@@ -752,24 +752,20 @@ class LiveMixin:
             self._show_stopped(np.inf)
 
     def _sync_time_bar(self) -> None:
-        """The time bar's Window follows the toolbar's; its newest/all buttons only do
-        something when there's a stopped trace or a recorded block to move about in."""
-        wb, ro = self.window_box, getattr(self, "window_readout", None)
-        if ro is None:
+        """The time bar's newest/all buttons only do something when there's a stopped trace
+        or a recorded trial to move about in."""
+        tb = getattr(self, "_time_buttons", None)
+        if tb is None:
             return
-        ro.blockSignals(True)
-        ro.setRange(wb.minimum(), wb.maximum())
-        ro.setValue(wb.value())
-        ro.blockSignals(False)
         still = self._data_span() is not None
         for kind in ("end", "fit_x"):
-            self._time_buttons[kind].setEnabled(still)
+            tb[kind].setEnabled(still)
 
     def _data_span(self) -> float | None:
         """How many seconds of data there are to show, or None if Window isn't limited:
         while acquiring, or with no trace."""
         if self.mode == REVIEW:
-            return self.review_block["duration_s"] if self.review_block is not None else None
+            return self.review_trial["duration_s"] if self.review_trial is not None else None
         buf_t = self.buf_t
         if self.btn_run.isChecked() or len(buf_t) < 2:
             return None
@@ -878,7 +874,7 @@ class LiveMixin:
             p.vb.clamp_to_data = not on and self.mode != LIVE   # stopped live: once _release_hold
         if on:
             self._stim_sent, self._stim_idle_since = False, None
-            self._blocks_at_start = len(self.blocks)     # the trials this run saves are counted from here
+            self._trials_at_start = len(self.trials)     # the trials this run saves are counted from here
             windows = self._simple_windows()
             tp = getattr(self, "trials_page", None)
             protocol = (self.settings.value("record_stim", "none") == "complex" and tp is not None
@@ -891,7 +887,7 @@ class LiveMixin:
                 return
             if windows:                          # each stimulus saved as a trial of its own
                 sp = self.simple_page
-                self.window_saver.start(sp.before.value(), sp.after.value())
+                self.window_saver.start(sp.before.value(), sp.before.value())
             self.btn_run.setText("Stop")
             self.timer.start()
             simple = (self.settings.value("record_stim", "none") == "simple"
@@ -906,8 +902,8 @@ class LiveMixin:
         else:
             self._stopping = True                # (drawn once, at the end: not for each change on the way)
             try:
-                if self.recorder.recording:      # ends the block; Record stays on for the next Start
-                    self._stop_block()
+                if self.recorder.recording:      # ends the trial; Record stays on for the next Start
+                    self._stop_trial()
                 self.stop_stimulus()
                 if hasattr(self, "window_saver"):
                     self.window_saver.stop()     # the last stimulus's trial, with what arrived
@@ -980,14 +976,14 @@ class LiveMixin:
             # it ends once the last trial is saved, and that goes by when it was sent, not by
             # when it started (protocols.Capture.resolve)
             read_s = self.cfg.chunk_size / max(float(self.cfg.sample_rate), 1e-9)
-            tail = sp.after.value() / 1000.0 + 2 * (read_s + 0.03) + 0.05 + read_s
+            tail = sp.before.value() / 1000.0 + 2 * (read_s + 0.03) + 0.05 + read_s
         else:
             tail = STIM_LATENCY_S
         return lead + sending + tail + idle + 2 * self.timer.interval() / 1000.0
 
     def resume_acquiring(self, record: bool = True, keep_trace: bool = False, new_run: bool = False) -> bool:
         """Start the stream afresh (Start, or a run carrying on after a wait) and, with
-        Record on (and `record`), a new block. The display starts empty at 0 s, or with
+        Record on (and `record`), a new trial. The display starts empty at 0 s, or with
         keep_trace (the same run) carries on from the end of what's shown: the run's
         stretches end to end, the trace broken where each joins, the waits left out."""
         # Drop chunks left over from the previous run; their timestamps
@@ -1031,22 +1027,22 @@ class LiveMixin:
             if new_run:
                 self._mark_boundary(join, "acq", (join, off) if off > 0.05 else None)
             if record and self.btn_rec.isChecked():
-                self._start_block()
+                self._start_trial()
             return True
         self._t_shift, self._ring_rate = 0.0, rate
         self._stretch_start, self._saved_until = 0.0, None
         self._clear_bounds()
         self._mark_boundary(0.0, "acq")
         self.ring.clear()
-        if self.mode == LIVE:                # (looking at a block: Back to Live redraws)
+        if self.mode == LIVE:                # (looking at a trial: Back to Live redraws)
             self._fit_window()
             self._alloc_buffers()            # back to Window's size, if stopped zooming grew it
             self._clear_markers()
         self._recompute_calc_ring()          # empty, filters reset
         self._axis_zero = 0.0
-        self._block_on_screen = False
-        if record and self.btn_rec.isChecked():   # Record is on: this stretch is a block of its own
-            self._start_block()
+        self._trial_on_screen = False
+        if record and self.btn_rec.isChecked():   # Record is on: this stretch is a trial of its own
+            self._start_trial()
         return True
 
     def ensure_acquiring(self, record: bool = True) -> bool:
@@ -1241,19 +1237,19 @@ class LiveMixin:
             self.drop_sent_bar()
         self._update_hidden()
 
-    def _mark_block_start(self) -> None:
-        """A recorded block's first sample arrived: a trial bar there (once a block)."""
+    def _mark_trial_start(self) -> None:
+        """A recorded trial's first sample arrived: a trial bar there (once a trial)."""
         rec = self.recorder
-        if rec.recording and rec.block_started and getattr(self, "_trial_marked", None) != rec.path:
+        if rec.recording and rec.trial_started and getattr(self, "_trial_marked", None) != rec.path:
             self._trial_marked = rec.path
-            self._mark_boundary(rec.block_start + self._t_shift, "trial")
+            self._mark_boundary(rec.trial_start + self._t_shift, "trial")
 
     def rest_acquiring(self) -> None:
         """Stop the stream for a while without leaving Start on: a protocol waiting a
-        long time between stimuli. Ends the block being recorded (Record stays on, so
+        long time between stimuli. Ends the trial being recorded (Record stays on, so
         resume_acquiring starts the next)."""
         if self.recorder.recording:
-            self._stop_block()
+            self._stop_trial()
         self.backend.stop()
         self._end_stretch()
         self._stopped_at = time.monotonic()
@@ -1310,31 +1306,31 @@ class LiveMixin:
             self.dock_design._run()
 
     def _toggle_rec(self, on: bool):
-        """Record is an on/off switch. Turned on while acquiring, a block starts now;
-        on while stopped, Start begins recording straight away. Off ends the block."""
+        """Record is an on/off switch. Turned on while acquiring, a trial starts now;
+        on while stopped, Start begins recording straight away. Off ends the trial."""
         tp = getattr(self, "trials_page", None)
         if tp is not None and tp.running:    # a protocol saves each stimulus's window instead
             tp.set_saving_windows(on)
         elif self._simple_windows(record_on=True):   # so does Simple Stimulus
             if on and self.btn_run.isChecked() and self.backend.running:
                 sp = self.simple_page
-                self.window_saver.start(sp.before.value(), sp.after.value())
+                self.window_saver.start(sp.before.value(), sp.before.value())
             elif not on:
                 self.window_saver.stop()
         elif on and self.btn_run.isChecked() and not self.recorder.recording:
-            self._start_block()
+            self._start_trial()
         elif not on and self.recorder.recording:
-            self._stop_block()
+            self._stop_trial()
         self._show_rec_armed()
 
     def _show_rec_armed(self) -> None:
-        """Record's look while it isn't counting a block's time: on (armed) or off and, while
+        """Record's look while it isn't counting a trial's time: on (armed) or off and, while
         acquiring, "Not saving" or, saving a trial around each stimulus, how many so far."""
         if self.recorder.recording:
             return
         on, running = self.btn_rec.isChecked(), self.btn_run.isChecked()
         if on and running and hasattr(self, "_saves_each") and self._saves_each():
-            n = len(self.blocks) - getattr(self, "_blocks_at_start", len(self.blocks))
+            n = len(self.trials) - getattr(self, "_trials_at_start", len(self.trials))
             text = f"Saving · {n} trial{'' if n == 1 else 's'}"
         elif running and not on:
             text = "Not saving"
@@ -1363,55 +1359,55 @@ class LiveMixin:
             self.settings.setValue("last_live_session", str(self.session_dir))   # reopened on next start
         return self.session_dir
 
-    def _start_block(self) -> None:
+    def _start_trial(self) -> None:
         self._ensure_session_dir()
-        path = session.next_block_path(self.session_dir)
+        path = session.next_trial_path(self.session_dir)
         path = self.recorder.start(path)
         if self.trial_label:
             self.recorder.set_attr("label", self.trial_label)
-        if self.camera_panel.start_block(path, time.monotonic()):
+        if self.camera_panel.start_trial(path, time.monotonic()):
             self.statusBar().showMessage(f"Recording {path.name} with video", 5000)
-        # Time 0 = this block's first sample. Until it arrives, use the latest
+        # Time 0 = this trial's first sample. Until it arrives, use the latest
         # sample; _refresh corrects it (by at most one read) once it's known.
         self._set_axis_zero(float(self.ring.t[-1]) if len(self.ring) else self._t_shift)
-        self._block_on_screen = True
+        self._trial_on_screen = True
         self._untick_new(path)                   # a new trial starts unticked in Analysis
-        self.blocks.append(path)
+        self.trials.append(path)
         self._update_title()
         self.statusBar().showMessage(f"Recording {path.name} in {self.session_dir}")
         self._set_rec_text(0.0)
         self.btn_rec.setIcon(style.dot_icon("#ffffff", square=True))
         self._lock_channels(True)
         self._set_comment_box(True)
-        self._block_changed(started=True)
+        self._trial_changed(started=True)
 
-    def _stop_block(self) -> None:
+    def _stop_trial(self) -> None:
         empty = self.recorder.samples_written == 0
-        start, end = self.recorder.block_start + self._t_shift, self.recorder.last_t + self._t_shift
+        start, end = self.recorder.trial_start + self._t_shift, self.recorder.last_t + self._t_shift
         self.recorder.stop()
         path = self.recorder.path
-        if empty and path is not None and path in self.blocks:   # no samples came: not a trial
-            self.blocks.remove(path)
+        if empty and path is not None and path in self.trials:   # no samples came: not a trial
+            self.trials.remove(path)
             try:
                 path.unlink()
             except OSError:
                 pass
-        self.camera_panel.stop_block()
+        self.camera_panel.stop_trial()
         self._lock_channels(False)
         if not empty:
             self.statusBar().showMessage(f"Saved {self.recorder.path.name}", 10000)
             self._mark_boundary(end, "trial_end")
         self._set_comment_box(False)
-        self.analysis_page.source_changed()          # a new block to analyze
-        self._block_changed(started=False)
+        self.analysis_page.source_changed()          # a new trial to analyze
+        self._trial_changed(started=False)
         if not empty and path is not None and trialfile.stimuli_count(path) > 1:
             # Repeat, Complex Stimulus's Repeat: a trial per stimulus, by itself
             self.split_in_background([path], {path: start})
 
-    def _block_changed(self, started: bool) -> None:
+    def _trial_changed(self, started: bool) -> None:
         self._update_menu_state()           # so Cmd+S / Export match without opening File first
         self._fill_recorded()
-        # Starting a block keeps the previous block's comment lines: its data is
+        # Starting a trial keeps the previous trial's comment lines: its data is
         # still on screen (now at negative times), and they scroll off with it.
         self.refresh_comments(redraw_markers=not started)
         self._fit_toolbar()
@@ -1647,7 +1643,7 @@ class LiveMixin:
         if self.mode != LIVE:                    # looking at a trial: keep the history going
             for t, y in zip(ts, ys):
                 self.ring.append(t, y)
-            self._mark_block_start()
+            self._mark_trial_start()
             return
         for t, y in zip(ts, ys):                 # only the new samples are written
             self.ring.append(t, y)
@@ -1656,9 +1652,9 @@ class LiveMixin:
                 self.calc_ring.append(t, calc)
             if self._monitor is not None and self._monitor.running:
                 self._feed_monitor(y, calc)
-        if self.recorder.recording and self.recorder.block_started:
-            self._set_axis_zero(self.recorder.block_start + self._t_shift)   # exact block start
-            self._mark_block_start()
+        if self.recorder.recording and self.recorder.trial_started:
+            self._set_axis_zero(self.recorder.trial_start + self._t_shift)   # exact trial start
+            self._mark_trial_start()
         if not self.plots:
             return
         buf_t = self.buf_t

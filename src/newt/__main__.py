@@ -25,7 +25,7 @@ def _installed_home(file):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="neusci-daq", description=__doc__)
+    ap = argparse.ArgumentParser(prog="newt", description=__doc__)
     ap.add_argument("file", nargs="?", help="a .newt file (or session folder, or .mat) to open")
     ap.add_argument("-c", "--config", default="config.toml")
     ap.add_argument("--backend", choices=["nidaqmx", "multichannelio", "simulated", "audio"],
@@ -46,6 +46,9 @@ def main(argv=None):
             print(f"audio input: {d['name']} ({d['channels']} in, {d['rate']:,.0f} Hz)")
         return 0
 
+    link = None
+    if (args.file or "").lower().startswith("newt:"):   # a class join link (joinlink.py), not a file
+        link, args.file = args.file, None
     if getattr(sys, "frozen", False) and args.config == "config.toml":
         args.file = _installed_home(args.file)
     cfg = config.load(args.config)
@@ -58,7 +61,7 @@ def main(argv=None):
             audio.use_audio_channels(cfg)
         config.validate(cfg)
     from .gui import run
-    return run(cfg, config_path=args.config, open_path=args.file)
+    return run(cfg, config_path=args.config, open_path=args.file, link=link)
 
 
 if __name__ == "__main__":

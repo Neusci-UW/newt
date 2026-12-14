@@ -73,11 +73,6 @@ def log(event: str, item: str = "", **detail) -> None:
         _rec.add(event, item, detail)
 
 
-def active_seconds() -> float:
-    """Seconds of active use since Newt opened (input in the last minute, window in front)."""
-    return _rec.clock.total if _rec is not None else 0.0
-
-
 def unsent() -> int:
     """Rows on this computer not yet sent to the Sheet."""
     d = folder()

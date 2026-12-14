@@ -2,7 +2,7 @@
 of its toolbar and plots."""
 from __future__ import annotations
 
-from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
+from pyqtgraph.Qt import QtCore, QtWidgets
 
 from .plotzoom import WheelViewBox
 

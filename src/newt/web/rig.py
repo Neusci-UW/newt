@@ -179,11 +179,11 @@ class Rig:
         rec = self.live.recording
         current = rec.rec.path if rec.rec.recording else None
         out = []
-        for b in list(rec.blocks):
+        for b in list(rec.trials):
             if b == current:
                 continue
             try:
-                info = trialfile.block_info(b)
+                info = trialfile.trial_info(b)
             except Exception:
                 continue
             names = info["channel_names"]
@@ -193,7 +193,7 @@ class Rig:
 
     def recolor(self, name: str, color: str) -> dict:
         older = self._older(name, colors.normalize_color(color))
-        failed = trialfile.recolor_blocks(older, {name: colors.normalize_color(color)})
+        failed = trialfile.recolor_trials(older, {name: colors.normalize_color(color)})
         if failed:
             self._say(f"Couldn't update the color in {len(failed)} trial(s) (read-only or in use?): "
                       f"{', '.join(f.name for f in failed)}", True)
@@ -229,7 +229,7 @@ class Rig:
         settings_changed = (trial.sample_rate != cfg.sample_rate or trial.terminal_config != cfg.terminal_config)
         hardware_changed = settings_changed or (
             [(c.physical, c.enabled) for c in trial.channels] != [(c.physical, c.enabled) for c in cfg.channels])
-        if rec is not None and rec.blocks and (
+        if rec is not None and rec.trials and (
                 settings_changed or rigsetup.layout(trial.channels) != rigsetup.layout(cfg.channels)):
             if not confirmed:
                 return {"confirm": f"This session's trials were recorded with the old {what}. All trials in "
@@ -272,7 +272,7 @@ class Rig:
             cfgmod.validate(trial)
         setup = lambda c: (c.channels, c.spare_channels, c.sample_rate)
         new_channels = setup(trial) != setup(cfg)
-        if new_channels and rec is not None and rec.blocks and not confirmed and (
+        if new_channels and rec is not None and rec.trials and not confirmed and (
                 trial.sample_rate != cfg.sample_rate or rigsetup.layout(trial.channels) != rigsetup.layout(cfg.channels)):
             return {"confirm": "This session's trials were recorded with the other input's channels. All trials "
                                "in a session must match, so this input starts a new session."}
@@ -286,7 +286,7 @@ class Rig:
         before = (cfg.backend, cfg.audio_device)
         live.use_backend(backend, device)
         if new_channels:
-            if rec is not None and rec.blocks and (trial.sample_rate != cfg.sample_rate or
+            if rec is not None and rec.trials and (trial.sample_rate != cfg.sample_rate or
                                                    rigsetup.layout(trial.channels) != rigsetup.layout(cfg.channels)):
                 rec.new_session()
             self.rows = trial.channels + trial.spare_channels

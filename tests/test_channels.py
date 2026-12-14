@@ -135,7 +135,7 @@ def test_changing_channels_after_recording_starts_new_session(win, app):
     pump(app, 0.3)
     win.btn_rec.setChecked(False)
     first = win.session_dir
-    assert first is not None and win.blocks
+    assert first is not None and win.trials
 
     win._confirm_new_session = lambda what: False      # Cancel
     assert not edit(win, 1, "physical", "ai2")
@@ -143,14 +143,14 @@ def test_changing_channels_after_recording_starts_new_session(win, app):
 
     win._confirm_new_session = lambda what: True      # OK
     assert edit(win, 1, "physical", "ai2")
-    assert win.session_dir is None and not win.blocks          # fresh session
+    assert win.session_dir is None and not win.trials          # fresh session
     assert win.btn_run.isChecked()                             # still acquiring
     win.btn_rec.setChecked(True)
     pump(app, 0.3)
     win.btn_rec.setChecked(False)
-    info = trialfile.block_info(win.blocks[-1])
+    info = trialfile.trial_info(win.trials[-1])
     assert info["physical"] == ["ai0", "ai2"] and info["terminal_config"] == "RSE"
-    assert session.list_blocks(first)                          # old blocks untouched
+    assert session.list_trials(first)                          # old trials untouched
     win.btn_run.setChecked(False)
 
 

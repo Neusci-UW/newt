@@ -348,6 +348,17 @@ class QuizHub(QtCore.QObject):
             self.trace(rec, f"**{rec['by']}** published the class defaults for **{page}**.", None, lambda _r: None)
         self._publish_file(f"defaults/{page}.json", text, f"Class defaults for {page}", traced, done)
 
+    def publish_page(self, file: str, text: str, edits: int, done) -> None:
+        """Put a lesson page, its words changed with Edit text, on the live site as <file>.html."""
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}\.html", file or ""):
+            return done({"error": "that isn't a lesson page"})
+
+        def traced():
+            rec = {"trace": "page", "by": self.editor(), "page": file, "edits": edits}
+            self.trace(rec, f"**{rec['by']}** published the text of **{file}**"
+                       + (f": {edits} edit{'s' * (edits != 1)}." if edits else "."), None, lambda _r: None)
+        self._publish_file(file, text, f"Text of {file}", traced, done)
+
     def _publish_file(self, name: str, text: str, what: str, traced, done) -> None:
         """Put one file at the top of the live site (LESSONS_REPO) with the instructor's key."""
         if not self._admin():
@@ -426,28 +437,26 @@ class QuizHub(QtCore.QObject):
         return name or "Instructor"
 
     def answer(self, number: int, reason: str, how: str, about: dict, done, reply: str = "") -> None:
-        """Done or Dismiss, with how it was addressed: a comment on the suggestion (traced under
-        the instructor's name), the reply to the student (a comment of its own, which the student's
-        Newt reads: mine()), then the suggestion is closed. about: what the suggestion was."""
+        """Done or Dismiss: a comment on the suggestion (traced under the instructor's name; how it
+        was addressed, or else the reply), the reply to the student (a comment of its own, which the
+        student's Newt reads: mine()), and the closing, all sent at once. about: what the suggestion was."""
         token = app_token(self.main.settings)
         if not self._admin():
             return done({"error": "only the instructor answers suggestions"})
         if not token:
             return done({"error": "suggestions aren't set up in this copy of Newt"})
         reason = "completed" if reason == "completed" else "not_planned"
-        how = " ".join(str(how or "").split())[:_LONG]
+        reply = str(reply or "").strip()[:_LONG]
+        how = " ".join(str(how or reply or "").split())[:_LONG]      # the reply is what the Edit Trace shows
         keep = ("kind", "type", "by", "text", "where", "picture", "guide", "qid", "n")
         rec = {"trace": "answer", "by": self.editor(), "number": int(number), "reason": reason, "how": how,
                "about": {k: about.get(k) for k in keep if isinstance(about, dict) and about.get(k) not in (None, "")}}
         verb = "Done" if reason == "completed" else "Dismissed"
-        reply = str(reply or "").strip()[:_LONG]
         student = str(about.get("by") or "the student") if isinstance(about, dict) else "the student"
-
-        def replied(r):
-            if "error" in r:
-                return done(r)
-            self.reply_then(number, student, reply, lambda: self.close(number, reason, done), done)
-        self.trace(rec, f"**{verb}** by {rec['by']}" + (f": {how}" if how else "."), int(number), replied)
+        one = self._together(3, done)       # trace, reply and closing don't wait on each other
+        self.trace(rec, f"**{verb}** by {rec['by']}" + (f": {how}" if how else "."), int(number), one)
+        self.reply_then(number, student, reply, lambda: one({"ok": True}), one)
+        self.close(number, reason, one)
 
     def reply_then(self, number: int, student: str, reply: str, then, failed) -> None:
         """Post the instructor's reply to the student on suggestion number (a comment the student's
@@ -513,6 +522,21 @@ class QuizHub(QtCore.QObject):
                 self._request("GET", f"/repos/{SUGGEST_REPO}/issues/{int(i['number'])}/comments?per_page=100", token, None, comments(i))
 
         self._request("GET", f"/search/issues?q={q}&sort=created&order=desc&per_page=100", token, None, got)
+
+    @staticmethod
+    def _together(n: int, done):
+        """For n requests sent at once: the callback each calls with {ok} or {error}; done() once, after
+        the last, with the first error or {ok}. Codes from _request count as ok when 200 or 201."""
+        left, errors = [n], []
+
+        def one(*r):
+            r = r[0] if len(r) == 1 else ({"ok": True} if r[0] in (200, 201) else {"error": r[2] or f"GitHub answered {r[0]}"})
+            if isinstance(r, dict) and "error" in r:
+                errors.append(r)
+            left[0] -= 1
+            if not left[0]:
+                done(errors[0] if errors else {"ok": True})
+        return one
 
     def trace(self, rec: dict, words: str, number: int | None, done) -> None:
         """Add one entry to the trace: a comment on suggestion `number`, or on the Edit trace
@@ -858,8 +882,14 @@ class QuizHub(QtCore.QObject):
             return done({"error": "Write the answer first."})
         body = ("**A student answer**" + ("" if named else " (other students see “A student”)") + f" from {who}:\n\n{text}\n\n"
                 + _hidden({"answer": text, "by": who, "role": "student", "named": bool(named)}, _ANSWER))
-        self._request("POST", f"/repos/{SUGGEST_REPO}/issues/{int(item['number'])}/comments", token, {"body": body},
-                      lambda c, d, p: done({"ok": True} if c == 201 else {"error": p or self._say(c, d, SUGGEST_REPO)}))
+        def posted(c, d, p):
+            if c != 201:
+                return done({"error": p or self._say(c, d, SUGGEST_REPO)})
+            item.setdefault("answers", []).append({
+                "id": d.get("id") if isinstance(d, dict) else None, "text": text, "role": "student", "by": who,
+                "mine": True, "named": bool(named), "when": "just now", "hidden": False, "why": ""})
+            done({"ok": True})
+        self._request("POST", f"/repos/{SUGGEST_REPO}/issues/{int(item['number'])}/comments", token, {"body": body}, posted)
 
     def hide_answer(self, item: dict, answer: dict, why: str, done) -> None:
         """Take one student answer off the board: why (the student who wrote it reads it), traced."""
@@ -874,13 +904,15 @@ class QuizHub(QtCore.QObject):
                "answer": str(answer.get("text") or ""), "about": {**{k: item.get(k) for k in ("by", "where", "text")},
                                                                   "answerer": answer.get("by")}}
 
-        def posted(c, d, p):
-            if c != 201:
-                return done({"error": p or self._say(c, d, SUGGEST_REPO)})
-            self.trace(rec, f"**Hid a student answer** ({me})" + (f": {why}" if why else "."), n, done)
+        def landed(r):
+            if "error" not in r:
+                answer["hidden"], answer["why"] = True, why
+            done(r)
+        one = self._together(2, landed)
         self._request("POST", f"/repos/{SUGGEST_REPO}/issues/{n}/comments", token,
                       {"body": "A student answer hidden" + (f": {why}" if why else ".") + "\n\n"
-                               + _hidden({"answer": answer.get("id"), "why": why, "by": me}, _HIDDEN)}, posted)
+                               + _hidden({"answer": answer.get("id"), "why": why, "by": me}, _HIDDEN)}, one)
+        self.trace(rec, f"**Hid a student answer** ({me})" + (f": {why}" if why else "."), n, one)
 
     def answer_question(self, item: dict, text: str, done) -> None:
         """Post an answer (or change this answerer's own last one), trace it, and close the
@@ -901,23 +933,30 @@ class QuizHub(QtCore.QObject):
         rec = {"trace": "question", "by": me, "role": role, "number": n, "did": "changed" if old else "answered",
                "answer": text, "about": about}
 
-        def closed(c, d, p):
-            done({"ok": True} if c == 200 else {"error": p or self._say(c, d, SUGGEST_REPO)})
+        new = {"id": None, "text": text, "role": role, "by": me, "mine": False, "named": False,
+               "when": "just now", "hidden": False, "why": ""}
 
-        def traced(r):
-            if "error" in r:
-                return done(r)
-            self._request("PATCH", f"/repos/{SUGGEST_REPO}/issues/{n}", token,
-                          {"state": "closed", "state_reason": "completed"}, closed)
+        def landed(r):
+            if "error" not in r:
+                if old:
+                    old["text"] = text
+                else:
+                    item.setdefault("answers", []).insert(0, new)
+                if item.get("state") != "hidden":
+                    item["state"] = "answered"
+            done(r)
+        one = self._together(3, landed)            # the answer, its trace and the closing, all at once
 
         def posted(c, d, p):
-            if c not in (200, 201):
-                return done({"error": p or self._say(c, d, SUGGEST_REPO)})
-            self.trace(rec, f"**{'Changed the answer' if old else 'Answered'}** ({me}).", n, traced)
+            if c in (200, 201) and isinstance(d, dict):
+                new["id"] = d.get("id")
+            one(c, d, p or ("" if c in (200, 201) else self._say(c, d, SUGGEST_REPO)))
         if old and old.get("id"):
             self._request("PATCH", f"/repos/{SUGGEST_REPO}/issues/comments/{int(old['id'])}", token, {"body": body}, posted)
         else:
             self._request("POST", f"/repos/{SUGGEST_REPO}/issues/{n}/comments", token, {"body": body}, posted)
+        self.trace(rec, f"**{'Changed the answer' if old else 'Answered'}** ({me}).", n, one)
+        self._request("PATCH", f"/repos/{SUGGEST_REPO}/issues/{n}", token, {"state": "closed", "state_reason": "completed"}, one)
 
     def hide_question(self, item: dict, why: str, done) -> None:
         """Take a question off the board: why (the student who asked reads it), traced, closed as not planned."""
@@ -931,19 +970,16 @@ class QuizHub(QtCore.QObject):
         rec = {"trace": "question", "by": me, "role": role, "number": n, "did": "hid", "why": why,
                "about": {k: item.get(k) for k in ("by", "where", "text")}}
 
-        def traced(r):
-            if "error" in r:
-                return done(r)
-            self._request("PATCH", f"/repos/{SUGGEST_REPO}/issues/{n}", token, {"state": "closed", "state_reason": "not_planned"},
-                          lambda c, d, p: done({"ok": True} if c == 200 else {"error": p or self._say(c, d, SUGGEST_REPO)}))
-
-        def posted(c, d, p):
-            if c != 201:
-                return done({"error": p or self._say(c, d, SUGGEST_REPO)})
-            self.trace(rec, f"**Hidden** by {me}" + (f": {why}" if why else "."), n, traced)
+        def landed(r):
+            if "error" not in r:
+                item["state"], item["why"] = "hidden", why
+            done(r)
+        one = self._together(3, landed)            # the note, its trace and the closing, all at once
         self._request("POST", f"/repos/{SUGGEST_REPO}/issues/{n}/comments", token,
                       {"body": "Hidden from students" + (f": {why}" if why else ".") + "\n\n" + _hidden({"why": why, "by": me}, _HIDDEN)},
-                      posted)
+                      one)
+        self.trace(rec, f"**Hidden** by {me}" + (f": {why}" if why else "."), n, one)
+        self._request("PATCH", f"/repos/{SUGGEST_REPO}/issues/{n}", token, {"state": "closed", "state_reason": "not_planned"}, one)
 
     def picture(self, path: str, done) -> None:
         """A note's picture, as PNG bytes (b"" if it can't be had)."""

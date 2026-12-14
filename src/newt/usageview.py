@@ -101,14 +101,22 @@ class UsageView(QtWidgets.QWidget):
         if ask.exec() != QtWidgets.QDialog.DialogCode.Accepted:
             return
 
+        def gone(items):
+            self.items = items
+            hub(self.main).inbox_count = len(self.items)
+            self.count.emit(len(self.items))
+
+        # Off the list at once; back on it, with what went wrong, if GitHub refuses.
+        before = list(self.items)
+        gone([i for i in self.items if i["number"] != item["number"]])
+        self._js("answered", item["number"])
+
         def closed(answer):
             if "error" in answer:
-                return self._js("suggestions", {"items": self.items, "error": answer["error"]})
-            self.items = [i for i in self.items if i["number"] != item["number"]]
-            hub(self.main).inbox_count = len(self.items)
-            self._js("answered", item["number"])
-            self.count.emit(len(self.items))
-        hub(self.main).answer(item["number"], ask.reason(), ask.how.toPlainText(), item, closed,
+                kept = {i["number"] for i in self.items}
+                gone([i for i in before if i["number"] in kept or i["number"] == item["number"]])
+                self._js("suggestions", {"items": self.items, "error": answer["error"]})
+        hub(self.main).answer(item["number"], ask.reason(), "", item, closed,
                                 reply=reply)
 
     def _js(self, call: str, arg) -> None:

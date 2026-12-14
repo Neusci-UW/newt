@@ -88,15 +88,15 @@ class MediaMixin:
     def show_camera(self, on: bool, load: bool = True) -> None:
         self.act_camera.setChecked(on)
         self.camera_panel.setVisible(on)
-        if on and load and self.mode == REVIEW and 0 <= self.block_combo.currentIndex() < len(self.review_blocks):
-            self._show_block_media(self.block_combo.currentIndex())
+        if on and load and self.mode == REVIEW and 0 <= self.trial_shown.index < len(self.review_trials):
+            self._show_trial_media(self.trial_shown.index)
 
-    def _show_block_media(self, index: int) -> None:
-        """Review: the block's video in the Camera panel, and a cursor to click on."""
+    def _show_trial_media(self, index: int) -> None:
+        """Review: the trial's video in the Camera panel, and a cursor to click on."""
         self.stop_playback()
-        has = self.camera_panel.show_block(self.review_blocks[index])
+        has = self.camera_panel.show_trial(self.review_trials[index])
         if has and self.camera_panel.isHidden():
-            self.show_camera(True, load=False)         # a block with video: show it
+            self.show_camera(True, load=False)         # a trial with video: show it
         self._make_cursor()
 
     def _make_cursor(self) -> None:
@@ -122,7 +122,7 @@ class MediaMixin:
                 return
 
     def set_cursor(self, t: float | None) -> None:
-        """Show time t (s in the block) on every plot and in the video."""
+        """Show time t (s in the trial) on every plot and in the video."""
         for ln in self._cursor_lines:
             if pg.Qt.isQObjectAlive(ln):
                 ln.setVisible(t is not None)
@@ -138,9 +138,9 @@ class MediaMixin:
             self.play_shown()
 
     def play_shown(self) -> bool:
-        """Review: play the shown part of the block's listened-to channel (or the first)."""
+        """Review: play the shown part of the trial's listened-to channel (or the first)."""
         from . import audio
-        if self.mode != REVIEW or not self.review_block or not self.plots:
+        if self.mode != REVIEW or not self.review_trial or not self.plots:
             self.statusBar().showMessage("Play works on a recorded trial: open one, or click one in Trials.", 6000)
             return False
         names = self._plot_names
@@ -153,7 +153,7 @@ class MediaMixin:
         m = (x >= max(x0, 0)) & (x <= x1)
         if m.sum() < 2:
             return False
-        fs = self.review_block["sample_rate"]
+        fs = self.review_trial["sample_rate"]
         try:
             self._player = audio.Player(self._audio_out)
             self._player.play(y[m], fs)
@@ -219,9 +219,9 @@ class MediaMixin:
         return self.switch_input(last.get("backend", "nidaqmx"), last.get("device", ""))
 
     def switch_input(self, backend: str, device: str = "") -> bool:
-        """Use another input device, in this window. Acquiring stops (ending any block), the
+        """Use another input device, in this window. Acquiring stops (ending any trial), the
         input changes, and if it was acquiring it carries on from the new device: with Record
-        on, in a new block of the same session. Everything else stays as it was."""
+        on, in a new trial of the same session. Everything else stays as it was."""
         if self.trials_page.running:
             QtWidgets.QMessageBox.information(self, "Busy", "Stop the protocol first.")
             return False
@@ -249,7 +249,7 @@ class MediaMixin:
         stimulating = bool(self.repeating or getattr(self.simple_page, "repeating", False)
                            or (self.stim_out is not None and self.stim_out.busy))
         if running:
-            self.btn_run.setChecked(False)      # ends any block and stimulus; Record stays on for the next
+            self.btn_run.setChecked(False)      # ends any trial and stimulus; Record stays on for the next
         before, monitor = (self.cfg.backend, self.cfg.audio_device), self.cfg.stim_monitor
         self._use_backend(backend, device)
         if new_channels:

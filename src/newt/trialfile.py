@@ -1,4 +1,4 @@
-"""One trial's file, block_NNN.h5: everything that knows its layout.
+"""One trial's file, trial_NNN.h5: everything that knows its layout.
 
   /raw_volts   (n_channels, N) float32   -- unscaled ADC volts
   /t           (N,) float64              -- only for software-timed backends
@@ -12,8 +12,8 @@ and never opened for writing again: the original recording doesn't change. What 
 afterwards, a trial's comments and its channels' colors, is kept beside it in
 trial_edits.json, and reading a trial puts those over what the file holds:
 
-  {"comments": {"block_003": [{"t", "sample_index", "text"}]},
-   "colors":   {"block_003": {"Channel 1": "#e69f00"}}}
+  {"comments": {"trial_003": [{"t", "sample_index", "text"}]},
+   "colors":   {"trial_003": {"Channel 1": "#e69f00"}}}
 """
 from __future__ import annotations
 
@@ -91,10 +91,6 @@ def comment_rows(comments: list[dict]) -> np.ndarray:
 
 
 # -- edits kept beside the trials -------------------------------------------------------------
-def _edits_path(path: Path) -> Path:
-    return Path(path).with_name(EDITS)
-
-
 _edits_read: dict[str, tuple[tuple, dict]] = {}     # the edits file -> (its time and size, what it holds)
 
 
@@ -136,24 +132,15 @@ def _save_edits(folder: Path, d: dict) -> None:
     tmp.replace(p)
 
 
-def edits_stamp(path: str | Path) -> tuple:
-    """Changes when this trial's folder's edits do."""
-    try:
-        st = _edits_path(Path(path)).stat()
-        return st.st_mtime_ns, st.st_size
-    except OSError:
-        return ()
-
-
-def with_edits(path: str | Path, block: dict) -> dict:
-    """A trial as read (read_block or block_info), with its edited comments and colors."""
+def with_edits(path: str | Path, trial: dict) -> dict:
+    """A trial as read (read_trial or trial_info), with its edited comments and colors."""
     path = Path(path)
     edits = _edits(path.parent)
     comments = edits.get("comments", {}).get(path.stem)
     colors = edits.get("colors", {}).get(path.stem)
     if comments is None and not colors:
-        return block
-    out = dict(block)
+        return trial
+    out = dict(trial)
     if comments is not None:
         if "comments" in out:
             out["comments"] = [(float(c["t"]), str(c["text"])) for c in sorted(comments, key=lambda c: c["t"])]
@@ -251,7 +238,7 @@ def file_info(path: str | Path) -> dict:
         }
 
 
-def block_info(path: str | Path) -> dict:
+def trial_info(path: str | Path) -> dict:
     """Metadata of one trial, without loading its data, with your edits."""
     return with_edits(path, file_info(path))
 
@@ -288,7 +275,7 @@ def read_file(path: str | Path) -> dict:
         }
 
 
-def read_block(path: str | Path) -> dict:
+def read_trial(path: str | Path) -> dict:
     """One trial for review, with your edits."""
     return with_edits(path, read_file(path))
 
@@ -331,11 +318,11 @@ def write_comments(path: str | Path, comments: list[dict]) -> None:
     _save_edits(path.parent, d)
 
 
-def recolor_blocks(blocks, colors: dict[str, str]) -> list[Path]:
+def recolor_trials(trials, colors: dict[str, str]) -> list[Path]:
     """Set the color of channels (by name) of these trials, beside their files. Returns the
     trials that couldn't be read."""
     failed, by_folder = [], {}
-    for b in blocks:
+    for b in trials:
         b = Path(b)
         try:
             names = file_info(b)["channel_names"]
@@ -351,12 +338,12 @@ def recolor_blocks(blocks, colors: dict[str, str]) -> list[Path]:
     return failed
 
 
-def rescale_blocks(blocks, name: str, units: str, scale: float) -> list[Path]:
+def rescale_trials(trials, name: str, units: str, scale: float) -> list[Path]:
     """Give channel `name` of these trials a new unit and scale (units per volt at the input),
     in the files themselves: the recorded volts stay as they were, so it can be changed back.
     Its offset follows the scale. Returns the trials that couldn't be changed."""
     failed = []
-    for b in blocks:
+    for b in trials:
         b = Path(b)
         try:
             with h5py.File(b, "r+") as f:
@@ -377,7 +364,7 @@ def rescale_blocks(blocks, name: str, units: str, scale: float) -> list[Path]:
 
 
 # -- writing a whole trial at once (imports) -----------------------------------------------------
-def write_block(path: Path, data: np.ndarray, rate: float, names: list[str], units: list[str], colors: list[str],
+def write_trial(path: Path, data: np.ndarray, rate: float, names: list[str], units: list[str], colors: list[str],
                 comments: list[tuple[float, str]], start_time: str, **attrs) -> None:
     """One trial in the layout the recorder writes, with the data already in its units."""
     n = len(names)

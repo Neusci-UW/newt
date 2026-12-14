@@ -43,9 +43,9 @@ def labchart_like(path, **override):
 
 # ---------------------------------------------------------------- reading
 def test_reads_a_labchart_export(tmp_path):
-    blocks = matfile.read_labchart_mat(labchart_like(tmp_path / "lab.mat"))
-    assert len(blocks) == 3
-    b1, b2, b3 = blocks
+    trials = matfile.read_labchart_mat(labchart_like(tmp_path / "lab.mat"))
+    assert len(trials) == 3
+    b1, b2, b3 = trials
     assert b1["names"] == ["Nerve", "Stim"] and b1["units"] == ["mV", "V"] and b1["rate"] == 1000
     assert b1["data"].shape == (2, 1000) and b1["data"][0, 500] == pytest.approx(0.5)
     assert b1["data"][1, 10] == -10
@@ -53,7 +53,7 @@ def test_reads_a_labchart_export(tmp_path):
     assert b1["start_time"].startswith("2023-")
 
 
-def test_a_channel_switched_off_in_a_block_is_left_out(tmp_path):
+def test_a_channel_switched_off_in_a_trial_is_left_out(tmp_path):
     b2 = matfile.read_labchart_mat(labchart_like(tmp_path / "lab.mat"))[1]
     assert b2["names"] == ["Nerve"] and b2["data"].shape == (1, 500)
 
@@ -113,14 +113,14 @@ def test_import_makes_a_session_and_never_changes_the_file(tmp_path):
     before = hashlib.md5(src.read_bytes()).hexdigest()
     folder, notes = matfile.import_mat(src, tmp_path / "imported")
     assert folder == tmp_path / "imported" / "lab"
-    blocks = session.list_blocks(folder)
-    assert [b.name for b in blocks] == ["block_001.h5", "block_002.h5", "block_003.h5"]
-    blk = trialfile.read_block(blocks[0])
+    trials = session.list_trials(folder)
+    assert [b.name for b in trials] == ["block_001.h5", "block_002.h5", "block_003.h5"]
+    blk = trialfile.read_trial(trials[0])
     assert blk["channel_names"] == ["Nerve", "Stim"] and blk["units"] == ["mV", "V"]
     assert [c[1] for c in blk["comments"]] == ["start", "on stim only [Stim]"]
-    info = trialfile.block_info(blocks[0])
+    info = trialfile.trial_info(trials[0])
     assert info["backend"] == "imported" and len(set(info["colors"])) == 2
-    assert trialfile.block_info(blocks[1])["colors"][0] == info["colors"][0]   # same color in every block
+    assert trialfile.trial_info(trials[1])["colors"][0] == info["colors"][0]   # same color in every trial
     assert notes and "Trial 3" in notes[0]
     assert hashlib.md5(src.read_bytes()).hexdigest() == before
 
@@ -128,15 +128,15 @@ def test_import_makes_a_session_and_never_changes_the_file(tmp_path):
 def test_importing_again_reuses_the_copy_unless_the_file_changed(tmp_path):
     src = labchart_like(tmp_path / "lab.mat")
     folder, _ = matfile.import_mat(src, tmp_path / "imp")
-    trialfile.write_comments(session.list_blocks(folder)[0], [{"t": 0.1, "sample_index": 100, "text": "mine"}])
+    trialfile.write_comments(session.list_trials(folder)[0], [{"t": 0.1, "sample_index": 100, "text": "mine"}])
     again, notes = matfile.import_mat(src, tmp_path / "imp")
     assert again == folder and notes                        # notes remembered too
-    assert trialfile.read_comments(session.list_blocks(again)[0])[0]["text"] == "mine"
+    assert trialfile.read_comments(session.list_trials(again)[0])[0]["text"] == "mine"
     time.sleep(0.01)
     labchart_like(src, titles=np.array(["A", "B"]))         # a different file under the same name
     newer, _ = matfile.import_mat(src, tmp_path / "imp")
     assert newer == tmp_path / "imp" / "lab_2"
-    assert trialfile.read_block(session.list_blocks(newer)[0])["channel_names"] == ["A", "B"]
+    assert trialfile.read_trial(session.list_trials(newer)[0])["channel_names"] == ["A", "B"]
     assert json.loads((newer / matfile.MARKER).read_text())["path"] == str(src.resolve())
 
 
@@ -159,10 +159,10 @@ def test_our_own_export_opens_back_up_with_the_same_data(app, win, tmp_path):
     pump(app, 0.3)
     win.btn_rec.setChecked(False)
     win.btn_run.setChecked(False)
-    original = trialfile.read_block(win.blocks[0])
+    original = trialfile.read_trial(win.trials[0])
     out = win.export(tmp_path / "ours.mat")
     win.open_mat(out)
-    blk = win.review_block
+    blk = win.review_trial
     assert win.mode == "review" and "ours.mat (imported copy)" in win.windowTitle()
     assert blk["channel_names"] == original["channel_names"]
     assert np.allclose(blk["data"], original["data"], atol=1e-5)
@@ -175,12 +175,12 @@ def test_comments_added_in_review_go_to_the_copy_not_the_mat(app, win, tmp_path)
     src = labchart_like(tmp_path / "lab.mat")
     before = hashlib.md5(src.read_bytes()).hexdigest()
     folder = win.open_mat(src)
-    assert win.block_combo.count() == 3
+    assert win.trial_shown.count == 3
     win.add_comment_at(0.75, "added in review")
     win.back_to_live()
     win.open_recent(str(src.resolve()))                       # reopen from File › Recent
     assert win.review_dir == folder
-    assert "added in review" in [c[1] for c in win.review_block["comments"]]
+    assert "added in review" in [c[1] for c in win.review_trial["comments"]]
     assert hashlib.md5(src.read_bytes()).hexdigest() == before
 
 

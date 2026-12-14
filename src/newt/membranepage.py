@@ -24,9 +24,9 @@ from . import codeview, style
 # The lesson pages: the Neusci-UW/lessons submodule
 LESSON_PAGES = Path(__file__).with_name("lessons")
 PAGE = LESSON_PAGES / "membrane_potential.html"
-# Passive properties: time. The RC circuit page: a capacitor charging, then the same thing done by ions
+# Time. The RC circuit page: a capacitor charging, then the same thing done by ions
 RC_PAGE = LESSON_PAGES / "rc_membrane.html"
-# Passive properties: space. RC patches in a row (a cable), then joined ion-by-ion patches: λ and τ together
+# Space. RC patches in a row (a cable), then joined ion-by-ion patches: λ and τ together
 SPACE_PAGE = LESSON_PAGES / "passive_space.html"
 # The Hodgkin–Huxley page: voltage-gated channels, ion by ion and in the circuit
 HH_PAGE = LESSON_PAGES / "hodgkin_huxley.html"
@@ -80,8 +80,8 @@ def lesson_file(url) -> str:
     rest = rest[len(LIVE_SITE):]
     return "" if "/" in rest else (rest or HOME_PAGE.name)
 _COURSE_FALLBACK = [("membrane", "membrane_potential.html", "Membrane potential"),
-                    ("rc", "rc_membrane.html", "Passive properties: time"),
-                    ("space", "passive_space.html", "Passive properties: space"),
+                    ("rc", "rc_membrane.html", "Time"),
+                    ("space", "passive_space.html", "Space"),
                     ("ap", "action_potential.html", "Action potential"),
                     ("hh", "hodgkin_huxley.html", "Hodgkin–Huxley"),
                     ("syn", "synapse.html", "Synapse"),
@@ -235,6 +235,8 @@ class LessonBridge(QtCore.QObject):
         when saved, otherwise what went wrong (the file changed since the page read it, say)."""
         if self._live():
             return self._LIVE
+        if not self.isInstructor():
+            return "only the instructor edits a page's text; students suggest a change instead"
         f = self._page_file(file)
         if f is None:
             return "not a lesson page of this computer's copy"
@@ -243,10 +245,13 @@ class LessonBridge(QtCore.QObject):
                 text = fh.read()
             if at < 0 or text[at:at + len(old)] != old:
                 return "the file changed since this page read it; press Edit text again and retry"
+            changed = text[:at] + new + text[at + len(old):]
             with open(f, "w", encoding="utf-8", newline="") as fh:
-                fh.write(text[:at] + new + text[at + len(old):])
+                fh.write(changed)
         except OSError as e:
             return str(e)
+        from . import publishqueue               # queued for the live site
+        publishqueue.add_page(f.name, text, changed)
         return ""
 
     # -- a guide's quiz (web/static/guides/quiz.js; quizzes.QuizHub does the work) ----------------
@@ -534,6 +539,13 @@ class MembranePage(QtWidgets.QWidget):
         self.view.loadFinished.connect(self._on_loaded)
         self._connect_lessons()
         self._load()
+        # For an instructor on the live site: when the site was last published (its Last-Modified, the same on every
+        # file), so a push to the lessons repo can be seen to have arrived before pressing Refresh
+        self.lbl_updated = QtWidgets.QLabel(objectName="note")
+        self.lbl_updated.setToolTip("When the live lessons site was last published: a push to the lessons "
+                                    "repository shows here once GitHub Pages has built it")
+        self.lbl_updated.hide()
+        self._net = None
         self.btn_refresh = QtWidgets.QPushButton("Refresh")
         self.btn_refresh.setToolTip("Reload the simulation from the start, with every setting back to its default")
         self.btn_refresh.clicked.connect(lambda: self._load() if self._fell_back else self.view.reload())   # tries the live site again
@@ -557,6 +569,7 @@ class MembranePage(QtWidgets.QWidget):
         row.addStretch(1)
         row.addWidget(self.btn_text)
         row.addWidget(self.btn_lesson)
+        row.addWidget(self.lbl_updated)
         row.addWidget(self.btn_refresh)
         self._lay.addLayout(row)
         self._lay.addWidget(self.view, 1)
@@ -608,6 +621,8 @@ class MembranePage(QtWidgets.QWidget):
         self.view.page().scripts().insert(inject)
         self._bridge = LessonBridge(self, self.main)
         self._bridge.editing.connect(self._show_editing)
+        from . import visibility                 # previewing as a student hides Edit text
+        visibility.signals.changed.connect(self._offer_text)
         self._channel = QWebChannel(self.view.page())
         self._channel.registerObject("argusLessons", self._bridge)
         self.view.page().setWebChannel(self._channel)
@@ -629,6 +644,41 @@ class MembranePage(QtWidgets.QWidget):
         else:
             self.view.page().runJavaScript("window.NewtTextEdit && NewtTextEdit.set(false);")
 
+    def _check_site_date(self) -> None:
+        """Ask the live site when it was last published (a HEAD request, nothing waits for it) and show it
+        beside Refresh, for an instructor viewing the live site; hidden otherwise."""
+        from . import visibility
+        from .users import is_admin
+        s = getattr(self.main, "settings", None)
+        if not (self.live and not self._fell_back and s is not None and is_admin(s) and not visibility.preview):
+            self.lbl_updated.hide()
+            return
+        try:
+            from PyQt6 import QtNetwork
+        except ImportError:
+            return
+        if self._net is None:
+            self._net = QtNetwork.QNetworkAccessManager(self)
+        req = QtNetwork.QNetworkRequest(QtCore.QUrl(LIVE_SITE + self.page.name))
+        req.setAttribute(QtNetwork.QNetworkRequest.Attribute.CacheLoadControlAttribute,
+                         QtNetwork.QNetworkRequest.CacheLoadControl.AlwaysNetwork)
+        req.setTransferTimeout(8000)
+        reply = self._net.head(req)
+        reply.finished.connect(lambda: self._site_date_arrived(reply))
+
+    def _site_date_arrived(self, reply) -> None:
+        from email.utils import parsedate_to_datetime
+        reply.deleteLater()
+        raw = bytes(reply.rawHeader(b"Last-Modified")).decode("latin-1")
+        try:
+            when = parsedate_to_datetime(raw).astimezone()
+        except (TypeError, ValueError):
+            self.lbl_updated.hide()
+            return
+        self.lbl_updated.setText(f"Live site updated {when:%b} {when.day}, "
+                                 f"{when.hour % 12 or 12}:{when:%M} {when:%p}")
+        self.lbl_updated.setVisible(self.live and not self._fell_back)
+
     def _show_editing(self, on: bool) -> None:
         """The page opened or closed its lesson editor itself: keep the button in step."""
         self.btn_lesson.blockSignals(True)
@@ -641,6 +691,7 @@ class MembranePage(QtWidgets.QWidget):
             self.view.setUrl(QtCore.QUrl.fromLocalFile(str(self.page)))
             return
         self._loaded = ok
+        self._check_site_date()
         self._push_theme()
         if ok and self._part:
             self._open_part()
@@ -649,15 +700,24 @@ class MembranePage(QtWidgets.QWidget):
         self.btn_text.blockSignals(True)
         self.btn_text.setChecked(False)
         self.btn_text.blockSignals(False)
-        url = self.view.url()
-        self.btn_text.setVisible(ok and not self.live and url.isLocalFile() and bool(lesson_file(url))
-                                 and TEXT_EDITOR.exists())
+        self._offer_text()
         if ok:
             # ... and only on Newt's own copy: the editor saves into it
             self.view.page().runJavaScript("!!window.ArgusLesson",
                                            lambda has: self.btn_lesson.setVisible(bool(has) and not self.live))
         else:
             self.btn_lesson.hide()
+
+    def _offer_text(self) -> None:
+        """Edit text: for the instructor (not previewing as a student) on Newt's own copy of a lesson page.
+        Students suggest a change instead (suggestions.py)."""
+        url = self.view.url()
+        show = (self._loaded and not self.live and url.isLocalFile() and bool(lesson_file(url))
+                and TEXT_EDITOR.exists() and getattr(self, "_bridge", None) is not None
+                and self._bridge.isInstructor())
+        if not show and self.btn_text.isChecked():
+            self.btn_text.setChecked(False)
+        self.btn_text.setVisible(show)
 
     def apply_theme(self, mode: str) -> None:
         """Follow the app's light/dark mode (the page reads data-theme on its root)."""

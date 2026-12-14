@@ -23,7 +23,7 @@ def test_tab_is_under_simulation(win):
 
 def test_tab_shows_the_page_or_explains_what_to_install(app, win):
     win.show()
-    win.tabs.pick(0, "membrane")
+    win.tabs.pick("membrane")
     pump(app, 0.3)
     page = win.lesson_pages["membrane"]
     if membranepage.available():
@@ -44,14 +44,14 @@ def test_follows_the_app_theme(win):
 
 def test_rc_page_ships_and_is_under_simulation(app, win):
     html = membranepage.RC_PAGE.read_text(encoding="utf-8")
-    assert "<title>Passive Properties: Time</title>" in html
+    assert "<title>Time</title>" in html
     assert win.tabs.pages["rc"] is win.lesson_pages["rc"]
     assert win.tabs.group_of["rc"] == "lessons"
     win.show()
-    win.tabs.pick(0, "rc")
+    win.tabs.pick("rc")
     pump(app, 0.3)
     if membranepage.available():
         assert win.lesson_pages["rc"].view.url().toLocalFile().endswith("rc_membrane.html")
     else:
         texts = " ".join(lbl.text() for lbl in win.lesson_pages["rc"].findChildren(QtWidgets.QLabel))
-        assert "Passive properties: time" in texts
+        assert "Time" in texts

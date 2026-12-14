@@ -2,6 +2,8 @@
 units found with their ticks, colors and opacity, and the exports (see analysis.py)."""
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import csv
 from pathlib import Path
 
@@ -17,6 +19,9 @@ from .helpview import add_help
 from .unitbox import UnitSpinBox
 
 from .viewkit import View
+
+if TYPE_CHECKING:
+    from .analysispage import AnalysisPage
 
 
 class SpikeFinder(View):
@@ -220,8 +225,8 @@ class SpikeFinder(View):
 
     # -- data ------------------------------------------------------------------------------
     @property
-    def blocks(self):
-        return self.page.blocks
+    def trials(self):
+        return self.page.trials
 
     def set_channels(self, names: list[str]) -> None:
         """The channels to sort spikes on: all but the stimulus channel (it has its own chart)."""
@@ -237,24 +242,24 @@ class SpikeFinder(View):
         self.settings_changed()
 
     def usable(self, idx: list[int], hidden_too: bool = False) -> list[int]:
-        """Those of these blocks that have this channel at the first block's rate (and aren't
+        """Those of these trials that have this channel at the first trial's rate (and aren't
         left out of everything, unless hidden_too: a chart's own groups show anyway)."""
         name = self.channel.currentText()
-        good = [b for b in self.blocks if b is not None]
+        good = [b for b in self.trials if b is not None]
         fs = good[0]["sample_rate"] if good else 0
-        hidden = set() if hidden_too else self.page.hidden_blocks()
-        return [i for i in idx if i not in hidden and self.page.has(i, name) and self.blocks[i]["sample_rate"] == fs]
+        hidden = set() if hidden_too else self.page.hidden_trials()
+        return [i for i in idx if i not in hidden and self.page.has(i, name) and self.trials[i]["sample_rate"] == fs]
 
     def _chosen(self) -> list[int]:
         """The ticked trials that have this channel at the first trial's rate."""
-        return self.usable(list(range(len(self.blocks))))
+        return self.usable(list(range(len(self.trials))))
 
     def chosen_or_none(self) -> list[int]:
-        return self._chosen() if self.blocks else []
+        return self._chosen() if self.trials else []
 
     def _searched(self) -> list[int]:
-        """What to search: the chosen blocks, and those charts are pinned to."""
-        return sorted(set(self.chosen_or_none()) | set(self.page.canvas.pinned_blocks()))
+        """What to search: the chosen trials, and those charts are pinned to."""
+        return sorted(set(self.chosen_or_none()) | set(self.page.canvas.pinned_trials()))
 
     def _trace(self, i: int) -> np.ndarray:
         return self.page.trace(i, self.channel.currentText())
@@ -273,12 +278,12 @@ class SpikeFinder(View):
         return self._find_timer.isActive() or self._busy
 
     def pins_changed(self) -> None:
-        """A chart was pinned, or stopped being: its blocks need spikes too."""
-        if self.events is not None and not set(self._searched()) <= set(self.events.block.tolist()):
+        """A chart was pinned, or stopped being: its trials need spikes too."""
+        if self.events is not None and not set(self._searched()) <= set(self.events.trial.tolist()):
             self._find_timer.start()
 
     def current_changed(self) -> None:
-        self.page.canvas.threshold_changed()      # the baseline is the highlighted block's
+        self.page.canvas.threshold_changed()      # the baseline is the highlighted trial's
 
     # -- the units --------------------------------------------------------------------------------
     def shown_units(self) -> set[int]:
@@ -343,7 +348,7 @@ class SpikeFinder(View):
 
     # -- the threshold ---------------------------------------------------------------------------
     def baseline(self) -> float:
-        y = self._trace(self.page.index()) if self.blocks else None
+        y = self._trace(self.page.index()) if self.trials else None
         return float(np.median(y)) if y is not None else 0.0
 
     def unit(self) -> str:
@@ -359,7 +364,7 @@ class SpikeFinder(View):
 
     def level(self) -> float | None:
         """The threshold in trace units from the baseline, as Find would use it. None
-        before a bimodal search (it depends on every block)."""
+        before a bimodal search (it depends on every trial)."""
         if self.events is not None:
             return self.events.level
         if self.method.currentData():
@@ -370,7 +375,7 @@ class SpikeFinder(View):
             return None
         if kind == "level":
             return v
-        y = self._trace(self.page.index()) if self.blocks else None
+        y = self._trace(self.page.index()) if self.trials else None
         return v * A.noise_sd(y) if y is not None else None
 
     def cyclic_defaults(self) -> dict:
@@ -379,7 +384,7 @@ class SpikeFinder(View):
         pol = self.polarity.currentData()
         out = {"channel": self.channel.currentText(), "dir": "below" if pol == "negative" else "above",
                "dead": self.dead.value(), "level": None}
-        level = self.level() if self.blocks else None
+        level = self.level() if self.trials else None
         if level is not None:
             out["level"] = self.baseline() + (-level if pol == "negative" else level)
         return out
@@ -482,7 +487,7 @@ class SpikeFinder(View):
             kind, v = self._threshold()
             if self.method.currentData() and kind == "level":
                 kind, v = "sd", 5.0                      # bimodal's fallback is in SDs
-            ev = A.find_events([(i, self._trace(i), self.blocks[i]["sample_rate"]) for i in chosen],
+            ev = A.find_events([(i, self._trace(i), self.trials[i]["sample_rate"]) for i in chosen],
                                threshold=v, fixed=kind == "level", bimodal=bool(self.method.currentData()),
                                biphasic=self.bip_frac.value() if self.biphasic.isChecked() else None,
                                biphasic_ms=self.bip_ms.value(),
@@ -535,7 +540,7 @@ class SpikeFinder(View):
                 self.table.setItem(r, c, QtWidgets.QTableWidgetItem(text))
         self.table.blockSignals(False)
         n = len(ev.t)
-        msg = (f"{n} event(s) in {len(np.unique(ev.block))} trial(s), {ev.n_units} unit(s); threshold "
+        msg = (f"{n} event(s) in {len(np.unique(ev.trial))} trial(s), {ev.n_units} unit(s); threshold "
                f"{self.fmt(ev.level)} from the baseline." if n else
                f"No events past the threshold ({self.fmt(ev.level)}): try a lower one.")
         self._show_message(" ".join([msg] + ev.notes))
@@ -546,7 +551,7 @@ class SpikeFinder(View):
         with path.open("w", newline="") as f:
             w = csv.writer(f)
             w.writerow(["trial", "time_s", "unit", "amplitude", "channel"])
-            for b, t, u, a in zip(ev.block, ev.t, ev.unit, ev.amplitude):
+            for b, t, u, a in zip(ev.trial, ev.t, ev.unit, ev.amplitude):
                 w.writerow([self.page._paths[b].stem, f"{t:.6f}", int(u) + 1, f"{a:.6g}",
                             self.channel.currentText()])
         return path
@@ -556,7 +561,7 @@ class SpikeFinder(View):
         chosen = self._chosen()
         if not chosen:
             raise ValueError("No trials chosen.")
-        fs = self.blocks[chosen[0]]["sample_rate"]
+        fs = self.trials[chosen[0]]["sample_rate"]
         n = max(len(self._trace(i)) for i in chosen)
         Y = np.full((len(chosen), n), np.nan)
         for r, i in enumerate(chosen):

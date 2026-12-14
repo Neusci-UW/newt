@@ -1,6 +1,6 @@
 """A chart on the Analysis canvas. Any chart can be open more than once. What every copy
 shares is on the page (the recordings, gain, stimulus fit, the spikes found, the repeats);
-what's set per copy is on the chart: its name, spike units, pinned blocks, zoom link, its
+what's set per copy is on the chart: its name, spike units, pinned trials, zoom link, its
 look (line thickness, grid lines, axis ranges) and the settings it adds with field().
 
 A chart only draws while it can be seen: refresh() marks it stale, and it catches up when
@@ -94,22 +94,20 @@ class Chart(View):
     help = ""                      # its help topic, or a guide's section ("plots.html#kinds": help_what names it)
     help_what = ""
     uses_units = True              # can show its own units
-    uses_blocks = True             # can be pinned to chosen blocks
+    uses_trials = True             # can be pinned to chosen trials
 
     def __init__(self, page, cid: str = ""):
         super().__init__(page)
         self._mode = page._mode
         self.id = cid
         self.name = self.kind
-        self.dock = None
-        self.pin: dict | None = None          # {"stems": blocks, "picked": those of them, "pages": names}
+        self.listed = False                   # in the chart list (canvas.py): made, themed and held there
+        self.pin: dict | None = None          # {"stems": trials, "picked": those of them, "pages": names}
         self.own_units: set[int] | None = None
         self.linked = True
         self.look = CS.new_look()
         self.look_hooks: list = []            # called after its look is put on (Single Plot's fitted curve)
         self.stale = True
-        self.auto_hide = False                # from a built-in layout: gives up its room when empty
-        self.collapsed = False                # nothing to show: its dock gives up its room
         self._fields: dict[str, QtWidgets.QWidget] = {}
         self._wanted: dict[str, object] = {}  # saved choices for channels not listed yet
         self.body = QtWidgets.QVBoxLayout(self)
@@ -218,17 +216,11 @@ class Chart(View):
 
     def _setting_changed(self, then) -> None:
         (then or self.refresh)()
-        self.saved()
-
-    def saved(self) -> None:
-        """Something the layout remembers changed."""
-        self.page.canvas.changed()
 
     follow = False                    # its figures on the Figure Canvas are drawn again from it (Keep … up to date)
 
     def _follow_toggled(self, on: bool) -> None:
         self.follow = bool(on)
-        self.saved()
 
     def state(self) -> dict:
         """What's set on this copy, as plain values."""
@@ -240,7 +232,7 @@ class Chart(View):
                 fields[key] = w.currentData() if w.currentData() is not None else w.currentText()
             else:
                 fields[key] = w.value()
-        return {"name": self.name, "pin": self.pin, "linked": self.linked, "auto_hide": self.auto_hide,
+        return {"name": self.name, "pin": self.pin, "linked": self.linked,
                 "follow": self.follow,
                 "fields": {**self._wanted, **fields}, "look": self.look,
                 "units": None if self.own_units is None else sorted(self.own_units)}
@@ -249,7 +241,6 @@ class Chart(View):
         self.name = state.get("name", self.name)
         self.pin = state.get("pin")
         self.linked = True                     # no longer a choice (saved "linked" ignored)
-        self.auto_hide = state.get("auto_hide", False)
         self.follow = False                    # no longer a choice (saved "follow" ignored)
         self.follow_box.blockSignals(True)
         self.follow_box.setChecked(self.follow)
@@ -320,7 +311,7 @@ class Chart(View):
 
     def _link_toggled(self, on: bool) -> None:
         self.linked = on
-        self.page.canvas.link_changed(self)
+        self.page.canvas.relink()
 
     def rename(self, name: str) -> None:
         name = name.strip()
@@ -328,16 +319,10 @@ class Chart(View):
             self.name = name
             self.show_title()
             self.apply_look()
-            if self.page.canvas.active is self:
-                self.page.side.update_for_picked()
-            self.saved()
 
     def show_title(self) -> None:
         self.look["title"] = self.name               # one thing: its name is the title drawn above it
         self.heading.setText(f"<b>{self.name}</b>")
-        if self.dock is not None:
-            self.dock.setWindowTitle(self.name)
-            self.dock.show_title(self.name, self.tag(), self.pin is not None)
 
     def tag(self) -> str:
         """What this copy has of its own, for its title bar."""
@@ -356,10 +341,10 @@ class Chart(View):
 
     @property
     def data(self):
-        return self.page.blocks
+        return self.page.trials
 
-    def blocks(self) -> list[int]:
-        """The blocks it shows: those it's pinned to (ticked or not: a pin stays put whatever
+    def trials(self) -> list[int]:
+        """The trials it shows: those it's pinned to (ticked or not: a pin stays put whatever
         is ticked), or those chosen; in the Trials browser's order, so any chart that stacks
         trials stacks them as the browser lists them."""
         if self.pin is None:
@@ -378,10 +363,10 @@ class Chart(View):
         return self.page.plan(chosen, [where[s] for s in self.pin["picked"] if s in where], self.pin["pages"])
 
     def set_pinned(self, on: bool) -> None:
-        """Hold on to the blocks selected now, or follow the selection again."""
+        """Hold on to the trials selected now, or follow the selection again."""
         if on:
             stems = [self.page._paths[i].stem for i in self.finder.chosen_or_none()]
-            self.pin = {"stems": stems, "pages": list(self.page.picked_pages),
+            self.pin = {"stems": stems, "pages": list(self.page.picked_groups),
                         "picked": [self.page._paths[i].stem for i in self.page.picked]}
         else:
             self.pin = None
@@ -390,7 +375,6 @@ class Chart(View):
         self.pin_box.blockSignals(False)
         self._show_pin()
         self.show_title()
-        self.saved()
         self.page.raw.pins_changed()
         self.refresh()
 
@@ -401,14 +385,13 @@ class Chart(View):
             self.pin = None
         else:
             page = self.page
-            stems = [page._paths[i].stem for n, blocks in page.shown if n in names for i in blocks]
+            stems = [page._paths[i].stem for n, trials in page.shown if n in names for i in trials]
             self.pin = {"stems": stems, "pages": list(names), "picked": stems, "own": True}
         self.pin_box.blockSignals(True)
         self.pin_box.setChecked(self.pin is not None)
         self.pin_box.blockSignals(False)
         self._show_pin()
         self.show_title()
-        self.saved()
         self.page.raw.pins_changed()
         self.refresh()
 
@@ -425,11 +408,11 @@ class Chart(View):
         return self.own_units & set(range(ev.n_units if ev is not None else 0))
 
     def events(self) -> A.Events | None:
-        """The spikes found, in the blocks it shows."""
+        """The spikes found, in the trials it shows."""
         ev = self.page.events
         if ev is None:
             return None
-        return replace_events(ev, np.isin(ev.block, self.blocks()))
+        return replace_events(ev, np.isin(ev.trial, self.trials()))
 
     def _units_mode_changed(self) -> None:
         on = self.units_own.isChecked()
@@ -438,7 +421,6 @@ class Chart(View):
         self.own_units = (set(self.finder.shown_units()) if on else None)
         self._fill_units()
         self.show_title()
-        self.saved()
         self.units_changed()
 
     def _fill_units(self) -> None:
@@ -465,7 +447,6 @@ class Chart(View):
     def show_unit(self, u: int, on: bool) -> None:
         self.own_units = (self.own_units or set()) | {u} if on else (self.own_units or set()) - {u}
         self.show_title()
-        self.saved()
         self.units_changed()
 
     # -- drawing ---------------------------------------------------------------------------------
@@ -502,14 +483,9 @@ class Chart(View):
         for pw in self.plots()[:1]:
             pw.getPlotItem().enableAutoRange(axis=axis)
 
-    def empty(self) -> bool:
-        """Nothing to show, so its dock gives up its room."""
-        return False
-
     def refresh(self) -> None:
         """What it shows has changed: draw it now if it can be seen, else when it next can."""
         self.stale = True
-        self.collapse()
         if self.isVisible():
             self.redraw()
 
@@ -536,7 +512,6 @@ class Chart(View):
                 or key in ("x", "y") and not any(v is not None for v in self.look[key]):
             self.refresh()                    # its own grid, labels or view, drawn again
         self.apply_look()
-        self.saved()
 
     def main_plot(self) -> int:
         """Which of its plots its look's title, y label and ranges go on, and its figure shows:
@@ -705,7 +680,6 @@ class Chart(View):
     def _restore_texts(self) -> None:
         self.look["texts"] = {}
         self.texts_changed()
-        self.saved()
         self.refresh()
 
     def _apply_ranges(self, vb) -> None:
@@ -731,14 +705,6 @@ class Chart(View):
         """The channel a window dragged across plot k measures: the one the spikes are found on."""
         return self.page.raw.channel.currentText()
 
-    def collapse(self, always: bool = False) -> None:
-        """Give up its dock's room while it has nothing to show, unless you opened it: a chart
-        you asked for stays, and says why it's empty."""
-        empty = self.auto_hide and self.empty()
-        if self.dock is not None and (always or empty != self.collapsed):
-            self.collapsed = empty
-            self.dock.setVisible(not empty)
-
     def showEvent(self, ev):
         super().showEvent(ev)
         if self.stale:
@@ -756,7 +722,7 @@ class Chart(View):
         self.refresh()
 
     def current_changed(self) -> None:
-        """Another block is highlighted."""
+        """Another trial is highlighted."""
 
     def threshold_changed(self) -> None:
         """The threshold moved."""
@@ -765,7 +731,7 @@ class Chart(View):
         """Fit its y axis to its data again."""
         for pw in self.plots():
             pw.getPlotItem().enableAutoRange(axis="y")
-            pw.getPlotItem().vb.updateAutoRange()     # now: a chart off screen on the board isn't painted
+            pw.getPlotItem().vb.updateAutoRange()     # now: a chart off screen isn't painted
         self.apply_look()                             # an axis range you set stays
     def listen_for_mark(self, on_drag) -> None:
         """Dragging across this chart marks one repeat, if it's a trace of the stimulus."""
@@ -815,7 +781,7 @@ def replace_events(ev: A.Events, keep: np.ndarray) -> A.Events:
     """The same search, with only these spikes."""
     if keep.all():
         return ev
-    return replace(ev, block=ev.block[keep], t=ev.t[keep], unit=ev.unit[keep], amplitude=ev.amplitude[keep],
+    return replace(ev, trial=ev.trial[keep], t=ev.t[keep], unit=ev.unit[keep], amplitude=ev.amplitude[keep],
                    waves=ev.waves[keep])
 
 

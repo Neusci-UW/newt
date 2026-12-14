@@ -1,5 +1,8 @@
 # NEWT process map
 
+> Out of date: this describes the app as it was in November 2026. See
+> [function-map.md](function-map.md) for the current map.
+
 Mermaid diagrams (render on GitHub or in any Mermaid viewer). Module names are files in `src/newt/`.
 
 ## 1. Big picture: from signal to figure
@@ -28,12 +31,12 @@ flowchart LR
     end
     subgraph Analyse
         REV[Review + Trials browser]
-        ANA[Analysis whiteboard<br/>canvas.py, board.py]
+        ANA[Analysis charts<br/>canvas.py]
     end
     subgraph Out
         MATX[.mat export<br/>export.py]
         NEWTX[.newt save]
-        FIG[Figure<br/>figure.py]
+        FIG[Figure<br/>singleplot.py, plotcanvas.py]
         DP[DataPad / fits<br/>datapad.py, fitting.py]
     end
     CFG --> DAQ & SIM & AUD
@@ -119,7 +122,7 @@ flowchart TD
     TS --> CALC["Analysis channels<br/>analysischannel.py + dsp.py<br/>(filters, rate, formulas)"]
     CALC --> SF[spikefinder.py + analysis.py<br/>threshold, find + sort spikes]
     SF --> RF[repeatfinder.py: stimulus cycles]
-    TBR --> CV[canvas.py: Add chart menu]
+    TBR --> CV[canvas.py: the chart list]
     SF --> CV
     RF --> CV
     subgraph Charts[chartbase.py subclasses]
@@ -131,7 +134,7 @@ flowchart TD
     CV --> C1 & C2 & C3 & C4
     SP[sidepanels.py] --- CV
     C4 --> DPD[datapad.py] --> FIT[fitting.py]
-    CV --> FG[figure.py: box-select to figure]
+    CV --> FG[singleplot.py: one chart at a time, as a figure]
     CV --> HV[helpview.py: ? buttons]
     CV <--> AFILE[analysisfile.py: saved beside session]
 ```

@@ -167,18 +167,18 @@ def test_an_unplugged_amscope_camera_is_closed_and_said(app, win, amscope_cam, m
     assert cam.closed and panel.amcam is None and "unplugged" in panel.message.text()
 
 
-def test_amscope_video_is_recorded_with_the_block_and_lined_up(app, win, amscope_cam, tmp_path):
+def test_amscope_video_is_recorded_with_the_trial_and_lined_up(app, win, amscope_cam, tmp_path):
     panel = win.camera_panel
     panel.fill_cameras()
     pick(panel, "MU1000 (AmScope)")
     pump(app, 0.2)                                                   # previewing first
-    block = tmp_path / "block_001.h5"
+    trial = tmp_path / "block_001.h5"
     t0 = time.monotonic()
-    assert panel.start_block(block, t0)
+    assert panel.start_trial(trial, t0)
     pump(app, 1.2)
-    out = panel.stop_block()
+    out = panel.stop_trial()
     pump(app, 1.5)                                                   # the file is finished off
-    meta = json.loads(video.sidecar(block).read_text())
+    meta = json.loads(video.sidecar(trial).read_text())
     assert meta["file"] == "block_001.mp4"
     assert 0 <= meta["offset_s"] < 0.5                               # first frame soon after t0
     assert out.exists() and out.stat().st_size > 1000

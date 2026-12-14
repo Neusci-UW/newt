@@ -207,11 +207,6 @@ class View(QtWidgets.QWidget):
         self.message.setStyleSheet(f"color: {t['error'] if error else t['muted']}")
         self.message.setText(text)
 
-    def _plots_themed(self, *widgets) -> None:
-        th = theme.THEMES[theme.DARK if self._mode == style.DARK else theme.LIGHT]
-        for pw in widgets:
-            style_plot(pw, th)
-
 
 STEPS = 1000                    # a slider's positions
 

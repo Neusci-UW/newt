@@ -356,16 +356,16 @@ def palette(dark: bool = False) -> dict:
     """The guides' colors and body font, light or dark: newt.css's, as guide.css sets them for the guides."""
     sheets = [(STATIC / f).read_text(encoding="utf-8") for f in ("newt.css", "guides/guide.css")]
 
-    def block(css: str, selector: str) -> dict:
+    def trial(css: str, selector: str) -> dict:
         i = css.index("{", css.index(selector))
         return {k: v.strip() for k, v in re.findall(r"--([\w-]+):\s*([^;]+);", css[i:css.index("}", i)])}
 
     p = {}
     for css in sheets:
-        p.update(block(css, ":root{"))
+        p.update(trial(css, ":root{"))
     if dark:
         for css in sheets:
-            p.update(block(css, ':root[data-theme="dark"]{'))
+            p.update(trial(css, ':root[data-theme="dark"]{'))
     out = {k: p[k] for k in TOKENS}
     out["font"] = p["font-body"]
     return out

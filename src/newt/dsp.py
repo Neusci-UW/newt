@@ -27,7 +27,7 @@ calculations build on each other: Ch2 band-pass, then rate("Ch2 band-pass", 0.1)
 
 The recorded data is never changed: calculations are worked out for display and
 analysis. Two ways, giving the same result apart from timing:
-- offline, on a whole recorded block: filters run forwards and backwards (zero
+- offline, on a whole recorded trial: filters run forwards and backwards (zero
   phase, no delay) and smooth/rms/envelope are centered;
 - streaming, live, a chunk at a time: filters run forwards only (a short delay, as
   any live filter has) and moving windows trail; each keeps its state between chunks.
@@ -92,7 +92,7 @@ def design(kind: str, freqs: list[float], fs: float, order: int = 4, q: float = 
 
 def _filter_offline(sos: np.ndarray, x: np.ndarray, settle: int = 0) -> np.ndarray:
     """Forwards and backwards (no delay). The ends are padded by `settle` samples (about
-    three times how long the filter takes to settle), so a block's edges don't wobble:
+    three times how long the filter takes to settle), so a trial's edges don't wobble:
     a narrow notch rings for a fraction of a second, longer than scipy's default pad."""
     pad = min(len(x) - 1, max(settle, 3 * (2 * len(sos) + 1)))
     try:
@@ -368,7 +368,7 @@ class Formula:
                 node._get_sos(fs)
 
     def offline(self, env: dict, fs: float) -> np.ndarray:
-        """The calculated trace of a whole recorded block (zero-phase filters)."""
+        """The calculated trace of a whole recorded trial (zero-phase filters)."""
         return np.broadcast_to(self.root.run(env, fs, None), np.shape(env[next(iter(self.refs))])).astype(float)
 
     def stream(self, env: dict, fs: float) -> np.ndarray:
@@ -428,7 +428,7 @@ class Chain:
         return out
 
     def offline(self, env: dict, fs: float) -> list:
-        """Each calculated trace of a whole block (None where it can't be)."""
+        """Each calculated trace of a whole trial (None where it can't be)."""
         return self._run(env, fs, False)
 
     def stream(self, env: dict, fs: float) -> list:

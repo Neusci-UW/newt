@@ -100,6 +100,20 @@
       ],
       "url": "http://localhost:18475",
       "port": 18475
+    },
+    {
+      "name": "lessons-main",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "18533",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "/Users/kyobi/repos/newt/src/newt/lessons"
+      ],
+      "port": 18533
     }
   ]
 }

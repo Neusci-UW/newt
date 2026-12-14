@@ -44,6 +44,10 @@ Root: HKA; Subkey: "Software\Classes\.newt\OpenWithProgids"; ValueType: string; 
 Root: HKA; Subkey: "Software\Classes\NEWT.file"; ValueType: string; ValueName: ""; ValueData: "NEWT file"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\NEWT.file\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\NEWT.exe,0"
 Root: HKA; Subkey: "Software\Classes\NEWT.file\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\NEWT.exe"" ""%1"""
+; newt://join/... class join links open in NEWT (src\newt\joinlink.py)
+Root: HKA; Subkey: "Software\Classes\newt"; ValueType: string; ValueName: ""; ValueData: "URL:NEWT class link"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\newt"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\newt\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\NEWT.exe"" ""%1"""
 
 [Run]
 Filename: "{app}\NEWT.exe"; Description: "{cm:LaunchProgram,NEWT}"; Flags: nowait postinstall skipifsilent

@@ -14,7 +14,7 @@ def test_groups_combine_and_split_back():
     assert G.kinds(AUTO, d) == {"Pulse 4 V + Wave": "combined"}
     d = G.combine(AUTO, d, ["Pulse 1 V", "Pulse 4 V + Wave"], "Most")      # a combined group joins another
     assert names(d) == [("Most", [0, 1, 4, 5]), ("Pulse 2 V", [2, 3])]
-    assert G.auto_page(AUTO, 5, d) == "Most"
+    assert G.auto_group(AUTO, 5, d) == "Most"
     d = G.split(AUTO, d, "Most")
     assert names(d) == names(G.load(None))                               # each under its stimulus's name
     assert G.combine(AUTO, d, ["Pulse 1 V"]) == d                        # one group: nothing to combine

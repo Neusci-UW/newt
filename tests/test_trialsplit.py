@@ -44,7 +44,7 @@ def test_split_at_rest_writes_a_trial_per_stimulus(tmp_path):
     y = stimulus_trial()
     resp = -65 + 0.1 * np.arange(y.size) / y.size
     src = tmp_path / "block001.h5"
-    trialfile.write_block(src, np.vstack([y, resp]), FS, ["Stim", "Vm"], ["V", "mV"], ["#fff", "#f80"],
+    trialfile.write_trial(src, np.vstack([y, resp]), FS, ["Stim", "Vm"], ["V", "mV"], ["#fff", "#f80"],
                           [(1.6, "second pulse")], "2026-11-17T10:00:00",
                           stimuli=json.dumps([{"t": 1.5, "rate": FS, "settings": {}}]))
     n = iter(range(2, 99))

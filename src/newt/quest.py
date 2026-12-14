@@ -253,7 +253,6 @@ class Quest(QtCore.QObject):
         has = lambda k: next((p for p in parts() if p.kind == k), None)
         placed = lambda k: has(k) is not None
         picked = lambda k: view.tool == k or placed(k)
-        placing = lambda k: (view.tool == k and view.pending is not None) or placed(k)
         row, col = (lambda h: bb.parse_hole(h)[0]), (lambda h: bb.parse_hole(h)[1])
         pend = lambda d: col(view.pending) if view.pending else d
         w = lambda widget: (widget, None, False)
@@ -629,7 +628,7 @@ class Quest(QtCore.QObject):
             return close(got.get("Ω", 0.0), r.value) and close(got.get("F", 0.0), c.value)
 
         # the trials of this quest's own recording, and those there before it (another circuit: not for its table)
-        n_trials = lambda: len(m.analysis_blocks())
+        n_trials = lambda: len(m.analysis_trials())
 
         def old() -> int:                       # how many of them were there before
             n = n_trials()
@@ -640,16 +639,16 @@ class Quest(QtCore.QObject):
             return self._first("old", n)
 
         def stale() -> list[int]:               # earlier trials still ticked
-            hid = ap.hidden_blocks()
-            return [i for i in range(min(old(), len(ap.blocks))) if i not in hid]
+            hid = ap.hidden_trials()
+            return [i for i in range(min(old(), len(ap.trials))) if i not in hid]
 
         def stale_item() -> tuple:              # (the row of the Trials list to untick, what it is)
-            tree, left, n0 = ap.blocks_panel.tree, set(stale()), old()
+            tree, left, n0 = ap.trials_panel.tree, set(stale()), old()
             for g in range(tree.topLevelItemCount()):
                 head = tree.topLevelItem(g)
                 rows = [(it, it.data(0, QtCore.Qt.ItemDataRole.UserRole))
                         for it in (head.child(k) for k in range(head.childCount()))]
-                rows = [(it, d[1]) for it, d in rows if isinstance(d, tuple) and d[0] == "block"]
+                rows = [(it, d[1]) for it, d in rows if isinstance(d, tuple) and d[0] == "trial"]
                 mine = [it for it, i in rows if i in left]
                 if not mine:
                     continue
@@ -659,9 +658,9 @@ class Quest(QtCore.QObject):
             return None, ""
 
         def stale_target() -> tuple:
-            tree, item = ap.blocks_panel.tree, stale_item()[0]
+            tree, item = ap.trials_panel.tree, stale_item()[0]
             if item is None:
-                return w(ap.blocks_panel)
+                return w(ap.trials_panel)
             if not tree.viewport().rect().intersects(tree.visualItemRect(item)):
                 tree.scrollToItem(item)
             return tree.viewport(), tree.visualItemRect(item), False
@@ -971,17 +970,17 @@ class Quest(QtCore.QObject):
         def unticked(since) -> list[int]:
             """Also the trials recorded that Analysis hasn't loaded yet (it does as it's shown): they
             come in unticked, so a tick step can't pass from another page before they're there."""
-            hid, have = ap.hidden_blocks(), len(ap.blocks)
+            hid, have = ap.hidden_trials(), len(ap.trials)
             return ([i for i in range(min(since(), have), have) if i in hid]
                     + list(range(max(since(), have), n_trials())))
 
         def tick_item(since) -> tuple:          # (the row of the Trials list to tick, what it is)
-            tree, left = ap.blocks_panel.tree, set(unticked(since))
+            tree, left = ap.trials_panel.tree, set(unticked(since))
             for g in range(tree.topLevelItemCount()):
                 head_ = tree.topLevelItem(g)
                 rows = [(it, it.data(0, QtCore.Qt.ItemDataRole.UserRole))
                         for it in (head_.child(k) for k in range(head_.childCount()))]
-                rows = [(it, d[1]) for it, d in rows if isinstance(d, tuple) and d[0] == "block"]
+                rows = [(it, d[1]) for it, d in rows if isinstance(d, tuple) and d[0] == "trial"]
                 mine = [it for it, i in rows if i in left]
                 if not mine:
                     continue
@@ -994,11 +993,11 @@ class Quest(QtCore.QObject):
         some_ticked = lambda o, since: 0 < len(unticked(since)) < self._first(f"unticked{o}", len(unticked(since)))
 
         def tick_target(o, since) -> tuple:
-            if some_ticked(o, since) and ap.blocks_panel.btn_select.isVisible():
-                return w(ap.blocks_panel.btn_select)
-            tree, item = ap.blocks_panel.tree, tick_item(since)[0]
+            if some_ticked(o, since) and ap.trials_panel.btn_select.isVisible():
+                return w(ap.trials_panel.btn_select)
+            tree, item = ap.trials_panel.tree, tick_item(since)[0]
             if item is None:
-                return w(ap.blocks_panel)
+                return w(ap.trials_panel)
             if not tree.viewport().rect().intersects(tree.visualItemRect(item)):
                 tree.scrollToItem(item)
             return tree.viewport(), tree.visualItemRect(item), False
@@ -1125,7 +1124,7 @@ class Quest(QtCore.QObject):
         def scatter_of(y, by: str = ""):        # the Scatter of column y and I_max (either on X), on the whiteboard, or None:
             col = y()                           # a point per trial, or (by "group") per group of the table
             name = col if isinstance(col, str) else getattr(col, "name", None)
-            return next((ch for ch in ap.canvas.every() if name is not None and isinstance(ch, ScatterChart)
+            return next((ch for ch in ap.canvas.charts() if name is not None and isinstance(ch, ScatterChart)
                          and ((ch.xs.currentData() == i_name() and name in ch.columns.ticked())     # either way round:
                               or (ch.xs.currentData() == name and i_name() in ch.columns.ticked()))  # which goes on X is theirs
                          and (json.loads(ch.group).get("by") if ch.group else "") == by), None)
@@ -1144,14 +1143,14 @@ class Quest(QtCore.QObject):
             return name is not None and self._seen(f"spread:{name}", any(
                 (isinstance(ch, HistogramChart) and ch.xs.currentData() == name and isinstance(ch.bin_spec(), tuple))
                 or (pooled(ch) and name in ch.columns.ticked() and ch.show_as.currentData() in ("box", "violin", "dots"))
-                for ch in ap.canvas.every()))
+                for ch in ap.canvas.charts()))
 
         def sure_shown(y) -> bool:              # its mean, ± how sure of it: the SEM or the 95% CI (the SD is its spread)
             name = name_of(y)
             return name is not None and any(
                 pooled(ch) and name in ch.columns.ticked()
                 and ch.show_as.currentData() and ch.error.currentData() in ("sem", "ci95")
-                for ch in ap.canvas.every())
+                for ch in ap.canvas.charts())
 
         # rows where no current flowed: V_max and I_max are both noise there, so R = V_max / I_max is noise over noise
         def near_zero() -> int:
@@ -1198,7 +1197,7 @@ class Quest(QtCore.QObject):
         # -- a Groups chart of R or C shown as bars, a box, a violin and dots: the ways seen, kept
         def groups_of_rc() -> list:
             names = {name_of(r_col), name_of(c_col)} - {None}
-            return [ch for ch in ap.canvas.every() if isinstance(ch, GroupsChart) and names & set(ch.columns.ticked())]
+            return [ch for ch in ap.canvas.charts() if isinstance(ch, GroupsChart) and names & set(ch.columns.ticked())]
 
         def shows_seen() -> set[str]:           # the ways one chart was shown, since this step began (asked only then)
             seen: dict[int, set] = {}
@@ -1243,7 +1242,7 @@ class Quest(QtCore.QObject):
         hist_of = lambda y: name_of(y) is not None and any(
             isinstance(ch, HistogramChart) and ch.xs.currentData() == name_of(y)
             and isinstance(ch.bin_spec(), tuple) and ch.bin_spec()[0] != "auto"     # its bins set by the student
-            for ch in ap.canvas.every())
+            for ch in ap.canvas.charts())
 
         # -- the V_max figure made readable: its Figure tab, labels, a look, no key, lines at zero ------
         one = ap.single_plot
@@ -1260,15 +1259,12 @@ class Quest(QtCore.QObject):
                 return w(bp.ohms)
             return w(bp.tool_buttons["select"]) if view.tool != "select" else hole(res().a)
 
-        r_title = lambda: ("Give it another value" if bp.ohms.isVisible() else
-                           "Pick Select" if view.tool != "select" else "Click the resistor to select it")
-
         def series_head() -> tuple:             # the DataPad table's Series heading
             hd = pv.header
             return hd, QtCore.QRect(hd.sectionViewportPosition(1), 0, hd.sectionSize(1), hd.height()), False
 
         def rb_chart(col: str):                 # a Groups chart of this column, one group per series (circuit)
-            return next((ch for ch in ap.canvas.every() if isinstance(ch, GroupsChart) and ch.group
+            return next((ch for ch in ap.canvas.charts() if isinstance(ch, GroupsChart) and ch.group
                          and json.loads(ch.group).get("by") == "series" and col in ch.columns.ticked()), None)
 
         def tested(col: str):                   # that chart, with a test run on it
@@ -1290,13 +1286,13 @@ class Quest(QtCore.QObject):
 
         def comparing(q) -> bool:               # a Canvas figure of the circuits compared
             name = (q.data or {}).get("chart")
-            ch = next((c for c in ap.canvas.every() if getattr(c, "name", None) == name), None) if name else None
+            ch = next((c for c in ap.canvas.charts() if getattr(c, "name", None) == name), None) if name else None
             return ch is not None and (ch is scatter_of(lambda: "V_max", "group") or ch in (rb_chart("R"), rb_chart("C")))
         canvas_charts = lambda: [q for q in pc.panels if q.spec.get("kind") != "image"]
 
         def rank(q) -> int | None:              # a Canvas figure: 0 raw traces, 1 a point per trial, 2 a summary
             name = (q.data or {}).get("chart")
-            ch = next((c for c in ap.canvas.every() if getattr(c, "name", None) == name), None) if name else None
+            ch = next((c for c in ap.canvas.charts() if getattr(c, "name", None) == name), None) if name else None
             if ch is None:
                 return None
             if isinstance(ch, (GroupsChart, HistogramChart)) or (isinstance(ch, ScatterChart) and ch.group):
@@ -1390,12 +1386,12 @@ class Quest(QtCore.QObject):
             say = ("Every trial left is one estimate of one resistor: where do most of them fall, and how far do "
                    "the rest stray? Plot a chart that shows how one column’s values spread, over all of them at once.")
             if any(isinstance(ch, GroupsChart) and not pooled(ch) and name_of(r_col) in ch.columns.ticked()
-                   for ch in ap.canvas.every()):
+                   for ch in ap.canvas.charts()):
                 say += (" Your Groups chart splits R by the Trials list’s groups. For all of them at once here, a "
                         "chart that counts the values in bins.")
             return say
 
-        hist_chart = lambda y: next((ch for ch in ap.canvas.every() if isinstance(ch, HistogramChart)
+        hist_chart = lambda y: next((ch for ch in ap.canvas.charts() if isinstance(ch, HistogramChart)
                                      and name_of(y) is not None and ch.xs.currentData() == name_of(y)), None)
 
         def chart_tab() -> tuple:               # Single Plot's Chart tab: the chart's own settings
@@ -1411,7 +1407,7 @@ class Quest(QtCore.QObject):
 
         # a chart's settings are in Single Plot: a step finished there moves there once its chart is made
         follows = lambda chart: (lambda: "singleplot" if chart() is not None else "analysis")
-        pooled_of = lambda y: next((ch for ch in reversed(list(ap.canvas.every()))
+        pooled_of = lambda y: next((ch for ch in reversed(list(ap.canvas.charts()))
                                     if pooled(ch) and name_of(y) in ch.columns.ticked()), None)
 
         def sure_target(y) -> tuple:            # the pooled chart's Show as (each shows a mean), then its Error bar
@@ -1708,8 +1704,8 @@ class Quest(QtCore.QObject):
                       "open the file you recorded them in, with the family ticked.", pad=True)
 
         def three_series() -> bool:             # the ticked trials come from three named circuits, or more
-            hid = ap.hidden_blocks()
-            return len({pv.src.series(i) for i in range(len(ap.blocks)) if i not in hid} - {P.NO_SERIES}) >= 3
+            hid = ap.hidden_trials()
+            return len({pv.src.series(i) for i in range(len(ap.trials)) if i not in hid} - {P.NO_SERIES}) >= 3
         all3 = need(three_series, "First: your three circuits",
                     "This quest goes on from the three circuits Two more circuits recorded, each a series of its "
                     "own. Finish that quest first, or open the file you recorded them in, with every family ticked.")
@@ -2076,7 +2072,7 @@ class Quest(QtCore.QObject):
         if by_list and st.obj < len(self.log.rows):
             return (self.log.rows[st.obj], None, False), said(st.title), said(st.text)
         if page and not tabs.is_visible(page):
-            pane = tabs.panes[0]
+            pane = tabs.pane
             gi = next(i for i, g in enumerate(pane.groups) if g[0] == pane.group_of[page])
             name = pane.names[page]
             if pane.bar.currentIndex() != gi:
@@ -2086,7 +2082,7 @@ class Quest(QtCore.QObject):
             return ((pane.sub_bar, pane.sub_bar.tabRect(kids.index(page)), False), f"Open {name}",
                     f"Then: {then}." if then else "")
         if st.target is None and self._review is not None and page:
-            pane = tabs.panes[0]                # an objective that opened a page: ring its tab
+            pane = tabs.pane                # an objective that opened a page: ring its tab
             gi = next(i for i, g in enumerate(pane.groups) if g[0] == pane.group_of[page])
             name = pane.names[page]
             kids = pane.groups[gi][2]

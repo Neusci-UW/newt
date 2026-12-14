@@ -1,4 +1,4 @@
-"""The Comments panel: the shown block's comments, editable in place.
+"""The Comments panel: the shown trial's comments, editable in place.
 
 Click a time to jump to it, click the text to edit it, and press Delete (or
 right-click → Delete) to remove one. The window does the saving; this panel
@@ -14,7 +14,7 @@ PANEL_WIDTH = 240
 class CommentsPanel(QtWidgets.QWidget):
     edited = QtCore.Signal(int, str)      # row, new text
     deleted = QtCore.Signal(int)          # row
-    jump = QtCore.Signal(float)           # time (s, from block start)
+    jump = QtCore.Signal(float)           # time (s, from trial start)
     closed = QtCore.Signal()
 
     def __init__(self):

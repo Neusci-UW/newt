@@ -1,4 +1,4 @@
-"""Finding and sorting action potentials (spikes) in recorded blocks.
+"""Finding and sorting action potentials (spikes) in recorded trials.
 
 1. Detect: the baseline is the trace's median and the noise its median absolute
    deviation / 0.6745 (a noise estimate the spikes themselves barely change). An
@@ -27,13 +27,13 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy import optimize, signal
 
-from .units import _same_kind, parse_quantity, unit_factor
+from .units import _same_kind, parse_quantity
 
 POLARITIES = ("negative", "positive", "either")
 
 
-def parse_blocks(text: str, n: int) -> list[int]:
-    """'all' / '' -> every block; '1-20, 35, 100-' -> those (1-based in the text,
+def parse_trials(text: str, n: int) -> list[int]:
+    """'all' / '' -> every trial; '1-20, 35, 100-' -> those (1-based in the text,
     0-based out). Raises ValueError with a message."""
     text = text.strip().lower()
     if text in ("", "all", "*"):
@@ -275,9 +275,9 @@ def sort_spikes(w: np.ndarray, n_units: int | None = None, max_units: int = 6,
 
 @dataclass
 class Events:
-    """What was found in a set of blocks."""
-    block: np.ndarray            # block index (into the session's blocks) of each event
-    t: np.ndarray                # seconds from its block's start
+    """What was found in a set of trials."""
+    trial: np.ndarray            # trial index (into the session's trials) of each event
+    t: np.ndarray                # seconds from its trial's start
     unit: np.ndarray             # 0-based unit
     amplitude: np.ndarray        # peak, from the baseline, in trace units
     waves: np.ndarray            # waveforms (events × samples), baseline taken off
@@ -305,35 +305,35 @@ class Events:
         return out
 
 
-def find_events(blocks: list[tuple[int, np.ndarray, float]], *, threshold: float = 5.0, fixed: bool = False,
+def find_events(trials: list[tuple[int, np.ndarray, float]], *, threshold: float = 5.0, fixed: bool = False,
                 bimodal: bool = False, polarity: str = "negative", dead_ms: float = 1.0,
                 biphasic: float | None = None, biphasic_ms: float = 1.0, pre_ms: float = 1.0,
                 post_ms: float = 2.0, n_units: int | None = None, memo: dict | None = None,
                 keys: list | None = None, progress=None) -> Events:
-    """Detect and sort events in `blocks`: (block index, trace, sample rate). The
-    threshold is in noise SDs (the median noise of the blocks), or with fixed=True a
+    """Detect and sort events in `trials`: (trial index, trace, sample rate). The
+    threshold is in noise SDs (the median noise of the trials), or with fixed=True a
     level in trace units from the baseline, or with bimodal=True found from the peak
     sizes (falling back to `threshold` SDs, with a note, if they don't form two groups).
 
-    With `memo` (a dict kept between searches) and `keys` (one per block, naming what its
-    trace is), each block's noise and the events found in it are kept, so searching again
-    with another block added only looks through that one; sorting into units is always done
-    over them all. progress(done, total) is called after each block."""
-    if not blocks:
+    With `memo` (a dict kept between searches) and `keys` (one per trial, naming what its
+    trace is), each trial's noise and the events found in it are kept, so searching again
+    with another trial added only looks through that one; sorting into units is always done
+    over them all. progress(done, total) is called after each trial."""
+    if not trials:
         raise ValueError("No trials to search.")
-    fs = blocks[0][2]
-    if any(b[2] != fs for b in blocks):
+    fs = trials[0][2]
+    if any(b[2] != fs for b in trials):
         raise ValueError("These trials were recorded at different sample rates; search them separately.")
     notes = []
     level = None
     if bimodal:
-        level, note = bimodal_level([y for _, y, _ in blocks], fs, polarity, dead_ms)
+        level, note = bimodal_level([y for _, y, _ in trials], fs, polarity, dead_ms)
         notes.append(note + ("" if level is not None else f"; used {abs(threshold):g} noise SDs instead") + ".")
     memo = {} if memo is None else memo
-    keys = keys if keys is not None else [object() for _ in blocks]      # nothing to remember
+    keys = keys if keys is not None else [object() for _ in trials]      # nothing to remember
     if level is None:
         noise = []
-        for k, (_, y, _) in zip(keys, blocks):
+        for k, (_, y, _) in zip(keys, trials):
             if not fixed and ("noise", k) not in memo:      # (setdefault would work it out every time)
                 memo[("noise", k)] = noise_sd(y)
             noise.append(0.0 if fixed else memo[("noise", k)])
@@ -342,7 +342,7 @@ def find_events(blocks: list[tuple[int, np.ndarray, float]], *, threshold: float
         raise ValueError("The threshold is 0: these trials look flat.")
     bi, ts, amps, ws = [], [], [], []
     how = (level, polarity, dead_ms, biphasic, biphasic_ms, pre_ms, post_ms)
-    for n, ((b, y, _), k) in enumerate(zip(blocks, keys)):
+    for n, ((b, y, _), k) in enumerate(zip(trials, keys)):
         found = memo.get(("events", k, how))
         if found is None:
             idx = detect(y, fs, level, polarity, dead_ms, biphasic, biphasic_ms)
@@ -354,12 +354,12 @@ def find_events(blocks: list[tuple[int, np.ndarray, float]], *, threshold: float
         amps.append(a)
         ws.append(w)
         if progress is not None:
-            progress(n + 1, len(blocks))
+            progress(n + 1, len(trials))
     pre = int(round(pre_ms / 1000 * fs))
     waves = np.concatenate(ws) if ws else np.empty((0, 0))
     ev = Events(np.concatenate(bi), np.concatenate(ts), np.empty(0, int), np.concatenate(amps), waves,
                 (np.arange(waves.shape[1]) - pre) / fs * 1000 if waves.size else np.empty(0), level,
-                sum(len(y) / fs for _, y, _ in blocks), notes)
+                sum(len(y) / fs for _, y, _ in trials), notes)
     ev.unit = sort_spikes(waves, n_units)
     if len(waves) < 3 and len(waves):
         ev.notes.append("Too few events to sort into units.")
@@ -410,7 +410,7 @@ def derivative(y: np.ndarray, fs: float, order: int = 1, smooth_ms: float = 0.0)
 
 
 def rate_trace(times_s: np.ndarray, duration_s: float, fs: float, sigma_ms: float = 20.0) -> np.ndarray:
-    """Spikes/s through a block at `fs`: each spike a Gaussian of SD sigma_ms with
+    """Spikes/s through a trial at `fs`: each spike a Gaussian of SD sigma_ms with
     area 1, summed. Smooth enough to see slow changes, still shows bursts."""
     n = max(1, int(round(duration_s * fs)))
     train = np.zeros(n)
@@ -421,21 +421,21 @@ def rate_trace(times_s: np.ndarray, duration_s: float, fs: float, sigma_ms: floa
     return np.convolve(train, k / k.sum(), mode="same")
 
 
-def block_rate(events: "Events", lengths: dict[int, float], bin_s: float):
-    """Spikes/s during each block, in bins of bin_s from 0 to where the longest block ends (the
-    last bin may be shorter). `lengths`: each block's length (s). A block counts only in the
+def trial_rate(events: "Events", lengths: dict[int, float], bin_s: float):
+    """Spikes/s during each trial, in bins of bin_s from 0 to where the longest trial ends (the
+    last bin may be shorter). `lengths`: each trial's length (s). A trial counts only in the
     bins it lasts through, so one that stops early doesn't pull the later bins down.
-    Returns (bin edges, {unit or None for all: (blocks × bins) rates, NaN past a block's end})."""
+    Returns (bin edges, {unit or None for all: (trials × bins) rates, NaN past a trial's end})."""
     end_s = max(lengths.values(), default=0.0)
     if not len(events.t) or end_s <= 0:
         return np.empty(0), {}
     edges = np.append(np.arange(0, end_s, bin_s), end_s)
     width = np.diff(edges)
-    blocks = list(lengths)
-    lasts = np.array([[lengths[b] >= e - 1e-9 for e in edges[1:]] for b in blocks])
+    trials = list(lengths)
+    lasts = np.array([[lengths[b] >= e - 1e-9 for e in edges[1:]] for b in trials])
 
     def rates(keep: np.ndarray) -> np.ndarray:
-        counts = [np.histogram(events.t[keep & (events.block == b)], edges)[0] for b in blocks]
+        counts = [np.histogram(events.t[keep & (events.trial == b)], edges)[0] for b in trials]
         return np.where(lasts, np.array(counts) / width, np.nan)
 
     out = {None: rates(np.ones(len(events.t), bool))}
@@ -484,7 +484,7 @@ def triggered_rates(event_times: dict[int, np.ndarray], triggers: dict[int, np.n
                     before_ms: float, after_ms: float, bin_ms: float):
     """Spikes/s in bins around each trigger, one row per trigger (trial): from before_ms
     before it to after_ms after. `event_times` and `triggers` are seconds within each
-    block. Returns (bin centers ms, rates: triggers × bins)."""
+    trial. Returns (bin centers ms, rates: triggers × bins)."""
     edges = np.arange(-before_ms, after_ms + bin_ms / 2, bin_ms)
     rows = []
     for b, trig in triggers.items():
@@ -493,14 +493,6 @@ def triggered_rates(event_times: dict[int, np.ndarray], triggers: dict[int, np.n
             rows.append(np.histogram(ev - t, edges)[0] / (bin_ms / 1000))
     rates = np.array(rows) if rows else np.empty((0, len(edges) - 1))
     return edges[:-1] + bin_ms / 2, rates
-
-
-def triggered_rate(event_times: dict[int, np.ndarray], triggers: dict[int, np.ndarray],
-                   before_ms: float, after_ms: float, bin_ms: float):
-    """Stimulus-triggered spike rate (a PSTH): the trials' rates (triggered_rates)
-    averaged. Returns (bin centers ms, rate, n triggers)."""
-    centers, rates = triggered_rates(event_times, triggers, before_ms, after_ms, bin_ms)
-    return centers, rates.mean(0) if len(rates) else np.zeros(len(centers)), len(rates)
 
 
 def mean_spread(rows: np.ndarray):
@@ -518,9 +510,9 @@ def mean_spread(rows: np.ndarray):
 
 def triggered_average(traces: dict[int, np.ndarray], fs: float, times: dict[int, np.ndarray],
                       before_ms: float, after_ms: float):
-    """Average of `traces` around each time in `times` (seconds within each block),
+    """Average of `traces` around each time in `times` (seconds within each trial),
     e.g. the stimulus around each spike (spike-triggered average). Times too near a
-    block's ends are skipped. Returns (t ms, mean, SD, n), the SD as mean_spread's."""
+    trial's ends are skipped. Returns (t ms, mean, SD, n), the SD as mean_spread's."""
     pre, post = int(round(before_ms / 1000 * fs)), int(round(after_ms / 1000 * fs))
     segs = []
     for b, ts in times.items():
@@ -537,12 +529,12 @@ def triggered_average(traces: dict[int, np.ndarray], fs: float, times: dict[int,
     return t, mean, sd, len(segs)
 
 
-# -- grouping blocks by their stimulus ------------------------------------------
+# -- grouping trials by their stimulus ------------------------------------------
 _TRIAL_NOTE = re.compile(r"^(?:Trial|Stimulus) \d+(?:/\d+)?:\s*")
 
 
 def stimulus_notes(comments: list[tuple[float, str]]) -> tuple[str, ...]:
-    """The stimuli a block's notes say were sent (the app notes each one while
+    """The stimuli a trial's notes say were sent (the app notes each one while
     recording): "Stim: ..." and "Stimulus n/m: ..." (older sessions: "Trial n/m: ...") without the number. Distinct,
     in order; empty if none."""
     out = []
@@ -571,10 +563,10 @@ FITS = ("Off", "Known waveform", "Piecewise linear", "Smooth", "Sine", "Repeat a
 def pulse_signature(y: np.ndarray, fs: float) -> tuple | None:
     """One stimulus as a stimulus channel shows it: (pulses per train, size, width ms,
     interval ms). Pulses under TRAIN_GAP_MS apart make one train; repeats further
-    apart (however many fit in the block) don't change it. None without pulses.
+    apart (however many fit in the trial) don't change it. None without pulses.
     Measurements jitter by a sample, so compare them with same_stimulus."""
     y = np.asarray(y, float)
-    if not y.size:                    # e.g. a block that's still being recorded
+    if not y.size:                    # e.g. a trial that's still being recorded
         return None
     y = np.nan_to_num(y)              # missing samples (a channel off part of the time) as 0
     d = y - np.median(y)
@@ -649,9 +641,9 @@ def stimulus_present(y: np.ndarray) -> bool:
 
 
 def stimulus_signature(y: np.ndarray, fs: float) -> tuple | None:
-    """What a channel you've said records the stimulus shows in a block: pulses on a flat
+    """What a channel you've said records the stimulus shows in a trial: pulses on a flat
     baseline as ("pulse", pulses per train, size, width ms, interval ms) (brief ones, or
-    longer ones up to half the block that go only one way: a 1 s step is a pulse, not a
+    longer ones up to half the trial that go only one way: a 1 s step is a pulse, not a
     slow square wave), a wave switched on and off (pulses swinging both ways) as
     ("burst", ...) with the fields of wave_signature for the wave while it's on,
     anything else as wave_signature. None when there's no samples, or nothing stands
@@ -662,7 +654,7 @@ def stimulus_signature(y: np.ndarray, fs: float) -> tuple | None:
     d = y - np.median(y)
     a = np.abs(d)
     high = a > 0.5 * a.max()
-    # one way, starting and ending at rest (a pulse on most of the block shifts the median)
+    # one way, starting and ending at rest (a pulse on most of the trial shifts the median)
     one_way = bool((np.all(d[high] > 0) or np.all(d[high] < 0)) and not high[0] and not high[-1])
     pulsy = a.max() >= 10 * max(float(np.median(a)) / 0.6745, 1e-12) and (     # (the noise: noise_sd)
         np.mean(high) < 0.3 or (one_way and np.mean(high) < 0.5))
@@ -728,8 +720,8 @@ def same_stimulus(a: tuple, b: tuple, fs: float) -> bool:
 
 
 def cluster_signatures(sigs: dict[int, tuple | None], fs: float) -> dict[int, tuple | None]:
-    """Each block's signature replaced by the first one it matches (same_stimulus), so
-    blocks with the same stimulus share one key."""
+    """Each trial's signature replaced by the first one it matches (same_stimulus), so
+    trials with the same stimulus share one key."""
     reps: list[tuple] = []
     out = {}
     for b, s in sigs.items():
@@ -771,9 +763,9 @@ def unique_names(labels: dict[object, str]) -> dict[object, str]:
     return out
 
 
-def group_blocks(keys: dict[int, object], labels: dict[object, str]) -> list[tuple[str, list[int]]]:
-    """Blocks with the same key together: [(label, blocks)], in the order each key
-    first appears, with blocks that have no stimulus (key None) last."""
+def group_trials(keys: dict[int, object], labels: dict[object, str]) -> list[tuple[str, list[int]]]:
+    """Trials with the same key together: [(label, trials)], in the order each key
+    first appears, with trials that have no stimulus (key None) last."""
     groups: dict[object, list[int]] = {}
     for b, k in keys.items():
         groups.setdefault(k, []).append(b)
@@ -829,8 +821,8 @@ def cycle_bounds(y: np.ndarray) -> np.ndarray:
 
 @dataclass(frozen=True, eq=False)
 class Sent:
-    """A stimulus sent during a block, from the settings saved with it."""
-    t: float                       # about when (s into the block): the note's time
+    """A stimulus sent during a trial, from the settings saved with it."""
+    t: float                       # about when (s into the trial): the note's time
     wave: np.ndarray               # what was sent (V at `rate`)
     rate: float
     period_s: float = 0.0          # how long one repeat is, if it repeats
@@ -840,7 +832,7 @@ class Sent:
 
 @dataclass
 class Repeats:
-    """The repeats of a stimulus in one block."""
+    """The repeats of a stimulus in one trial."""
     bounds: np.ndarray           # (n, 2): where each starts and ends, in samples
     method: str = ""             # how they were found: "shape", "crossing", "hand", or "" for none
     left_out: int = 0            # candidates too unlike the template to use
@@ -990,7 +982,7 @@ def find_repeats(y: np.ndarray, fs: float, length_s: float = 0.0, start_s: float
                  sent: tuple[Sent, ...] = ()) -> Repeats:
     """The repeats of a stimulus, by the most reliable way that works. With a length, you
     said how long one is (and maybe where): that's the template. Otherwise what was sent is
-    lined up with the trace, if the block saved it and it repeats. Otherwise its shape is
+    lined up with the trace, if the trial saved it and it repeats. Otherwise its shape is
     matched, which suits any shape however many times it rises, then the rises through its
     middle level are used, which also follow a changing frequency. No repeats: none found."""
     y = np.asarray(y, float)
@@ -1084,7 +1076,7 @@ def _sine_fit(wave, t: np.ndarray, y: np.ndarray, guess) -> np.ndarray:
 
 def _sine(y: np.ndarray, fs: float) -> np.ndarray:
     """A sine through each unbroken run of full cycles, carried on past either end for as
-    long as it still matches, so a block's first and last cycles are fitted too and a pause
+    long as it still matches, so a trial's first and last cycles are fitted too and a pause
     between bursts stays a pause. The rest of the trace stays as it is."""
     bounds = cycle_bounds(y)
     out = y.copy()
@@ -1141,7 +1133,7 @@ def _repeat_average(y: np.ndarray, fs: float, harmonics: int | None, length_s: f
 def fit_stimulus(y: np.ndarray, fs: float, kind: str, length_s: float = 0.0, start_s: float | None = None,
                  smooth_ms: float = 1.0, harmonics: int = 8, sent: tuple[Sent, ...] = ()) -> np.ndarray:
     """A recorded stimulus without its sampling noise and coarse voltage steps, by the fit
-    that suits its shape (one of FITS): what was sent, lined up, if the block saved it;
+    that suits its shape (one of FITS): what was sent, lined up, if the trial saved it;
     straight pieces for pulses, steps, ramps and custom shapes; smoothing that doesn't shift
     timing; a sine; or the average of its repeats."""
     y = np.asarray(y, float)
@@ -1197,12 +1189,12 @@ def note_times(comments: list[tuple[float, str]]) -> np.ndarray:
 
 def intervals_ms(events: "Events", unit: int | None = None) -> np.ndarray:
     """Inter-spike intervals (ms): between consecutive spikes of the same unit in the
-    same block (never across blocks). unit=None: every unit, each on its own."""
+    same trial (never across trials). unit=None: every unit, each on its own."""
     out = []
     units = range(events.n_units) if unit is None else [unit]
     for u in units:
         m = events.unit == u
-        for b in np.unique(events.block[m]):
-            t = np.sort(events.t[m & (events.block == b)])
+        for b in np.unique(events.trial[m]):
+            t = np.sort(events.t[m & (events.trial == b)])
             out.append(np.diff(t) * 1000)
     return np.concatenate(out) if out else np.empty(0)

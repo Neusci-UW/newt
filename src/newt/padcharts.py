@@ -133,7 +133,7 @@ class PadChart(Chart):
     """What the DataPad charts share: following the DataPad, a ticked list of its columns
     (saved as the field `list_key`), its drawing in a web view, hover and click on a row's dot."""
     uses_units = False
-    uses_blocks = False
+    uses_trials = False
     list_key = "y"
     web = True                                       # drawn in a web page, not by pyqtgraph: no plots()
     scene_kind = "scatter"
@@ -159,7 +159,7 @@ class PadChart(Chart):
         self._fit = None                                 # Single Plot's fitted curve over it
         self._hooked = False
         self.skip: list[str] = []                        # legend entries (ids) split off to another chart
-        self.entry_picks: list[str] = []                 # entries picked on the board, to split off
+        self.entry_picks: list[str] = []                 # entries picked in its legend, to split off
 
     def plots(self) -> list:
         return []                                        # (nothing of pyqtgraph's: see view_range and scene_figure)
@@ -424,7 +424,6 @@ class PadChart(Chart):
             texts.pop(key, None)                         # the Figure tab's own title or label: kept there
         else:
             texts[key] = value
-        self.saved()
         self.texts_changed()
         self.apply_look()
 
@@ -460,7 +459,6 @@ class PadChart(Chart):
                 sp.legend_moved()                        # the Figure tab's legend Position
         else:
             return
-        self.saved()
         self.apply_look()
 
     def legend_put_back(self) -> None:
@@ -469,17 +467,15 @@ class PadChart(Chart):
         L.update(legend="best", legend_pos=[], legend_order=[], legend_hidden=[], legend_marks={}, legend_cols=1)
         L["texts"] = {k: v for k, v in (L.get("texts") or {}).items() if ":legend:" not in k}
         self.texts_changed()
-        self.saved()
         self.refresh()
 
     def _guide(self, page: str) -> None:
         """Open a guide's section in the drawer beside the window."""
         self.page.main.open_guide(page)
 
-    # -- merging charts, and splitting entries off -------------------------------------------------
-    # Two charts of one kind that plot the same thing against the same axes merge into one: the
-    # second's entries join the first's. Entries picked in a legend split off to a chart of their
-    # own, and the rest stay. An entry is a legend line: a ticked column, a series of one (Scatter
+    # -- splitting entries off ----------------------------------------------------------------------
+    # Entries picked in a legend split off to a chart of their own, and the rest stay (its
+    # right-click menu). An entry is a legend line: a ticked column, a series of one (Scatter
     # by group: its id is column SEP series) or a group (Groups, Histogram); one left out is in skip.
     per_column = False                                   # Scatter: each entry belongs to a ticked column
 
@@ -489,55 +485,6 @@ class PadChart(Chart):
 
     def _col_of(self, eid: str):
         return eid.split(PS.SEP)[0] if self.per_column else None
-
-    def merge_key(self):
-        """What must match for two of these charts to merge, or why this one can't (a str)."""
-        return "Choose what it plots first"
-
-    def y_units(self) -> set[str]:
-        """The units up its Y axis: charts merge when they have two at most (the second up a
-        right axis)."""
-        pad = getattr(self.page, "pad_view", None)
-        ticked = self.state()["fields"].get(self.list_key)
-        if pad is None or not isinstance(ticked, list):
-            return set()
-        return {pad.tab.units.get(c, "") for c in ticked}
-
-    def merge_why(self, other) -> str:
-        """Why `other` can't merge into this chart ("": it can)."""
-        if other.kind != self.kind:
-            return f"Only charts of one kind merge: this is {self.kind}, that is {other.kind}"
-        for c in (self, other):
-            k = c.merge_key()
-            if isinstance(k, str):
-                return f"{c.name}: {k}"
-            if not c.drawn_ids():
-                return f"{c.name} draws nothing yet"
-        if self.merge_key() != other.merge_key():
-            return self.merge_unlike
-        units = self.y_units() | other.y_units()
-        if len(units) > 2:
-            return "Their Y axes have three units or more: a chart has two at most, one up each side"
-        if len(units) == 2 and (self.look.get("ylog") or other.look.get("ylog")):
-            return "Their Y axes have different units: a second axis needs Y on a linear scale, not log"
-        return ""
-
-    merge_unlike = "They don't plot the same thing against the same X"
-
-    def merged_state(self, other, s: dict | None = None, drawn: set | None = None) -> dict:
-        """This chart's state (or `s`, one already merged, drawing `drawn`) with `other`'s entries
-        joined to its own."""
-        s = copy.deepcopy(s) if s is not None else self.state()
-        drawn = set(self.drawn_ids()) if drawn is None else set(drawn)
-        o, k = other.state(), self.list_key
-        if isinstance(s["fields"].get(k), list) and isinstance(o["fields"].get(k), list):
-            s["fields"][k] = list(dict.fromkeys(s["fields"][k] + o["fields"][k]))
-        drawn |= set(other.drawn_ids())
-        s["skip"] = sorted((set(s.get("skip") or []) | set(other.skip)) - drawn)
-        for key in ("typed", "removed"):
-            if key in s:
-                s[key] += [t for t in o.get(key) or [] if t not in s[key]]
-        return s
 
     def split_why(self, ids: list[str]) -> str:
         """Why these entries can't split off ("": they can)."""
@@ -605,7 +552,7 @@ class PadChart(Chart):
     def menu_entries(self) -> list[tuple[str, object, str]]:
         """Its right-click menu: (text, act, why not: "" when it can)."""
         canvas = getattr(self.page, "canvas", None)
-        if canvas is None or self not in canvas.here():
+        if canvas is None or self not in canvas.charts():
             return []
         out = []
         if self.entry_picks:
@@ -617,9 +564,6 @@ class PadChart(Chart):
         if not out:
             out.append(("Split off…", None, "Click entries in its legend (shift-click for more) to split "
                                             "them off; a chart with two Y axes splits into two"))
-        why = canvas._merge_why()
-        out.append((f"Merge {len(canvas.picked())} picked charts" if not why else "Merge picked charts",
-                    lambda: canvas.merge_picked(), why))
         return out
 
     def _pick_keys(self) -> list[str]:
@@ -659,13 +603,11 @@ class PadChart(Chart):
             for x, y, id_ in zip(m["x"], m["y"], m.get("ids") or []):
                 if id_ and id_[0] == "row" and id_[2] == trial + 1 and 0 <= id_[1] < len(self._hits):
                     self.removed.append(self._removed_entry(trial + 1, self._hits[id_[1]][1], x, y))
-        self.saved()
-        self.page.set_hidden(("block", trial), True)
+        self.page.set_hidden(("trial", trial), True)
 
     def put_back(self, trial: int) -> None:
         self.removed = [e for e in self.removed if e["trial"] != trial]
-        self.saved()
-        self.page.set_hidden(("block", trial), False)
+        self.page.set_hidden(("trial", trial), False)
 
     def _still_out(self) -> list[dict]:
         """The rows left out from here that are still out (one put back elsewhere is forgotten)."""
@@ -686,7 +628,6 @@ class PadChart(Chart):
             self.put_back(self.removed[k]["trial"])
         elif kind == "typed" and self.editing() and 0 <= k < len(self.typed):
             self.typed.pop(k)
-            self.saved()
             self.refresh()
 
     def _number_box(self) -> QtWidgets.QLineEdit:
@@ -729,7 +670,7 @@ class ScatterChart(PadChart):
     def __init__(self, page, cid: str = ""):
         super().__init__(page, cid)
         self.columns = ColumnList("Tick the DataPad columns that run up: one or more")
-        self.columns.changed.connect(lambda: (self.refresh(), self.saved()))
+        self.columns.changed.connect(lambda: self.refresh())
         self.form.addRow("Y", self.columns)
         self.xs = QtWidgets.QComboBox()
         self.xs.setToolTip("The DataPad column that runs across (or the rows in order)")
@@ -761,7 +702,6 @@ class ScatterChart(PadChart):
         self.apply_theme(self._mode)
 
     def _fill_columns(self) -> None:
-        names = self._numeric()
         keep = self.xs.currentData()
         self.xs.blockSignals(True)
         self.xs.clear()
@@ -781,12 +721,6 @@ class ScatterChart(PadChart):
         self.group = (state.get("fields") or {}).get("points") or ""
         super().restore(state)
 
-    def merge_key(self):
-        x, ys = self.xs.currentData(), self.columns.ticked()
-        if x is None or not ys:
-            return "choose its X and Y first"
-        return (x, self.group)
-
     def column_renamed(self, old: str, new: str) -> None:
         super().column_renamed(old, new)
         if self._wanted.get("x", self.xs.currentData()) == old:
@@ -802,7 +736,6 @@ class ScatterChart(PadChart):
         self.xs.blockSignals(False)
         self.tick([ys] if isinstance(ys, str) else ys)
         self.refresh()
-        self.saved()
 
     def _swap(self) -> None:
         x, ys = self.xs.currentData(), self.columns.ticked()
@@ -829,7 +762,6 @@ class ScatterChart(PadChart):
         if self._ask("Add a point", rows, [xb, yb]):
             self.typed.append({"x": _number(xb.text()), "y": _number(yb.text()), "col": col.currentData(),
                                "xcol": xk})
-            self.saved()
             self.refresh()
 
     def _show_logs(self) -> None:
@@ -858,7 +790,7 @@ class ScatterChart(PadChart):
             looks = getattr(self.page, "_looks", None)
             self._series_order = order
             tint = ({s: self.page.series_color(s) for s in order} if hasattr(self.page, "series_color")
-                    else {s: colors.page_color(j, order, looks) for j, s in enumerate(order)}) if looks else None
+                    else {s: colors.group_map_color(j, order, looks) for j, s in enumerate(order)}) if looks else None
             self._set_scene(PS.scatter_groups_scene(rows, spec=spec, x=xk, ys=ys,
                                                     err=OWN_SPREAD, shown=self._shown(names),
                                                     units=pad.tab.units, look=self.look, size=size, series=series,
@@ -883,7 +815,7 @@ class GroupsChart(PadChart):
         super().__init__(page, cid)
         self.group = ""            # Combine by as it was when plotted (a combine_spec): All rows or a column groups
         self.columns = ColumnList("Tick the DataPad columns to show for each group")
-        self.columns.changed.connect(lambda: (self.refresh(), self.saved()))
+        self.columns.changed.connect(lambda: self.refresh())
         self.form.addRow("Columns", self.columns)
         self.show_as = QtWidgets.QComboBox()
         for key, text in PS.SHOWS.items():
@@ -945,13 +877,6 @@ class GroupsChart(PadChart):
         super().restore(state)
         self._show_changed(draw=False)
 
-    merge_unlike = "They don't group the rows the same way, or show them the same way"
-
-    def merge_key(self):
-        if not self.columns.ticked() or not self.show_as.currentData():
-            return "tick its columns and choose Show as first"
-        return (self.group, self.show_as.currentData())
-
     def _show_changed(self, draw: bool = True) -> None:
         how = self.show_as.currentData()
         self.error.setEnabled(bool(how) and how != "violin")      # a violin draws no mean or error bar
@@ -972,7 +897,6 @@ class GroupsChart(PadChart):
             self._show_changed(draw=False)
         self.tick([cols] if isinstance(cols, str) else cols)
         self.refresh()
-        self.saved()
 
     def _removed_entry(self, row: int, col: str, x: float, y: float) -> dict:
         snap = self.page.pad_view.snapshot([], self.group)
@@ -995,7 +919,6 @@ class GroupsChart(PadChart):
         rows = ([("Column", col)] if len(cols) > 1 else []) + [("Group", grp), ("Value", vb)]
         if self._ask("Add a point", rows, [vb]):
             self.typed.append({"col": col.currentData(), "group": grp.currentData(), "y": _number(vb.text())})
-            self.saved()
             self.refresh()
 
     def draw(self) -> None:
@@ -1087,7 +1010,6 @@ class HistogramChart(PadChart):
         self._show_bin_box()
 
     def _fill_columns(self) -> None:
-        names = self._numeric()
         keep = self.xs.currentData()
         self.xs.blockSignals(True)
         self.xs.clear()
@@ -1113,15 +1035,6 @@ class HistogramChart(PadChart):
         s["skip"] = list(self.skip)
         return s
 
-    merge_unlike = "They don't count the same column in the same bins, split the same way"
-
-    def merge_key(self):
-        f = Chart.state(self)["fields"]
-        if self.xs.currentData() is None or (isinstance(self.bin_spec(), str)
-                                             and self.xs.currentData() not in (PS.SERIES_KEY, PS.STIM_KEY)):
-            return "choose its column and bins first"
-        return tuple(str(f.get(k)) for k in ("x", "split", "bins", "nbins", "bin", "edges", "show"))
-
     def column_renamed(self, old: str, new: str) -> None:
         if self._wanted.get("x", self.xs.currentData()) == old:
             self._wanted["x"] = new                      # picked again once the list holds the new name
@@ -1138,7 +1051,6 @@ class HistogramChart(PadChart):
         self.xs.setCurrentIndex(self.xs.findData(col))
         self.xs.blockSignals(False)
         self.refresh()
-        self.saved()
 
     def editing(self) -> bool:
         return False
@@ -1180,5 +1092,3 @@ class HistogramChart(PadChart):
         self._set_scene(PS.histogram_scene(snap, col=c, bins=bins, stat=self.show_as.currentData() or "count",
                                            shown=self._shown([c]), look=self.look))
 
-
-BarsChart = GroupsChart                              # (the old name)

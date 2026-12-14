@@ -13,7 +13,6 @@ keeps volts at the output.
 from __future__ import annotations
 
 from dataclasses import replace
-from pathlib import Path
 
 from pyqtgraph.Qt import QtCore, QtWidgets
 
@@ -337,7 +336,3 @@ class SegmentEditor(QtWidgets.QWidget):
     def _decimals(k: float) -> int:
         import math
         return max(4, min(8, 4 - math.floor(math.log10(k))))
-
-
-def file_name(p: dict) -> str:
-    return Path(p.get("file", "")).name

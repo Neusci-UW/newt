@@ -55,7 +55,7 @@ class Spikes:
         v = t.view() if t.folder is not None else {}
         names = [n for n in t.names() if n != t.how]
         return {"folder": t.folder, "paths": t.paths, "stems": [p.stem for p in t.paths], "names": names,
-                "hidden": v.get("hidden", set()), "blocks": t.blocks}
+                "hidden": v.get("hidden", set()), "blocks": t.trials}
 
     def _channel(self, snap: dict) -> str:
         """The channel searched: the one picked, else the first (never the stimulus)."""
@@ -64,11 +64,11 @@ class Spikes:
 
     def _searched(self, snap: dict) -> list[int]:
         """The ticked trials that have this channel at the first trial's rate (SpikeFinder.usable)."""
-        ch, blocks, t = self._channel(snap), snap["blocks"], self.trials
-        good = [b for b in blocks if b is not None]
+        ch, trials, t = self._channel(snap), snap["blocks"], self.trials
+        good = [b for b in trials if b is not None]
         fs = good[0]["sample_rate"] if good else 0
-        return [i for i in range(len(blocks)) if i not in snap["hidden"] and t.has(i, ch)
-                and blocks[i]["sample_rate"] == fs]
+        return [i for i in range(len(trials)) if i not in snap["hidden"] and t.has(i, ch)
+                and trials[i]["sample_rate"] == fs]
 
     def _sync(self, snap: dict) -> None:
         """The spikes of the session open now: read from its folder when another is opened,
@@ -83,8 +83,8 @@ class Spikes:
             def moved(ev):
                 if ev is None:
                     return None
-                keep = np.array([old[b] in where for b in ev.block], bool)
-                return replace(ev, block=np.array([where[old[b]] for b in ev.block[keep]], int), t=ev.t[keep],
+                keep = np.array([old[b] in where for b in ev.trial], bool)
+                return replace(ev, trial=np.array([where[old[b]] for b in ev.trial[keep]], int), t=ev.t[keep],
                                unit=ev.unit[keep], amplitude=ev.amplitude[keep], waves=ev.waves[keep])
             same = self._last is self.events
             self.events = moved(self.events)
@@ -174,7 +174,7 @@ class Spikes:
                                  "on": u not in self.s["unticked"]})
                 if not error:
                     n = len(ev.t)
-                    message = " ".join([(f"{n} event(s) in {len(np.unique(ev.block))} trial(s), {ev.n_units} unit(s); "
+                    message = " ".join([(f"{n} event(s) in {len(np.unique(ev.trial))} trial(s), {ev.n_units} unit(s); "
                                          f"threshold {self._fmt(ev.level, unit)} from the baseline." if n else
                                          f"No events past the threshold ({self._fmt(ev.level, unit)}): try a lower one.")]
                                        + list(ev.notes))

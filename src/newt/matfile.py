@@ -2,7 +2,7 @@
 ("Export as MATLAB"), and the .mat files this app's Export writes.
 
 The .mat is read once and turned into a normal session folder of blocks
-(<data_dir>/imported/<name>/block_001.h5, ...), which review mode opens like
+(<data_dir>/imported/<name>/trial_001.h5, ...), which review mode opens like
 any other session. The original .mat is never changed: comments you add or
 colors you change go into the imported copy. Opening the same .mat again
 reuses that copy (unless the .mat has changed since), so they're kept.
@@ -24,7 +24,7 @@ from pathlib import Path
 import numpy as np
 
 from .colors import next_color, normalize_color
-from . import trialfile
+from . import session, trialfile
 
 MARKER = "imported_from.json"
 
@@ -206,7 +206,7 @@ def import_mat(path: str | Path, dest_root: str | Path) -> tuple[Path, list[str]
             for nm in b["names"]:
                 if nm not in colors:
                     colors[nm] = next_color(colors.values())
-            _write_block(folder / f"block_{i:03d}.h5", b, [normalize_color(colors[nm]) for nm in b["names"]], path)
+            _write_trial(folder / session.trial_name(i), b, [normalize_color(colors[nm]) for nm in b["names"]], path)
             notes += [f"Trial {i}: {n}" for n in b["notes"]]
     except Exception:
         for p in folder.iterdir():
@@ -217,8 +217,8 @@ def import_mat(path: str | Path, dest_root: str | Path) -> tuple[Path, list[str]
     return folder, notes
 
 
-def _write_block(path: Path, b: dict, colors: list[str], source: Path) -> None:
+def _write_trial(path: Path, b: dict, colors: list[str], source: Path) -> None:
     """One imported trial, in the layout the recorder writes."""
     start = b["start_time"] or datetime.fromtimestamp(source.stat().st_mtime).isoformat(timespec="seconds")
-    trialfile.write_block(path, b["data"], b["rate"], b["names"], b["units"], colors, b["comments"], start,
+    trialfile.write_trial(path, b["data"], b["rate"], b["names"], b["units"], colors, b["comments"], start,
                           imported_from=f"{source.name}, trial {b['source_block']}")

@@ -80,7 +80,7 @@ MAPS = {
 SOLID, OPACITY, SHADES_T = "Solid", "Opacity", "Shades"
 TRIAL_STYLES = (SOLID, OPACITY, SHADES_T, *MAPS)
 PALETTE_STYLE, ONE, SHADES, TWO = "Palette", "One color", "Shades of one color", "From one color to another"
-PAGE_STYLES = (PALETTE_STYLE, ONE, SHADES, TWO, *MAPS)
+GROUP_STYLES = (PALETTE_STYLE, ONE, SHADES, TWO, *MAPS)
 # the colors a Groups setting is made from (saved under these keys), until you pick them
 PICKED = {"base_color": "#0072B2", "first_color": "#0072B2", "last_color": "#D55E00"}
 PICKS = {ONE: ("base_color",), SHADES: ("base_color", "light_color", "dark_color"),
@@ -150,7 +150,7 @@ def along(style: str, f: float, looks: dict):
     return sample(style if style in MAPS else "Viridis", f)
 
 
-def page_color(g: int, names: list[str], looks: dict, values: dict | None = None) -> str:
+def group_map_color(g: int, names: list[str], looks: dict, values: dict | None = None) -> str:
     """Group g's color ("#rrggbb") among `names`, the groups in order: the one you gave it; else
     along the Groups setting, by `values` ({group: its value}, a sent family's sizes) or by its place among the groups left showing; else (Palette) from the
     groups' palette. `looks` is the session's (groupsfile.load). The Qt Analysis tab and the

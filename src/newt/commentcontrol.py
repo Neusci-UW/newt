@@ -94,12 +94,12 @@ class CommentsMixin:
 
     def _log_comment(self, text: str) -> None:
         self.recorder.last_comment = None
-        t = self.recorder.add_comment(text)      # saved to the block straight away
+        t = self.recorder.add_comment(text)      # saved to the trial straight away
         self._add_marker(t + self._t_shift - self._axis_zero, text)
         c = self.recorder.last_comment
-        if c is not None and self._comment_block() == self.recorder.path == self._shown_block:
+        if c is not None and self._comment_trial() == self.recorder.path == self._shown_trial:
             # one row more: a stimulus logs one with each send, and reading every comment of a
-            # long block again each time would hold up the GUI more the longer it records
+            # long trial again each time would hold up the GUI more the longer it records
             self._shown_comments.append(c)
             self.comments_panel.append_comment(c["t"], c["text"])
             self.btn_comments.setText(f"Comments ({len(self._shown_comments)})")
@@ -127,32 +127,32 @@ class CommentsMixin:
         self.comments_panel.setVisible(on)
         self.settings.setValue("comments_open", on)
 
-    def _comment_block(self) -> Path | None:
-        """The block whose comments the panel shows: the reviewed block in review;
-        in live, the block being recorded, else the last one recorded."""
+    def _comment_trial(self) -> Path | None:
+        """The trial whose comments the panel shows: the reviewed trial in review;
+        in live, the trial being recorded, else the last one recorded."""
         if self.mode == REVIEW:
-            i = self.block_combo.currentIndex()
-            return self.review_blocks[i] if 0 <= i < len(self.review_blocks) else None
+            i = self.trial_shown.index
+            return self.review_trials[i] if 0 <= i < len(self.review_trials) else None
         if self.recorder.recording:
             return self.recorder.path
-        return self.blocks[-1] if self.blocks else None
+        return self.trials[-1] if self.trials else None
 
-    def _read_block_comments(self, block: Path) -> list[dict]:
-        if self.recorder.recording and block == self.recorder.path:
+    def _read_trial_comments(self, trial: Path) -> list[dict]:
+        if self.recorder.recording and trial == self.recorder.path:
             return self.recorder.get_comments()
         try:
-            return trialfile.read_comments(block)
+            return trialfile.read_comments(trial)
         except Exception:
             return []
 
     def refresh_comments(self, redraw_markers: bool = True) -> None:
-        """Reload the panel (and the comment lines on the plots) from the block file."""
-        block = self._comment_block()
-        self._shown_block = block
-        self._shown_comments = self._read_block_comments(block) if block else []
-        self.comments_panel.set_comments(f"Comments · {block.stem}" if block else "Comments",
+        """Reload the panel (and the comment lines on the plots) from the trial file."""
+        trial = self._comment_trial()
+        self._shown_trial = trial
+        self._shown_comments = self._read_trial_comments(trial) if trial else []
+        self.comments_panel.set_comments(f"Comments · {trial.stem}" if trial else "Comments",
                                          [(c["t"], c["text"]) for c in self._shown_comments],
-                                         editable=block is not None)
+                                         editable=trial is not None)
         self.btn_comments.setText(f"Comments ({len(self._shown_comments)})")
         if redraw_markers:
             self._redraw_comment_markers()
@@ -161,11 +161,11 @@ class CommentsMixin:
         self._clear_markers()
         if self.mode == REVIEW:
             offset = 0.0
-        elif (self._block_on_screen and self.recorder.path is not None
-              and self._comment_block() == self.recorder.path):
-            offset = self.recorder.block_start + self._t_shift - self._axis_zero
+        elif (self._trial_on_screen and self.recorder.path is not None
+              and self._comment_trial() == self.recorder.path):
+            offset = self.recorder.trial_start + self._t_shift - self._axis_zero
         else:
-            return                               # that block isn't on screen
+            return                               # that trial isn't on screen
         spans = self._stim_spans() if self.mode == REVIEW else []
         for c in self._shown_comments:
             text = c["text"]
@@ -174,9 +174,9 @@ class CommentsMixin:
             self._add_marker(c["t"] + offset, text)
 
     def _stim_spans(self) -> list[tuple[float, float]]:
-        """The reviewed block's stimuli, (start, end) in s, from what the file says was sent."""
+        """The reviewed trial's stimuli, (start, end) in s, from what the file says was sent."""
         out = []
-        for s in (getattr(self, "review_block", None) or {}).get("stimuli", []) or []:
+        for s in (getattr(self, "review_trial", None) or {}).get("stimuli", []) or []:
             try:
                 dur = sum(float(p.get("dur") or 0) for p in s["settings"].get("parts", [])) / 1000.0
                 out.append((float(s["t"]) - 1e-6, float(s["t"]) + dur + 1e-6))
@@ -184,17 +184,17 @@ class CommentsMixin:
                 pass
         return out
 
-    def _save_comments(self, comments: list[dict], block: Path | None = None) -> None:
-        block = block or self._comment_block()
-        if block is None:
+    def _save_comments(self, comments: list[dict], trial: Path | None = None) -> None:
+        trial = trial or self._comment_trial()
+        if trial is None:
             return
         try:
-            if self.recorder.recording and block == self.recorder.path:
+            if self.recorder.recording and trial == self.recorder.path:
                 self.recorder.set_comments(comments)
             else:
-                trialfile.write_comments(block, comments)
+                trialfile.write_comments(trial, comments)
         except Exception as e:
-            self._channel_message(f"Couldn't save the comment change in {block.name} "
+            self._channel_message(f"Couldn't save the comment change in {trial.name} "
                                   f"(read-only or open elsewhere?): {e}")
         if self.mode == REVIEW:
             self._review_mat_stale = True
@@ -205,19 +205,19 @@ class CommentsMixin:
     def edit_comment(self, row: int, text: str) -> None:
         comments = [dict(c) for c in self._shown_comments]
         if 0 <= row < len(comments) and text.strip() and text.strip() != comments[row]["text"]:
-            old, block = dict(comments[row]), self._comment_block()
+            old, trial = dict(comments[row]), self._comment_trial()
             comments[row]["text"] = text.strip()
             self._save_comments(comments)
-            self._comment_step(("insert", block, old), ("insert", block, comments[row]), replace=True)
+            self._comment_step(("insert", trial, old), ("insert", trial, comments[row]), replace=True)
 
     def delete_comment(self, row: int) -> None:
         if 0 <= row < len(self._shown_comments):
-            gone, block = dict(self._shown_comments[row]), self._comment_block()
+            gone, trial = dict(self._shown_comments[row]), self._comment_trial()
             self._save_comments([c for i, c in enumerate(self._shown_comments) if i != row])
-            self._comment_step(("insert", block, gone), ("remove", block, gone))
+            self._comment_step(("insert", trial, gone), ("remove", trial, gone))
 
     # -- undo (Acquisition's: undo.py) ----------------------------------------
-    # A step is one comment added, changed or taken away, not the block's list as it was: a stimulus
+    # A step is one comment added, changed or taken away, not the trial's list as it was: a stimulus
     # logs a comment with each send, and those logged since must stay.
     def _comment_step(self, before: tuple, after: tuple, replace: bool = False) -> None:
         h = getattr(self, "undo_acq", None)
@@ -225,13 +225,13 @@ class CommentsMixin:
             h.push("acq.comments", (*before, replace), (*after, replace))
 
     def put_comment(self, op: tuple) -> bool:
-        """Undo or Redo of a comment: ("insert" | "remove", block, comment, replace). Insert puts the
+        """Undo or Redo of a comment: ("insert" | "remove", trial, comment, replace). Insert puts the
         comment back (replace: in place of the one at its time, its text changed); remove takes away
         the one at its time with its text."""
-        what, block, c, replace = op
-        if block is None:
+        what, trial, c, replace = op
+        if trial is None:
             return False
-        comments = [dict(x) for x in self._read_block_comments(block)]
+        comments = [dict(x) for x in self._read_trial_comments(trial)]
         at = [i for i, x in enumerate(comments) if x["t"] == c["t"] and (replace or x["text"] == c["text"])]
         if what == "remove":
             comments = [x for i, x in enumerate(comments) if i not in at[:1]]
@@ -239,18 +239,18 @@ class CommentsMixin:
             comments[at[0]] = dict(c)
         else:
             comments = sorted(comments + [dict(c)], key=lambda x: x["t"])
-        self._save_comments(comments, block)
+        self._save_comments(comments, trial)
         return True
 
     def add_comment_at(self, t: float, text: str) -> None:
-        """Add a comment at time t (s from the block's start), e.g. from a double-click in review."""
-        if not text.strip() or self._comment_block() is None:
+        """Add a comment at time t (s from the trial's start), e.g. from a double-click in review."""
+        if not text.strip() or self._comment_trial() is None:
             return
-        fs = (self.review_block or {}).get("sample_rate") if self.mode == REVIEW else self.backend.actual_rate
+        fs = (self.review_trial or {}).get("sample_rate") if self.mode == REVIEW else self.backend.actual_rate
         fs = fs or self.cfg.sample_rate
-        c, block = {"t": float(t), "sample_index": int(round(t * fs)), "text": text.strip()}, self._comment_block()
+        c, trial = {"t": float(t), "sample_index": int(round(t * fs)), "text": text.strip()}, self._comment_trial()
         self._save_comments(self._shown_comments + [c])
-        self._comment_step(("remove", block, c), ("insert", block, c))
+        self._comment_step(("remove", trial, c), ("insert", trial, c))
 
     def jump_to(self, t: float) -> None:
         """Centere the review plots on a comment."""
@@ -261,13 +261,13 @@ class CommentsMixin:
         self.plots[0].setXRange(start, start + win, padding=0)
 
     def _plot_clicked(self, pw, ev):
-        if self.mode != REVIEW or not ev.double() or self.review_block is None \
+        if self.mode != REVIEW or not ev.double() or self.review_trial is None \
                 or getattr(self, "_showing_average", None):     # an average isn't a file to comment
             return
         vb = pw.getPlotItem().vb
         if not vb.sceneBoundingRect().contains(ev.scenePos()):
             return
-        t = min(max(0.0, vb.mapSceneToView(ev.scenePos()).x()), self.review_block["duration_s"])
+        t = min(max(0.0, vb.mapSceneToView(ev.scenePos()).x()), self.review_trial["duration_s"])
         self._popup = CommentPopup(self, t)
         self._popup.submitted.connect(self.add_comment_at)
         self._popup.show_at(QtGui.QCursor.pos())

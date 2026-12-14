@@ -14,16 +14,16 @@ from newt.trialfile import load_recording
 neuscitk = pytest.importorskip("neuscitk")
 
 
-def record_blocks(tmp_path, n_channels, n_blocks, comment=None):
+def record_trials(tmp_path, n_channels, n_trials, comment=None):
     chans = [config.Channel(f"ai{i}", f"Ch{i}", "mV", scale=1000.0) for i in range(n_channels)]
     cfg = config.Config(backend="simulated", sample_rate=2000, chunk_size=100, channels=chans)
     be = SimulatedBackend(cfg)
     rec = Recorder(be)
     be.start()
     paths = []
-    for b in range(n_blocks):
+    for b in range(n_trials):
         p = rec.start(tmp_path / f"block_{b + 1:03d}.h5")
-        time.sleep(0.3 + 0.1 * b)  # blocks of different lengths
+        time.sleep(0.3 + 0.1 * b)  # trials of different lengths
         if comment and b == 0:
             rec.add_comment(comment)
             time.sleep(0.1)
@@ -34,9 +34,9 @@ def record_blocks(tmp_path, n_channels, n_blocks, comment=None):
     return paths
 
 
-@pytest.mark.parametrize("n_channels,n_blocks", [(4, 3), (1, 1), (2, 1), (1, 2)])
-def test_neuscitk_loads_export(tmp_path, n_channels, n_blocks):
-    paths = record_blocks(tmp_path, n_channels, n_blocks)
+@pytest.mark.parametrize("n_channels,n_trials", [(4, 3), (1, 1), (2, 1), (1, 2)])
+def test_neuscitk_loads_export(tmp_path, n_channels, n_trials):
+    paths = record_trials(tmp_path, n_channels, n_trials)
     out = to_labchart_mat(paths, tmp_path / "session.mat")
     ds = neuscitk.LabChartDataset(str(out))
 
@@ -53,12 +53,12 @@ def test_neuscitk_loads_export(tmp_path, n_channels, n_blocks):
 
 
 def test_metadata_and_comments(tmp_path):
-    paths = record_blocks(tmp_path, 2, 2, comment="TTX applied")
+    paths = record_trials(tmp_path, 2, 2, comment="TTX applied")
     out = to_labchart_mat(paths, tmp_path / "s.mat")
     m = loadmat(out)
     assert [t.strip() for t in m["titles"]] == ["Ch0", "Ch1"]
     assert [u.strip() for u in m["unittext"]] == ["mV"]
-    assert m["com"].shape == (1, 5) and m["com"][0, 1] == 1  # block 1
+    assert m["com"].shape == (1, 5) and m["com"][0, 1] == 1  # trial 1
     assert m["comtext"][0].strip() == "TTX applied"
     assert m["blocktimes"][0, 1] > m["blocktimes"][0, 0] > 700_000  # sane datenums
 
@@ -66,7 +66,7 @@ def test_metadata_and_comments(tmp_path):
 def test_rejects_mismatched_channels(tmp_path):
     (tmp_path / "a").mkdir()
     (tmp_path / "b").mkdir()
-    a = record_blocks(tmp_path / "a", 2, 1)
-    b = record_blocks(tmp_path / "b", 3, 1)
+    a = record_trials(tmp_path / "a", 2, 1)
+    b = record_trials(tmp_path / "b", 3, 1)
     with pytest.raises(ValueError, match="different channels"):
         to_labchart_mat(a + b, tmp_path / "x.mat")

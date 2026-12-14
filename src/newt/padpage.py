@@ -29,8 +29,6 @@ import zipfile
 import re
 from pathlib import Path
 
-import math
-
 import numpy as np
 import pyqtgraph as pg
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
@@ -57,12 +55,12 @@ class PageSource(P.Source):
     def trials(self) -> list[int]:
         pg_ = self.page
         seen, out = set(), []
-        for _, blocks in pg_.shown:
-            for i in blocks:
-                if i not in seen and 0 <= i < len(pg_.blocks) and pg_.blocks[i] is not None:
+        for _, trials in pg_.shown:
+            for i in trials:
+                if i not in seen and 0 <= i < len(pg_.trials) and pg_.trials[i] is not None:
                     seen.add(i)
                     out.append(i)
-        out += [i for i, b in enumerate(pg_.blocks) if b is not None and i not in seen]
+        out += [i for i, b in enumerate(pg_.trials) if b is not None and i not in seen]
         return out
 
     def trace(self, i, channel):
@@ -72,7 +70,7 @@ class PageSource(P.Source):
         if hasattr(self.page, "_less_baseline"):  # the baseline, when it's subtracted, is off here too
             y = self.page._less_baseline(i, channel, y)
         k = self.page.shown_k(channel) if hasattr(self.page, "shown_k") else 1.0
-        return np.asarray(y, float) * k, float(self.page.blocks[i]["sample_rate"])
+        return np.asarray(y, float) * k, float(self.page.trials[i]["sample_rate"])
 
     def unit(self, channel):
         """The channel's own unit, as set up when it was recorded (mV, pA…), or the stimulus's
@@ -84,28 +82,28 @@ class PageSource(P.Source):
 
     def segments(self, i):
         page = self.page
-        if not (0 <= i < len(page.blocks)) or page.blocks[i] is None:
+        if not (0 <= i < len(page.trials)) or page.trials[i] is None:
             return []
         ch = page.stim_channel.currentData() or ""         # each stimulus is lined up on it
 
         def work():
-            got = P.sent_segments(page.blocks[i].get("stimuli"), page.send_onsets(i))
+            got = P.sent_segments(page.trials[i].get("stimuli"), page.send_onsets(i))
             if got or not ch:
                 return got
             y = page.trace(i, ch)                          # none saved: read them off the stimulus channel
-            return P.found_segments(y, float(page.blocks[i]["sample_rate"])) if y is not None else []
+            return P.found_segments(y, float(page.trials[i]["sample_rate"])) if y is not None else []
         return page.main.store.memo(page._paths[i], ("pad segments", ch, "found"), work)
 
     def timing(self, i) -> str:
         """What to say under trial i when its segment times are only close (P.timing_notice;
         "" when they're exact)."""
         page = self.page
-        if not (0 <= i < len(page.blocks)) or page.blocks[i] is None:
+        if not (0 <= i < len(page.trials)) or page.trials[i] is None:
             return ""
         ch = page.stim_channel.currentData() or ""
         return page.main.store.memo(
             page._paths[i], ("pad timing", ch),
-            lambda: P.timing_notice(page.blocks[i].get("stimuli"), page.send_onsets(i), ch))
+            lambda: P.timing_notice(page.trials[i].get("stimuli"), page.send_onsets(i), ch))
 
     def spikes(self, i, units=None):
         """Spike times (s) the spike sorter found in trial i: of the units ticked in the Spikes
@@ -113,7 +111,7 @@ class PageSource(P.Source):
         ev = self.page.events
         if ev is None:
             return None
-        m = ev.block == i
+        m = ev.trial == i
         if units is None:
             m &= np.isin(ev.unit, list(self.page.raw.shown_units()))
         elif units != [-1]:
@@ -139,7 +137,7 @@ class PageSource(P.Source):
 
     def stim_name(self, i) -> str:
         """The name you gave trial i's stimulus when you entered it ("" for none)."""
-        b = self.page.blocks[i] if 0 <= i < len(self.page.blocks) else None
+        b = self.page.trials[i] if 0 <= i < len(self.page.trials) else None
         for sent in (b or {}).get("stimuli") or ():
             n = str((sent.get("settings") or {}).get("name", "")).strip()
             if n:
@@ -147,18 +145,18 @@ class PageSource(P.Source):
         return ""
 
     def group(self, i):
-        for name, blocks in self.groups():
-            if i in blocks:
-                return name, blocks.index(i) + 1
+        for name, trials in self.groups():
+            if i in trials:
+                return name, trials.index(i) + 1
         return "", 1
 
     def group_number(self, i) -> int:
         """Trial i's group, numbered in the groups' order (1 the first); 0 for none."""
-        return next((g + 1 for g, (_, blocks) in enumerate(self.groups()) if i in blocks), 0)
+        return next((g + 1 for g, (_, trials) in enumerate(self.groups()) if i in trials), 0)
 
     def board_value(self, i, kind) -> float:
         """The value of trial i's breadboard part of this kind (its first), NaN if it has none."""
-        b = self.page.blocks[i] if 0 <= i < len(self.page.blocks) else None
+        b = self.page.trials[i] if 0 <= i < len(self.page.trials) else None
         return next((float(p["value"]) for p in (b or {}).get("board", ()) if p.get("kind") == kind), np.nan)
 
     def stim_units(self):
@@ -166,7 +164,7 @@ class PageSource(P.Source):
         return cfg.stim_units, cfg.stim_scale
 
     def duration(self, i):
-        b = self.page.blocks[i]
+        b = self.page.trials[i]
         return float(b["duration_s"]) if b is not None else 0.0
 
 
@@ -283,7 +281,7 @@ class SegStrip(QtWidgets.QWidget):
         left, right = 0, self.width()
         if not self.segs:
             p.setPen(QtGui.QColor(c["text"]))
-            any_trials = any(b is not None for b in self.preview.view.page.blocks)
+            any_trials = any(b is not None for b in self.preview.view.page.trials)
             p.drawText(self.rect(), QtCore.Qt.AlignmentFlag.AlignCenter,
                        "No segments in this trial (none saved, and the stimulus channel never jumps or repeats): "
                        "windows are stretches of time" if any_trials else
@@ -471,6 +469,12 @@ class Preview(QtWidgets.QWidget):
             p.getAxis("left").setWidth(56)
             p.getAxis("left").enableAutoSIPrefix(False)   # the channel's own unit, as the table gives it
             p.getViewBox().setMouseEnabled(x=True, y=False)
+            # hidden (set_empty), a plot keeps its place: with both out of the layout the chart's
+            # frame shrank to nothing and came back at its smallest, in the top-left corner,
+            # until the next resize
+            sp = p.sizePolicy()
+            sp.setRetainSizeWhenHidden(True)
+            p.setSizePolicy(sp)
         self._x_label("time", "s")
         # the plots over their segment strip, and the quick measurements beside them: under the
         # plots they took the height the traces need
@@ -727,7 +731,7 @@ class Preview(QtWidgets.QWidget):
                               ("resp", self.p_resp, self.resp_ch.currentText())):
             pieces = []                                   # (x, y, True: bold, None: another average, False: faint)
             for n_set, (members, _t) in enumerate(sets):
-                ck = (id(getattr(src, 'page', src)), id(getattr(getattr(src, 'page', None), 'blocks', None)), tuple(members), ch)
+                ck = (id(getattr(src, 'page', src)), id(getattr(getattr(src, 'page', None), 'trials', None)), tuple(members), ch)
                 if ck not in self._avg_cache:
                     got = [g for g in (src.trace(i, ch) for i in members) if g is not None]
                     if not got:
@@ -891,13 +895,6 @@ class Preview(QtWidgets.QWidget):
                 self.phase_dragged.emit(max(0.0, a), min(360.0, b))
             else:
                 self.time_dragged.emit(self.t_of(a), self.t_of(b))
-
-    def drag_region(self) -> tuple[float, float] | None:
-        """The dragged stretch in trial time (none in phase view)."""
-        if self._drag.getRegion() is None or self.xf[0] == "phase":
-            return None
-        a, b = self._drag.getRegion()
-        return self.t_of(a), self.t_of(b)
 
     def clear_drag(self) -> None:
         self._drag.setRegion(None)
@@ -1922,7 +1919,7 @@ class PadView(QtWidgets.QWidget):
 
     # -- keeping up -------------------------------------------------------------------------
     def excluded(self) -> set[int]:
-        return self.page.hidden_blocks()
+        return self.page.hidden_trials()
 
     def resp_channel(self) -> str:
         return self.preview.resp_ch.currentText()
@@ -2128,7 +2125,7 @@ class PadView(QtWidgets.QWidget):
         self.preview._avg_cache.clear()           # (any other redraw: the trials, baseline or scale may have changed)
         self._follow_channel()
         self.preview.order_plots()
-        self.preview.set_empty(not any(b is not None for b in self.page.blocks))
+        self.preview.set_empty(not any(b is not None for b in self.page.trials))
         k = self.cur_row - len(self.tab.rows)
         rows = getattr(self, "_sum_rows", [])
         if 0 <= k < len(rows) and rows[k][1]:         # a summary row picked: its average
@@ -2139,16 +2136,16 @@ class PadView(QtWidgets.QWidget):
                 self.preview.show_average(trials, title)
             return
         i = self.preview_trial()
-        if not (0 <= i < len(self.page.blocks)) or self.page.blocks[i] is None:
+        if not (0 <= i < len(self.page.trials)) or self.page.trials[i] is None:
             return
         if i in self.excluded():                       # unticked: its row is listed, but it isn't measured or drawn
             if force or self._shown != ("off", i):
                 self._shown = ("off", i)
                 self.preview.show_blank(f"trial {i + 1} is unticked: tick it in the Trials list to measure it")
             return
-        blocks = self.page.blocks                      # under it, the other trials highlighted in the Trials list
+        loaded = self.page.trials                      # under it, the other trials highlighted in the Trials list
         others = [(o, self._xform(o)) for o in self.page.highlighted()
-                  if o != i and 0 <= o < len(blocks) and blocks[o] is not None and o not in self.excluded()]
+                  if o != i and 0 <= o < len(loaded) and loaded[o] is not None and o not in self.excluded()]
         xf = self._xform(i)                            # last: its note is the one shown
         key = (i, self.preview.stim_ch.currentText(), self.preview.resp_ch.currentText(), repr(xf), repr(others))
         if force or key != self._shown:                # the traces only when they change: picking stays quick
@@ -2205,7 +2202,7 @@ class PadView(QtWidgets.QWidget):
         if ev is None or ch != self.src.spike_channel():
             self.preview.show_spikes(np.array([]), np.array([]), [])
             return
-        m = (ev.block == i) & np.isin(ev.unit, list(self.page.raw.shown_units()))
+        m = (ev.trial == i) & np.isin(ev.unit, list(self.page.raw.shown_units()))
         got = self.src.trace(i, ch)
         if got is None or not m.any():
             self.preview.show_spikes(np.array([]), np.array([]), [])
@@ -2386,7 +2383,7 @@ class PadView(QtWidgets.QWidget):
     def _point_clicked(self, t: float) -> None:
         """Click on the trace: that moment is marked, and the next column added is the value there.
         A measurement whose window is being set becomes the value at that moment in every trial."""
-        fs = float(self.page.blocks[self.preview_trial()]["sample_rate"]) if self.page.blocks else 1000.0
+        fs = float(self.page.trials[self.preview_trial()]["sample_rate"]) if self.page.trials else 1000.0
         t = round(t * fs) / fs                     # on a sample
         self.quick_sel = P.Selection.point(t)
         c = self._target()
@@ -2476,15 +2473,6 @@ class PadView(QtWidgets.QWidget):
     def set_segment(self, c: P.Column, letter: str, extend: bool) -> None:
         P.window_to_segment(c, letter, extend, self.src.segments(self.preview_trial()))
         self.column_edited()
-
-    # -- rows -------------------------------------------------------------------------------
-    def _preview_rate(self) -> float | None:
-        """The sample rate (Hz) of the trial in the preview, on the response channel shown."""
-        try:
-            got = self.src.trace(self.preview_trial(), self.preview.resp_ch.currentText())
-        except Exception:
-            return None
-        return float(got[1]) if got is not None and got[1] else None
 
     # -- columns ----------------------------------------------------------------------------
     def add_column(self, kind: str, key: str = "", fit: tuple | None = None) -> None:
@@ -2644,8 +2632,8 @@ class PadView(QtWidgets.QWidget):
         if key not in (self.SORT_SERIES, self.SORT_STIM):
             return self._key_values(base, key)
         rank: dict[str, int] = {}
-        for _name, blocks in self.src.groups():
-            for i in blocks:
+        for _name, trials in self.src.groups():
+            for i in trials:
                 rank.setdefault(self.src.series(i), len(rank))
         if key == self.SORT_SERIES:
             return np.array([rank.get(self.src.series(r.trial), np.nan) for r in base.rows], float)
@@ -2911,12 +2899,10 @@ class PadView(QtWidgets.QWidget):
         self.pad.rename(c, new)
         self.plot_xy = [new if n == old else n for n in self.plot_xy]
         canvas = getattr(self.page, "canvas", None)
-        for chart in (canvas.every() if canvas is not None else []):   # charts keep plotting it, under its new name
+        for chart in (canvas.charts() if canvas is not None else []):   # charts keep plotting it, under its new name
             if hasattr(chart, "column_renamed"):
                 chart.column_renamed(old, new)
         self.column_edited()
-        if canvas is not None:
-            canvas.changed()                         # the layout remembers the new name
 
     def move_column(self, k: int, d: int) -> bool:
         cols = self.pad.columns
@@ -3473,9 +3459,9 @@ class PadView(QtWidgets.QWidget):
         self._keep_recipes(mine)
 
     def _pad_charts(self) -> list:
-        """The DataPad's charts on the board showing."""
+        """The DataPad's charts among those made."""
         canvas = getattr(self.page, "canvas", None)
-        return [c for c in (canvas.here() if canvas is not None else []) if c.kind in self.PAD_CHARTS]
+        return [c for c in (canvas.charts() if canvas is not None else []) if c.kind in self.PAD_CHARTS]
 
     def recipe_state(self) -> dict:
         """The recipe: the columns, and the settings of the charts drawn from them. Not a chart's
@@ -3511,7 +3497,7 @@ class PadView(QtWidgets.QWidget):
             if (ch["kind"], fields) in have:
                 first = first or next(c for c in self._pad_charts() if (c.kind, c.state()["fields"]) == (ch["kind"], fields))
                 continue
-            taken = {c.name for c in canvas.here()}
+            taken = {c.name for c in canvas.charts()}
             new = canvas.add(ch["kind"])
             if new is None:
                 continue
@@ -3520,7 +3506,6 @@ class PadView(QtWidgets.QWidget):
             have.append((ch["kind"], fields))
             first = first or new
         if first is not None:
-            canvas.changed()
             self.page.single_plot.focus(first)
 
     def undo_state(self) -> dict:
@@ -3593,7 +3578,7 @@ class PadView(QtWidgets.QWidget):
         if not looks:
             return {n: PS.SERIES[i % len(PS.SERIES)] for i, n in enumerate(names)}
         series = set(self.page.series_order()) if hasattr(self.page, "series_order") else set()
-        return {n: self.page.series_color(n) if n in series else C.page_color(i, names, looks)
+        return {n: self.page.series_color(n) if n in series else C.group_map_color(i, names, looks)
                 for i, n in enumerate(names)}
 
     def snapshot(self, cols: list[str], spec: str = "") -> dict:

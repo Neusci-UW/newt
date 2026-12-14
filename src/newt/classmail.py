@@ -242,7 +242,7 @@ class EmailClass(QtWidgets.QWidget):
         ca = QtWidgets.QPushButton("Copy addresses")
         ca.clicked.connect(self._copy_addresses)
         cm = QtWidgets.QPushButton("Copy message")
-        cm.clicked.connect(lambda: QtWidgets.QApplication.clipboard().setText(self.body.toPlainText()))
+        cm.clicked.connect(lambda: QtWidgets.QApplication.clipboard().setText(self._text()))
         self.open_b = QtWidgets.QPushButton("Open in email…")
         self.open_b.setDefault(True)
         self.open_b.clicked.connect(self._open)
@@ -294,6 +294,17 @@ class EmailClass(QtWidgets.QWidget):
         self._loading = False
         self._fill()
 
+    def _text(self) -> str:
+        """The message as it goes out: an invite to students ends with the join link that fits them
+        (joinlink.py), unless its code is in the text already."""
+        body = self.body.toPlainText()
+        if self._k() != "invite" or self.who.currentData() == "staff":
+            return body
+        from . import joinlink
+        section = self.section.currentData() or ""
+        code = joinlink.code_for(section)
+        return body if not code or code in body else body.rstrip("\n") + "\n" + joinlink.invite_lines(section)
+
     def _keep_text(self) -> None:
         if getattr(self, "_loading", False) or self._k() != "invite":
             return
@@ -333,7 +344,7 @@ class EmailClass(QtWidgets.QWidget):
         self.table.setRowCount(len(ppl))
         for i, (netid, p) in enumerate(ppl):
             when = (p.get("mailed") or {}).get(k, "—")
-            for j, t in enumerate((netid, p.get("name", ""), p["role"], " ".join(p["sections"]), when)):
+            for j, t in enumerate((netid, p.get("name", ""), roster.rank_name(p), " ".join(p["sections"]), when)):
                 self.table.setItem(i, j, QtWidgets.QTableWidgetItem(t))
         self.table.resizeColumnsToContents()
         if k == "notice" and not self._items:
@@ -341,7 +352,8 @@ class EmailClass(QtWidgets.QWidget):
         elif not self.r["people"]:
             self.status.setText("No class list yet: upload one above.")
         else:
-            self.status.setText("")
+            self.status.setText("The join link is added below the text."
+                                if self._text() != self.body.toPlainText() else "")
         self.open_b.setEnabled(bool(ppl) and bool(self.body.toPlainText().strip()))
 
     def _copy_addresses(self) -> None:
@@ -350,7 +362,7 @@ class EmailClass(QtWidgets.QWidget):
 
     def _open(self) -> None:
         ppl = [n for n, _ in self._who()]
-        subject, body = self.subject.text().strip(), self.body.toPlainText()
+        subject, body = self.subject.text().strip(), self._text()
         links, no_body = mailto_batches(ppl, subject, body)
         if no_body:
             QtWidgets.QApplication.clipboard().setText(body)

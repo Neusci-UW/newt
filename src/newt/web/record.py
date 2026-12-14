@@ -1,5 +1,5 @@
 """Record on the HTML front end: trials saved to a session folder the way the Qt app saves
-them (recorder.py writes each one, block_001.h5, block_002.h5, ..., on its own thread), so
+them (recorder.py writes each one, trial_001.h5, trial_002.h5, ..., on its own thread), so
 Analysis, here or in the Qt app, opens them.
 
 As in Qt (liveview.py): Record is an on/off switch. Turned on while running, a trial starts
@@ -46,7 +46,7 @@ class Recording:
         self._token = None                 # its saving thread's, while it runs
         self.on = False                    # Record's switch
         self.folder: Path | None = None    # the session trials go to (made at the first)
-        self.blocks: list[Path] = []       # its trials (not the whole ones that were split)
+        self.trials: list[Path] = []       # its trials (not the whole ones that were split)
         self.comments: list[tuple[float, str]] = []    # the trial being recorded's (s, text)
         self.n_sent = 0                    # stimuli sent during it
         self.label = str(read_settings().get("trial_label", "") or "")
@@ -94,7 +94,7 @@ class Recording:
 
     def _comment(self, text: str) -> None:
         t = self.rec.add_comment(text)            # saved to the trial straight away
-        self.comments.append((max(0.0, t - self.rec.block_start), text))
+        self.comments.append((max(0.0, t - self.rec.trial_start), text))
 
     def set_label(self, text: str) -> None:
         """The label saved with trials from now on, e.g. "Cell 1"; "" for none. A trial
@@ -112,7 +112,7 @@ class Recording:
         with self._lock:
             if self.busy:
                 raise ValueError("Stop recording first.")
-            self.folder, self.blocks = None, []
+            self.folder, self.trials = None, []
             update_settings(last_live_session="")
             self.message, self.error = "New session: your next trial starts it.", False
 
@@ -123,7 +123,7 @@ class Recording:
             problems, warnings = session.append_check(folder, self.cfg)
             if problems:
                 raise ValueError(f"Can't add to {folder.name}: {problems[0]}")
-            self.folder, self.blocks = folder, session.list_blocks(folder)
+            self.folder, self.trials = folder, session.list_trials(folder)
             in_unsaved = folder.resolve().parent == self.unsaved().resolve()
             update_settings(last_live_session=str(folder) if in_unsaved else "")
             self.message = " ".join([f"New trials go to {folder.name}.", *warnings])
@@ -144,7 +144,7 @@ class Recording:
             time.sleep(min(settle, 3.0))
             return
         end = time.monotonic() + 1.0
-        while not self.rec.block_started and time.monotonic() < end and self.rec.recording:
+        while not self.rec.trial_started and time.monotonic() < end and self.rec.recording:
             time.sleep(0.005)
 
     def run_stopping(self) -> None:
@@ -213,7 +213,7 @@ class Recording:
             return
         if path is None:
             return
-        self.blocks.append(path)
+        self.trials.append(path)
         self.n_windows += 1
         n = self.n_windows
         self.message, self.error = (f"Saved {path.stem}, just around its stimulus "
@@ -224,16 +224,16 @@ class Recording:
         """The session's folder, made now if there's none yet."""
         if self.folder is None:
             self.folder = self.unsaved() / datetime.now().strftime("session_%Y%m%d_%H%M%S")
-            self.blocks = []
+            self.trials = []
             update_settings(last_live_session=str(self.folder))
         self.folder.mkdir(parents=True, exist_ok=True)
         return self.folder
 
     def _start(self) -> None:
-        path = self.rec.start(session.next_block_path(self._folder()))
+        path = self.rec.start(session.next_trial_path(self._folder()))
         if self.label:
             self.rec.set_attr("label", self.label)
-        self.blocks.append(path)
+        self.trials.append(path)
         self.comments, self.n_sent = [], 0
         self.message, self.error = "", False
 
@@ -244,8 +244,8 @@ class Recording:
         rec.stop()
         path = rec.path
         if n == 0:                                 # no samples came: not a trial
-            if path in self.blocks:
-                self.blocks.remove(path)
+            if path in self.trials:
+                self.trials.remove(path)
             try:
                 path.unlink()
             except OSError:
@@ -268,7 +268,7 @@ class Recording:
         ch = mon or next((n for n in names if "stim" in n.lower()), None)
         before = float(self.stimulator.values.get("before", 100.0))
         try:
-            new = trialsplit.split(path, ch, before, lambda: session.next_block_path(path.parent))
+            new = trialsplit.split(path, ch, before, lambda: session.next_trial_path(path.parent))
             if new:
                 trialsplit.hide_originals([(path, new)])
             msg, bad = (f"Saved {path.stem} as a trial for each of its {len(new)} stimuli "
@@ -278,7 +278,7 @@ class Recording:
         with self._lock:
             self.splitting -= 1
             if new and self.folder == path.parent:
-                self.blocks = [b for b in self.blocks if b != path] + [q for q, _, _ in new]
+                self.trials = [b for b in self.trials if b != path] + [q for q, _, _ in new]
             if not self.rec.recording:
                 self.message, self.error = msg, bad
         self._saved(path.parent)
@@ -294,11 +294,11 @@ class Recording:
             return {
                 "on": self.on, "recording": rec.recording, "windows": self.win.running,
                 "trial": rec.path.stem if rec.recording and rec.path else "",
-                "t0": rec.block_start if rec.recording and rec.block_started else None,   # (stream s)
+                "t0": rec.trial_start if rec.recording and rec.trial_started else None,   # (stream s)
                 "secs": rec.samples_written / max(float(self.live.backend.actual_rate), 1e-9) if rec.recording else 0.0,
                 "session": self.folder.name if self.folder else "", "folder": str(self.folder or ""),
                 "unsaved": self.folder is None or self.folder.parent == self.unsaved(),
-                "n_trials": len(self.blocks), "label": self.label,
+                "n_trials": len(self.trials), "label": self.label,
                 "comments": [[round(t, 2), text] for t, text in self.comments],
                 "message": self.message, "error": self.error, "splitting": self.splitting > 0,
             }

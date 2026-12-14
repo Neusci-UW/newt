@@ -1,20 +1,10 @@
 """Tabs across the top (Guide, Acquisition, Analysis, Data Simulation, Lessons, Instructor),
-some with sub-pages under them (Acquisition: Record, Simple Stimulus, Complex Stimulus), and
-a split: two pages side by side or one above the other. No control turns the split on now;
-a saved file that had one still opens split (set_layout).
-
-A page is one widget, so it can only be in one half at a time. Any page can go in
-either half, two sub-pages of the same tab included. Picking the page that's
-already open in the other half goes back to one page, showing it full screen.
-Picking a tab shows the sub-page last used under it (one the other half isn't
-showing, if there is one).
+some with sub-pages under them (Acquisition: Record, Simple Stimulus, Complex Stimulus).
+One page shows at a time. Picking a tab shows the sub-page last used under it.
 """
 from __future__ import annotations
 
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
-
-ONE, SIDE, STACKED = "off", "h", "v"
-
 
 class _MarkBar(QtWidgets.QTabBar):
     """A tab bar that outlines the tabs students don't see (visibility.mark), for the instructor."""
@@ -54,8 +44,8 @@ def _tab_bar(name: str = "") -> QtWidgets.QTabBar:
 
 
 class _Pane(QtWidgets.QWidget):
-    picked = QtCore.Signal(int, str)        # pane index, page id
-    group_picked = QtCore.Signal(int, str)  # pane index, tab (group) id
+    picked = QtCore.Signal(str)             # page id
+    group_picked = QtCore.Signal(str)       # tab (group) id
     _held = None                            # the corner widget, floating at the top right
 
     def hold(self, w: QtWidgets.QWidget | None) -> None:
@@ -104,9 +94,9 @@ class _Pane(QtWidgets.QWidget):
         super().resizeEvent(e)
         self._place_held()
 
-    def __init__(self, index: int, groups: list[tuple[str, str, list[str]]], names: dict[str, str]):
+    def __init__(self, groups: list[tuple[str, str, list[str]]], names: dict[str, str]):
         super().__init__()
-        self.index, self.groups, self.names = index, groups, names
+        self.groups, self.names = groups, names
         self.group_of = {pid: gid for gid, _, kids in groups for pid in kids}
         self.unit_of: dict[str, str] = {}  # page -> its unit ("Unit 1"), the TabArea's; a unit is one sub-tab
         self.unit_last: dict[str, str] = {}   # the page last shown in each unit
@@ -123,7 +113,7 @@ class _Pane(QtWidgets.QWidget):
         self.bar = _tab_bar()
         for _, gname, _ in groups:
             self.bar.addTab(gname)
-        self.bar.tabBarClicked.connect(lambda k: k >= 0 and self.group_picked.emit(self.index, self.groups[k][0]))
+        self.bar.tabBarClicked.connect(lambda k: k >= 0 and self.group_picked.emit(self.groups[k][0]))
         hl.addWidget(self.bar)
         hl.addStretch(1)
         self.head_layout = hl
@@ -153,7 +143,7 @@ class _Pane(QtWidgets.QWidget):
         ul = QtWidgets.QHBoxLayout(self.unit_head)
         ul.setContentsMargins(28, 0, 8, 0)
         self.unit_bar = _tab_bar("subTabs")
-        self.unit_bar.tabBarClicked.connect(lambda k: 0 <= k < len(self._unit_ids) and self.picked.emit(self.index, self._unit_ids[k]))
+        self.unit_bar.tabBarClicked.connect(lambda k: 0 <= k < len(self._unit_ids) and self.picked.emit(self._unit_ids[k]))
         sp = self.unit_bar.sizePolicy()
         sp.setRetainSizeWhenHidden(True)
         self.unit_bar.setSizePolicy(sp)
@@ -181,7 +171,7 @@ class _Pane(QtWidgets.QWidget):
             if key.startswith("unit:"):                # a unit: its page last shown, else its first
                 pages = self._entries[k][2]
                 key = self.unit_last.get(key[5:]) if self.unit_last.get(key[5:]) in pages else pages[0]
-            self.picked.emit(self.index, key)
+            self.picked.emit(key)
 
     def _entries_of(self, kids: list[str]) -> list[tuple[str, str, list[str]]]:
         """The sub-tabs for these pages: [(key, name, pages)], each run of pages in one unit
@@ -265,7 +255,7 @@ class _Pane(QtWidgets.QWidget):
 
 
 class TabArea(QtWidgets.QWidget):
-    """The pages under the tab bars. `changed` fires whenever what's visible changes.
+    """The page under the tab bars. `changed` fires whenever the page on show changes.
 
     `pages` are the pages themselves, [(id, name, widget)]. `groups` puts them under
     tabs, [(tab id, tab name, [page ids])]; without it every page is its own tab."""
@@ -287,127 +277,77 @@ class TabArea(QtWidgets.QWidget):
             raise ValueError("every page must be under exactly one tab")
         self.group_of = {pid: gid for gid, _, kids in self.groups for pid in kids}
         self.last = {gid: kids[0] for gid, _, kids in self.groups}   # last sub-page used, per tab
-        self.layout_mode = ONE
-        self.shown = [self.ids[0], self._second(self.ids[0])]           # Record | Stimulator
+        self.page = self.ids[0]                    # the page on show
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        self.splitter = QtWidgets.QSplitter(QtCore.Qt.Orientation.Horizontal)
-        self.splitter.setChildrenCollapsible(False)
-        self.splitter.setHandleWidth(7)
         self.unit_of: dict[str, str] = {}          # page -> its unit (set_units)
-        self.panes = [_Pane(i, self.groups, self.names) for i in range(2)]
-        for p in self.panes:
-            p.unit_of = self.unit_of
-        for p in self.panes:
-            p.picked.connect(self.pick)
-            p.group_picked.connect(self.pick_group)
-            self.splitter.addWidget(p)
-        lay.addWidget(self.splitter)
+        self.pane = _Pane(self.groups, self.names)
+        self.pane.unit_of = self.unit_of
+        self.pane.picked.connect(self.pick)
+        self.pane.group_picked.connect(self.pick_group)
+        lay.addWidget(self.pane)
         self._hold = QtWidgets.QWidget()          # parks pages that aren't shown
         self._hold.hide()
         for w in self.pages.values():
             w.setParent(self._hold)
         self._place()
 
-    def _second(self, first: str) -> str:
-        """What a new split puts in the other half when both would show the same page:
-        the first other page (Record and Stimulator side by side, by default)."""
-        return next((i for i in self.ids if i != first and i not in self.hidden),
-                    next(i for i in self.ids if i != first))
-
     hidden: set = frozenset()
 
     def set_mark_of(self, fn) -> None:
         """fn(pid) -> (color, words) or None: outline the tabs students don't see (visibility.py)."""
-        for pane in self.panes:
-            pane.mark_of = fn
+        self.pane.mark_of = fn
 
     def set_hidden(self, pids) -> None:
-        """Keep these pages out of the tab bars (visibility.py: what students see). A page on
-        show that becomes hidden gives way to the first page that isn't; one page always stays."""
+        """Keep these pages out of the tab bars (visibility.py: what students see). The page on
+        show, if it becomes hidden, gives way to the first page that isn't; one page always stays."""
         hidden = {p for p in pids if p in self.pages}
         if not [p for p in self.ids if p not in hidden]:
             hidden = set()
         self.hidden = hidden
-        for pane in self.panes:
-            pane.hidden = hidden
-            pane._sub_ids = []
-        free = [p for p in self.ids if p not in hidden]
-        self.shown = [p if p not in hidden else free[0] for p in self.shown]
-        if self.shown[0] == self.shown[1]:
-            self.shown[1] = self._second(self.shown[0])
+        self.pane.hidden = hidden
+        self.pane._sub_ids = []
+        if self.page in hidden:
+            self.page = next(p for p in self.ids if p not in hidden)
         self._place()
 
     # -- what's visible --------------------------------------------------------
-    @property
-    def split(self) -> bool:
-        return self.layout_mode != ONE
-
     def visible(self) -> list[str]:
-        return self.shown[:2] if self.split else self.shown[:1]
+        return [self.page]
 
     def is_visible(self, pid: str) -> bool:
-        return pid in self.visible()
-
-    def shares_screen(self, pid: str) -> bool:
-        """True if `pid` is showing in one half of a split (not full screen)."""
-        return self.split and self.is_visible(pid)
+        return pid == self.page
 
     # -- changing it -------------------------------------------------------------
-    def pick(self, pane: int, pid: str) -> None:
-        """A page was picked in a pane (a sub-page, or a tab with no sub-pages)."""
-        if self.split and self.shown[1 - pane] == pid:
-            # Already open in the other half: show it full screen instead.
-            other = self.shown[pane]
-            self.shown = [pid, other]
-            self.layout_mode = ONE
-        else:
-            self.shown[pane] = pid
+    def pick(self, pid: str) -> None:
+        """A page was picked (a sub-page, or a tab with no sub-pages)."""
+        self.page = pid
         self._place()
 
-    def pick_group(self, pane: int, gid: str) -> None:
-        """A tab was clicked: show its last-used sub-page, or another of its sub-pages
-        if that one is in the other half."""
+    def pick_group(self, gid: str) -> None:
+        """A tab was clicked: show its last-used sub-page."""
         kids = [k for k in next(k for g, _, k in self.groups if g == gid) if k not in self.hidden]
         if not kids:
             return
         if self.last[gid] not in kids:
             self.last[gid] = kids[0]
-        if self.shown[pane] in kids and self.is_visible(self.shown[pane]):
+        if self.page in kids:
             return                                   # already on this tab
-        order = [self.last[gid]] + [k for k in kids if k != self.last[gid]]
-        if self.split:
-            free = [k for k in order if k != self.shown[1 - pane]]
-            if free:
-                order = free
-        self.pick(pane, order[0])
+        self.pick(self.last[gid])
 
     def set_units(self, units: dict[str, str]) -> None:
         """Put pages into units, {page id: unit name} (the lessons' Unit 1): under their tab, a
         run of pages in one unit is a single sub-tab, with the unit's pages in a row under it."""
         self.unit_of.clear()
         self.unit_of.update({pid: u for pid, u in units.items() if u and pid in self.pages})
-        for pane in self.panes:
-            pane._sub_ids = []
-        self._place()
-
-    def set_layout(self, mode: str) -> None:
-        if mode not in (ONE, SIDE, STACKED):
-            raise ValueError(mode)
-        if mode != ONE and self.shown[0] == self.shown[1]:
-            self.shown[1] = self._second(self.shown[0])
-        self.layout_mode = mode
+        self.pane._sub_ids = []
         self._place()
 
     def show_tab(self, pid: str) -> None:
-        """Make page `pid` visible (used by shortcuts and menu items)."""
+        """Make page `pid` the one on show (used by shortcuts and menu items)."""
         if self.is_visible(pid) or pid in self.hidden:
             return
-        if self.split:
-            self.shown[1] = pid
-        else:
-            self.shown[0] = pid
-        self._place()
+        self.pick(pid)
 
     def set_group(self, gid: str, pages: list[tuple[str, str, QtWidgets.QWidget]]) -> list[QtWidgets.QWidget]:
         """Replace the pages under tab `gid` with `pages` [(id, name, widget)], which must not
@@ -423,62 +363,33 @@ class TabArea(QtWidgets.QWidget):
             w.hide()
             w.setParent(None)
         for pid, name, w in pages:
-            self.names[pid] = name                 # the panes share this dict
+            self.names[pid] = name                 # the pane shares this dict
             self.group_of[pid] = gid
             if pid not in self.pages:
                 self.pages[pid] = w
                 w.setParent(self._hold)
         self.groups[gi] = (gid, gname, new)        # ... and this list
         self.ids = [k for _, _, kids in self.groups for k in kids]
-        for pane in self.panes:
-            pane.group_of = dict(self.group_of)
-            pane.hidden = self.hidden
-            pane._sub_ids = []                     # redraw the sub-tabs
+        self.pane.group_of = dict(self.group_of)
+        self.pane.hidden = self.hidden
+        self.pane._sub_ids = []                    # redraw the sub-tabs
         if self.last[gid] not in new:
             self.last[gid] = new[0]
-        self.shown = [pid if pid in self.pages else new[-1] for pid in self.shown]
-        if self.shown[0] == self.shown[1]:
-            self.shown[1] = self._second(self.shown[0])
+        if self.page not in self.pages:
+            self.page = new[-1]
         self._place()
         return gone
 
     def _place(self):
-        self.splitter.setOrientation(QtCore.Qt.Orientation.Vertical if self.layout_mode == STACKED
-                                     else QtCore.Qt.Orientation.Horizontal)
-        vis = self.visible()
-        for pid in vis:
-            self.last[self.group_of[pid]] = pid
+        self.last[self.group_of[self.page]] = self.page
         for pid, w in self.pages.items():
-            if pid not in vis:
+            if pid != self.page:
                 w.hide()
                 w.setParent(self._hold)
-        for i, pane in enumerate(self.panes):
-            if i < len(vis):
-                pane.show_page(vis[i], self.pages[vis[i]])
-                pane.show()
-            else:
-                pane.hide()
-                pane.page_id = None
-        if self.split:
-            total = max(2, sum(self.splitter.sizes()) or 2)
-            self.splitter.setSizes([total // 2, total - total // 2])
-        self._place_corner()
+        self.pane.show_page(self.page, self.pages[self.page])
         self.changed.emit()
 
     def set_corner(self, w: QtWidgets.QWidget) -> None:
-        """A widget at the right end of the tab row (the light/dark toggle, the logo): on the
-        right-hand half's row when side by side, else the top one's."""
+        """A widget at the right end of the tab row (the light/dark toggle, the logo)."""
         self._corner = w
-        self._place_corner()
-
-    def _place_corner(self) -> None:
-        w = getattr(self, "_corner", None)
-        if w is None:
-            return
-        pane = self.panes[1 if self.layout_mode == SIDE else 0]
-        if w.parentWidget() is pane:
-            return
-        for other in self.panes:
-            if other is not pane and other._held is w:
-                other.hold(None)
-        pane.hold(w)
+        self.pane.hold(w)

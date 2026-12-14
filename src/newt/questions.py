@@ -429,8 +429,7 @@ class BoardDialog(QtWidgets.QDialog):
 
     def _answer(self, q: dict) -> None:
         if StudentAnswerDialog(self.main, q, self).exec() == QtWidgets.QDialog.DialogCode.Accepted:
-            self.status.setText("Asking GitHub…")
-            hub(self.main).questions(self._got)
+            self._fill()                    # the answer is already on q (quizzes.student_answer): no fetch
 
     @staticmethod
     def _too_text(b: QtWidgets.QPushButton, q: dict) -> None:
@@ -665,7 +664,7 @@ class QuestionsSection(QtWidgets.QWidget):
                          f"{'have' if q['too'] != 1 else 'has'} this question too" if q["too"] else "")
         self.too.setVisible(bool(q["too"]))
         if q["state"] == "hidden":
-            self.answers.addWidget(_hint(f"Hidden from students" + (f": {q['why']}" if q["why"] else ".")))
+            self.answers.addWidget(_hint("Hidden from students" + (f": {q['why']}" if q["why"] else ".")))
         for a in q["answers"]:
             self.answers.addWidget(_answer_label(a, self._hide_answer))
         me = hub(self.main).editor()
@@ -711,6 +710,6 @@ class QuestionsSection(QtWidgets.QWidget):
                 self.error.setText(answer["error"])
                 self.error.show()
                 return self._ready()
-            self.refresh()
+            self._got({"items": self.items})        # already updated in place (quizzes.py): no fetch
         except RuntimeError:
             pass

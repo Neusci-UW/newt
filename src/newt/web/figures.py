@@ -231,7 +231,7 @@ class Figures:
                 info = f"{len(self.data.get('rows', []))} trials, linked to the DataPad"
             looks = self.trials.view().get("looks") or {}     # the Groups setting: the Trials pane's own
             way = looks.get("page_map") or colors.PALETTE_STYLE
-            group_colors = {"style": way, "styles": list(colors.PAGE_STYLES),
+            group_colors = {"style": way, "styles": list(colors.GROUP_STYLES),
                             "picks": [[k, PICK_NAMES[k], colors.picked(looks, k)] for k in colors.PICKS.get(way, ())]}
             return _clean({"folder": str(self._folder or ""), "spec": s, "v": self.v, "info": info,
                            "group_colors": group_colors,

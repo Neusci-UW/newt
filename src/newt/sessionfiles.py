@@ -5,8 +5,6 @@ from __future__ import annotations
 
 import dataclasses
 import shutil
-import time
-import warnings
 from datetime import datetime
 from pathlib import Path
 
@@ -69,7 +67,7 @@ class SessionFilesMixin:
             where = self.review_dir.name
         elif self.session_dir is not None and self.session_saved:
             where = self.session_dir.name
-        elif self.blocks:
+        elif self.trials:
             where = "Untitled session*"
         else:
             where = "Untitled session"
@@ -81,8 +79,8 @@ class SessionFilesMixin:
             a.setEnabled(not recording)
         self.act_save.setEnabled(not recording)        # with no trials it's a design file
         self.act_save_as.setEnabled(not recording)
-        self.act_save_folder.setEnabled(bool(self._export_blocks()) and not recording)
-        self.act_export.setEnabled(bool(self._export_blocks()) and not recording)
+        self.act_save_folder.setEnabled(bool(self._export_trials()) and not recording)
+        self.act_export.setEnabled(bool(self._export_trials()) and not recording)
 
     def _unsaved_dir(self) -> Path:
         return Path(self.cfg.data_dir) / "unsaved"
@@ -90,7 +88,7 @@ class SessionFilesMixin:
     def _has_unsaved(self) -> bool:
         if self._newt() is not None:          # changed since it was saved in its .newt file
             return newtfile.files_of(self._export_folder()) != self._newt_files
-        return self.session_dir is not None and not self.session_saved and bool(self.blocks)
+        return self.session_dir is not None and not self.session_saved and bool(self.trials)
 
     def _newt(self) -> Path | None:
         """The .newt file of the session showing, if it has one."""
@@ -102,7 +100,7 @@ class SessionFilesMixin:
         B = QtWidgets.QMessageBox.StandardButton
         r = QtWidgets.QMessageBox.question(
             self, "Unsaved session",
-            f"This session ({len(self.blocks)} trial(s)) hasn't been saved.\n\n"
+            f"This session ({len(self.trials)} trial(s)) hasn't been saved.\n\n"
             f"Save it now? If you don't, its trials stay in\n{self.session_dir}",
             B.Save | B.Discard | B.Cancel, B.Save)
         return {B.Save: "save", B.Discard: "discard"}.get(r, "cancel")
@@ -157,8 +155,8 @@ class SessionFilesMixin:
         return True
 
     def leave_review(self) -> bool:
-        """Back to live from review. From this live session's own blocks, carry on with
-        it. From a dataset that was opened, ask first: add new blocks to it, or start a
+        """Back to live from review. From this live session's own trials, carry on with
+        it. From a dataset that was opened, ask first: add new trials to it, or start a
         new session (the dataset is kept either way)."""
         state = self._live_state
         if self.review_dir is None or (state is not None and self.review_dir == state[0]):
@@ -180,7 +178,7 @@ class SessionFilesMixin:
         box.setIcon(QtWidgets.QMessageBox.Icon.Question)
         box.setWindowTitle("Back to live")
         box.setText(f"You're looking at {path.name}. What should new recordings do?")
-        box.setInformativeText(f"Add to {path.name}: new trials go after its {len(self.review_blocks)} trial(s), "
+        box.setInformativeText(f"Add to {path.name}: new trials go after its {len(self.review_trials)} trial(s), "
                                "in the same session.\nNew session: start an empty one; "
                                f"{path.name} is kept as it is.")
         add = box.addButton(f"Add to {path.name}", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
@@ -212,7 +210,7 @@ class SessionFilesMixin:
         return True
 
     def _ask_adopt_setup(self, path: Path, problems: list[str]) -> bool:
-        info = trialfile.block_info(session.list_blocks(path)[-1])
+        info = trialfile.trial_info(session.list_trials(path)[-1])
         chans = ", ".join(info["channel_names"])
         ok = QtWidgets.QMessageBox.question(
             self, "Use this dataset's setup?",
@@ -222,8 +220,8 @@ class SessionFilesMixin:
 
     def adopt_session_setup(self, path: str | Path) -> bool:
         """Take the channels (names, inputs, units, scale, colors), sampling rate and
-        wiring the session was recorded with, so new blocks match it."""
-        info = trialfile.block_info(session.list_blocks(path)[-1])
+        wiring the session was recorded with, so new trials match it."""
+        info = trialfile.trial_info(session.list_trials(path)[-1])
         self.back_to_live()
         inputs = valid_inputs(self.cfg)
         rows = []
@@ -236,23 +234,23 @@ class SessionFilesMixin:
 
     def back_to_live(self):
         """Leave review. The next Record starts a new untitled session, unless the
-        review was of this live session's own blocks (Recorded blocks): then it
+        review was of this live session's own trials (Recorded trials): then it
         carries on with that session."""
         state, self._live_state = self._live_state, None
         own = state is not None and self.review_dir == state[0]
         self._overlay_sel = []
         self._flush_review_mat()
         self._live_comments_dirty = False
-        self.review_dir, self.review_blocks, self.review_block = None, [], None
+        self.review_dir, self.review_trials, self.review_trial = None, [], None
         self._review_source = None
-        self.session_dir, self.blocks, self._exported_n = None, [], 0
+        self.session_dir, self.trials, self._exported_n = None, [], 0
         self.session_saved = False
         self._recolor_policy = None          # a new session asks again
         if own:
-            (self.session_dir, self.blocks, self.session_saved, self._exported_n,
+            (self.session_dir, self.trials, self.session_saved, self._exported_n,
              self._live_comments_dirty, self._recolor_policy) = state
             self._live_comments_dirty = self._live_comments_dirty or self.session_saved
-            self.blocks = session.list_blocks(self.session_dir)   # with any saved while looking
+            self.trials = session.list_trials(self.session_dir)   # with any saved while looking
         self._build_live_plots()                  # (the live history, kept all along, is drawn again)
         self._set_mode(LIVE)
         self._fit_window()
@@ -284,7 +282,7 @@ class SessionFilesMixin:
             QtWidgets.QMessageBox.information(self, "Recording in progress", "Stop recording before saving.")
             return False
         src = self._export_folder()
-        if not self._export_blocks():
+        if not self._export_trials():
             QtWidgets.QMessageBox.information(self, "Nothing to save", "Record a trial first.")
             return False
         name = src.name if (self.session_saved or self.mode == REVIEW) else \
@@ -304,19 +302,16 @@ class SessionFilesMixin:
             QtWidgets.QMessageBox.critical(self, "Could not save", repr(e))
         return False
 
-    def session_block_added(self, path: Path, untick: bool = True) -> None:
-        """A block was saved to the live session (e.g. a protocol's stimulus window):
-        list it, also while its blocks are being looked at. A new trial starts unticked in
+    def session_trial_added(self, path: Path, untick: bool = True) -> None:
+        """A trial was saved to the live session (e.g. a protocol's stimulus window):
+        list it, also while its trials are being looked at. A new trial starts unticked in
         Analysis (`untick`)."""
         if untick:
             self._untick_new(path)
-        self.blocks.append(path)
+        self.trials.append(path)
         if self.mode == REVIEW and self._live_state is not None and self.review_dir == self.session_dir:
-            self.review_blocks.append(path)
-            try:
-                self.block_combo.addItem(f"{path.stem}  ({self.store.info(path)['duration_s']:.1f} s)")
-            except Exception:
-                self.block_combo.addItem(f"{path.stem}  (unreadable)")
+            self.review_trials.append(path)
+            self.trial_shown.added()
         self._update_title()
 
     def _untick_new(self, path: Path) -> None:
@@ -388,8 +383,8 @@ class SessionFilesMixin:
         return ok
 
     def export_dialog(self):
-        blocks, folder = self._export_blocks(), self._export_folder()
-        if not blocks:
+        trials, folder = self._export_trials(), self._export_folder()
+        if not trials:
             QtWidgets.QMessageBox.information(self, "Nothing to export", "Record a trial or open a session first.")
             return
         default = folder / f"{folder.name}.mat"
@@ -503,7 +498,7 @@ class SessionFilesMixin:
         """Open a .newt file: its session in review, and NEWT as it was when saved."""
         path = Path(path).resolve()
         folder, state, files = newtfile.open_file(path, self.cfg.data_dir)
-        if session.list_blocks(folder):
+        if session.list_trials(folder):
             self.open_session(folder, remember=False)
         else:                               # a design file, no trials yet: open live, recording into it
             self.back_to_live()
@@ -525,7 +520,7 @@ class SessionFilesMixin:
     def app_state(self) -> dict:
         """What's on screen and set, for a .newt file: the tabs, Analysis, the stimulus, the
         protocol, and the simulated network, breadboard and bristle."""
-        d = {"version": newtfile.VERSION, "tabs": {"shown": list(self.tabs.shown), "layout": self.tabs.layout_mode},
+        d = {"version": newtfile.VERSION, "tabs": {"shown": [self.tabs.page]},
              "analysis": self.analysis_page.app_state(), "stimulus": self.stimulus.to_dict(),
              "protocol": self.trials_page.protocol.to_dict()}
         d["sim"] = dataclasses.asdict(self.cfg.sim_network)
@@ -572,9 +567,8 @@ class SessionFilesMixin:
 
         def tabs():
             shown = [p for p in d["tabs"]["shown"] if p in self.tabs.pages]
-            if len(shown) == 2:
-                self.tabs.shown = shown
-                self.tabs.set_layout(d["tabs"]["layout"])
+            if shown:                              # (a file from when two pages could show: its first)
+                self.tabs.show_tab(shown[0])
         part("the tabs", tabs)
         getattr(self, "clear_undo", lambda: None)()
         if skipped:
@@ -590,7 +584,7 @@ class SessionFilesMixin:
         if self.recorder.recording:
             raise session.SessionError("Stop recording before saving.")
         src = self._export_folder()
-        if src is None or not self._export_blocks():
+        if src is None or not self._export_trials():
             raise session.SessionError("Nothing recorded yet.")
         src = src.resolve()
         self.save_session_files()
@@ -616,7 +610,7 @@ class SessionFilesMixin:
             self.open_session(path)
         else:
             self.session_dir = path
-            self.blocks = session.list_blocks(path)
+            self.trials = session.list_trials(path)
             self.session_saved = True
             self._exported_n = 0
             self.export()
@@ -626,35 +620,27 @@ class SessionFilesMixin:
         return path
 
     def open_session(self, path: str | Path, remember: bool = True, keep_acquiring: bool = False):
-        """Review a saved session. keep_acquiring: this live session's own blocks, looked
+        """Review a saved session. keep_acquiring: this live session's own trials, looked
         at while acquiring (and stimulating) carries on underneath."""
         self._live_state = None
         self._overlay_sel = []
         path = Path(path)
-        blocks = session.list_blocks(path)
-        if not blocks:
-            raise session.SessionError(f"{path} has no block_NNN.h5 files, so it isn't a session.")
+        trials = session.list_trials(path)
+        if not trials:
+            raise session.SessionError(f"{path} has no trial_NNN.h5 files, so it isn't a session.")
         if self.btn_run.isChecked() and not keep_acquiring:
             self.btn_run.setChecked(False)
         if not keep_acquiring:                   # another file: the last one's charts go
             self.analysis_page.clear_charts()
         self._flush_review_mat()
         self._review_source = None
-        self.review_dir, self.review_blocks = path, blocks
+        self.review_dir, self.review_trials = path, trials
         self._set_mode(REVIEW)
-        self.block_combo.blockSignals(True)
-        self.block_combo.clear()
-        for b in blocks:
-            try:
-                info = self.store.info(b)
-                self.block_combo.addItem(f"{b.stem}  ({info['duration_s']:.1f} s)")
-            except Exception:
-                self.block_combo.addItem(f"{b.stem}  (unreadable)")
-        self.block_combo.blockSignals(False)
+        self.trial_shown.reset(len(trials))
         if remember:
             self._remember(path)
-        self.statusBar().showMessage(f"Opened {path.name} ({len(blocks)} trial(s)) for review", 10000)
-        self._show_review_block(0)
+        self.statusBar().showMessage(f"Opened {path.name} ({len(trials)} trial(s)) for review", 10000)
+        self._show_review_trial(0)
         self._fill_recorded()
         self.analysis_page.source_changed()
         getattr(self, "clear_undo", lambda: None)()
@@ -673,7 +659,7 @@ class SessionFilesMixin:
         recent = [r for r in self.recent_sessions() if r != str(folder.resolve())]
         self.settings.setValue("recent_sessions", session.add_recent(recent, path))
         self._update_title()
-        msg = (f"Opened {path.name} ({len(self.review_blocks)} trial(s)). The .mat itself isn't changed: "
+        msg = (f"Opened {path.name} ({len(self.review_trials)} trial(s)). The .mat itself isn't changed: "
                f"comments and colors are kept in its imported copy, {folder}.")
         if notes:
             msg += " " + " ".join(notes)
@@ -681,13 +667,13 @@ class SessionFilesMixin:
         return folder
 
     def append_session(self, path: str | Path, force: bool = False) -> Path:
-        """Continue recording new blocks into an existing session."""
+        """Continue recording new trials into an existing session."""
         path = Path(path)
         problems, warnings = session.append_check(path, self.cfg)
         if problems or (warnings and not force):
             raise session.SessionError("\n".join(problems + warnings))
         self.back_to_live()
-        # New blocks match the colors already used in this session.
+        # New trials match the colors already used in this session.
         used = session.session_colors(path)
         for r in self.rows:
             if r.ch.name in used:
@@ -695,50 +681,50 @@ class SessionFilesMixin:
         self._build_live_plots()
         self.session_dir = path
         self.session_saved = True
-        self.blocks = session.list_blocks(path)
-        self._exported_n = len(self.blocks)  # re-export only if new blocks are added
+        self.trials = session.list_trials(path)
+        self._exported_n = len(self.trials)  # re-export only if new trials are added
         self._remember(path)
         self._update_title()
         self.statusBar().showMessage(
-            f"Appending to {path.name}: next trial is {session.next_block_path(path, claim=False).name}", 10000)
+            f"Appending to {path.name}: next trial is {session.next_trial_path(path, claim=False).name}", 10000)
         return path
 
     def export(self, out_path: str | Path | None = None) -> Path | None:
-        """Write the current session's blocks (live or review) to a .mat file."""
+        """Write the current session's trials (live or review) to a .mat file."""
         if self.recorder.recording:
             self.btn_rec.setChecked(False)
-        blocks, folder = self._export_blocks(), self._export_folder()
-        if not blocks:
+        trials, folder = self._export_trials(), self._export_folder()
+        if not trials:
             return None
         out = Path(out_path) if out_path else folder / f"{folder.name}.mat"
         QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.CursorShape.WaitCursor)
         try:
             if out.suffix.lower() == ".nc":
-                to_netcdf(blocks, out, self.analysis_page.group_of_stems(folder))
+                to_netcdf(trials, out, self.analysis_page.group_of_stems(folder))
             else:
-                to_labchart_mat(blocks, out)
+                to_labchart_mat(trials, out)
         except Exception as e:
             QtWidgets.QMessageBox.critical(self, "Export failed", repr(e))
             return None
         finally:
             QtWidgets.QApplication.restoreOverrideCursor()
         if self.mode == LIVE:
-            self._exported_n = len(self.blocks)
+            self._exported_n = len(self.trials)
             self._live_comments_dirty = False
         else:
             self._review_mat_stale = False
-        self.statusBar().showMessage(f"Exported {len(blocks)} trial(s) to {out}", 10000)
+        self.statusBar().showMessage(f"Exported {len(trials)} trial(s) to {out}", 10000)
         return out
 
-    def _export_blocks(self) -> list[Path]:
-        return self.review_blocks if self.mode == REVIEW else self.blocks
+    def _export_trials(self) -> list[Path]:
+        return self.review_trials if self.mode == REVIEW else self.trials
 
     def _export_folder(self) -> Path | None:
         return self.review_dir if self.mode == REVIEW else self.session_dir
 
     def _autoexport_live(self):
-        # Don't lose the .mat if they forgot: new blocks, or comments edited since.
-        if len(self.blocks) > self._exported_n or self._live_comments_dirty:
+        # Don't lose the .mat if they forgot: new trials, or comments edited since.
+        if len(self.trials) > self._exported_n or self._live_comments_dirty:
             prev_mode, self.mode = self.mode, LIVE
             if self.export() is not None:
                 self._live_comments_dirty = False

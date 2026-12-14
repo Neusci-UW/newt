@@ -19,6 +19,32 @@ from .units import whole
 
 
 
+class TrialShown(QtCore.QObject):
+    """Which trial of the open session is on show: its place in review_trials, -1 for none.
+    `changed` fires when it becomes another one."""
+    changed = QtCore.Signal(int)
+
+    def __init__(self):
+        super().__init__()
+        self.index, self.count = -1, 0
+
+    def set(self, i: int) -> None:
+        i = i if 0 <= i < self.count else -1
+        if i != self.index:
+            self.index = i
+            self.changed.emit(i)
+
+    def reset(self, count: int) -> None:
+        """A session was opened: its first trial, without `changed` (the caller shows it)."""
+        self.count, self.index = count, (0 if count else -1)
+
+    def added(self) -> None:
+        """A trial was saved to the session on show: with none shown yet, it is."""
+        self.count += 1
+        if self.index < 0:
+            self.set(0)
+
+
 class _SplitRelay(QtCore.QObject):
     """Brings a split worked out on another thread back to the window's thread."""
     done = QtCore.Signal(object)
@@ -29,7 +55,7 @@ class ReviewMixin:
         return self.review_dir if self.mode == REVIEW else self.session_dir
 
     def _panel_paths(self) -> list[Path]:
-        return list(self.review_blocks) if self.mode == REVIEW else list(self.blocks)
+        return list(self.review_trials) if self.mode == REVIEW else list(self.trials)
 
     def _panel_channels(self) -> list[str]:
         if self.mode == REVIEW:
@@ -89,7 +115,7 @@ class ReviewMixin:
         if key is not None:
             self.analysis_page.source_changed()
 
-    def step_trials(self, d: int, extend: bool = False) -> None:
+    def step_record_list(self, d: int, extend: bool = False) -> None:
         """Up and Down in the Record page's Trials list: on to the entry before or after (each
         group's Average, then its trials), highlighting just it, opening its group and closing
         the one left. With Shift (extend): on to the next trial, keeping the ones highlighted
@@ -98,14 +124,14 @@ class ReviewMixin:
         if not paths:
             return
         stops = []
-        for name, blocks in self._page_state()[0]:
-            if len(blocks) >= 2 and not extend:
+        for name, trials in self._group_state()[0]:
+            if len(trials) >= 2 and not extend:
                 stops.append(("avg", name))
-            stops += [("block", i) for i in blocks]
+            stops += [("trial", i) for i in trials]
         here = None
         if self.mode == REVIEW:
             avg = getattr(self, "_showing_average", None)
-            here = ("avg", avg) if avg else ("block", self.block_combo.currentIndex())
+            here = ("avg", avg) if avg else ("trial", self.trial_shown.index)
         if here is None or here not in stops:
             if d < 0 or self.recorder.recording or here is not None:
                 return
@@ -119,31 +145,31 @@ class ReviewMixin:
             new = stops[min(len(stops) - 1, pos)]
             if new == here:
                 return
-        if extend and new[0] == "block":
-            had = set(self._overlay_sel) or ({here[1]} if here and here[0] == "block" else set())
+        if extend and new[0] == "trial":
+            had = set(self._overlay_sel) or ({here[1]} if here and here[0] == "trial" else set())
             picked = sorted(had | {new[1]})
             self._show_entry(new)
-            self.blocks_panel.select(picked)
-            self.overlay_blocks(picked)
-            self.blocks_panel.mark(new, picked)
+            self.trials_panel.select(picked)
+            self.overlay_trials(picked)
+            self.trials_panel.mark(new, picked)
             return
         self._overlay_sel = []                       # a plain step: just the one it lands on
         self._show_entry(new)
         if self.mode == REVIEW:
-            self.blocks_panel.reveal(new, here)
+            self.trials_panel.reveal(new, here)
 
     def _show_entry(self, entry) -> None:
-        """Show a Trials list entry: ("block", i) or ("avg", group)."""
+        """Show a Trials list entry: ("trial", i) or ("avg", group)."""
         if entry[0] == "avg":
             self.show_group_average(entry[1])
             return
         i = entry[1]
         if self.mode == LIVE:
             self.browse_recorded(i)
-        elif self.block_combo.currentIndex() == i:
-            self._show_review_block(i)
+        elif self.trial_shown.index == i:
+            self._show_review_trial(i)
         else:
-            self.block_combo.setCurrentIndex(i)
+            self.trial_shown.set(i)
 
     def delete_trials(self, paths: list[Path]) -> int:
         """Move these trials' files to the Trash (asked first; they can be put back from
@@ -174,18 +200,18 @@ class ReviewMixin:
                 self.store.forget(p)
             else:
                 failed.append(p.name)
-        self.blocks = [b for b in self.blocks if b not in gone]
+        self.trials = [b for b in self.trials if b not in gone]
         if self.mode == REVIEW and self.review_dir is not None:
-            left = [b for b in self.review_blocks if b not in gone]
+            left = [b for b in self.review_trials if b not in gone]
             if not left:
                 self.back_to_live()
             else:
                 state, overlay = self._live_state, []
-                shown = self.block_combo.currentIndex()
+                shown = self.trial_shown.index
                 self.open_session(self.review_dir, remember=False, keep_acquiring=True)
                 self._live_state, self._overlay_sel = state, overlay
                 self._fill_recorded()
-                self.block_combo.setCurrentIndex(min(max(0, shown), len(self.review_blocks) - 1))
+                self.trial_shown.set(min(max(0, shown), len(self.review_trials) - 1))
         self._update_title()
         self._fill_recorded()
         self.analysis_page.source_changed()
@@ -252,7 +278,7 @@ class ReviewMixin:
             out = []
             for p, ch in jobs:
                 try:
-                    nxt = lambda f=p.parent: session.next_block_path(f)
+                    nxt = lambda f=p.parent: session.next_trial_path(f)
                     if at_rest is not None:
                         if ch is None:
                             raise ValueError("no stimulus channel")
@@ -277,14 +303,14 @@ class ReviewMixin:
         from_unticked = {q for p, new in made if p in unticked for q, _, _ in new}
         for q in paths:
             if self.session_dir is not None and q.parent == Path(self.session_dir):
-                self.session_block_added(q, untick=q in from_unticked)
+                self.session_trial_added(q, untick=q in from_unticked)
         if self.mode == REVIEW and self.review_dir is not None and paths and \
                 (self.session_dir is None or Path(self.review_dir) != Path(self.session_dir)):
-            state, shown = self._live_state, self.block_combo.currentIndex()
+            state, shown = self._live_state, self.trial_shown.index
             self.open_session(self.review_dir, remember=False, keep_acquiring=True)
             self._live_state, self._overlay_sel = state, []
             self._fill_recorded()
-            self.block_combo.setCurrentIndex(min(max(0, shown), len(self.review_blocks) - 1))
+            self.trial_shown.set(min(max(0, shown), len(self.review_trials) - 1))
         for p, new in made:                                 # each trial's start and end on the live history
             base = marks.get(p)
             if base is not None:
@@ -330,8 +356,8 @@ class ReviewMixin:
         self._fill_recorded()
         self.analysis_page.source_changed()
 
-    def _page_state(self):
-        """(pages [(name, block indices)], stimulus groups, saved changes) for the panel."""
+    def _group_state(self):
+        """(groups [(name, trial indices)], stimulus groups, saved changes) for the panel."""
         paths, folder = self._panel_paths(), self._panel_folder()
         auto = self.analysis_page.stimulus_groups_of(paths, folder) if paths else []
         d = groupsfile.load(folder)
@@ -339,20 +365,20 @@ class ReviewMixin:
         return self.analysis_page.arranged(shown, paths, self.analysis_page.stimulus_source(paths, folder), d), auto, d
 
     def _fill_recorded(self) -> None:
-        """Show the session in the Blocks panel: Live, then its blocks
-        on their pages, each named after its page: "Baseline 1", "Baseline 2"..."""
+        """Show the session in the Trials list: Live, then its trials
+        in their groups, each named after its group: "Baseline 1", "Baseline 2"..."""
         names, key = self._panel_channels(), self._stim_key()
         current = self.current_stim_channel()
-        self.blocks_panel.set_stim_channels(names, current, key is not None or self.mode == LIVE)
+        self.trials_panel.set_stim_channels(names, current, key is not None or self.mode == LIVE)
         if self.mode == REVIEW:                      # a saved trial's ⚡ Stimulus boxes follow it
             for strip in getattr(self, "review_strips", []):
                 strip.stim.blockSignals(True)
                 strip.stim.setChecked(bool(current) and strip.row.ch.name == current)
                 strip.stim.blockSignals(False)
-        self.blocks_panel.set_organize(groupsfile.load(self._panel_folder())["organize"],
+        self.trials_panel.set_organize(groupsfile.load(self._panel_folder())["organize"],
                                        self._panel_folder() is not None)
         paths = self._panel_paths()
-        pages, auto, d = self._page_state() if paths else ([], [], groupsfile.load(None))
+        groups, auto, d = self._group_state() if paths else ([], [], groupsfile.load(None))
         labels = {}
         for i, p in enumerate(paths):
             try:
@@ -361,51 +387,51 @@ class ReviewMixin:
             except Exception:
                 labels[i] = (p.stem, "?")
         top = LIVE_ITEM                              # always there: clicking it goes live
-        names_of = [name for name, _ in pages]
+        names_of = [name for name, _ in groups]
         ap = self.analysis_page
-        def block(p):
+        def trial(p):
             try:
                 return ap._read(p)
             except Exception:
                 return None
-        family = ap.family_of(pages, [block(p) for p in paths]) if pages else {}
-        colors = [ap.group_color(g, names_of, d, family) for g in range(max(1, len(pages)))]
-        self.blocks_panel.populate(top, pages, colors, labels, lambda i: groupsfile.auto_page(auto, i, d),
+        family = ap.family_of(groups, [trial(p) for p in paths]) if groups else {}
+        colors = [ap.group_color(g, names_of, d, family) for g in range(max(1, len(groups)))]
+        self.trials_panel.populate(top, groups, colors, labels, lambda i: groupsfile.auto_group(auto, i, d),
                                    bool(d["renamed"] or d["moved"]), self.recorder.recording)
-        self._mark_block_list()
+        self._mark_trial_list()
 
-    def _mark_block_list(self) -> None:
-        """Select what's on screen: Live, or the block being reviewed."""
+    def _mark_trial_list(self) -> None:
+        """Select what's on screen: Live, or the trial being reviewed."""
         want = (LIVE_ITEM if self.mode == LIVE else ("avg", self._showing_average)
-                if getattr(self, "_showing_average", None) else ("block", self.block_combo.currentIndex()))
-        self.blocks_panel.mark(want, self._overlay_sel)
+                if getattr(self, "_showing_average", None) else ("trial", self.trial_shown.index))
+        self.trials_panel.mark(want, self._overlay_sel)
 
     def _activate(self, data) -> None:
-        """What clicking a Blocks panel entry does: go live, or show a block."""
+        """What clicking a Trials list entry does: go live, or show a trial."""
         if data == LIVE_ITEM:
             if self.mode == REVIEW:
                 self.leave_review()
         elif isinstance(data, tuple) and data[0] == "avg":
             self.show_group_average(data[1])
-        elif isinstance(data, tuple) and data[0] == "block":
+        elif isinstance(data, tuple) and data[0] == "trial":
             if self.mode == LIVE:
                 self.browse_recorded(int(data[1]))
             else:
-                if self.block_combo.currentIndex() == int(data[1]):   # (e.g. back from an average)
-                    self._show_review_block(int(data[1]))
+                if self.trial_shown.index == int(data[1]):   # (e.g. back from an average)
+                    self._show_review_trial(int(data[1]))
                 else:
-                    self.block_combo.setCurrentIndex(int(data[1]))
+                    self.trial_shown.set(int(data[1]))
 
-    def overlay_blocks(self, blocks: list[int]) -> None:
-        """Overlay these blocks on the plots, each from its start and colored by page,
-        with the block shown on top. Fewer than two: no overlay. From live mode, this
-        first opens the session's blocks (as clicking one does)."""
-        self._overlay_sel = list(blocks) if len(blocks) >= 2 else []
+    def overlay_trials(self, trials: list[int]) -> None:
+        """Overlay these trials on the plots, each from its start and colored by group,
+        with the trial shown on top. Fewer than two: no overlay. From live mode, this
+        first opens the session's trials (as clicking one does)."""
+        self._overlay_sel = list(trials) if len(trials) >= 2 else []
         if self._overlay_sel and self.mode == LIVE:
             self.browse_recorded(self._overlay_sel[0])
-            return                               # browsing shows the block, which draws the overlay
-        if self.mode == REVIEW and self._overlay_sel and self.block_combo.currentIndex() not in self._overlay_sel:
-            self.block_combo.setCurrentIndex(self._overlay_sel[0])
+            return                               # browsing shows the trial, which draws the overlay
+        if self.mode == REVIEW and self._overlay_sel and self.trial_shown.index not in self._overlay_sel:
+            self.trial_shown.set(self._overlay_sel[0])
         else:
             self._draw_overlay()
 
@@ -416,18 +442,18 @@ class ReviewMixin:
         if self.mode != REVIEW or len(self._overlay_sel) < 2 or not self.plots:
             return
         names = list(getattr(self, "_review_names", None) or [])
-        pages, _, _ = self._page_state()
-        page_of = {i: g for g, (_, blocks) in enumerate(pages) for i in blocks}
-        by_page: dict[int, list[dict]] = {}
+        groups, _, _ = self._group_state()
+        group_of = {i: g for g, (_, trials) in enumerate(groups) for i in trials}
+        by_group: dict[int, list[dict]] = {}
         for i in self._overlay_sel:
-            if 0 <= i < len(self.review_blocks):
+            if 0 <= i < len(self.review_trials):
                 try:
-                    blk = self.store.read(self.review_blocks[i])
+                    blk = self.store.read(self.review_trials[i])
                 except Exception:
                     continue
-                by_page.setdefault(page_of.get(i, 0), []).append(blk)
-        fs = (self.review_block or {}).get("sample_rate")
-        for g, blks in by_page.items():
+                by_group.setdefault(group_of.get(i, 0), []).append(blk)
+        fs = (self.review_trial or {}).get("sample_rate")
+        for g, blks in by_group.items():
             for k, (plot, name) in enumerate(zip(self.plots, names)):
                 # every highlighted trial drawn alike: the channel's own color and line width,
                 # the same as the trial being looked at
@@ -452,42 +478,42 @@ class ReviewMixin:
     def _rename_dialog(self, old: str) -> None:
         new, ok = QtWidgets.QInputDialog.getText(self, "Rename group", "Name for this group:", text=old)
         if ok:
-            self.rename_page(old, new)
+            self.rename_group(old, new)
 
-    def rename_page(self, old: str, new: str) -> None:
-        """Rename a page of the Blocks panel; its blocks take the name."""
+    def rename_group(self, old: str, new: str) -> None:
+        """Rename a group of the Trials list; its trials take the name."""
         folder = self._panel_folder()
         if folder is None:
             return
-        _, auto, d = self._page_state()
+        _, auto, d = self._group_state()
         groupsfile.save(folder, groupsfile.rename(auto, d, old, new))
         self._fill_recorded()
         self.analysis_page.source_changed()
 
-    def move_block(self, i: int, page: str) -> None:
-        """Put block i on page `page` (existing or new); it takes that page's name."""
+    def move_trial(self, i: int, group: str) -> None:
+        """Put trial i in `group` (existing or new); it takes that group's name."""
         folder = self._panel_folder()
         if folder is None:
             return
         paths = self._panel_paths()
-        _, auto, d = self._page_state()
-        groupsfile.save(folder, groupsfile.move(auto, [p.stem for p in paths], d, i, page))
+        _, auto, d = self._group_state()
+        groupsfile.save(folder, groupsfile.move(auto, [p.stem for p in paths], d, i, group))
         self._fill_recorded()
         self.analysis_page.source_changed()
 
-    def _new_page_dialog(self, i: int) -> None:
+    def _new_group_dialog(self, i: int) -> None:
         name, ok = QtWidgets.QInputDialog.getText(self, "New group", "Name for the new group:")
         if ok and name.strip():
-            self.move_block(i, name)
+            self.move_trial(i, name)
 
-    def _reset_pages_dialog(self) -> None:
+    def _reset_groups_dialog(self) -> None:
         if QtWidgets.QMessageBox.question(
                 self, "Reset groups", "Forget the group names you gave and the trials you moved, and sort "
                 "the trials into groups again from the stimulus channel?") == QtWidgets.QMessageBox.StandardButton.Yes:
-            self.reset_pages()
+            self.reset_groups()
 
-    def reset_pages(self) -> None:
-        """Back to the automatic pages: no names given, no blocks moved."""
+    def reset_groups(self) -> None:
+        """Back to the automatic groups: no names given, no trials moved."""
         folder = self._panel_folder()
         if folder is None:
             return
@@ -496,18 +522,18 @@ class ReviewMixin:
         self.analysis_page.source_changed()
 
     def browse_recorded(self, i: int) -> None:
-        """Show block i of this live session in review. Back to Live returns to the
+        """Show trial i of this live session in review. Back to Live returns to the
         session (it isn't closed), so the next Record adds to it."""
-        if self.recorder.recording or not (0 <= i < len(self.blocks)) or self.session_dir is None:
+        if self.recorder.recording or not (0 <= i < len(self.trials)) or self.session_dir is None:
             return
-        state = (self.session_dir, list(self.blocks), self.session_saved, self._exported_n,
+        state = (self.session_dir, list(self.trials), self.session_saved, self._exported_n,
                  self._live_comments_dirty, self._recolor_policy)
         overlay = self._overlay_sel
         self.open_session(self.session_dir, remember=False, keep_acquiring=True)
         self._live_state, self._overlay_sel = state, overlay
         self._fill_recorded()                     # now with Back to Live
-        self.block_combo.setCurrentIndex(i)
-        self._draw_overlay()                      # also when block i was already showing
+        self.trial_shown.set(i)
+        self._draw_overlay()                      # also when trial i was already showing
 
     # ======================================================================
     # Review mode
@@ -523,15 +549,15 @@ class ReviewMixin:
         self._fitting_window = False
         self._sync_time_bar()
 
-    def _show_review_block(self, index: int):
-        if self.mode != REVIEW or not (0 <= index < len(self.review_blocks)):
+    def _show_review_trial(self, index: int):
+        if self.mode != REVIEW or not (0 <= index < len(self.review_trials)):
             return
         try:
-            blk = self.store.read(self.review_blocks[index])
+            blk = self.store.read(self.review_trials[index])
         except Exception as e:
             QtWidgets.QMessageBox.critical(self, "Could not read trial", repr(e))
             return
-        self.review_block = blk
+        self.review_trial = blk
         self._showing_average = None
         names = getattr(self, "_review_names", None)
         if self.strips or names != blk["channel_names"] or \
@@ -543,10 +569,10 @@ class ReviewMixin:
             btn.set_color(color)
         for curve, y in zip(self.curves, blk["data"]):
             curve.setData(blk["t"], y)
-        # calculated channels: the whole block at once (zero-phase), once per file
+        # calculated channels: the whole trial at once (zero-phase), once per file
         n, env = len(blk["channel_names"]), dict(zip(blk["channel_names"], blk["data"]))
         if self._calcs:
-            ys = self.store.memo(self.review_blocks[index], ("calcs", self._chain.key()),
+            ys = self.store.memo(self.review_trials[index], ("calcs", self._chain.key()),
                                  lambda: self._chain.offline(env, blk["sample_rate"]))
             for k, y in enumerate(ys):
                 if y is not None and n + k < len(self.curves):
@@ -561,10 +587,10 @@ class ReviewMixin:
         self.plots[0].setXRange(0, min(self.window_box.value(), max(blk["duration_s"], 1e-3)), padding=0)
         for p in self.plots:                       # and each channel fitted to this trial's data
             self._autoscale_view(p.vb)
-        self._mark_block_list()
-        self._show_block_media(index)
+        self._mark_trial_list()
+        self._show_trial_media(index)
         self.status.setText(
-            f"Reviewing {self.review_blocks[index].stem} ({index + 1}/{len(self.review_blocks)}) · "
+            f"Reviewing {self.review_trials[index].stem} ({index + 1}/{len(self.review_trials)}) · "
             f"{blk['duration_s']:.2f} s · {whole(blk['sample_rate'])}/ch · "
             f"{len(blk['comments'])} comment(s)"
             + "".join(f" · {note}" for note in (trialfile.limit_note(blk.get("at_limit") or []),) if note))
@@ -573,8 +599,8 @@ class ReviewMixin:
         """A group's average: every channel averaged sample by sample over its trials, each
         from its start (a saved trial window starts the same time before its stimulus), so
         the average stimulus and the average response. Shown like a trial, but not a file."""
-        pages = dict(self._page_state()[0]) if self._panel_paths() else {}
-        idx = pages.get(name, [])
+        groups = dict(self._group_state()[0]) if self._panel_paths() else {}
+        idx = groups.get(name, [])
         if len(idx) < 2:
             return
         if self.mode == LIVE:
@@ -586,7 +612,7 @@ class ReviewMixin:
         blks = []
         for i in idx:
             try:
-                blks.append(self.store.read(self.review_blocks[i]))
+                blks.append(self.store.read(self.review_trials[i]))
             except Exception:
                 pass
         first = blks[0] if blks else None
@@ -608,7 +634,7 @@ class ReviewMixin:
         self._overlay_sel = []
         self._draw_overlay()
         self._showing_average = name
-        self.review_block = {**first, "data": data, "t": t, "duration_s": n / fs, "comments": []}
+        self.review_trial = {**first, "data": data, "t": t, "duration_s": n / fs, "comments": []}
         for curve, y in zip(self.curves, data):
             curve.setData(t, y)
         if self._calcs:                             # the calculated channels, of the average
@@ -625,14 +651,14 @@ class ReviewMixin:
         for p in self.plots:
             self._autoscale_view(p.vb)
         self.status.setText(f"Average of {len(blks)} trials · {name} · {n / fs:.2f} s · {whole(fs)}/ch")
-        self.blocks_panel.reveal(("avg", name))     # the list shows it highlighted (opening Live's trials rebuilt it)
+        self.trials_panel.reveal(("avg", name))     # the list shows it highlighted (opening Live's trials rebuilt it)
 
-    def analysis_blocks(self) -> list[Path]:
-        """The blocks the Analysis tab works on: those being reviewed, or recorded so far."""
-        return list(self.review_blocks) if self.mode == REVIEW else list(self.blocks)
+    def analysis_trials(self) -> list[Path]:
+        """The trials the Analysis tab works on: those being reviewed, or recorded so far."""
+        return list(self.review_trials) if self.mode == REVIEW else list(self.trials)
 
     def analysis_step(self, d: int) -> None:
-        """← / →: Analysis's highlighted block, when Analysis (or Single Plot) is showing;
+        """← / →: Analysis's highlighted trial, when Analysis (or Single Plot) is showing;
         on the Record page, the click cursor one sample along."""
         if self._analysis_list_showing():
             self.analysis_page.step(d)
@@ -643,7 +669,7 @@ class ReviewMixin:
         """Analysis's Trials list is on screen: on Analysis, and on Single Plot beside it."""
         return any(self.tabs.is_visible(pid) for pid in ("analysis", "singleplot"))
 
-    def step_block(self, d: int, extend: bool = False) -> None:
+    def step_trial(self, d: int, extend: bool = False) -> None:
         """↑ / ↓ anywhere in the window (Shift: extend): the same as in the Trials list itself,
         on Analysis (and Single Plot) or the Record page, Averages included. Not while recording."""
         if self._analysis_list_showing():             # Analysis: the next entry in its Trials list
@@ -651,4 +677,4 @@ class ReviewMixin:
             return
         if not self.tabs.is_visible("acq") or self.recorder.recording:
             return
-        self.step_trials(d, extend=extend)
+        self.step_record_list(d, extend=extend)

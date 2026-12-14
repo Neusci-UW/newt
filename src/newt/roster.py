@@ -1,7 +1,7 @@
 """The class list: every NetID's rank (instructor > TA > student) and sections, the same in every Newt.
 
-An instructor uploads a CSV (netid, role, sections, and optionally name) from the Instructor tab's
-Users section. It is kept as roster.json in the private suggestions repository (quizzes.SUGGEST_REPO),
+An instructor uploads a CSV (netid, role, sections, and optionally name), or adds, edits and removes
+one person at a time, from the Instructor tab's Users section. It is kept as roster.json in the private suggestions repository (quizzes.SUGGEST_REPO),
 read with the key every copy of Newt carries, and cached on each computer so sign-in works offline.
 
     people    {netid: {role, sections, name, pw, code, mailed}}
@@ -258,31 +258,75 @@ def make_first(netid: str, pw: str, done) -> None:
 
 
 # -- the uploaded CSV --------------------------------------------------------------------------
+# Other names a column may go by (the app itself says Rank), lower case with single spaces.
+_HEADS = {"net id": "netid", "uw netid": "netid", "uw net id": "netid", "rank": "role", "section": "sections",
+          "student name": "name", "full name": "name"}
+_ORDER = ("netid", "role", "sections", "name")
+_NO_NETID = "The first row needs a netid column (and role, sections, name if you have them)."
+
+
+def _role(text: str) -> str:
+    """A rank cell as a role: Instructor, T.A., Teaching assistant… (not always one of ROLES)."""
+    t = text.strip().lower().replace(".", "")
+    return {"teacher": "instructor", "teaching assistant": "ta"}.get(t, t)
+
+
+def _ranked(rank: str) -> dict:
+    """{role} for instructor, ta or student; any other rank is kept as typed ({role, rank}) and can do
+    what a student can."""
+    return {"role": rank} if rank in ROLES else {"role": "student", "rank": rank}
+
+
+def rank_name(p: dict) -> str:
+    """A person's rank as the class list shows it: Instructor, TA, Student, or their own rank as typed."""
+    return str(p.get("rank") or {"instructor": "Instructor", "ta": "TA"}.get(p.get("role"), "Student"))
+
+
+def _sections(text: str) -> list[str]:
+    return text.replace(",", " ").replace(";", " ").split()
+
+
 def parse_csv(text: str) -> tuple[dict, list[str]]:
     """{netid: {role, sections, name}} from the CSV, and what couldn't be read (one line each)."""
     rows = list(csv.reader(io.StringIO(text.lstrip("﻿"))))
     if not rows:
         return {}, ["The file is empty."]
-    head = [h.strip().lower() for h in rows[0]]
-    if "netid" not in head:
-        return {}, ["The first row needs a netid column (and role, sections, name if you have them)."]
-    col = {h: i for i, h in enumerate(head)}
+    head = [_HEADS.get(h, h) for h in (" ".join(h.lower().replace("_", " ").split()) for h in rows[0])]
+    col = {h: i for i, h in reversed(list(enumerate(head))) if h in _ORDER}
+    body = list(enumerate(rows[1:], start=2))
+    if not col and len(rows[0]) > 1 and is_netid(tidy_netid(rows[0][0])) and _role(rows[0][1]) in ROLES:
+        body = list(enumerate(rows, start=1))            # no header row: the first row is already a person
+    # A column whose heading we don't know is read by its place: netid, rank, sections, name. Rank and
+    # sections only when what's in the column looks like them, so an email or major column isn't taken.
+    free = lambda i: i not in col.values()   # noqa: E731
+    down = lambda i: [r[i].strip() for _, r in body if i < len(r) and r[i].strip()]   # noqa: E731
+    guessed = "netid" not in col and free(0)
+    if guessed:
+        col["netid"] = 0
+    if "netid" not in col:
+        return {}, [_NO_NETID]
+    if "role" not in col and col["netid"] == 0 and free(1) and down(1) and all(_role(v) in ROLES for v in down(1)):
+        col["role"] = 1
+    if col["netid"] == 0 and col.get("role") == 1:       # in the usual order so far: the rest follow it
+        if "sections" not in col and free(2) and all(len(s) <= 4 and s.isalnum()
+                                                     for v in down(2) for s in _sections(v)):
+            col["sections"] = 2
+        if "name" not in col and free(3):
+            col["name"] = 3
     out, bad = {}, []
-    for n, row in enumerate(rows[1:], start=2):
+    for n, row in body:
         cell = lambda h: row[col[h]].strip() if h in col and col[h] < len(row) else ""   # noqa: E731
         if not any(x.strip() for x in row):
             continue
         netid = tidy_netid(cell("netid"))
-        role = (cell("role") or "student").lower().replace(".", "")
-        role = {"teacher": "instructor", "teaching assistant": "ta"}.get(role, role)
+        role = _role(cell("role") or "student")
         if not is_netid(netid):
             bad.append(f"Row {n}: “{cell('netid')}” isn't a NetID.")
             continue
-        if role not in ROLES:
-            bad.append(f"Row {n}: role “{cell('role')}” should be instructor, ta or student.")
-            continue
-        sections = [x for x in cell("sections").replace(",", " ").replace(";", " ").split() if x]
-        out[netid] = {"role": role, "sections": sections, "name": cell("name")}
+        out[netid] = {**_ranked(role if role in ROLES else " ".join(cell("role").split())),
+                      "sections": _sections(cell("sections")), "name": cell("name")}
+    if guessed and not out:
+        return {}, [_NO_NETID]
     return out, bad
 
 
@@ -304,6 +348,43 @@ def upload(people: dict, me: str, done) -> None:
         r["refused"] = {k: v for k, v in r["refused"].items() if k not in new}
         return r
     change(fn, done, "A new class list, from Newt")
+
+
+# -- one person at a time ------------------------------------------------------------------------
+def set_person(netid: str, role: str, sections: list[str], name: str, me: str, done) -> None:
+    """Put this NetID on the list, or change its line (role: instructor, ta, student, or a rank of
+    your own). As in an upload: someone made a student loses their password, and you stay an instructor."""
+    def fn(r):
+        old = {k: v for k, v in r["people"].get(netid, {}).items() if k != "rank"}
+        p = {**old, **_ranked("instructor" if netid == me and old.get("role") == "instructor" else role),
+             "sections": sections, "name": name}
+        if p["role"] == "student":
+            p.pop("pw", None)
+            p.pop("code", None)
+        r["people"][netid] = p
+        r["unlisted"].pop(netid, None)
+        r["refused"].pop(netid, None)
+        return r
+    change(fn, done, f"{netid} on the class list")
+
+
+def remove_people(netids: list[str], me: str, done) -> None:
+    """Off the list, in one save (never yourself)."""
+    gone = [n for n in netids if n != me]
+
+    def fn(r):
+        for n in gone:
+            r["people"].pop(n, None)
+        return r
+    change(fn, done, f"{gone[0]} off the class list" if len(gone) == 1 else f"{len(gone)} off the class list")
+
+
+def clear(me: str, done) -> None:
+    """Everyone off the list but you."""
+    def fn(r):
+        r["people"] = {k: v for k, v in r["people"].items() if k == me}
+        return r
+    change(fn, done, "The class list cleared")
 
 
 # -- NetIDs not on the list ----------------------------------------------------------------------

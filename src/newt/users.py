@@ -18,7 +18,11 @@ from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 from . import ranks
 
-ORG, APP = "neusci", "neusci-daq-visualizer"
+# A built Newt (the .dmg / installer) keeps the real class's people, roster and settings; running
+# from the repo keeps its own, so developing never touches the student list or instructor setup.
+ORG = "newt"
+APP = "newt-daq-visualizer" if getattr(sys, "frozen", False) else "newt-daq-visualizer-dev"
+OLD_ORG, OLD_APP = "neusci", "neusci-daq-visualizer"   # the name before the rename: migrate() moves it
 GUEST = ""                     # the guest's name: nothing kept
 ENV = "NEWT_USER"              # set by Switch User for the relaunch, so it doesn't ask again
 # Keys that belong to the computer, not the person (a key, or a prefix ending in /).
@@ -107,6 +111,36 @@ class UserSettings(QtCore.QSettings):
 
 
 # -- the list of people on this computer ---------------------------------------------------------
+def migrate() -> None:
+    """Once, for an installed Newt: copy the computer's settings and each person's own from the
+    old name (neusci / neusci-daq-visualizer) to the new one, so nobody's quests, the class list
+    or the instructor's setup are lost. The old settings are left as they were. A copy run from
+    the repo never does this: its settings are its own, apart from the class's."""
+    if not getattr(sys, "frozen", False):
+        return
+    def store(org, app):                 # without the Mac's system-wide keys, which allKeys() adds
+        s = QtCore.QSettings(org, app)
+        s.setFallbacksEnabled(False)
+        return s
+    new = store(ORG, APP)
+    if new.value("migrated_from", "") or new.allKeys():
+        return
+    old = store(OLD_ORG, OLD_APP)
+    if not old.allKeys():
+        return
+    names = {p["name"] for p in people(old)} | {INSTRUCTOR}
+    for name in names:
+        src = store(OLD_ORG, f"{OLD_APP}.user.{_slug(name)}")
+        dst = store(ORG, f"{APP}.user.{_slug(name)}")
+        for k in src.allKeys():
+            dst.setValue(k, src.value(k))
+        dst.sync()
+    for k in old.allKeys():
+        new.setValue(k, old.value(k))
+    new.setValue("migrated_from", OLD_APP)
+    new.sync()
+
+
 def people(s: QtCore.QSettings) -> list[dict]:
     try:
         v = json.loads(str(s.value("users", "[]") or "[]"))
@@ -389,6 +423,7 @@ class UserBadge(QtWidgets.QToolButton):
         m.addSeparator()
         self.act_quests = m.addAction("Quests && Rewards…", lambda: self.open_quests and self.open_quests())
         self.act_edit = m.addAction("Edit My Card…", self._edit)
+        self.act_join = m.addAction("Join a Class…", self._join)   # a student's class link or code (joinlink.py)
         m.addAction("Switch User…", switch)
         m.addSeparator()
         m.addAction("Log Out", log_out)
@@ -420,8 +455,13 @@ class UserBadge(QtWidgets.QToolButton):
     def _named(self) -> None:
         self.head.setText(f"Signed in as {self._who()}" if self.name else "Guest (nothing is kept)")
         self.act_edit.setVisible(bool(self.name))
+        self.act_join.setVisible(is_netid(self.name) and getattr(self.settings, "role", "student") == "student")
         self.setToolTip(f"Signed in as {self.name}" if self.name else "Using Newt as a guest: nothing is kept")
         self.update()
+
+    def _join(self) -> None:
+        from . import joinlink
+        joinlink.ask(self.window(), self.settings)
 
     def _edit(self) -> None:
         if CardEditor(self.name, self.window()).exec():

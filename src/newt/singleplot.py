@@ -253,8 +253,8 @@ class SinglePlotPage(QtWidgets.QWidget):
         self.chart_box.on_scale = self._view_changed
         self.chart_box.on_close = self._close_chart
         self._ranges_soon = QtCore.QTimer(self, singleShot=True, interval=200)    # the Figure tab's ranges, after a drag
-        self._ranges_soon.timeout.connect(lambda: self.focus_chart is not None and (
-            self.focus_chart.saved(), self.show_spec(self._live_spec(self.focus_chart), live=True)))
+        self._ranges_soon.timeout.connect(lambda: self.focus_chart is not None and self.show_spec(
+            self._live_spec(self.focus_chart), live=True))
         self.empty = QtWidgets.QLabel("No chart yet. Pick one from Quick charts above or open an active chart.")
         self.empty.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
         left.addWidget(self.empty, 1)
@@ -1046,15 +1046,13 @@ class SinglePlotPage(QtWidgets.QWidget):
                 L[k] = list(v) if isinstance(v, list) else v
                 again |= (k in ("title", "xlabel", "ylabel") and bool(before) and not v) or k == "connect"
         if not again and all(k == "fit" or k.startswith("fit_") for k in changed):
-            chart.saved()                         # only the fit: its curve redrawn, not every trace restyled
-            self._apply_live()
+            self._apply_live()                    # only the fit: its curve redrawn, not every trace restyled
             return
         if again:
             chart.refresh()                       # its own labels, view and grid, drawn again under the look
         chart.apply_look()
         if not again and not {"xlog", "ylog", "connect"} & set(changed):
             self._live_stale = False              # a look alone: its lines are as they were, not read again
-        chart.saved()
         if "aspect" in changed or "w_mm" in changed:     # the chart's own text, in pt on the figure, changed
             QtCore.QTimer.singleShot(150, lambda: self.focus_chart is chart and self.show_spec(self._live_spec(chart),
                                                                                                  live=True))
@@ -1353,7 +1351,7 @@ class SinglePlotPage(QtWidgets.QWidget):
     def put_view(self, step: tuple) -> None:
         """A chart's view as it was (Undo): (chart id, view). The chart is brought here first."""
         cid, v = step
-        chart = next((c for c in self.page.canvas.every() if c.id == cid), None)
+        chart = next((c for c in self.page.canvas.charts() if c.id == cid), None)
         if chart is None:
             return
         if chart is not self.focus_chart:
@@ -1645,20 +1643,16 @@ class SinglePlotPage(QtWidgets.QWidget):
             gc.refill_if_changed()
 
     def focus(self, chart) -> None:
-        """Open a whiteboard chart here, big, with its settings."""
+        """Show a chart from the list (canvas.py) here, big, with its settings."""
         if self.focus_chart is chart:
             self.page.show_sub("singleplot")
             return
         self.leave_focus(switch=False)
-        frame = chart.dock
-        if frame is None:
-            return
-        self.focus_chart, self._home = chart, frame
+        self.focus_chart = chart
         chart.print_preview = True                    # drawn here as its figure prints: lines, fit, text in pt
         chart.installEventFilter(self._preview_sizer)
         self._view_now = None
         self._replacing = []
-        frame.layout().removeWidget(chart)
         self.chart_box.put(chart, chart.look.get("aspect"))
         chart.show()
         self.page.canvas.select(chart)
@@ -1714,7 +1708,7 @@ class SinglePlotPage(QtWidgets.QWidget):
             return
         self.leave_focus(switch=False)
         self.page.canvas.close_chart(chart)
-        left = list(self.page.canvas.here())
+        left = list(self.page.canvas.charts())
         if left:
             self.focus(left[0])
 
@@ -1729,7 +1723,7 @@ class SinglePlotPage(QtWidgets.QWidget):
 
     def _clear_charts(self) -> None:
         """Clear charts: every chart made, closed, after asking once."""
-        n = len(self.page.canvas.here())
+        n = len(self.page.canvas.charts())
         if not n:
             return
         B = QtWidgets.QMessageBox.StandardButton
@@ -1742,7 +1736,7 @@ class SinglePlotPage(QtWidgets.QWidget):
 
     def _fill_active(self, menu: QtWidgets.QMenu) -> None:
         menu.clear()
-        here = list(self.page.canvas.here())
+        here = list(self.page.canvas.charts())
         if not here:
             menu.addAction("No charts yet: make one in Quick charts").setEnabled(False)
         for chart in here:
@@ -1818,7 +1812,7 @@ class SinglePlotPage(QtWidgets.QWidget):
         self._grab(chart, False)
         self.focus_chart = None
         self._recolor_list()                          # the Colors tab: the Trials list's groups again
-        chart.print_preview = False                   # back on the board: its screen look
+        chart.print_preview = False                   # back in the list: its screen look
         chart.removeEventFilter(self._preview_sizer)
         chart.apply_look()
         self._return_settings(chart)
@@ -1827,11 +1821,9 @@ class SinglePlotPage(QtWidgets.QWidget):
         self._fig_lay.addWidget(self.right)
         self.right.hide()
         self.chart_box.take()
-        home = self._home
         try:
-            home.layout().addWidget(chart, 1)
-            chart.show()
-        except RuntimeError:                     # its frame went (the chart was closed)
+            self.page.canvas.hold(chart)         # back in the list
+        except RuntimeError:                     # the chart was closed
             pass
         self.mode.setCurrentIndex(0)
         self.data = {}
@@ -1922,7 +1914,7 @@ class SinglePlotPage(QtWidgets.QWidget):
         d = panel.data or {}
         if not (d.get("live") and d.get("chart")):
             return None
-        return next((c for c in self.page.canvas.here() if getattr(c, "name", "") == d["chart"]), None)
+        return next((c for c in self.page.canvas.charts() if getattr(c, "name", "") == d["chart"]), None)
 
     def reopen_chart(self, panel) -> bool:
         """A Canvas figure double-clicked: if it was sent from a chart that's still here, that chart
@@ -2117,12 +2109,6 @@ class _AspectBox(QtWidgets.QWidget):
             h = r.height()
         self._size = (max(50, int(w)), max(50, int(h)))
         self._place()
-
-
-def _head(text: str) -> QtWidgets.QLabel:
-    lab = QtWidgets.QLabel(f"<b>{text}</b>")
-    lab.setContentsMargins(0, 8, 0, 2)
-    return lab
 
 
 def _row(*ws) -> QtWidgets.QWidget:

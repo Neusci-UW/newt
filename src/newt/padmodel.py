@@ -597,11 +597,6 @@ def html_name(name: str) -> str:
     return f"{base}<sub>{sub}</sub>" if sub else base
 
 
-def math_name(name: str) -> str:
-    base, _, sub = name.partition("_")
-    return f"${base}_{{{sub}}}$" if sub else name
-
-
 def rename_in(expr: str, old: str, new: str) -> str:
     """A formula (or Python) with the name `old` written `new`."""
     return re.sub(rf"(?<![\w.]){re.escape(old)}(?!\w)", new, expr)

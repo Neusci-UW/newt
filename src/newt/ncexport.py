@@ -14,7 +14,7 @@ The layout:
                                              gain; trials shorter than the longest end in NaN
   time     (time,)     seconds from the start of the trial
   channel  (channel,)  channel names; units(channel), gain(channel) beside them
-  trial    (trial,)    the trial's file name (block_001, ...), in recording order
+  trial    (trial,)    the trial's file name (trial_001, ...), in recording order
   group    (trial,)    its group in the Trials list ("Pulse 5 V"; "" when not grouped)
   series   (trial,)    the name typed for it on the Record page ("Cell 1")
   start_time (trial,)  when it was recorded (ISO 8601)
@@ -24,7 +24,7 @@ The layout:
 The stimulus is a channel like any other. All trials must share one sample rate.
 Written with h5netcdf, so it's an HDF5 file too: h5py, MATLAB and R read it as well.
 
-Command line:  python -m newt.ncexport session.nc block_001.h5 block_002.h5 ...
+Command line:  python -m newt.ncexport session.nc trial_001.h5 trial_002.h5 ...
 """
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ HOW_TO_LOAD = "import xarray as xr; ds = xr.open_dataset(path)   # pip install x
 
 def to_netcdf(paths: list[str | Path], out_path: str | Path,
               groups: dict[str, str] | None = None) -> Path:
-    """Write the trials at `paths` (block_NNN.h5) to `out_path`. `groups`: {trial file stem:
+    """Write the trials at `paths` (trial_NNN.h5) to `out_path`. `groups`: {trial file stem:
     its group's name}, as the Trials list shows them; trials not in it get ""."""
     paths = [Path(p) for p in paths]
     if not paths:
@@ -54,7 +54,7 @@ def to_netcdf(paths: list[str | Path], out_path: str | Path,
     groups = groups or {}
     gains = groupsfile.load(paths[0].parent)["gains"]
 
-    infos = [trialfile.block_info(p) for p in paths]
+    infos = [trialfile.trial_info(p) for p in paths]
     rates = {round(i["sample_rate"], 6) for i in infos}
     if len(rates) > 1:
         raise ValueError("The trials have different sample rates (" + ", ".join(f"{r:g}" for r in sorted(rates))
@@ -96,7 +96,7 @@ def to_netcdf(paths: list[str | Path], out_path: str | Path,
         # labels xarray attaches to the signal, so it can be grouped and selected by them
         sig.attrs["coordinates"] = "units gain group series start_time n_samples comments"
         for k, p in enumerate(paths):           # one trial at a time: a long session needn't fit in memory
-            b = trialfile.read_block(p)
+            b = trialfile.read_trial(p)
             for c, n in enumerate(b["channel_names"]):
                 j = names.index(n)
                 sig[k, j, :b["data"].shape[1]] = b["data"][c] / gain[j]

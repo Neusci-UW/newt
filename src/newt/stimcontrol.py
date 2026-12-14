@@ -156,7 +156,7 @@ class StimulatorMixin:
                   channels: list[str] | None = None, stimulus2: Stimulus | None = None) -> bool:
         """Send `wave` (volts at the output rate; one row per output in `channels` for
         two), and note it as a comment and save the `stimulus` (and `stimulus2`, on the
-        other output) it came from with the block while recording."""
+        other output) it came from with the trial while recording."""
         channels = channels or [self.cfg.stim_output]
         if self.stim_out is None:
             self._stim_message("The stimulator needs the nidaqmx (or simulated) backend.", error=True)
@@ -166,7 +166,7 @@ class StimulatorMixin:
         if not self.backend.running:            # a stimulus page's Send starts acquiring too
             if not self.ensure_acquiring():
                 return False
-            # let the stream (and the block, with Record on) get going first, so the
+            # let the stream (and the trial, with Record on) get going first, so the
             # recording holds the whole stimulus
             def later():
                 if self.backend.running:
@@ -410,7 +410,7 @@ class StimulatorMixin:
             self.bristle_page.sync()
         self.trials_page.sync()
         name = next((r.ch.name for r in self.rows if r.ch.physical == phys), "") if phys else ""
-        if self.mode == LIVE:                            # the Blocks panel's Stimulus channel follows
+        if self.mode == LIVE:                            # the Trials list's Stimulus channel follows
             self.set_stim_channel(name, from_monitor=True)
         self.statusBar().showMessage(f"Recording the stimulus on {phys} ({name})" if phys
                                      else "Not recording the stimulus", 8000)

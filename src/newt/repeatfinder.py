@@ -1,12 +1,17 @@
 """The repeats of a repeating stimulus, which every chart against phase cuts its cycles by."""
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
 from pyqtgraph.Qt import QtWidgets
 
 from . import analysis as A
 from .unitbox import UnitSpinBox
 from .viewkit import View
+
+if TYPE_CHECKING:
+    from .analysispage import AnalysisPage
 
 
 class RepeatFinder(View):
@@ -65,7 +70,7 @@ class RepeatFinder(View):
             self.page.canvas.refresh_cycles()
 
     def listen(self) -> None:
-        for c in self.page.canvas.here():
+        for c in self.page.canvas.charts():
             c.listen_for_mark(self._marked if self.btn_mark.isChecked() else None)
 
     def _marked(self, x0: float, x1: float, finished: bool) -> None:
@@ -85,9 +90,9 @@ class RepeatFinder(View):
             return A.Repeats(np.empty((0, 2)))
         hand = self.setting()
         return self.main.store.memo(page._paths[b], ("repeats", stim, page.gain_of(stim), page._looks["stim_fit"], hand),
-                                    lambda: A.find_repeats(y, page.blocks[b]["sample_rate"], *hand, page.sent(b)))
+                                    lambda: A.find_repeats(y, page.trials[b]["sample_rate"], *hand, page.sent(b)))
 
-    def show_found(self, blocks: list[int]) -> None:
-        """Say how many repeats these blocks have."""
-        n = sum(len(self.found(b).bounds) for b in blocks)
-        self.message.setText(f"{n} in {len(blocks)} trial(s)" if n else "None found")
+    def show_found(self, trials: list[int]) -> None:
+        """Say how many repeats these trials have."""
+        n = sum(len(self.found(b).bounds) for b in trials)
+        self.message.setText(f"{n} in {len(trials)} trial(s)" if n else "None found")

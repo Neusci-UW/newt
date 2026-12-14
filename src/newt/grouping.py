@@ -10,18 +10,18 @@ from . import analysis as A
 from .stim import PER_TRIAL, Stimulus, stimulus_name, to_segments
 
 
-def group(blocks: list[dict | None], how: str, sig=None, units: str = "V",
+def group(trials: list[dict | None], how: str, sig=None, units: str = "V",
            scale: float = 1.0) -> list[tuple[str, list[int]]]:
-    """Blocks with the same stimulus together: [(label, block indices)]. `how` is a
+    """Trials with the same stimulus together: [(label, trial indices)]. `how` is a
     stimulus channel's name, "notes", "sent" (only what each saved it sent), or "" (no
-    groups). sig(i, trace, fs) reads a block's stimulus (default:
+    groups). sig(i, trace, fs) reads a trial's stimulus (default:
     analysis.stimulus_signature, every time). Trials that saved what they sent are
     named for it, in the stimulator's `units` (volts × `scale`)."""
     sig = sig or (lambda i, y, fs: A.stimulus_signature(y, fs))
     if not how:
         return []
     keys, labels = {}, {}
-    for i, b in enumerate(blocks):
+    for i, b in enumerate(trials):
         if b is None:
             continue
         if how == "notes":
@@ -34,15 +34,15 @@ def group(blocks: list[dict | None], how: str, sig=None, units: str = "V",
             k = sig(i, y, b["sample_rate"]) if y is not None else None
         keys[i] = k
     if how != "notes":
-        # a block whose channel shows nothing but noise had no stimulus (judged on its own,
+        # a trial whose channel shows nothing but noise had no stimulus (judged on its own,
         # not against the others: a 0.1 V pulse beside 6 V ones is still a stimulus)
         keys = {i: (k if k is not None and abs(k[2]) > 0 else None) for i, k in keys.items()}
-        # measured signatures jitter: blocks with the same stimulus share the first one's
-        good = [b for b in blocks if b is not None]
+        # measured signatures jitter: trials with the same stimulus share the first one's
+        good = [b for b in trials if b is not None]
         keys = A.cluster_signatures(keys, good[0]["sample_rate"] if good else 1.0)
         # Trials that saved what they sent (Simple or Complex Stimulus) group by exactly
         # that: a measured shape can't tell steps of 1 and 1.5 V apart reliably.
-        for i, b in enumerate(blocks):
+        for i, b in enumerate(trials):
             k = sent_key(b)
             if k is not None and i in keys:
                 keys[i] = k
@@ -50,7 +50,7 @@ def group(blocks: list[dict | None], how: str, sig=None, units: str = "V",
         labels = A.unique_names({k: A.describe_signature(k, unit) for k in dict.fromkeys(keys.values())
                                  if k is not None and not (isinstance(k, tuple) and k[0] == "sent")})
         labels.update(sent_names(keys, units, scale))
-    out = A.group_blocks(keys, labels)
+    out = A.group_trials(keys, labels)
     # one stimulus sent at several sizes (a Complex Stimulus family): its groups smallest first,
     # where the first of them was (the other groups keep their places)
     fam = family_values(out, lambda i: keys.get(i) if _is_sent(keys.get(i)) else None)
@@ -85,10 +85,10 @@ def sent_size(k: tuple) -> tuple[tuple, tuple]:
 def family_values(groups: list[tuple[str, list[int]]], key_of) -> dict[str, float]:
     """{group: its size} for the groups that are one stimulus Newt sent at different sizes: 3 or
     more groups of the same segments, apart in a number (the first that differs; a level is
-    signed, so −5 comes before +5). key_of(i): block i's ("sent", …) key, or None. {} if none."""
+    signed, so −5 comes before +5). key_of(i): trial i's ("sent", …) key, or None. {} if none."""
     sizes = {}
-    for name, blocks in groups:
-        ks = {key_of(i) for i in blocks}
+    for name, trials in groups:
+        ks = {key_of(i) for i in trials}
         if len(ks) == 1 and _is_sent(k := next(iter(ks))):
             try:
                 sizes[name] = sent_size(k)
@@ -154,7 +154,7 @@ def sent_names(keys: dict, units: str, scale: float) -> dict:
                                else name(k, True)) if taken.count(short[k]) > 1 else short[k] for k in sent})
 
 def stimuli_note(b: dict | None) -> tuple:
-    """("20 stimuli",) for a block that holds several."""
+    """("20 stimuli",) for a trial that holds several."""
     n = len(A.note_times(b["comments"])) if b is not None else 0
     return (f"{n} stimuli",) if n > 1 else ()
 

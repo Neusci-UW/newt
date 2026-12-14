@@ -68,7 +68,7 @@ The menus: **File**, **Edit**, **Setup** (input device and wiring, Audio/Video, 
 
 ### Acquisition
 
-- **Record**: live multichannel recording in blocks, with comments. Blocks are written to disk
+- **Record**: live multichannel recording in trials, with comments. Trials are written to disk
   as they're recorded, so nothing is lost in a crash.
 - **Simple Stimulus**: a stimulator box on screen. Pick a single pulse, a pulse pair or a train,
   set the numbers on a labeled picture, press Stimulate. Presets are saved by name.

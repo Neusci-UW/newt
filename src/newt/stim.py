@@ -719,19 +719,6 @@ def stimulus_name(s: Stimulus, units: str = "V", scale: float = 1.0, long: bool 
     return " + ".join(names if len(names) <= 3 else names[:2] + ["…"])
 
 
-def stimulus_size(s: Stimulus) -> tuple[float, float]:
-    """(frequency Hz, amplitude V) of a stimulus, to sort groups by: its pulses' rate or its
-    wave's frequency (0 for neither), and its biggest level."""
-    parts = [p for p in to_segments(s).parts if p.get("kind") != "base"]
-    amp = max((abs(float(p.get("level", 0.0))) for p in parts), default=0.0)
-    for p in parts:
-        if p.get("kind") == "pulse" and int(p.get("count", 1)) > 1 and float(p.get("interval", 0)) > 0:
-            return 1000.0 / float(p["interval"]), amp
-        if p.get("kind") in ("sine", "triangle", "square", "chirp"):
-            return float(p.get("freq", 0.0)), amp
-    return 0.0, amp
-
-
 def to_segments(s: Stimulus) -> Stimulus:
     """An older shape as segments: a baseline for its delay, then the shape."""
     if s.shape == "segments":

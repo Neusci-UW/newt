@@ -58,7 +58,7 @@ class SpikeChart(Chart):
         return [self.plot]
 
     def _span(self, chosen: list[int]) -> float:
-        """Where the longest of these blocks ends (s)."""
+        """Where the longest of these trials ends (s)."""
         if not chosen:
             return 0.0
         return max(self.data[i]["data"].shape[1] for i in chosen) / self.data[chosen[0]]["sample_rate"]
@@ -88,9 +88,6 @@ class StimulusChart(SpikeChart):
                             "every sample")
         self.field("bin", "Average in bins", self.bin)
 
-    def empty(self) -> bool:
-        return not self.page.how() or not self.blocks()
-
     def listen_for_mark(self, on_drag) -> None:
         self.plot.getPlotItem().vb.on_drag_select = on_drag
 
@@ -99,8 +96,8 @@ class StimulusChart(SpikeChart):
         return [(self.plot, self.page.shown_unit(how) if how and how not in ("notes", "sent") else None, None)]
 
     def draw(self) -> None:
-        """The chosen blocks' stimulus channel (or the notes' times)."""
-        how, chosen = self.page.how(), self.blocks()
+        """The chosen trials' stimulus channel (or the notes' times)."""
+        how, chosen = self.page.how(), self.trials()
         sp = self.plot.getPlotItem()
         for item in self.stim_items:
             sp.removeItem(item)
@@ -129,14 +126,14 @@ class StimulusChart(SpikeChart):
             Y[r, :len(y)] = y
         rows = {i: r for r, i in enumerate(traces)}
         averaged, trials = self.plan(list(traces))
-        sets = [(self.page.average_color(g), blocks) for g, _, blocks in averaged]     # at the Opacity you set
+        sets = [(self.page.average_color(g), members) for g, _, members in averaged]     # at the Opacity you set
         sets += [(c, [i]) for i, c in self.page.trial_colors(trials).items()]
-        for color, blocks in sets:
+        for color, members in sets:
             item = OverlayCurve()
             item.mode = "peak"
             item.setPen(pg.mkPen(color, width=1.2))
             sp.addItem(item)
-            item.set_traces(Y[[rows[i] for i in blocks]], fs)
+            item.set_traces(Y[[rows[i] for i in members]], fs)
             self.stim_items.append(item)
         label_axis(sp, "left", how, self.page.shown_unit(how))
 
@@ -154,12 +151,12 @@ class RasterChart(SpikeChart):
         p = self.plot.getPlotItem()
         p.setLabel("left", "trial")
         p.setLabel("bottom", "time in trial", units="s")
-        p.invertY(True)                                  # block 1 at the top
+        p.invertY(True)                                  # trial 1 at the top
         p.getAxis("left").setStyle(showValues=False)
         self.raster_dots = pg.ScatterPlotItem(size=2, pen=None)
         p.addItem(self.raster_dots)
-        self._rows: dict[int, int] = {}                  # block -> its row
-        # each block's stimulus group, as a colored bar the height of its row at the start of it
+        self._rows: dict[int, int] = {}                  # trial -> its row
+        # each trial's stimulus group, as a colored bar the height of its row at the start of it
         self.group_marks = pg.BarGraphItem(x0=[], y0=[], width=0, height=1.0, pen=None)
         self.group_marks.setZValue(5)
         p.addItem(self.group_marks)
@@ -182,7 +179,7 @@ class RasterChart(SpikeChart):
                                  height=1.0, brushes=brushes)
 
     def draw(self) -> None:
-        chosen = self.blocks()                           # in the Trials browser's order: row 1 at the top
+        chosen = self.trials()                           # in the Trials browser's order: row 1 at the top
         p = self.plot.getPlotItem()
         rows = {i: r for r, i in enumerate(chosen, 1)}
         if len(rows) != len(self._rows):
@@ -201,7 +198,7 @@ class RasterChart(SpikeChart):
             self.raster_dots.setData([], [])
         else:
             show = np.isin(ev.unit, list(self.units()))
-            at = np.array([rows.get(int(b), 0) for b in ev.block[show]])
+            at = np.array([rows.get(int(b), 0) for b in ev.trial[show]])
             self.raster_dots.setData(ev.t[show], at, brush=self.finder.brushes(ev.unit[show]),
                                      size=self.point_size.value())
         self.current_changed()
@@ -254,7 +251,7 @@ class RateChart(SpikeChart):
         self._clear()
         p = self.plot.getPlotItem()
         self._rate_items = {}
-        chosen = self.blocks()
+        chosen = self.trials()
         end = self._span(chosen)
         self.time_range(end)
         # one curve for all the trials it shows, whatever their groups: say so
@@ -264,7 +261,7 @@ class RateChart(SpikeChart):
         if ev is None or not len(ev.t):
             return
         lengths = {i: self.data[i]["data"].shape[1] / self.data[i]["sample_rate"] for i in chosen}
-        edges, rates = A.block_rate(ev, lengths, self.rate_bin.value())
+        edges, rates = A.trial_rate(ev, lengths, self.rate_bin.value())
         if not len(edges):
             return
         norm = self.norm_rate.isChecked()

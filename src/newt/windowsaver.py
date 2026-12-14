@@ -78,8 +78,8 @@ class WindowSaver(QtCore.QObject):
             return
         if path is None:
             return
-        main.session_block_added(path)
+        main.session_trial_added(path)
         if np.isfinite(r.t0):                           # a trial bar on the live history
             main.mark_trial_start(r.t0 - r.raw_before_s, r.raw.shape[1] / self.windows.rate)
         main.analysis_page.source_changed()
-        main._block_changed(started=False)
+        main._trial_changed(started=False)

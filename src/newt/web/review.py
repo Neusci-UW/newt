@@ -28,10 +28,10 @@ class Review:
         self.live = live
         self.active = False
         self.folder: Path | None = None
-        self.blocks: list[Path] = []
+        self.trials: list[Path] = []
         self.hidden: set[str] = set()         # trials left out of Analysis (split into others)
         self.i = -1
-        self.blk: dict | None = None          # the trial shown (trialfile.read_block)
+        self.blk: dict | None = None          # the trial shown (trialfile.read_trial)
         self.calc: list = []                  # its calculated channels: [(Calculation, y or None, problem)]
         self.comments: list[dict] = []        # its comments: [{t, sample_index, text}]
         self.info: dict = {}
@@ -60,23 +60,23 @@ class Review:
         folder = Path(folder) if folder else (rec.folder if rec is not None else None)
         if folder is None:
             raise ValueError("No trials yet: record one first, or pick a session.")
-        blocks = session.list_blocks(folder)
+        trials = session.list_trials(folder)
         if rec is not None and rec.rec.recording:         # (being written)
-            blocks = [b for b in blocks if b != rec.rec.path]
-        if not blocks:
+            trials = [b for b in trials if b != rec.rec.path]
+        if not trials:
             raise ValueError(f"No trials in {folder.name} yet.")
-        self.folder, self.blocks = folder, blocks
+        self.folder, self.trials = folder, trials
         try:
             self.hidden = set(groupsfile.load(folder)["hidden_trials"])
         except Exception:
             self.hidden = set()
         self.active = True
-        self.show(len(blocks) - 1 if i is None else int(i))
+        self.show(len(trials) - 1 if i is None else int(i))
 
     def show(self, i: int) -> None:
-        i = max(0, min(len(self.blocks) - 1, i))
-        path = self.blocks[i]
-        blk = trialfile.read_block(path)
+        i = max(0, min(len(self.trials) - 1, i))
+        path = self.trials[i]
+        blk = trialfile.read_trial(path)
         names, fs = blk["channel_names"], blk["sample_rate"]
         chain = dsp.Chain(self.live.cfg.calculations, names, fs)
         ys = chain.offline(dict(zip(names, blk["data"])), fs) if chain.calcs else []
@@ -84,7 +84,7 @@ class Review:
         self.blk, self.i = blk, i
         self.comments = trialfile.read_comments(path)
         try:
-            self.info = trialfile.block_info(path)
+            self.info = trialfile.trial_info(path)
         except Exception:
             self.info = {}
         self.video = videofile.video_of(path)
@@ -106,7 +106,7 @@ class Review:
         if not self.active or self.blk is None:
             raise ValueError("Not reviewing a trial.")
         comments = self._changed(cmd, c, [dict(x) for x in self.comments], self.blk["sample_rate"])
-        path = self.blocks[self.i]
+        path = self.trials[self.i]
         try:
             trialfile.write_comments(path, comments)
         except OSError as e:
@@ -178,7 +178,7 @@ class Review:
             data = rec.data if rec is not None else self.folder.parent
             return {
                 "active": True, "folder": str(self.folder), "session": session_name(self.folder, data),
-                "i": self.i, "trials": [{"stem": b.stem, "hidden": b.stem in self.hidden} for b in self.blocks],
+                "i": self.i, "trials": [{"stem": b.stem, "hidden": b.stem in self.hidden} for b in self.trials],
                 "channels": chans, "duration": blk["duration_s"], "fs": blk["sample_rate"],
                 "comments": [[round(float(c["t"]), 4), str(c["text"])] for c in self.comments],
                 "label": self.info.get("label", ""), "start": self.info.get("start_time", ""),

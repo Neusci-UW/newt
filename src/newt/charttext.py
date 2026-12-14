@@ -241,7 +241,6 @@ class TextEditor(QtCore.QObject):
             texts[key] = value
             apply(value)
         self._legend(key)
-        self.chart.saved()
         self.chart.texts_changed()
 
     def _legend(self, key: str) -> None:
@@ -262,5 +261,4 @@ class TextEditor(QtCore.QObject):
             texts[e.key] = dlg.result_value
             e.apply(dlg.result_value)
             self._legend(e.key)
-        self.chart.saved()
         self.chart.texts_changed()

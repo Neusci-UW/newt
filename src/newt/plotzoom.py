@@ -622,7 +622,7 @@ class SpikeCuts(pg.PlotCurveItem):
         self._key = None
 
     def set_cuts(self, cuts: list, pen=None) -> None:
-        """`cuts`: for each block, (start s of each spike, sample rate, spikes × samples)."""
+        """`cuts`: for each trial, (start s of each spike, sample rate, spikes × samples)."""
         self._cuts = [(np.asarray(t0, float), float(fs), np.asarray(Y, float)) for t0, fs, Y in cuts]
         if pen is not None:
             self.setPen(pen)
@@ -800,7 +800,7 @@ class _QuickWide(pg.PlotCurveItem):
 class OverlayCurve(TraceCurve):
     """Many traces sampled at the same rate, all starting at time 0 (the rows of
     Y; shorter ones padded with NaN), drawn on top of each other as one item and
-    grouped together like TraceCurve, so hundreds of blocks stay quick to zoom."""
+    grouped together like TraceCurve, so hundreds of trials stay quick to zoom."""
 
     def set_traces(self, Y: np.ndarray, fs: float) -> None:
         self._Y, self._fs = np.asarray(Y, float), float(fs)
@@ -860,18 +860,18 @@ class OverlayCurve(TraceCurve):
         if n <= 0:
             pg.PlotDataItem.setData(self, np.empty(0), np.empty(0))
             return
-        block = Y[:, a:a + n * ds].reshape(rows, n, ds)
+        trial = Y[:, a:a + n * ds].reshape(rows, n, ds)
         start = (a + np.arange(n) * ds) / fs
-        # shorter blocks are padded with NaN: all-NaN groups are expected, not a problem
+        # shorter trials are padded with NaN: all-NaN groups are expected, not a problem
         with np.errstate(all="ignore"), warnings.catch_warnings():
             warnings.simplefilter("ignore", RuntimeWarning)
             if ds == 1:
-                xs, ys = start, block[:, :, 0]
+                xs, ys = start, trial[:, :, 0]
             elif self.mode == "peak":
                 xs = np.repeat(start, 2)
-                ys = np.stack([np.nanmin(block, 2), np.nanmax(block, 2)], 2).reshape(rows, 2 * n)
+                ys = np.stack([np.nanmin(trial, 2), np.nanmax(trial, 2)], 2).reshape(rows, 2 * n)
             else:
-                xs, ys = start + (ds - 1) / 2 / fs, np.nanmean(block, 2)
+                xs, ys = start + (ds - 1) / 2 / fs, np.nanmean(trial, 2)
         # one row after another, each ended by a NaN so they aren't joined up
         xs = np.tile(np.append(xs, xs[-1]), rows)
         ys = np.column_stack([ys, np.full(rows, np.nan)]).ravel()

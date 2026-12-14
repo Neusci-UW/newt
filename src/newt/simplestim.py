@@ -6,7 +6,7 @@ named presets. Amplitudes that change from stimulus to stimulus are Complex Stim
 are no protocol plans or response charts: students watch the Record page.
 
 It keeps its own stimulus, separate from Complex Stimulus's, and sends it through the
-main window's send_wave, so each stimulus is still a comment and saved with the block.
+main window's send_wave, so each stimulus is still a comment and saved with the trial.
 """
 from __future__ import annotations
 
@@ -169,16 +169,7 @@ class PulseDiagram(QtWidgets.QWidget):
         p.setFont(bold)
 
         def arrow(x0, y0, x1, y1):
-            p.setPen(QtGui.QPen(dim, 2))
-            p.drawLine(QtCore.QPointF(x0, y0), QtCore.QPointF(x1, y1))
-            line = QtCore.QLineF(x0, y0, x1, y1)
-            for a, b in ((line.p1(), line.p2()), (line.p2(), line.p1())):
-                v = QtCore.QLineF(a, b).unitVector()
-                d = QtCore.QPointF(v.dx() * 7, v.dy() * 7)
-                n = QtCore.QPointF(-d.y() * 0.5, d.x() * 0.5)
-                p.setBrush(dim)
-                p.setPen(QtCore.Qt.PenStyle.NoPen)
-                p.drawPolygon(QtGui.QPolygonF([a, a + d + n, a + d - n]))
+            _arrow(p, dim, x0, y0, x1, y1)
 
         def label(x, y, s, align):
             p.setPen(dim)
@@ -382,10 +373,9 @@ class SimpleStimPage(QtWidgets.QWidget):
         # on the run bar always saves each stimulus as a trial); it stays for the web front end.
         self.windows = QtWidgets.QCheckBox("Save around each stimulus", self)
         # the buffer: acquired before each stimulus starts and, the same again, after it ends.
-        # `after` only mirrors `before` (kept for what reads it, and in saved settings).
+        # Saved settings still carry `after`, the same as `before`, for the web front end.
         self.before = _time_spin(0, 60000, 1, "ms", "Acquired before each stimulus starts, and after it ends")
-        self.after = _time_spin(0, 600000, 1, "ms", "The same as the buffer before")
-        for w in (self.windows, self.before, self.after):
+        for w in (self.windows, self.before):
             w.setParent(self)
             w.hide()
 
@@ -456,7 +446,7 @@ class SimpleStimPage(QtWidgets.QWidget):
         self._set_values(saved)
         self._fill_presets()
         self.mode_group.buttonClicked.connect(lambda *_: self._changed())
-        for w in (self.level, self.width, self.interval, self.rate, self.every, self.freq, self.dur, self.offset, self.before, self.after, self.pre, self.post):
+        for w in (self.level, self.width, self.interval, self.rate, self.every, self.freq, self.dur, self.offset, self.before, self.pre, self.post):
             w.valueChanged.connect(self._changed)
         self.count.valueChanged.connect(self._changed)
         self.repeats.valueChanged.connect(self._changed)
@@ -489,7 +479,7 @@ class SimpleStimPage(QtWidgets.QWidget):
                     interval=self.interval.value(), rate=self.rate.value(), count=self.count.value(),
                     every=self.every.value(), freq=self.freq.value(), dur=self.dur.value(),
                     offset=self.offset.value(), windows=self.windows.isChecked(), before=self.before.value(),
-                    after=self.after.value(), repeats=self.repeats.value(), pre=self.pre.value(),
+                    after=self.before.value(), repeats=self.repeats.value(), pre=self.pre.value(),
                     post=self.post.value(), name=self.name.text().strip())
 
     def undo_put(self, d: dict) -> None:
@@ -501,7 +491,7 @@ class SimpleStimPage(QtWidgets.QWidget):
         d = {**DEFAULTS, **d}
         widgets = (self.level, self.width, self.interval, self.rate, self.count, self.every,
                    self.freq, self.dur, self.offset,
-                   self.windows, self.before, self.after, self.repeats, self.pre, self.post)
+                   self.windows, self.before, self.repeats, self.pre, self.post)
         for w in widgets:
             w.blockSignals(True)
         self.mode_buttons.get(d["mode"], self.mode_buttons["single"]).setChecked(True)
@@ -516,7 +506,6 @@ class SimpleStimPage(QtWidgets.QWidget):
         self.offset.setValue(float(d["offset"]))
         self.windows.setChecked(bool(d["windows"]))
         self.before.setValue(float(d["before"]))
-        self.after.setValue(float(d["after"]))
         self.repeats.setValue(int(d["repeats"]))
         self.pre.setValue(float(d["pre"]))
         self.post.setValue(float(d["post"]))
@@ -590,7 +579,7 @@ class SimpleStimPage(QtWidgets.QWidget):
         for key, w in widgets.items():
             w.setVisible(key in FIELDS[mode])
             self.field_labels[key].setVisible(key in FIELDS[mode])
-        for w, v in ((self.post, self.pre.value()), (self.before, 0.0), (self.after, 0.0)):
+        for w, v in ((self.post, self.pre.value()), (self.before, 0.0)):
             if w.value() != v:                  # post-stim follows Pre/Post stim; no buffer outside it
                 w.blockSignals(True)
                 w.setValue(v)

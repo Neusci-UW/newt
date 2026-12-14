@@ -1,7 +1,7 @@
 """USB audio: a sound card, audio interface, SpikerBox-style device or a webcam's
 microphone as the acquisition source; listening to a channel; playing recordings back.
 
-Uses sounddevice (PortAudio): pip install "neusci-daq-visualizer[audio]". Everything
+Uses sounddevice (PortAudio): pip install "newt-daq-visualizer[audio]". Everything
 here says what's wrong instead of failing when it isn't installed.
 
 - AudioBackend: the device's inputs are channels in1, in2, …; samples are the

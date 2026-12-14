@@ -209,10 +209,6 @@ def palette(mode: str = LIGHT) -> QtGui.QPalette:
     return p
 
 
-def light_palette() -> QtGui.QPalette:   # kept for older callers
-    return palette(LIGHT)
-
-
 FONT_DIR = Path(__file__).resolve().parent / "fonts"
 FONT = "Hanken Grotesk"            # open (SIL OFL), bundled in fonts/; the system font if it can't load
 

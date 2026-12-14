@@ -98,9 +98,9 @@ class ChannelSetupMixin:
     def set_channel_color(self, index: int, color: str, recolor_recorded: bool | None = None) -> None:
         """Change a live channel's trace color.
 
-        If the session already has recorded blocks with a different color for
+        If the session already has recorded trials with a different color for
         this channel, asks whether to recolor them too (or uses
-        `recolor_recorded` if given). The block being recorded always follows.
+        `recolor_recorded` if given). The trial being recorded always follows.
         """
         color = colors.normalize_color(color)
         ch = self.rows[index].ch
@@ -115,7 +115,7 @@ class ChannelSetupMixin:
         if self.recorder.recording:
             self.recorder.set_colors([c.color for c in self.cfg.channels])
         current = self.recorder.path if self.recorder.recording else None
-        older = [b for b in self.blocks if b != current and self._block_color(b, ch.name) not in (None, color)]
+        older = [b for b in self.trials if b != current and self._trial_color(b, ch.name) not in (None, color)]
         if older:
             if recolor_recorded is None:
                 recolor_recorded = self._recolor_policy
@@ -128,17 +128,17 @@ class ChannelSetupMixin:
                 return
         self.statusBar().showMessage(f"{ch.name}: color {colors.color_label(color)}", 6000)
 
-    def _block_color(self, block: Path, name: str) -> str | None:
-        """Color of channel `name` in a recorded block, or None if it isn't there."""
+    def _trial_color(self, trial: Path, name: str) -> str | None:
+        """Color of channel `name` in a recorded trial, or None if it isn't there."""
         try:
-            info = self.store.info(block)
+            info = self.store.info(trial)
         except Exception:
             return None
         names = info["channel_names"]
         return info["colors"][names.index(name)] if name in names else None
 
     def _ask_recolor(self, name: str, n: int) -> tuple[bool, bool]:
-        """Ask whether to recolor recorded blocks. Returns (recolor, remember for this session)."""
+        """Ask whether to recolor recorded trials. Returns (recolor, remember for this session)."""
         B = QtWidgets.QMessageBox.StandardButton
         box = QtWidgets.QMessageBox(
             QtWidgets.QMessageBox.Icon.Question, "Recolor recorded trials?",
@@ -150,19 +150,19 @@ class ChannelSetupMixin:
         box.setCheckBox(remember)
         return box.exec() == B.Yes, remember.isChecked()
 
-    def _recolor(self, blocks: list[Path], colors: dict[str, str]) -> None:
-        failed = trialfile.recolor_blocks(blocks, colors)
+    def _recolor(self, trials: list[Path], colors: dict[str, str]) -> None:
+        failed = trialfile.recolor_trials(trials, colors)
         names = ", ".join(colors)
         if failed:
             self._channel_message(f"Couldn't update the color in {len(failed)} trial(s) "
                                   f"(read-only or in use?): {', '.join(f.name for f in failed)}")
         else:
-            self.statusBar().showMessage(f"{names}: color updated in {len(blocks)} recorded trial(s)", 8000)
+            self.statusBar().showMessage(f"{names}: color updated in {len(trials)} recorded trial(s)", 8000)
 
     def set_review_scale(self, index: int, what: str, value) -> None:
         """A saved channel's Unit, Per volt or Gain changed: rescale it in every trial of the
         session being reviewed (the recorded volts stay), and the live channel of that name."""
-        if self.mode != REVIEW or self.review_block is None or index >= len(self.review_strips):
+        if self.mode != REVIEW or self.review_trial is None or index >= len(self.review_strips):
             return
         ch = self.review_strips[index].row.ch
         units, scale = ch.units, ch.scale
@@ -173,8 +173,8 @@ class ChannelSetupMixin:
             scale = float(value)
         if (units, scale) == (ch.units, ch.scale):
             return
-        failed = trialfile.rescale_blocks(self.review_blocks, ch.name, units, scale)
-        for b in self.review_blocks:
+        failed = trialfile.rescale_trials(self.review_trials, ch.name, units, scale)
+        for b in self.review_trials:
             self.store.forget(b)
         for c in [r.ch for r in self.rows] + list(self.cfg.channels):   # recordings from now on match
             if c.name == ch.name:
@@ -183,18 +183,18 @@ class ChannelSetupMixin:
             self._channel_message(f"Couldn't rescale {len(failed)} trial(s): " +
                                   ", ".join(p.name for p in failed[:3]))
         self._review_names = None                    # rebuild: the axis takes the new unit
-        QtCore.QTimer.singleShot(0, lambda: self._show_review_block(self.block_combo.currentIndex()))
+        QtCore.QTimer.singleShot(0, lambda: self._show_review_trial(self.trial_shown.index))
 
     def set_review_color(self, index: int, color: str) -> None:
-        """Recolor one channel in every block of the session being reviewed."""
-        if self.mode != REVIEW or self.review_block is None:
+        """Recolor one channel in every trial of the session being reviewed."""
+        if self.mode != REVIEW or self.review_trial is None:
             return
         color = colors.normalize_color(color)
-        name = self.review_block["channel_names"][index]
-        self.review_block["colors"][index] = color
+        name = self.review_trial["channel_names"][index]
+        self.review_trial["colors"][index] = color
         self._set_curve_color(index, color)
         self.review_color_btns[index].set_color(color)
-        self._recolor(self.review_blocks, {name: color})
+        self._recolor(self.review_trials, {name: color})
         if self._overlay_sel:
             self._draw_overlay()                 # the overlaid trials match it
 
@@ -208,8 +208,8 @@ class ChannelSetupMixin:
                     terminal_config: str | None = None) -> bool:
         """Change channels, sampling rate and/or input wiring. Restarts acquisition if running.
 
-        Refused while recording. If the session already has blocks recorded with
-        a different setup, a new session is started, because every block in a
+        Refused while recording. If the session already has trials recorded with
+        a different setup, a new session is started, because every trial in a
         session must match to export as one .mat file.
         """
         what = ("sampling rate" if sample_rate is not None else
@@ -253,7 +253,7 @@ class ChannelSetupMixin:
         hardware_changed = settings_changed or (
             [(c.physical, c.enabled) for c in trial.channels]
             != [(c.physical, c.enabled) for c in self.cfg.channels])
-        if self.blocks and (settings_changed
+        if self.trials and (settings_changed
                             or self._layout(trial.channels) != self._layout(self.cfg.channels)):
             if not self._confirm_new_session(what):
                 return refuse(f"{what.capitalize()} unchanged.")
@@ -337,7 +337,7 @@ class ChannelSetupMixin:
 
     def _update_wiring_label(self):
         if self.mode == REVIEW:
-            tc = (self.review_block or {}).get("terminal_config")
+            tc = (self.review_trial or {}).get("terminal_config")
             self.wiring_label.setText(f"  recorded in {tc}  " if tc else "")
         else:
             self.wiring_label.setText(f"  {self.cfg.terminal_config} wiring  ")

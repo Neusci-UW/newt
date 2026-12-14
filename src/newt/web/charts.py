@@ -196,38 +196,38 @@ class Charts:
     def _chosen(self, v: dict, names: list[str]) -> tuple[float, list[int]]:
         """(the sample rate, the trials ticked that have these channels at the first trial's
         rate), as the Trials pane lists them (AnalysisPage.in_browser_order)."""
-        blocks = v["blocks"]
-        good = [b for b in blocks if b is not None]
+        trials = v["blocks"]
+        good = [b for b in trials if b is not None]
         if not good:
             return 0.0, []
         fs = float(good[0]["sample_rate"])
         listed = dict.fromkeys(i for _, bl in v["shown"] for i in bl)
         at = {i: k for k, i in enumerate(listed)}
-        ok = [i for i, b in enumerate(blocks) if b is not None and i not in v["hidden"] and b["sample_rate"] == fs
+        ok = [i for i, b in enumerate(trials) if b is not None and i not in v["hidden"] and b["sample_rate"] == fs
               and all(self.trials.has(i, n) for n in names)]
         return fs, sorted(ok, key=lambda i: (at.get(i, len(at)), i))
 
     def _plan(self, v: dict, chosen: list[int]):
-        picked, pages = chartplan.ticked(v["shown"], v["hidden"], v["looks"]["hidden_groups"])
+        picked, groups = chartplan.ticked(v["shown"], v["hidden"], v["looks"]["hidden_groups"])
         kinds, label = v.get("kinds", {}), v.get("stim_label", {})
 
         def each(entry):                          # a combined group: an average for each stimulus in it
-            g, name, blocks = entry
+            g, name, trials = entry
             if name not in kinds:
                 return [entry]
             parts: dict[str, list[int]] = {}
-            for i in blocks:
+            for i in trials:
                 parts.setdefault(label.get(i, name), []).append(i)
             return [(g, f"{name}: {lab}", bl) for lab, bl in parts.items()] if len(parts) > 1 else [entry]
-        return chartplan.plan(v["shown"], chosen, picked, pages, each if v["looks"].get("avg_each") else None)
+        return chartplan.plan(v["shown"], chosen, picked, groups, each if v["looks"].get("avg_each") else None)
 
     def _opacity(self, v: dict) -> float | None:
         o = int(v["looks"].get("trial_opacity", 0) or 0)
         return o / 100 if o > 0 else None
 
-    def _trial_colors(self, v: dict, blocks: list[int]) -> dict:
+    def _trial_colors(self, v: dict, trials: list[int]) -> dict:
         color = lambda g: v["colors"][g] if g < len(v["colors"]) else colors.group_color(g)
-        return chartplan.trial_colors(v["shown"], blocks, color, v["looks"]["trial_map"] or colors.SOLID,
+        return chartplan.trial_colors(v["shown"], trials, color, v["looks"]["trial_map"] or colors.SOLID,
                                       self._opacity(v))
 
     def _keep(self, key, make):
@@ -253,15 +253,15 @@ class Charts:
         return self._keep(("trace", str(v["paths"][i]), name, self.trials.tag(name), series, bin_ms,
                            smooth if series else 0), make)
 
-    def _average(self, v, blocks, name, series, fs, bin_ms, smooth):
+    def _average(self, v, trials, name, series, fs, bin_ms, smooth):
         """(mean, SD, SEM) of these trials' traces at each sample (A.mean_spread)."""
         def make():
-            ys = [self._trace(v, i, name, series, fs, bin_ms, smooth) for i in blocks]
+            ys = [self._trace(v, i, name, series, fs, bin_ms, smooth) for i in trials]
             Y = np.full((len(ys), max(len(y) for y in ys)), np.nan, np.float32)
             for r, y in enumerate(ys):
                 Y[r, :len(y)] = y
             return tuple(np.asarray(a, np.float32) for a in A.mean_spread(Y)[:3])
-        return self._keep(("mean", tuple(str(v["paths"][i]) for i in blocks), name, self.trials.tag(name), series,
+        return self._keep(("mean", tuple(str(v["paths"][i]) for i in trials), name, self.trials.tag(name), series,
                            bin_ms, smooth if series else 0), make)
 
     def _time_chart(self, chart, v, spread, x0, x1, cols):
@@ -314,29 +314,29 @@ class Charts:
             tr = lambda i: self._trace(v, i, name, s, fs, bin_ms, smooth)
             stems = [p.stem for p in v["paths"]]
             if chart["kind"] == STIMULUS:             # each group's trials in its color; trials alone in theirs
-                for g, gname, blocks in averaged:
+                for g, gname, trials in averaged:
                     c = v["colors"][g]
                     c = with_alpha(c, min(1.0, max(0.02, opacity))) if opacity is not None else c
-                    for i in blocks:
+                    for i in trials:
                         add(tr(i), c, 1.2, "trial", f"{gname} · {stems[i]}")
             elif show_trials:                         # every trial of a group, faint behind its average
-                for g, gname, blocks in averaged:
-                    for i, c in self._trial_colors(v, blocks).items():
+                for g, gname, trials in averaged:
+                    for i, c in self._trial_colors(v, trials).items():
                         if show_avg and opacity is None:
                             c.setAlpha(min(c.alpha(), int(BEHIND_ALPHA * 255)))
                         add(tr(i), css(c), 1, "trial", f"{gname} · {stems[i]}")
             for i, c in self._trial_colors(v, alone).items():
                 add(tr(i), css(c), 1 if chart["kind"] == RESPONSE else 1.2, "trial", stems[i])
             if show_avg:
-                for g, gname, blocks in averaged:
+                for g, gname, trials in averaged:
                     color = v["colors"][g]
-                    mean, sd, sem = self._average(v, blocks, name, s, fs, bin_ms, smooth)
-                    if spread and len(blocks) > 1:
+                    mean, sd, sem = self._average(v, trials, name, s, fs, bin_ms, smooth)
+                    if spread and len(trials) > 1:
                         sp = np.nan_to_num(sd if spread == "sd" else sem)
                         a = add(mean + sp, color, 0, "hi", gname, "high")
                         b = add(mean - sp, color, 0, "lo", gname, "low")
                         bands.append([a, b, with_alpha(color, BAND_ALPHA)])
-                    add(mean, color, 2, "mean", f"{gname}: average of {len(blocks)}")
+                    add(mean, color, 2, "mean", f"{gname}: average of {len(trials)}")
             label = name if not s else f"{name} {SERIES[s]}"
             plots.append({"label": label, "unit": unit, "series": series, "bands": bands,
                           "yr": [lo, hi] if hi >= lo else None})
@@ -374,15 +374,15 @@ class Charts:
                 c.setAlpha(int(255 * DOT_BEHIND) if behind else max(c.alpha(), int(255 * DOT_ALPHA)))
             points.append([xs[i], ys[i], css(c), f"{gname}{stems[i]}"])
         if show_trials:
-            for g, gname, blocks in averaged:
-                for i, c in self._trial_colors(v, blocks).items():
+            for g, gname, trials in averaged:
+                for i, c in self._trial_colors(v, trials).items():
                     dot(i, c, f"{gname} · ", show_avg)
         for i, c in self._trial_colors(v, alone).items():
             dot(i, c, "")
         if show_avg:
-            for g, gname, blocks in averaged:
-                X = np.array([xs[i] for i in blocks], float)
-                Y = np.array([ys[i] for i in blocks], float)
+            for g, gname, trials in averaged:
+                X = np.array([xs[i] for i in trials], float)
+                Y = np.array([ys[i] for i in trials], float)
                 ok = np.isfinite(X) & np.isfinite(Y)
                 if not ok.any():
                     continue
@@ -457,11 +457,11 @@ class Charts:
         rows = {i: r for r, i in enumerate(chosen)}
         group = {i: g for g, (_, bl) in enumerate(v["shown"]) for i in bl}
         stems = [p.stem for p in v["paths"]]
-        show = np.isin(ev.unit, sorted(sp["shown"])) & np.isin(ev.block, chosen)
+        show = np.isin(ev.unit, sorted(sp["shown"])) & np.isin(ev.trial, chosen)
         units = ev.unit[show]
         return {"rows": [{"i": i, "stem": stems[i], "c": v["colors"][group[i]] if i in group and group[i] < len(v["colors"])
                           else None} for i in chosen],
-                "t": np.round(ev.t[show], 5).tolist(), "r": [rows[int(b)] for b in ev.block[show]],
+                "t": np.round(ev.t[show], 5).tolist(), "r": [rows[int(b)] for b in ev.trial[show]],
                 "u": units.astype(int).tolist(),
                 "colors": {int(u): with_alpha(sp["color"][u], sp["opacity"][u]) for u in sp["color"]},
                 "end": max(float(v["blocks"][i]["duration_s"]) for i in chosen), "dots": int(chart["fields"].get("dots", 3))}
@@ -474,7 +474,7 @@ class Charts:
         if note:
             return {"note": note}
         ev, f = sp["events"], chart["fields"]
-        mine = np.isin(ev.block, chosen)
+        mine = np.isin(ev.trial, chosen)
         if not mine.any():
             return {"note": "No spikes in the trials ticked"}
         order, norm, smooth = int(f.get("show") or 0), bool(f.get("norm")), float(f.get("smooth") or 0)

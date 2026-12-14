@@ -72,6 +72,16 @@ MAX_VALUES = 200          # per variable
 MAX_TRIALS = 2000
 LONG_PROTOCOL_S = 600     # warn above 10 minutes
 MATCH_THRESHOLD = 0.6     # how closely the recorded stimulus must match the one sent (0–1)
+SEND_MARGIN_S = 0.03      # when a stimulus was sent is known to within a read of the input, and this much more
+
+
+def least_apart_s(read_s: float) -> float:
+    """The closest two stimuli can start and still be told apart on the recording, with reads
+    of the input `read_s` long: when each was sent is only known to within a read and a
+    margin either way (Capture.slack), so one looked for any nearer its neighbour can be
+    lined up on the neighbour instead (Capture._span looks from that much before a stimulus
+    was sent to that much before the next was)."""
+    return 2 * (read_s + SEND_MARGIN_S) + 0.05
 
 
 # With a second output, `shape` is (first shape, second shape, first output, second
@@ -381,9 +391,11 @@ class Check:
 
 
 def check(p: Protocol, s: Stimulus, rate: float, max_v: float, s2: Stimulus | None = None,
-          outs: tuple[str, str] = ("ao0", "ao1")) -> Check:
+          outs: tuple[str, str] = ("ao0", "ao1"), read_s: float | None = None) -> Check:
     """Everything that would stop a protocol, found before it starts. `s2`: the second
-    output's stimulus, on outs[1]."""
+    output's stimulus, on outs[1]. `read_s`: how long one read of the input is, given when
+    the whole protocol goes out as one waveform: its stimuli must then start far enough
+    apart to be told apart on the recording (least_apart_s)."""
     c = Check()
     shape = s if s2 is None else (s, s2, *outs)
     keys = {k for k, _, _ in settings_of(shape)}
@@ -470,8 +482,10 @@ def check(p: Protocol, s: Stimulus, rate: float, max_v: float, s2: Stimulus | No
         c.errors += bad[:3] + ([f"…and {len(bad) - 3} more."] if len(bad) > 3 else [])
         return c
     # Between 0: stimuli back to back. The whole protocol is one waveform on the output's own
-    # clock, and each stimulus is looked for only up to the next one's sending (Capture._span);
-    # sent stimulus by stimulus, Capture.can_send spaces them as far as the recording needs.
+    # clock, and each stimulus is looked for only up to the next one's sending (Capture._span):
+    # that tells them apart only when they start least_apart_s apart or more (checked below;
+    # nearer, a stimulus was lined up on the one before it). Sent stimulus by stimulus,
+    # Capture.can_send spaces them as far as the recording needs.
     need = c.longest_s + p.after_ms / 1000.0
     if p.rest_s is not None:                   # Between: the rest after a stimulus, its After window at least
         p.gap_s = c.longest_s + max(float(p.rest_s), p.after_ms / 1000.0)
@@ -479,6 +493,15 @@ def check(p: Protocol, s: Stimulus, rate: float, max_v: float, s2: Stimulus | No
         after = f" plus the {p.after_ms:g} ms after it" if p.after_ms else ""
         c.errors.append(f"Stimuli {p.gap_s:g} s apart would overlap: the longest stimulus{after} needs "
                         f"at least {need:.2f} s.")
+    elif read_s is not None and c.n_trials > 1 and p.gap_s < least_apart_s(read_s) - 1e-9:
+        least = least_apart_s(read_s)
+        apart = f"{p.gap_s * 1000:.3g} ms" if p.gap_s < 1 else f"{p.gap_s:.3g} s"
+        if p.rest_s is not None:
+            between = math.ceil((least - c.longest_s) * 100 - 1e-6) / 100
+            fix = f"set Between to at least {between:g} s"
+        else:
+            fix = f"they need at least {least:.2f} s from one start to the next"
+        c.errors.append(f"Stimuli starting {apart} apart are too close to tell apart on the recording: {fix}.")
     c.duration_s = c.n_trials * p.gap_s
     if c.duration_s > LONG_PROTOCOL_S:
         c.warnings.append(f"This takes about {c.duration_s / 60:.0f} minutes. Long protocols can "
@@ -544,7 +567,6 @@ def template(wave: np.ndarray, out_rate: float, in_rate: float, pad_s: float = 0
     """The sent waveform as the input would record it, with 0 V before and after it
     (so a stimulus that starts straight away still has an edge to find).
     Returns (template, samples of padding before the waveform)."""
-    t_out = np.arange(len(wave)) / out_rate
     t_in = np.arange(0, len(wave) / out_rate, 1.0 / in_rate)
     # zero-order hold: what the output really does between its samples
     idx = np.minimum((t_in * out_rate + 1e-9).astype(int), len(wave) - 1)
@@ -627,7 +649,7 @@ class Result:
     t_ms: np.ndarray | None = None    # window time axis, ms after the stimulus
     data: np.ndarray | None = None    # (channels, samples), in each channel's units
     use: bool = True                  # left out of averages and the curve when False
-    raw: np.ndarray | None = None     # what's saved as a block (volts): the whole stimulus and Before/After
+    raw: np.ndarray | None = None     # what's saved as a trial (volts): the whole stimulus and Before/After
     raw_before_s: float = 0.0         # where the stimulus's time 0 is in `raw`
     known: bool = False               # lined up on the backend's own start (Capture.known)
 
@@ -681,7 +703,7 @@ class Capture:
         self.rate = float(rate)
         # 'When it was sent' is the newest recorded sample at the time, which can
         # be up to one read away from the real moment, either way.
-        self.slack = read_s + 0.03
+        self.slack = read_s + SEND_MARGIN_S
         self.monitor_row = monitor_row
         self.to_units = to_units              # (channels, n) volts -> display units
         self.keep_s = keep_s

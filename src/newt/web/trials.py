@@ -29,6 +29,7 @@ from .. import chartplan, colors, dsp, grouping, groupsfile, session
 from .. import stimmeasures as SM
 from ..stim import Stimulus
 from ..trialstore import TrialStore
+from ..users import APP, ORG
 from .stimulator import read_settings, update_settings
 
 SPARK = 42                          # columns in a trial's little stimulus picture
@@ -36,7 +37,7 @@ NONE_FOUND = "No stimulus found"
 PICK_NAMES = {"base_color": "Color", "light_color": "Lightest", "dark_color": "Darkest",
               "first_color": "First", "last_color": "Last"}   # (colors.PICKS)
 HAND = (0.0, None)                  # the repeats, as Qt's Repeats box has them until set: found by itself
-QT_SETTINGS = ("neusci", "neusci-daq-visualizer")
+QT_SETTINGS = (ORG, APP)          # the Qt app's own settings (dev or release)
 
 
 def session_folders(data: Path) -> list[Path]:
@@ -106,7 +107,7 @@ class Trials:
         self.store = TrialStore()
         self.folder: Path | None = None
         self.paths: list[Path] = []
-        self.blocks: list[dict | None] = []
+        self.trials: list[dict | None] = []
         self.how = ""
         self.busy = ""                       # what's being worked on, for the page
         self.note = ""                       # a message for the page, shown once
@@ -132,13 +133,13 @@ class Trials:
         folder = Path(folder)
         with self._lock:
             self.busy = f"Reading {folder.name}…"
-            self.folder, self.paths = folder, session.list_blocks(folder)
-            self.blocks = []
+            self.folder, self.paths = folder, session.list_trials(folder)
+            self.trials = []
             for p in self.paths:
                 try:
-                    self.blocks.append(self.store.read(p))
+                    self.trials.append(self.store.read(p))
                 except Exception:
-                    self.blocks.append(None)
+                    self.trials.append(None)
             self._looks = groupsfile.load(folder)
             self._make_chain()
             self.how = self._remembered_how()
@@ -157,7 +158,7 @@ class Trials:
             self.open(folder)
 
     def recorded_names(self) -> list[str]:
-        good = next((b for b in self.blocks if b is not None), None)
+        good = next((b for b in self.trials if b is not None), None)
         return list(good["channel_names"]) if good else []
 
     def names(self) -> list[str]:
@@ -172,9 +173,9 @@ class Trials:
         ch = saved if saved is not None else next((n for n in names if "stim" in n.lower()), "")
         if ch in names:
             return ch
-        if any(grouping.sent_key(b) for b in self.blocks):
+        if any(grouping.sent_key(b) for b in self.trials):
             return "sent"
-        return "notes" if any(b is not None and A.stimulus_notes(b["comments"]) for b in self.blocks) else ""
+        return "notes" if any(b is not None and A.stimulus_notes(b["comments"]) for b in self.trials) else ""
 
     # -- reading a channel, as every analysis sees it (AnalysisPage.recorded, trace) --------------
     @staticmethod
@@ -188,13 +189,13 @@ class Trials:
         return out
 
     def _make_chain(self) -> None:
-        good = next((b for b in self.blocks if b is not None), None)
+        good = next((b for b in self.trials if b is not None), None)
         self._chain = dsp.Chain(self.calcs, list(good["channel_names"]) if good else [],
                                 good["sample_rate"] if good else None)
         self._calcs = {c.name: (c, f) for c, f in zip(self._chain.calcs, self._chain.formulas) if f is not None}
 
     def has(self, i: int, name: str) -> bool:
-        b = self.blocks[i] if 0 <= i < len(self.blocks) else None
+        b = self.trials[i] if 0 <= i < len(self.trials) else None
         if b is None:
             return False
         return name in b["channel_names"] or (name in self._calcs and
@@ -216,14 +217,14 @@ class Trials:
     def unit_of(self, name: str) -> str:
         if name in self._calcs:
             return self._calcs[name][0].unit
-        for b in self.blocks:
+        for b in self.trials:
             if b is not None and name in b["channel_names"]:
                 return b["units"][b["channel_names"].index(name)]
         return "V"
 
     def recorded(self, i: int, name: str) -> np.ndarray | None:
         """A channel of trial i with its gain, before any stimulus fit."""
-        b = self.blocks[i] if 0 <= i < len(self.blocks) else None
+        b = self.trials[i] if 0 <= i < len(self.trials) else None
         if b is None:
             return None
         if name in b["channel_names"]:
@@ -246,13 +247,13 @@ class Trials:
         if y is None or not fit or name != self.how:
             return y
         return self.store.memo(self.paths[i], ("fit", name, fit, self.gain_of(name), HAND),
-                               lambda: A.fit_stimulus(y, self.blocks[i]["sample_rate"], fit, *HAND, sent=self.sent(i)))
+                               lambda: A.fit_stimulus(y, self.trials[i]["sample_rate"], fit, *HAND, sent=self.sent(i)))
 
     def sent(self, i: int) -> tuple:
         """The stimuli sent during trial i, from the settings saved with it (AnalysisPage.sent)."""
         def rebuild():
             out = []
-            for s in self.blocks[i].get("stimuli", ()):
+            for s in self.trials[i].get("stimuli", ()):
                 try:
                     stimulus = Stimulus.from_dict(s["settings"])
                     out.append(A.Sent(s["t"], stimulus.waveform(s["rate"]), s["rate"], *stimulus.repeat()))
@@ -261,7 +262,7 @@ class Trials:
             return tuple(out)
         return self.store.memo(self.paths[i], ("sent",), rebuild)
 
-    # -- what the page shows ---------------------------------------------------------
+    # -- what the page shows ----------------------------------------------------------
     def state(self) -> dict:
         with self._lock:
             if self._state is None:
@@ -288,31 +289,31 @@ class Trials:
 
     def _measures(self, i: int) -> dict | None:
         def work():
-            w = grouping.stim_wave(self.blocks[i], self.how)
+            w = grouping.stim_wave(self.trials[i], self.how)
             return SM.measure(*w) if w is not None else None
         return self.store.memo(self.paths[i], ("stim measures", self.how), work)
 
-    def _mean_measures(self, blocks: list[int]) -> dict | None:
-        ms = [m for m in (self._measures(i) for i in blocks) if m]
+    def _mean_measures(self, trials: list[int]) -> dict | None:
+        ms = [m for m in (self._measures(i) for i in trials) if m]
         return {k: float(np.mean([m[k] for m in ms])) for k in SM.MEASURES} if ms else None
 
-    def _page_measure(self, blocks: list[int]) -> dict:
+    def _group_measure(self, trials: list[int]) -> dict:
         """A group's measures, to sort and color by: its trials' stimulus measures, averaged;
         "trials", how many it has; "pc1", where it sits along the map."""
-        out = dict(self._mean_measures(blocks) or {})
-        out["trials"] = float(len(blocks))
+        out = dict(self._mean_measures(trials) or {})
+        out["trials"] = float(len(trials))
         m = self._map
         if m is not None:
             at = {label: k for k, label in enumerate(m["labels"])}
-            xs = [m["X"][at[self._stim_label[i]], 0] for i in blocks if self._stim_label.get(i) in at]
+            xs = [m["X"][at[self._stim_label[i]], 0] for i in trials if self._stim_label.get(i) in at]
             if xs:
                 out["pc1"] = float(np.mean(xs))
         return out
 
     def _spark(self, i: int):
-        """Block i's stimulus as SPARK columns of (min, max), in volts (None: no stimulus)."""
+        """Trial i's stimulus as SPARK columns of (min, max), in volts (None: no stimulus)."""
         def work():
-            w = grouping.stim_wave(self.blocks[i], self.how)
+            w = grouping.stim_wave(self.trials[i], self.how)
             if w is None:
                 return None
             y = np.asarray(w[0], float)
@@ -325,7 +326,7 @@ class Trials:
         read another way (another channel, fit or gain)."""
         key = (self.how, self.fit(), self.gain_of(self.how))
         if self._auto is None or self._auto[0] != key:
-            self._auto = (key, grouping.group(self.blocks, self.how, self._sig) if self.how else [])
+            self._auto = (key, grouping.group(self.trials, self.how, self._sig) if self.how else [])
         return self._auto[1]
 
     def _work_out(self) -> dict:
@@ -337,16 +338,16 @@ class Trials:
         d = self._alike_groups(auto, d)
         self._looks = d
         kinds = self._kinds = groupsfile.kinds(auto, d)
-        shown = groupsfile.arrange(groupsfile.apply(auto, stems, d), d, self._page_measure) if stems else []
+        shown = groupsfile.arrange(groupsfile.apply(auto, stems, d), d, self._group_measure) if stems else []
         names = [n for n, _ in shown]
-        hidden = chartplan.hidden_blocks(shown, stems, d)
+        hidden = chartplan.hidden_trials(shown, stems, d)
         sparks = {i: self._spark(i) for _, bl in shown for i in bl}
         top = max([float(np.max(np.abs(np.r_[lo, hi]))) for s in sparks.values() if s for lo, hi in [s]] or [1.0]) or 1.0
         groups = []
         for g, (name, bl) in enumerate(shown):
             trials = []
             for i in bl:
-                b = self.blocks[i]
+                b = self.trials[i]
                 s = sparks.get(i)
                 note = [*grouping.stimuli_note(b), *self._label(i)]
                 trials.append({"i": i, "stem": stems[i], "dur": round(b["duration_s"], 2) if b else None,
@@ -354,7 +355,7 @@ class Trials:
                                "spark": [np.round(s[0] / top, 3).tolist(), np.round(s[1] / top, 3).tolist()] if s else None})
             groups.append({"name": name, "color": self.group_color(g, names, d), "own": name in d["colors"],
                            "kind": kinds.get(name, ""), "hidden": name in d["hidden_groups"], "trials": trials})
-        self._view = {"folder": self.folder, "paths": list(self.paths), "blocks": list(self.blocks), "how": self.how,
+        self._view = {"folder": self.folder, "paths": list(self.paths), "blocks": list(self.trials), "how": self.how,
                       "shown": shown, "colors": [g["color"] for g in groups], "hidden": hidden, "looks": d,
                       "kinds": dict(kinds), "stim_label": dict(self._stim_label)}
         n = len([x for x in names if x != NONE_FOUND])
@@ -363,15 +364,15 @@ class Trials:
             "folder": str(self.folder) if self.folder else "", "name": self.folder.name if self.folder else "",
             "sessions": [{"path": str(p), "name": session_name(p, self.data)} for p in session_folders(self.data)],
             "how": self.how, "channels": recorded,
-            "can_sent": any(grouping.sent_key(b) for b in self.blocks),
-            "can_notes": any(b is not None and A.stimulus_notes(b["comments"]) for b in self.blocks),
+            "can_sent": any(grouping.sent_key(b) for b in self.trials),
+            "can_notes": any(b is not None and A.stimulus_notes(b["comments"]) for b in self.trials),
             "groups": groups, "n_trials": len(self.paths), "n_stimuli": n,
             "sorts": d["sorts"], "organize": d["organize"],
             "measures": [[k, name] for k, (name, _) in SM.MEASURES.items()] + [["trials", "Number of trials"]]
                         + ([["pc1", "Place along the map"]] if self._map is not None else []),
             "looks": {k: d[k] for k in ("page_map", "trial_map", "trial_opacity", "base_color", "light_color",
                                         "dark_color", "first_color", "last_color", "avg_each")},
-            "page_styles": list(colors.PAGE_STYLES), "trial_styles": list(colors.TRIAL_STYLES),
+            "page_styles": list(colors.GROUP_STYLES), "trial_styles": list(colors.TRIAL_STYLES),
             "picks": [[k, PICK_NAMES[k], colors.picked(d, k)] for k in colors.PICKS.get(d["page_map"], ())],
             "changed": bool(d["moved"] or d["renamed"]),
             "alike": self._alike_view(shown, auto, d, [g["color"] for g in groups]),
@@ -391,16 +392,16 @@ class Trials:
             label = ""
         return (label,) if label else ()
 
-    group_color = staticmethod(colors.page_color)      # as the Qt Analysis tab colors them
+    group_color = staticmethod(colors.group_map_color)      # as the Qt Analysis tab colors them
 
     # -- Group alike stimuli (AnalysisPage._alike_groups, _show_alike) ------------------------------
     def _shapes(self, points: list) -> np.ndarray:
-        key = (tuple(str(self.paths[blocks[0]]) for _, blocks in points), self.how)
+        key = (tuple(str(self.paths[trials[0]]) for _, trials in points), self.how)
         if self._shape_cache[0] != key:
             waves = []
-            for _, blocks in points:
+            for _, trials in points:
                 try:
-                    waves.append(grouping.stim_wave(self.blocks[blocks[0]], self.how))
+                    waves.append(grouping.stim_wave(self.trials[trials[0]], self.how))
                 except Exception:
                     waves.append(None)
             self._shape_cache = (key, SM.shape_alike(waves))
@@ -410,11 +411,11 @@ class Trials:
         """The map of the stimulus groups by the measures ticked (self._map), and the ones it
         joins now, saved (d["merged"]) when they change."""
         a, how = d["alike"], self.how
-        points = [(label, blocks) for label, blocks in auto if label != NONE_FOUND]
+        points = [(label, trials) for label, trials in auto if label != NONE_FOUND]
         self._map = None
         merged = []
         if a["feats"] and len(points) >= 2 and how and how != "notes":
-            meas = [self._mean_measures(blocks) for _, blocks in points]
+            meas = [self._mean_measures(trials) for _, trials in points]
             shape = self._shapes(points) if SM.SHAPE in a["feats"] else None
             m = SM.alike_map(meas, a["feats"], shape)
             if m is not None:
@@ -434,13 +435,13 @@ class Trials:
     def _alike_view(self, shown: list, auto: list, d: dict, group_colors: list[str]) -> dict:
         a, m, how = d["alike"], self._map, self.how
         n = len([label for label, _ in auto if label != NONE_FOUND])
-        page_of = {i: g for g, (_, blocks) in enumerate(shown) for i in blocks}
+        group_of = {i: g for g, (_, trials) in enumerate(shown) for i in trials}
         drawn = None
         if m is not None:
             points, joined = [], {}
             for k, label in enumerate(m["labels"]):
-                blocks = next((b for lab, b in auto if lab == label), [])
-                g = next((page_of[i] for i in blocks if i in page_of), None)
+                trials = next((b for lab, b in auto if lab == label), [])
+                g = next((group_of[i] for i in trials if i in group_of), None)
                 points.append([float(m["X"][k, 0]), float(m["X"][k, 1]),
                                group_colors[g] if g is not None and g < len(group_colors) else "#888888", label])
                 if g is not None:
@@ -489,13 +490,13 @@ class Trials:
             "application/octet-stream"
 
     def _one(self, i: int, shown, colors_):
-        b = self.blocks[i] if 0 <= i < len(self.blocks) else None
+        b = self.trials[i] if 0 <= i < len(self.trials) else None
         if b is None:
             return None
         title, color = self.paths[i].stem, None
-        for g, (name, blocks) in enumerate(shown):
-            if i in blocks:                       # the trial's name in its group, and the group's color
-                title, color = f"{name} {blocks.index(i) + 1}", colors_[g] if g < len(colors_) else None
+        for g, (name, trials) in enumerate(shown):
+            if i in trials:                       # the trial's name in its group, and the group's color
+                title, color = f"{name} {trials.index(i) + 1}", colors_[g] if g < len(colors_) else None
                 break
         units = dict(zip(b["channel_names"], b["units"]))
         return title, color, float(b["sample_rate"]), [(n, units[n], self.recorded(i, n)) for n in b["channel_names"]]
@@ -506,22 +507,22 @@ class Trials:
         g = next((k for k, (nm, _) in enumerate(shown) if nm == name), None)
         if g is None:
             return None
-        idx = [i for i in shown[g][1] if 0 <= i < len(self.blocks) and self.blocks[i] is not None]
+        idx = [i for i in shown[g][1] if 0 <= i < len(self.trials) and self.trials[i] is not None]
         hidden = self._view.get("hidden", set())
         ticked = [i for i in idx if i not in hidden]
         idx = ticked if ticked else idx
         if len(idx) < 2:
             return None
-        first = self.blocks[idx[0]]
+        first = self.trials[idx[0]]
         fs = first["sample_rate"]
-        idx = [i for i in idx if self.blocks[i]["sample_rate"] == fs]
+        idx = [i for i in idx if self.trials[i]["sample_rate"] == fs]
         key = (tuple(str(self.paths[i]) for i in idx), tuple(sorted(self._looks["gains"].items())))
         chans = self._averages.get(key)
         if chans is None:
             units = dict(zip(first["channel_names"], first["units"]))
             chans = []
             for n in first["channel_names"]:
-                rows = [np.asarray(self.recorded(i, n), float) for i in idx if n in self.blocks[i]["channel_names"]]
+                rows = [np.asarray(self.recorded(i, n), float) for i in idx if n in self.trials[i]["channel_names"]]
                 if not rows:
                     continue
                 Y = np.full((len(rows), max(len(r) for r in rows)), np.nan)
@@ -552,7 +553,7 @@ class Trials:
             name = str(c.get("name") or "").strip() or CC.auto_name(kind, src, v, taken | set(sources))
             unit = c.get("unit")
             unit = str(unit).strip() if unit is not None else CC.unit_for(kind, self.unit_of(src), v)
-            good = next((b for b in self.blocks if b is not None), None)
+            good = next((b for b in self.trials if b is not None), None)
             why = ""
             if not name:
                 why = "Give it a name."
@@ -570,7 +571,7 @@ class Trials:
         update_settings(calculations=[{"name": x.name, "formula": x.formula, "unit": x.unit} for x in calcs])
         self._make_chain()
 
-    # -- changes from the page -------------------------------------------------------
+    # -- changes from the page --------------------------------------------------------
     def command(self, c: dict) -> None:
         cmd = c.get("cmd")
         if cmd == "open":
@@ -592,7 +593,7 @@ class Trials:
                 d = groupsfile.load(self.folder)
                 stems = [p.stem for p in self.paths]
                 auto = self.auto()
-                shown = [n for n, _ in groupsfile.arrange(groupsfile.apply(auto, stems, d), d, self._page_measure)]
+                shown = [n for n, _ in groupsfile.arrange(groupsfile.apply(auto, stems, d), d, self._group_measure)]
                 d = self._change(cmd, c, d, auto, stems, shown)
                 groupsfile.save(self.folder, d)
                 self._looks = d
@@ -620,11 +621,11 @@ class Trials:
         self._save_calcs(calcs)
         self._state = None
 
-    def _delete(self, blocks: list[int]) -> None:
+    def _delete(self, trials: list[int]) -> None:
         """Move these trials' files to the Trash (the page asked first), with their other files
         (video, edits…), as the Qt app does. Not the one being recorded."""
         busy = self.busy_path()
-        paths = [self.paths[i] for i in sorted(set(blocks)) if 0 <= i < len(self.paths)]
+        paths = [self.paths[i] for i in sorted(set(trials)) if 0 <= i < len(self.paths)]
         left = [p for p in paths if (busy is None or Path(p) != Path(busy)) and p.exists()]
         if not left:
             self.note = "That trial is being recorded: stop recording to delete it" if paths else ""
@@ -659,11 +660,11 @@ class Trials:
             d.update(hidden_groups=[] if c["on"] else list(shown), hidden_trials=[], shown_trials=[])
         elif cmd == "tick_lit":                  # Only these (only) / tick the highlighted
             ss = {stems[int(i)] for i in c.get("blocks", [])}
-            pages = set(c.get("pages", []))
+            groups = set(c.get("pages", []))
             if c.get("only"):
-                d.update(hidden_groups=[n for n in shown if n not in pages], hidden_trials=[], shown_trials=sorted(ss))
+                d.update(hidden_groups=[n for n in shown if n not in groups], hidden_trials=[], shown_trials=sorted(ss))
             else:
-                d["hidden_groups"] = [n for n in d["hidden_groups"] if n not in pages]
+                d["hidden_groups"] = [n for n in d["hidden_groups"] if n not in groups]
                 d["hidden_trials"] = [s for s in d["hidden_trials"] if s not in ss]
                 d["shown_trials"] = sorted(set(d["shown_trials"]) | ss)
         elif cmd == "rename":

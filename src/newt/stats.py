@@ -221,16 +221,6 @@ def trend(test: str, x, y) -> TrendResult:
     return TrendResult(test, "r" if test == "pearson" else "ρ", float(r.statistic), float(r.pvalue), int(x.size))
 
 
-def crosstab(rows, cols) -> tuple[list, list, np.ndarray]:
-    """How many times each pair of categories turns up: the row categories, the column
-    categories (each in the order first met) and the table of counts."""
-    rnames, cnames = list(dict.fromkeys(rows)), list(dict.fromkeys(cols))
-    table = np.zeros((len(rnames), len(cnames)), int)
-    for a, b in zip(rows, cols):
-        table[rnames.index(a), cnames.index(b)] += 1
-    return rnames, cnames, table
-
-
 def counts(test: str, table) -> CountsResult:
     """Run `test` (one of COUNTS) on a table of counts. Raises ValueError with a reason when
     it can't."""

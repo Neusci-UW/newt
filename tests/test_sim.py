@@ -263,7 +263,7 @@ def test_simulation_tab_shows_live_firing_rates(app, win):
     win.show()
     win.btn_run.setChecked(True)
     pump(app, 1.5)
-    win.tabs.pick(0, "sim")
+    win.tabs.pick("sim")
     pump(app, 0.1)
     win.sim_page._show_rates()
     from newt.simpage import _LIVE_COL

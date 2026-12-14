@@ -283,7 +283,7 @@ _KIND_TAG = {"wrong": ("Something’s wrong", "#b42318", "#fdecea"),
 
 
 class AnswerDialog(QtWidgets.QDialog):
-    """Done or Dismiss, and how it was addressed (a line other instructors read in the Edit Trace)."""
+    """Done or Dismiss; the reply to the student (if any) is also what other instructors read in the Edit Trace."""
 
     def __init__(self, item: dict, reason: str, parent=None, reply: str = ""):
         super().__init__(parent)
@@ -327,15 +327,6 @@ class AnswerDialog(QtWidgets.QDialog):
             hint.setWordWrap(True)
             v.addWidget(hint)
         v.addSpacing(6)
-        v.addWidget(_bold("How it was addressed", 10))
-        self.how = QtWidgets.QPlainTextEdit()
-        self.how.setPlaceholderText("How it was addressed")
-        self.how.setFixedHeight(64)
-        v.addWidget(self.how)
-        hint = QtWidgets.QLabel(f"Optional, one or two lines. {item['by']} doesn’t see it; "
-                                "other instructors do, in the Edit Trace.", objectName="hint")
-        hint.setWordWrap(True)
-        v.addWidget(hint)
         buttons = QtWidgets.QHBoxLayout()
         buttons.addStretch(1)
         cancel = QtWidgets.QPushButton("Cancel")
@@ -348,15 +339,10 @@ class AnswerDialog(QtWidgets.QDialog):
         v.addLayout(buttons)
         self.choice.buttonToggled.connect(lambda *_: self.ok.setText("Mark done" if self.reason() == "completed" else "Dismiss"))
         self.ok.setText("Mark done" if reason == "completed" else "Dismiss")
-        self.how.setFocus()
+        self.ok.setFocus()
 
     def reason(self) -> str:
         return self.choice.checkedButton().property("key")
-
-
-def open_window(main) -> None:
-    """The Instructor tab's Suggestions (instructorpage.py, usageview.py)."""
-    main.open_instructor("suggest")
 
 
 _STATE = {"open": ("Waiting", "#9a6700"), "completed": ("✓ Done", "#1a7f37"), "not_planned": ("Dismissed", "#5c6370")}
@@ -371,9 +357,9 @@ class MineDialog(QtWidgets.QDialog):
         self.main = main
         self.setWindowTitle(MINE)
         self.setObjectName("sugg")
-        self.setStyleSheet(_STYLE + f"""
-            #sugg QLabel#reply {{ background: #f6f2fe; border-radius: 6px; padding: 7px 10px; }}
-            #sugg QFrame#item {{ border-top: 1px solid #eceef1; }}""")
+        self.setStyleSheet(_STYLE + """
+            #sugg QLabel#reply { background: #f6f2fe; border-radius: 6px; padding: 7px 10px; }
+            #sugg QFrame#item { border-top: 1px solid #eceef1; }""")
         self.resize(600, 560)
         v = QtWidgets.QVBoxLayout(self)
         v.setContentsMargins(22, 18, 22, 14)

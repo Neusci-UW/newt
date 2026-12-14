@@ -1,10 +1,14 @@
 """Sessions on disk.
 
-A session is a folder of numbered trials (blocks), `block_001.h5`, `block_002.h5`, ...,
-one per Record press, with the files kept beside them (pages.json for the groups,
+A session is a folder of numbered trials, `trial_001.h5`, `trial_002.h5`, ..., one per
+Record press, with the files kept beside them (pages.json for the groups,
 trial_edits.json for edited comments and colors, the saved analysis, the exported
 `.mat`). These helpers find the trials and check whether a session can be appended to
 with the current config; trialfile.py reads and writes one trial.
+
+A trial recorded before December 2026 is named `block_NNN.h5`. Those files keep their
+name (pages.json, trial_edits.json and a video are tied to it) and are listed with the
+rest by number, so a session can hold both: block_001 to block_003, then trial_004.
 """
 from __future__ import annotations
 
@@ -15,9 +19,9 @@ from pathlib import Path
 import numpy as np
 
 from .config import Config
-from .trialfile import block_info
+from .trialfile import trial_info
 
-_BLOCK_RE = re.compile(r"block_(\d+)\.h5")
+_TRIAL_RE = re.compile(r"(?:trial|block)_(\d+)\.h5")     # block_: recorded before December 2026
 # Device-coerced rates differ slightly from the requested rate.
 _RATE_TOLERANCE = 0.005
 
@@ -26,52 +30,57 @@ class SessionError(Exception):
     pass
 
 
-def _block_number(p: Path) -> int | None:
-    m = _BLOCK_RE.fullmatch(p.name)
+def _trial_number(p: Path) -> int | None:
+    m = _TRIAL_RE.fullmatch(p.name)
     return int(m.group(1)) if m else None
 
 
-def list_blocks(folder: str | Path) -> list[Path]:
-    """Block files in a session folder, in block-number order."""
+def list_trials(folder: str | Path) -> list[Path]:
+    """Trial files in a session folder, in trial-number order."""
     folder = Path(folder)
     if not folder.is_dir():
         return []
-    blocks = [p for p in folder.iterdir() if p.is_file() and _block_number(p) is not None]
-    return sorted(blocks, key=_block_number)
+    trials = [p for p in folder.iterdir() if p.is_file() and _trial_number(p) is not None]
+    return sorted(trials, key=lambda p: (_trial_number(p), p.name))
 
 
 def is_session(folder: str | Path) -> bool:
-    return bool(list_blocks(folder))
+    return bool(list_trials(folder))
 
 
 _claim_lock = threading.Lock()
-_claimed: dict[str, int] = {}          # folder -> the highest block number handed out
+_claimed: dict[str, int] = {}          # folder -> the highest trial number handed out
 
 
-def next_block_path(folder: str | Path, claim: bool = True) -> Path:
-    """Path for the next block. Never reuses a number, even if blocks were deleted, nor one
+def trial_name(n: int) -> str:
+    """The file name of trial number n, as new trials are named."""
+    return f"trial_{n:03d}.h5"
+
+
+def next_trial_path(folder: str | Path, claim: bool = True) -> Path:
+    """Path for the next trial. Never reuses a number, even if trials were deleted, nor one
     already handed out (claim) whose file isn't written yet: a trial being split on another
     thread and a recording starting get different numbers. claim=False only looks."""
     with _claim_lock:
-        nums = [_block_number(p) for p in list_blocks(folder)]
+        nums = [_trial_number(p) for p in list_trials(folder)]
         key = str(Path(folder).resolve())
         n = max([0, _claimed.get(key, 0)] + [k for k in nums if k is not None]) + 1
         if claim:
             _claimed[key] = n
-        return Path(folder) / f"block_{n:03d}.h5"
+        return Path(folder) / trial_name(n)
 
 
 def append_check(folder: str | Path, cfg: Config) -> tuple[list[str], list[str]]:
-    """Can new blocks recorded with `cfg` be added to this session?
+    """Can new trials recorded with `cfg` be added to this session?
 
     Returns (problems, warnings). Problems block appending, because the session
     would no longer export as one consistent file. Warnings are allowed but
     worth confirming, e.g. a changed amplifier scale.
     """
-    blocks = list_blocks(folder)
-    if not blocks:
-        return [f"{folder} has no block_NNN.h5 files, so it isn't a session."], []
-    info = block_info(blocks[-1])
+    trials = list_trials(folder)
+    if not trials:
+        return [f"{folder} has no trial_NNN.h5 files, so it isn't a session."], []
+    info = trial_info(trials[-1])
     problems, warnings = [], []
 
     have_phys = [c.physical for c in cfg.channels]
@@ -103,11 +112,11 @@ def append_check(folder: str | Path, cfg: Config) -> tuple[list[str], list[str]]
 
 
 def session_colors(folder: str | Path) -> dict[str, str]:
-    """Channel name -> color, as last used in this session (later blocks win)."""
+    """Channel name -> color, as last used in this session (later trials win)."""
     out: dict[str, str] = {}
-    for b in list_blocks(folder):
+    for b in list_trials(folder):
         try:
-            info = block_info(b)
+            info = trial_info(b)
         except Exception:
             continue
         out.update(zip(info["channel_names"], info["colors"]))

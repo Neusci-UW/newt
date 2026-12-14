@@ -1,21 +1,16 @@
-"""The Stimulator tab: design a stimulus, see it, fire it, and choose the output.
-
-Every change applies straight away to the stimulus that Fire and Repeat send,
-so there is no Apply button. The preview shows exactly the samples that will
-be written to the output.
+"""What is left of the Stimulator page: the output and its buttons (Send, Repeat, Stop, Save,
+Load), which Complex Stimulus (stimuluspage.py) lays out on its own page, and two parts it
+keeps unseen: the segment editors, which hold each output's stimulus, and the stimulus in
+words. Every change applies straight away to the stimulus that Send and Repeat send.
 """
 from __future__ import annotations
 
 from pathlib import Path
 
-import numpy as np
-import pyqtgraph as pg
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 from . import style
-from .plotzoom import plot_widget
 from .unitbox import UnitSpinBox
-from .units import _converter
 
 from . import stim as stimmod
 from .stim import Stimulus
@@ -26,7 +21,7 @@ def _spin(lo, hi, decimals=4, unit="", step=1.0):
     return UnitSpinBox(lo, hi, unit, decimals=decimals, step=step)
 
 
-# The preview's line colour for the first and second output: (light mode, dark mode).
+# The dot's colour for the first and second output: (light mode, dark mode).
 OUTPUT_COLORS = {False: ("#1a5fd0", "#b36b00"), True: ("#4d8dff", "#e69f00")}
 
 
@@ -61,7 +56,6 @@ class StimPage(QtWidgets.QWidget):
         left = QtWidgets.QVBoxLayout(self.fields_panel)
         left.setContentsMargins(0, 0, 0, 0)
         left.setSpacing(10)
-        self.editing = 0                   # kept for older callers: both outputs show at once now
         self.editors: list[SegmentEditor] = []
         self.out_heads: list[QtWidgets.QWidget] = []
         self.out_dots: list[QtWidgets.QLabel] = []
@@ -148,39 +142,11 @@ class StimPage(QtWidgets.QWidget):
         column.addWidget(self.buttons_panel)
         outer.addLayout(column, 0)
 
-        # ---- right: preview ----------------------------------------------
+        # ---- right: the stimulus in words, or what is wrong with it. Unseen now: Complex
+        # Stimulus (stimuluspage.py) draws its own picture and parks this panel.
         self.preview_panel = QtWidgets.QWidget()
         right = QtWidgets.QVBoxLayout(self.preview_panel)
         right.setContentsMargins(0, 0, 0, 0)
-        trial_row = QtWidgets.QHBoxLayout()
-        self.preview_title = QtWidgets.QLabel("<b>Preview</b>")
-        trial_row.addWidget(self.preview_title)
-        trial_row.addStretch(1)
-        self.trial_label = QtWidgets.QLabel()
-        self.trial_slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal, minimum=1, maximum=1)
-        self.trial_slider.setFixedWidth(160)
-        self.trial_slider.setToolTip("Which trial is drawn bold; the others are faded")
-        self.trial_slider.valueChanged.connect(lambda *_: self._update_preview())
-        trial_row.addWidget(self.trial_label)
-        trial_row.addWidget(self.trial_slider)
-        right.addLayout(trial_row)
-        # One plot per output, on the same time axis.
-        self.preview = plot_widget()
-        self.preview2 = plot_widget()
-        for i, pw in enumerate((self.preview, self.preview2)):
-            p = pw.getPlotItem()
-            p.setLabel("left", "Output", units="V")
-            p.showGrid(x=True, y=True, alpha=0.25)
-        self.preview.getPlotItem().getAxis("bottom").setStyle(showValues=False)
-        self.preview2.getPlotItem().setLabel("bottom", "time", units="s")
-        self.preview2.setXLink(self.preview)
-        self.curve = self.preview.getPlotItem().plot()        # kept for older callers
-        self.curve2 = self.preview2.getPlotItem().plot()
-        # Trials to draw: f() -> (protocol, a values, b value) or None for just the stimulus
-        # (the Stimulus page sets it).
-        self.trials_fn = None
-        right.addWidget(self.preview, 1)
-        right.addWidget(self.preview2, 1)
         self.info = QtWidgets.QLabel()
         self.info.setWordWrap(True)
         self.message = QtWidgets.QLabel()
@@ -208,8 +174,8 @@ class StimPage(QtWidgets.QWidget):
 
     # -- which output ----------------------------------------------------------
     def _current(self) -> Stimulus:
-        """The stimulus the fields edit: the first output's, or the second's."""
-        return self.main.stimulus2 if self.editing == 1 and self.main.stimulus2 is not None else self.main.stimulus
+        """The stimulus the fields edit: the first output's."""
+        return self.main.stimulus
 
     def outputs_changed(self) -> None:
         """Show a segment table per output in use, and the add button to match."""
@@ -244,7 +210,7 @@ class StimPage(QtWidgets.QWidget):
         if self.main.stimulus2 is not None:
             self.editors[1].set_stimulus(self.main.stimulus2)
         self._loading = False
-        self._changed()          # the stimulus Fire sends and the preview both follow the fields
+        self._changed()          # the stimulus Send sends follows the fields
 
     def stimulus(self) -> Stimulus:
         return self.editors[0].stimulus()
@@ -273,10 +239,10 @@ class StimPage(QtWidgets.QWidget):
             s2 = self.editors[1].stimulus()
             if s2 != self.main.stimulus2:
                 self.main._stimulus2_edited(s2)
-        self._update_preview()
+        self._update_message()
 
-    def _update_preview(self):
-        from . import protocols as T
+    def _update_message(self):
+        """The limit, and the stimulus in words (or what is wrong with it)."""
         cfg, main = self.main.cfg, self.main
         units, k = self._unit_label, self._scale
         in_units = f" ({cfg.stim_max_v * k:g} {units})" if self._converted else ""
@@ -284,63 +250,20 @@ class StimPage(QtWidgets.QWidget):
         where = f"{cfg.stim_output} + {main.second_output} together" if two else f"Output {cfg.stim_output}"
         self.info.setText(f"{where} · {cfg.stim_rate:,.0f} samples/s{' each' if two else ''} · "
                           f"limit ±{cfg.stim_max_v:g} V{in_units} (set in the config)")
-        self.preview2.setVisible(two)
-        self.preview.getPlotItem().getAxis("bottom").setStyle(showValues=not two)
-        self.preview.getPlotItem().setLabel("bottom", "" if two else "time", units="" if two else "s")
-        got = self.trials_fn() if self.trials_fn is not None else None
-        p, a_vals, b = got if got else (None, [None], None)
-        n = len(a_vals)
-        self.trial_slider.blockSignals(True)
-        self.trial_slider.setMaximum(max(1, n))
-        self.trial_slider.blockSignals(False)
-        self.trial_slider.setVisible(n > 1)
-        self.trial_label.setVisible(n > 1)
-        cur = min(self.trial_slider.value(), n) - 1
-        self.trial_label.setText(f"Trial {cur + 1} of {n}")
         names = [cfg.stim_output, main.second_output]
-        plots = [self.preview.getPlotItem(), self.preview2.getPlotItem()]
-        for pi in plots:
-            pi.clear()
-        lines, err = [], ""
-        # every trial (at most 60 of them), faded, then the one picked, bold
-        order = [i for i in range(n) if i != cur][:59] + [cur]
-        longest = 0
-        for ia in order:
-            a = a_vals[ia]
+        lines, longest = [], 0
+        for lane, st in enumerate([main.stimulus] + ([main.stimulus2] if two else [])):
+            label = f"{names[lane]}: " if two else ""           # with two outputs, say which one it is
             try:
-                if p is None:
-                    s1, k1, s2, k2 = main.stimulus, 1.0, main.stimulus2, 1.0
-                else:
-                    s1, k1, s2, k2 = T.applied(main.stimulus, p, a, b, main.stimulus2)
-                streams = [(s1, k1)] + ([(s2, k2)] if two else [])
-                for lane, (st, kk) in enumerate(streams):
-                    try:
-                        wave = st.waveform(cfg.stim_rate) * kk
-                        stimmod.check_limit(wave, cfg.stim_max_v)
-                    except ValueError as e:          # with two outputs, say which one it is
-                        raise ValueError(f"{names[lane]}: {e}" if two else str(e)) from None
-                    t = np.arange(len(wave)) / cfg.stim_rate
-                    col = QtGui.QColor(self._colors[lane])
-                    bold = ia == cur
-                    if not bold:
-                        col.setAlpha(80)
-                    plots[lane].plot(np.repeat(t, 2)[1:], np.repeat(wave * k, 2)[:-1],
-                                     pen=pg.mkPen(col, width=2.4 if bold else 1))
-                    longest = max(longest, len(wave))
-                    if bold:
-                        label = f"{names[lane]}: " if two else ""
-                        lines.append(f"{label}{st.describe(units, k)}")
-                        lines += [f"{label}{x}" for x in st.rounding_notes(cfg.stim_rate)]
+                wave = st.waveform(cfg.stim_rate)
+                stimmod.check_limit(wave, cfg.stim_max_v)
             except ValueError as e:
-                if ia == cur or not err:
-                    err = (f"Trial {ia + 1}: " if n > 1 else "") + str(e)
-        for pi in plots:
-            pi.enableAutoRange()                       # a new stimulus can change the scale
-        if err:
-            self._show_problem(err)
-            return
-        lines.append(f"{longest / cfg.stim_rate * 1000:g} ms · {longest:,} samples"
-                     + (" per output" if two else "") + (" (the longest trial)" if n > 1 else ""))
+                self._show_problem(f"{label}{e}")
+                return
+            longest = max(longest, len(wave))
+            lines.append(f"{label}{st.describe(units, k)}")
+            lines += [f"{label}{x}" for x in st.rounding_notes(cfg.stim_rate)]
+        lines.append(f"{longest / cfg.stim_rate * 1000:g} ms · {longest:,} samples" + (" per output" if two else ""))
         self.show_message("\n".join(lines))
 
     def _show_problem(self, text: str):
@@ -374,7 +297,7 @@ class StimPage(QtWidgets.QWidget):
         self.btn_repeat.setChecked(self.main.repeating)
         self.btn_repeat.blockSignals(False)
         self._show_sim_note()
-        self._update_preview()
+        self._update_message()
 
     def showEvent(self, ev):
         super().showEvent(ev)
@@ -399,20 +322,13 @@ class StimPage(QtWidgets.QWidget):
         self.sync()
 
     def apply_theme(self, mode: str) -> None:
-        from . import theme
         self._mode = mode
-        th = theme.THEMES[theme.DARK if mode == style.DARK else theme.LIGHT]
-        for pw in (self.preview, self.preview2):
-            pw.setBackground(th.background)
-            for ax in ("left", "bottom"):
-                pw.getPlotItem().getAxis(ax).setPen(th.foreground)
-                pw.getPlotItem().getAxis(ax).setTextPen(th.foreground)
         self._colors = OUTPUT_COLORS[mode == style.DARK]
         for i, dot in enumerate(getattr(self, "out_dots", [])):
             dot.setPixmap(_dot(self._colors[i]).pixmap(10, 10))
         for ed in getattr(self, "editors", []):
             ed.apply_theme(mode)
-        self._update_preview()
+        self._update_message()
 
     # -- units ---------------------------------------------------------------
     @property
@@ -433,23 +349,11 @@ class StimPage(QtWidgets.QWidget):
         units, k = self._units or ("V", 1.0)
         return [(units, 1.0), ("V", k)]
 
-    def _level_factor(self, typed: str) -> float | None:
-        return _converter(self._level_families())(typed)
-
     def _apply_units(self) -> None:
-        """Label and size the level fields for the [stimulator] units setting. The DAQ
-        output is ±10 V, so the fields go to ±10 V × scale in those units."""
+        """Note the [stimulator] units setting the level fields now show (sync refreshes them
+        when it changes)."""
         cfg = self.main.cfg
         self._units = (cfg.stim_units, cfg.stim_scale)
-        units, k = self._units
-        for pw in (self.preview, self.preview2):
-            pi = pw.getPlotItem()
-            if units == "V":
-                pi.setLabel("left", "Output", units="V")
-            else:
-                # pyqtgraph would add a prefix to a unit that may already have one (µA -> kµA)
-                pi.setLabel("left", f"Output ({units})")
-            pi.getAxis("left").enableAutoSIPrefix(units == "V")
 
     # -- files -----------------------------------------------------------------
     def _save(self):
@@ -468,7 +372,6 @@ class StimPage(QtWidgets.QWidget):
         except ValueError as e:
             self.show_message(str(e), error=True)
             return
-        self.editing = 0
         self.main.set_stimulus2(s2)
         self.main.set_stimulus(s)
 

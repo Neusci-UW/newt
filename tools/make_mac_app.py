@@ -32,8 +32,8 @@ def icns(to: Path) -> None:
 
 
 def info_plist(version: str = "1.0") -> dict:
-    """The app's Info.plist: its name, icon, and .newt files opening in it. The installed
-    app (packaging/newt.spec) uses it too."""
+    """The app's Info.plist: its name, icon, and .newt files and newt: links opening in it. The
+    installed app (packaging/newt.spec) uses it too."""
     return {"CFBundleName": "NEWT", "CFBundleDisplayName": "NEWT", "CFBundleExecutable": "NEWT",
             "CFBundleIdentifier": "edu.uw.neuroscience.newt", "CFBundleIconFile": "newt",
             "CFBundlePackageType": "APPL", "CFBundleShortVersionString": version,
@@ -46,6 +46,8 @@ def info_plist(version: str = "1.0") -> dict:
                                             "UTTypeConformsTo": ["public.data", "public.zip-archive"],
                                             "UTTypeIconFile": "newt",
                                             "UTTypeTagSpecification": {"public.filename-extension": ["newt", "argus"]}}],
+            "CFBundleURLTypes": [{"CFBundleURLName": "edu.uw.neuroscience.newt.join",   # newt://join/… (joinlink.py)
+                                  "CFBundleURLSchemes": ["newt"]}],
             "NSCameraUsageDescription": "NEWT records video with each trial.",
             "NSMicrophoneUsageDescription": "NEWT can record from an audio input."}
 

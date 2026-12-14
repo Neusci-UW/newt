@@ -7,7 +7,7 @@ from newt.config import Channel
 from test_channels import app, edit, make_cfg, pump, win  # noqa: F401  (fixtures)
 
 
-def record_block(app, w):
+def record_trial(app, w):
     w.btn_run.setChecked(True)
     pump(app, 0.2)
     w.btn_rec.setChecked(True)
@@ -73,19 +73,19 @@ def test_rate_locked_while_recording(app, win):
 
 
 def test_rate_change_after_recording_starts_new_session(app, win):
-    record_block(app, win)
+    record_trial(app, win)
     old = win.session_dir
     win._confirm_new_session = lambda what: True
     assert win.apply_setup(sample_rate=1000)
-    assert win.blocks == [] and win.session_dir is None
-    assert session.list_blocks(old)              # old blocks untouched on disk
+    assert win.trials == [] and win.session_dir is None
+    assert session.list_trials(old)              # old trials untouched on disk
 
 
 def test_rate_change_cancelled_keeps_session(app, win):
-    record_block(app, win)
+    record_trial(app, win)
     win._confirm_new_session = lambda what: False
     assert not win.apply_setup(sample_rate=1000)
-    assert win.cfg.sample_rate == 2000 and len(win.blocks) == 1
+    assert win.cfg.sample_rate == 2000 and len(win.trials) == 1
 
 
 # ---------------------------------------------------------------- wiring
@@ -122,7 +122,7 @@ def test_wiring_and_rate_are_saved_with_the_channel_setup(tmp_path, win):
 
 def test_review_shows_recorded_wiring(app, win):
     win.apply_setup(terminal_config="DIFF")
-    record_block(app, win)
+    record_trial(app, win)
     win.open_session(win.session_dir)
     assert "recorded in DIFF" in win.wiring_label.text()
     win.back_to_live()

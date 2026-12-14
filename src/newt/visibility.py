@@ -148,9 +148,13 @@ def store_live(text: str | None) -> bool:
     return True
 
 
+SHOWN_UNLISTED = {"page:lessonhome"}
+
+
 def rule(key: str) -> str:
-    """"shown", "hidden" (also when it isn't listed), or the date it shows from."""
-    return rules().get(key, HIDDEN)
+    """"shown", "hidden" (also when it isn't listed), or the date it shows from. The Overview,
+    listed only lately, is shown until a rule says otherwise, so students keep it meanwhile."""
+    return rules().get(key, SHOWN if key in SHOWN_UNLISTED else HIDDEN)
 
 
 def hidden_now(key: str) -> bool:
@@ -245,11 +249,6 @@ def outline(widget, key: str) -> None:
     ov.setVisible(m is not None)
     ov.raise_()
     ov.update()
-
-
-def lab_shown(lab: str, part: str = "") -> bool:
-    """A lab, or one part of it (a hidden lab hides its parts)."""
-    return shown(f"lab:{lab}") and (not part or shown(f"lab:{lab}/{part}"))
 
 
 def set_preview(on: bool, draft: dict[str, str] | None = None) -> None:

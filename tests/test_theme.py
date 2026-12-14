@@ -6,7 +6,7 @@ from newt import colors
 from newt.colors import PALETTE
 
 from test_channels import app, make_cfg, pump, win  # noqa: F401  (fixtures)
-from test_colors import pen_hex, record_block
+from test_colors import pen_hex, record_trial
 
 
 def contrast(a: str, b: str) -> float:
@@ -51,17 +51,17 @@ def test_dark_colors_are_left_alone_on_black():
 
 def test_light_mode_changes_drawing_not_the_saved_color(app, win):
     win.set_channel_color(1, "#ffffff")
-    record_block(app, win)
+    record_trial(app, win)
     win.btn_run.setChecked(False)
     win.set_plot_theme(theme.LIGHT)
     assert pen_hex(win.curves[1]) != "#ffffff"                     # drawn darker
     assert win.rows[1].ch.color == "#ffffff"                       # saved color unchanged
-    assert session_colors(win.blocks[-1])[1] == "#ffffff"
+    assert session_colors(win.trials[-1])[1] == "#ffffff"
 
 
 def session_colors(path):
     from newt import session
-    return trialfile.read_block(path)["colors"]
+    return trialfile.read_trial(path)["colors"]
 
 
 def test_comment_markers_follow_the_theme(app, win):
@@ -81,7 +81,7 @@ def test_comment_markers_follow_the_theme(app, win):
 
 def test_review_and_new_plots_use_the_current_theme(app, win):
     win.set_plot_theme(theme.LIGHT)
-    record_block(app, win)
+    record_trial(app, win)
     win.btn_run.setChecked(False)
     win.open_session(win.session_dir)
     assert bg(win) == "#ffffff"
@@ -111,7 +111,7 @@ def test_every_analysis_plot_follows_the_theme(app, win):
     import pyqtgraph as pg
     from newt import theme
     from newt.canvas import KINDS
-    win.tabs.pick(0, "analysis")
+    win.tabs.pick("analysis")
     for kind in KINDS:                                               # the board starts empty: every chart
         win.analysis_page.canvas.add(kind)
     for mode, dark in ((theme.LIGHT, False), (theme.DARK, True)):

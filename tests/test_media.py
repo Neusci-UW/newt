@@ -192,21 +192,21 @@ def test_switching_to_an_audio_input_and_back(app, win, sd):
 
 
 # ---------------------------------------------------------------- video
-def test_video_files_line_up_with_their_block(tmp_path):
-    block = tmp_path / "block_001.h5"
-    block.write_bytes(b"")
-    assert video.video_of(block) is None
+def test_video_files_line_up_with_their_trial(tmp_path):
+    trial = tmp_path / "block_001.h5"
+    trial.write_bytes(b"")
+    assert video.video_of(trial) is None
     (tmp_path / "block_001.mp4").write_bytes(b"x")
-    video.sidecar(block).write_text(json.dumps({"file": "block_001.mp4", "offset_s": 0.12, "nudge_s": 0}))
-    assert video.video_of(block) == (tmp_path / "block_001.mp4", pytest.approx(0.12))
-    video.save_nudge(block, -0.02)
-    assert video.video_of(block)[1] == pytest.approx(0.10)
+    video.sidecar(trial).write_text(json.dumps({"file": "block_001.mp4", "offset_s": 0.12, "nudge_s": 0}))
+    assert video.video_of(trial) == (tmp_path / "block_001.mp4", pytest.approx(0.12))
+    video.save_nudge(trial, -0.02)
+    assert video.video_of(trial)[1] == pytest.approx(0.10)
     assert video.video_ms(1.0, 0.10) == 900 and video.video_ms(0.05, 0.10) == 0
 
 
 def test_camera_panel_follows_review_and_records_only_with_a_camera(app, win, tmp_path):
     panel = win.camera_panel
-    assert not panel.start_block(tmp_path / "block_001.h5", time.monotonic())   # no camera: no video
+    assert not panel.start_trial(tmp_path / "block_001.h5", time.monotonic())   # no camera: no video
     win.show_camera(True)
     assert not panel.isHidden() and win.act_camera.isChecked()
     win.btn_run.setChecked(True)
@@ -215,14 +215,14 @@ def test_camera_panel_follows_review_and_records_only_with_a_camera(app, win, tm
     pump(app, 0.3)
     win.btn_rec.setChecked(False)
     win.btn_run.setChecked(False)
-    block = win.blocks[-1]
-    (block.with_suffix(".mp4")).write_bytes(b"x")                     # as if a video was recorded
-    video.sidecar(block).write_text(json.dumps({"file": block.with_suffix(".mp4").name, "offset_s": 0.0}))
+    trial = win.trials[-1]
+    (trial.with_suffix(".mp4")).write_bytes(b"x")                     # as if a video was recorded
+    video.sidecar(trial).write_text(json.dumps({"file": trial.with_suffix(".mp4").name, "offset_s": 0.0}))
     win.open_session(win.session_dir)
     pump(app, 0.1)
     assert not panel.live and "Click a plot" in panel.message.text()
-    panel.nudge.setValue(0.05)                                        # saved with the block
-    assert json.loads(video.sidecar(block).read_text())["nudge_s"] == pytest.approx(0.05)
+    panel.nudge.setValue(0.05)                                        # saved with the trial
+    assert json.loads(video.sidecar(trial).read_text())["nudge_s"] == pytest.approx(0.05)
 
 
 # ---------------------------------------------------------------- finding cameras

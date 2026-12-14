@@ -1,4 +1,5 @@
-"""LabChart-style chart recorder for NI USB-600x DAQs."""
+"""Newt: a LabChart-style recorder, stimulator and analysis app for teaching labs. It records
+from NI USB-600x DAQs, USB audio or its own simulators, and carries the course's lessons."""
 __version__ = "0.1.3"
 __published__ = "2026-12-12"      # the day this version came out: change with __version__
 # The installers overwrite both lines above with the release's own version and date

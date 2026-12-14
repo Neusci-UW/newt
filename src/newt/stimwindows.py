@@ -112,7 +112,7 @@ class StimWindows:
             return None
         desc, s1, s2, delay_ms, out_rate, outs = self._sent.pop(r.trial.n)
         rate = self.rate
-        at = r.raw_before_s                             # the stimulus's time 0 in the block
+        at = r.raw_before_s                             # the stimulus's time 0 in the trial
         sent = {"t": at - delay_ms / 1000.0, "rate": out_rate, "settings": s1.to_dict(), "output": outs[0]}
         if r.known or (r.found and self._on_stim):      # how its time was found (Recorder.add_stimulus)
             sent["timed"] = "exact"
@@ -125,9 +125,9 @@ class StimWindows:
         attrs = {"stimuli": json.dumps([sent])}
         if label:
             attrs["label"] = label
-        path = session.next_block_path(folder())
+        path = session.next_trial_path(folder())
         # a stimulus's own note, as Send logs it ("Stim: …"): the plots draw its line but no label
         note = desc if desc.startswith(("Stim: ", "Stimulus ")) else f"Stim: {desc}"
-        recorder.write_block(path, self.source.backend, r.raw, rate, attrs,
+        recorder.write_trial(path, self.source.backend, r.raw, rate, attrs,
                              [{"t": at, "sample_index": int(round(at * rate)), "text": note}])
         return path

@@ -1,27 +1,27 @@
-"""Groups: named groups of a session's trials (called pages in the code and in pages.json,
-the file they've always been saved in).
+"""Groups: named groups of a session's trials. They were called pages once, and the file
+they are saved in still is: pages.json (with page_map inside), so older sessions keep opening.
 
-The blocks are grouped by their stimulus automatically (see analysispage), and each
-group is a page named after its stimulus. You can rename a page, and move a block
-to another page or a new one; each block is shown under its page's name ("Baseline
-1", "Baseline 2", ...). Blocks recorded later still go to their stimulus's page.
+The trials are grouped by their stimulus automatically (see analysispage), and each
+group is named after its stimulus. You can rename a group, and move a trial
+to another group or a new one; each trial is shown under its group's name ("Baseline
+1", "Baseline 2", ...). Trials recorded later still go to their stimulus's group.
 
 What you change is kept in the session folder, in pages.json:
-  renamed  {stimulus page's label: the name you gave it}
-  moved    {block file stem: the page you put it in}
-  colors   {page's name: the color you gave it}
-  page_map the color map across the pages (colors.PAGE_STYLES)
+  renamed  {stimulus group's label: the name you gave it}
+  moved    {trial file stem: the group you put it in}
+  colors   {group's name: the color you gave it}
+  page_map the color map across the groups (colors.GROUP_STYLES)
   base_color  One color / Shades of one color: the color ("" until picked)
   light_color, dark_color  Shades of one color: its lightest and darkest shade ("" until
            picked: made from base_color)
   first_color, last_color  From one color to another: its two ends ("" until picked)
-  trial_map how the trials of a page are drawn (colors.TRIAL_STYLES)
+  trial_map how the trials of a group are drawn (colors.TRIAL_STYLES)
   gains    {channel: the amplifier gain its data is divided by when read}
   stim_fit the fit applied to the stimulus channel when it's read (analysis.FITS)
-  hidden_groups, hidden_trials  the pages and block file stems left out of everything
-  shown_trials  blocks you ticked yourself: they stay in, even on a page left out
-  order    the pages in the order you dragged them
-  sorts    [["first", 1]] by acquisition order (each page's first trial), [["shape", 1]] by
+  hidden_groups, hidden_trials  the groups and trial file stems left out of everything
+  shown_trials  trials you ticked yourself: they stay in, even on a group left out
+  order    the groups in the order you dragged them
+  sorts    [["first", 1]] by acquisition order (each group's first trial), [["shape", 1]] by
            stimulus shape (the name you gave it, then along the map, then frequency, pulse width, pulses, window length,
            amplitude); [] your order. (Older files' other sorts are read as your order.)
   alike    Group alike stimuli: {"feats": the measures (and "shape") the map is made of,
@@ -30,10 +30,10 @@ What you change is kept in the session folder, in pages.json:
            farthest two apart}
   merged   [[stimulus labels]...]: the stimuli the map joins now (worked out from alike)
   avg_each a combined group's average is drawn for each stimulus in it, not all at once
-  organize "time": one page, every block in the order it was recorded; "" (the default): a
-           page per stimulus shape
+  organize "time": one group, every trial in the order it was recorded; "" (the default): a
+           group per stimulus shape
 
-Gains and fits are applied as data is read: the recorded blocks are never changed.
+Gains and fits are applied as data is read: the recorded trials are never changed.
 """
 from __future__ import annotations
 
@@ -63,22 +63,22 @@ def joined_name(names) -> str:
 
 def entries(auto: list[tuple[str, list[int]]], d: dict) -> list[tuple[str, list[int], list[str]]]:
     """The stimulus groups as you named them, with those Group alike stimuli joins (merged)
-    as one: [(name, block indices, the stimulus labels in it)], in the stimuli's order."""
+    as one: [(name, trial indices, the stimulus labels in it)], in the stimuli's order."""
     renamed = d.get("renamed", {})
     labels = {label for label, _ in auto}
     sets = [[x for x in m if x in labels] for m in d.get("merged", [])]
     where = {x: k for k, m in enumerate(sets) if len(m) > 1 for x in m}
     out, at = [], {}
-    for label, blocks in auto:
+    for label, trials in auto:
         k = where.get(label)
         if k is None:
-            out.append((renamed.get(label, label), list(blocks), [label]))
+            out.append((renamed.get(label, label), list(trials), [label]))
         elif k in at:
-            out[at[k]][1].extend(blocks)
+            out[at[k]][1].extend(trials)
             out[at[k]][2].append(label)
         else:
             at[k] = len(out)
-            out.append(("", list(blocks), [label]))
+            out.append(("", list(trials), [label]))
     return [(joined_name(renamed.get(x, x) for x in ls) if len(ls) > 1 else name, sorted(bl), ls)
             for name, bl, ls in out]
 
@@ -143,28 +143,28 @@ def save(folder: str | Path, d: dict) -> None:
 
 
 def apply(auto: list[tuple[str, list[int]]], stems: list[str], d: dict) -> list[tuple[str, list[int]]]:
-    """The pages: [(name, block indices)], from the stimulus groups (`auto`; empty
-    when there's nothing to group by, which makes one page) and what you changed.
-    Pages keep their stimulus order; pages you made come after; empty ones go."""
-    if not auto or d.get("organize") == "time":    # by start time: all on one page, in order
+    """The groups: [(name, trial indices)], from the stimulus groups (`auto`; empty
+    when there's nothing to group by, which makes one group) and what you changed.
+    Stimulus groups keep their order; groups you made come after; empty ones go."""
+    if not auto or d.get("organize") == "time":    # by start time: all in one group, in order
         auto = [(ALL, list(range(len(stems))))]
     moved = d.get("moved", {})
-    pages: dict[str, list[int]] = {}
-    for name, blocks, _ in entries(auto, d):
-        pages.setdefault(name, []).extend(i for i in blocks if stems[i] not in moved)
+    groups: dict[str, list[int]] = {}
+    for name, trials, _ in entries(auto, d):
+        groups.setdefault(name, []).extend(i for i in trials if stems[i] not in moved)
     for i, stem in enumerate(stems):
         if stem in moved:
-            pages.setdefault(moved[stem], []).append(i)
-    return [(name, sorted(blocks)) for name, blocks in pages.items() if blocks]
+            groups.setdefault(moved[stem], []).append(i)
+    return [(name, sorted(trials)) for name, trials in groups.items() if trials]
 
 
 def arrange(shown: list[tuple[str, list[int]]], d: dict, measure) -> list[tuple[str, list[int]]]:
-    """The pages in the order asked for: sorted, if `sorts` says so, by measure(blocks) (a
-    dict of measures), ties by the next sort, pages without that measure last; otherwise
+    """The groups in the order asked for: sorted, if `sorts` says so, by measure(trials) (a
+    dict of measures), ties by the next sort, groups without that measure last; otherwise
     your order, and any you haven't placed after those."""
     sorts = d.get("sorts")
     if sorts:
-        values = {name: measure(blocks) or {} for name, blocks in shown}
+        values = {name: measure(trials) or {} for name, trials in shown}
 
         def cmp(a, b):
             for k, way in sorts:
@@ -184,16 +184,16 @@ def arrange(shown: list[tuple[str, list[int]]], d: dict, measure) -> list[tuple[
             return 0
         return sorted(shown, key=functools.cmp_to_key(cmp))
     order = {name: r for r, name in enumerate(d.get("order", []))}
-    return sorted(shown, key=lambda page: order.get(page[0], len(order)))
+    return sorted(shown, key=lambda group: order.get(group[0], len(order)))
 
 
-def auto_page(auto: list[tuple[str, list[int]]], i: int, d: dict) -> str:
-    """The name of block i's stimulus page (where it goes if it isn't moved)."""
-    return next((name for name, blocks, _ in entries(auto, d) if i in blocks), d.get("renamed", {}).get(ALL, ALL))
+def auto_group(auto: list[tuple[str, list[int]]], i: int, d: dict) -> str:
+    """The name of trial i's stimulus group (where it goes if it isn't moved)."""
+    return next((name for name, trials, _ in entries(auto, d) if i in trials), d.get("renamed", {}).get(ALL, ALL))
 
 
 def rename(auto: list[tuple[str, list[int]]], d: dict, old: str, new: str) -> dict:
-    """Rename page `old` to `new`: its stimulus group's name, and any blocks moved into it."""
+    """Rename group `old` to `new`: its stimulus group's name, and any trials moved into it."""
     new = new.strip()
     if not new or new == old:
         return d
@@ -202,27 +202,27 @@ def rename(auto: list[tuple[str, list[int]]], d: dict, old: str, new: str) -> di
         if name == old:
             for label in labels:
                 renamed[label] = new
-    moved = {stem: (new if page == old else page) for stem, page in d.get("moved", {}).items()}
-    colors = {(new if page == old else page): c for page, c in d.get("colors", {}).items()}
+    moved = {stem: (new if group == old else group) for stem, group in d.get("moved", {}).items()}
+    colors = {(new if group == old else group): c for group, c in d.get("colors", {}).items()}
     same = lambda names: [new if n == old else n for n in names]
     return {**d, "renamed": renamed, "moved": moved, "colors": colors, "order": same(d.get("order", [])),
             "hidden_groups": same(d.get("hidden_groups", []))}
 
 
-def move(auto: list[tuple[str, list[int]]], stems: list[str], d: dict, i: int, page: str) -> dict:
-    """Put block i in `page` (an existing page's name or a new one). Back on its
-    stimulus page, it's no longer counted as moved."""
-    page = page.strip()
+def move(auto: list[tuple[str, list[int]]], stems: list[str], d: dict, i: int, group: str) -> dict:
+    """Put trial i in `group` (an existing group's name or a new one). Back on its
+    stimulus group, it's no longer counted as moved."""
+    group = group.strip()
     moved = dict(d.get("moved", {}))
-    if not page or page == auto_page(auto, i, d):
+    if not group or group == auto_group(auto, i, d):
         moved.pop(stems[i], None)
     else:
-        moved[stems[i]] = page
+        moved[stems[i]] = group
     return {**d, "renamed": dict(d.get("renamed", {})), "moved": moved}
 
 
 def combine(auto: list[tuple[str, list[int]]], d: dict, names: list[str], new: str = "") -> dict:
-    """Make these pages one, named `new` (or after them all): each takes the name, the trials
+    """Make these groups one, named `new` (or after them all): each takes the name, the trials
     moved into them too. Split puts them back."""
     names = list(dict.fromkeys(names))
     if len(names) < 2:
@@ -234,7 +234,7 @@ def combine(auto: list[tuple[str, list[int]]], d: dict, names: list[str], new: s
 
 
 def split(auto: list[tuple[str, list[int]]], d: dict, name: str) -> dict:
-    """A page you combined back into its stimuli, each under its stimulus's own name."""
+    """A group you combined back into its stimuli, each under its stimulus's own name."""
     labels = [ls[0] for n, _, ls in entries(auto, d) if n == name and len(ls) == 1]
     if len(labels) < 2:
         return d

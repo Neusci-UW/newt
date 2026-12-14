@@ -63,14 +63,14 @@ class Source(P.Source):
 
     def trials(self) -> list[int]:
         v = self.pad.v
-        blocks = v.get("blocks", [])
+        trials = v.get("blocks", [])
         seen, out = set(), []
         for _, bl in v.get("shown", []):
             for i in bl:
-                if i not in seen and 0 <= i < len(blocks) and blocks[i] is not None:
+                if i not in seen and 0 <= i < len(trials) and trials[i] is not None:
                     seen.add(i)
                     out.append(i)
-        return out + [i for i, b in enumerate(blocks) if b is not None and i not in seen]
+        return out + [i for i, b in enumerate(trials) if b is not None and i not in seen]
 
     def trace(self, i, channel):
         return self.pad.trace(i, channel)
@@ -167,8 +167,8 @@ class Pad:
 
     def raw(self, i: int, ch: str):
         """Trial i's channel with its amplifier gain taken off (no baseline), or None."""
-        blocks = self.v.get("blocks", [])
-        b = blocks[i] if 0 <= i < len(blocks) else None
+        trials = self.v.get("blocks", [])
+        b = trials[i] if 0 <= i < len(trials) else None
         if b is None or not ch or ch not in b["channel_names"]:
             return None
         y = b["data"][b["channel_names"].index(ch)]
@@ -191,10 +191,10 @@ class Pad:
     def segments(self, i: int) -> list:
         """Trial i's segments: those of the stimuli it sent, lined up on the stimulus channel,
         else read off that channel (padmodel.trial_segments)."""
-        blocks = self.v.get("blocks", [])
-        if not (0 <= i < len(blocks)) or blocks[i] is None:
+        trials = self.v.get("blocks", [])
+        if not (0 <= i < len(trials)) or trials[i] is None:
             return []
-        b, how = blocks[i], self.v.get("how", "")
+        b, how = trials[i], self.v.get("how", "")
         ch = how if how in b["channel_names"] else ""
 
         def work():
@@ -376,8 +376,8 @@ class Pad:
             if c is not None:
                 P.window_to_segment(c, letter, extend, segs)
         elif cmd == "point":
-            blocks = self.v.get("blocks", [])
-            fs = float(blocks[trial]["sample_rate"]) if 0 <= trial < len(blocks) and blocks[trial] else 1000.0
+            trials = self.v.get("blocks", [])
+            fs = float(trials[trial]["sample_rate"]) if 0 <= trial < len(trials) and trials[trial] else 1000.0
             t = max(0.0, round(float(d["t"]) * fs) / fs)         # on a sample
             self.quick = P.Selection.point(t)
             if c is not None:

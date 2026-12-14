@@ -31,7 +31,7 @@ def test_offline_filters_have_no_delay_and_do_their_job():
     band = dsp.Formula("bandpass(Ch1, 1000, 3000)", ["Ch1"]).offline(env, FS)
     assert np.std((band - fast)[2000:-2000]) < 0.02
     hum = dsp.Formula("notch(Ch1, 60)", ["Ch1"]).offline({"Ch1": np.sin(2 * np.pi * 60 * T)}, FS)
-    assert np.std(hum) < 0.01                                         # even at the block's edges
+    assert np.std(hum) < 0.01                                         # even at the trial's edges
 
 
 def test_live_calculations_match_the_whole_signal_done_at_once():
@@ -105,7 +105,7 @@ def test_a_calculated_channel_is_drawn_live_and_in_review(app, win):
     win.btn_rec.setChecked(False)
     win.btn_run.setChecked(False)
     win.open_session(win.session_dir)                                # review: the zero-phase version
-    blk = win.store.read(win.review_blocks[0])
+    blk = win.store.read(win.review_trials[0])
     ref = dsp.Formula("highpass(Ch1, 100)", blk["channel_names"]).offline(
         dict(zip(blk["channel_names"], blk["data"])), blk["sample_rate"])
     assert np.allclose(win.curves[len(blk["channel_names"])].getOriginalDataset()[1], ref)
@@ -130,7 +130,7 @@ def test_analysis_can_find_spikes_on_a_filtered_channel(app, win):
     win.btn_rec.setChecked(False)
     win.btn_run.setChecked(False)
     win.show()
-    win.tabs.pick(0, "analysis")
+    win.tabs.pick("analysis")
     pump(app, 0.2)
     raw = win.analysis_page.raw
     assert "Ch1 spikes" in [raw.channel.itemText(i) for i in range(raw.channel.count())]
@@ -312,7 +312,7 @@ def test_spike_sorting_gives_its_threshold_as_a_level(app, win):
     from test_analysis import two_stimulus_session
     two_stimulus_session(app, win)
     win.show()
-    win.tabs.pick(0, "analysis")
+    win.tabs.pick("analysis")
     pump(app, 0.2)
     raw = win.analysis_page.raw
     raw.channel.setCurrentText("Ch2")

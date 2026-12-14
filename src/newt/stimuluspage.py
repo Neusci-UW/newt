@@ -44,7 +44,6 @@ class StimulusPage(QtWidgets.QWidget):
         self._mode = style.LIGHT
         self.which = 0                       # 0: the first output's stimulus, 1: the second's
         self.sel = 1
-        stim.trials_fn = self._trials_for_preview
 
         # ---- left: the stimulus, the picked segment, Trials --------------------------
         left = QtWidgets.QWidget()
@@ -242,9 +241,8 @@ class StimulusPage(QtWidgets.QWidget):
         # what the Stimulator and the protocol have that this page doesn't show
         self._hidden = QtWidgets.QWidget()
         hl = QtWidgets.QVBoxLayout(self._hidden)
-        for w in (stim.fields_panel, stim.preview_panel, stim.buttons_panel, trials.left_panel,
-                  trials.middle_panel, trials.right_panel, trials.foot):
-            hl.addWidget(w)
+        for w in (stim.fields_panel, stim.preview_panel, stim.buttons_panel, trials):
+            hl.addWidget(w)                              # (trials: what is left of it, row_a and summary)
         self._hidden.hide()
 
         outer = QtWidgets.QHBoxLayout(self)
@@ -545,17 +543,6 @@ class StimulusPage(QtWidgets.QWidget):
         """A per-trial list was typed: one trial per value, if there were fewer."""
         if self.n_trials.value() < n and not self.trials.running:
             self.n_trials.setValue(n)
-
-    def _trials_for_preview(self):
-        """(protocol, the trial numbers, b's value) for the Stimulator's preview, or None."""
-        tr = self.trials
-        p, c = tr.protocol, tr.chk
-        if p is None or p.a.key != "trial":
-            return None
-        b = None
-        if p.b is not None and c is not None and c.b_vals:
-            b = c.b_vals[min(tr._plan_row, len(c.b_vals) - 1)]
-        return p, [float(i) for i in range(1, self.n_trials.value() + 1)], b
 
     def place(self) -> None:
         """The page in the mode that goes with the trials: Send for one stimulus, Run for

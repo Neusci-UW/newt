@@ -264,7 +264,7 @@ class App:
             self.recording.new_session()
             t = self.trials
             with t._lock:                     # Analysis shows nothing until a trial comes in
-                t.folder, t.paths, t.blocks, t.how = None, [], [], ""
+                t.folder, t.paths, t.trials, t.how = None, [], [], ""
                 t._state = t._auto = None
             self.newt = self.newt_folder = self.newt_files = self.source = None
             self.newt_state = {}
@@ -310,7 +310,7 @@ class App:
                                     "changed: what you change is kept in its imported copy.", *notes]))
             elif p.is_dir():
                 if not session.is_session(p):
-                    raise ValueError(f"{p.name} has no trials (block_001.h5, ...), so it isn't a session.")
+                    raise ValueError(f"{p.name} has no trials (trial_001.h5, ...), so it isn't a session.")
                 p = p.resolve()
                 self.trials.open(p)
                 self.source = None
@@ -393,16 +393,16 @@ class App:
         if self.recording.busy:
             raise ValueError("Stop recording before exporting.")
         folder = self.folder()
-        blocks = session.list_blocks(folder) if folder is not None else []
-        if not blocks:
+        trials = session.list_trials(folder) if folder is not None else []
+        if not trials:
             raise ValueError("There's nothing to export yet: record a trial, or open a session.")
         path = Path(path).expanduser()
         if path.suffix.lower() != ".mat":
             path = path.with_name(path.name + ".mat")
         path = path.resolve()
         path.parent.mkdir(parents=True, exist_ok=True)
-        to_labchart_mat(blocks, path)
-        self._say(f"Exported {len(blocks)} trial{'' if len(blocks) == 1 else 's'} to {path.name}.")
+        to_labchart_mat(trials, path)
+        self._say(f"Exported {len(trials)} trial{'' if len(trials) == 1 else 's'} to {path.name}.")
         return {"exported": str(path)}
 
     def _remember(self, path: Path) -> None:

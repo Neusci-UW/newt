@@ -6,7 +6,6 @@ from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 from newt import config, style, theme
 from newt.stim import Stimulus
-from newt.tabs import ONE, SIDE, STACKED
 
 from test_channels import app, make_cfg, pump, win  # noqa: F401  (fixtures)
 
@@ -22,99 +21,55 @@ def tab_texts(bar):
 
 def test_starts_on_acquisition_record_with_sub_pages(win):
     assert shown(win) == ["acq"]
-    pane = win.tabs.panes[0]
+    pane = win.tabs.pane
     assert tab_texts(pane.bar) == ["Start", "Acquisition", "Analysis", "Data Simulation", "Lessons"]
     assert tab_texts(pane.sub_bar) == ["Record", "Simple Stimulus", "Complex Stimulus"]
     assert pane.sub_bar.currentIndex() == 0 and not pane.sub_head.isHidden()
 
 
 def test_sub_page_bar_only_under_tabs_that_have_sub_pages(win):
-    pane = win.tabs.panes[0]
-    win.tabs.pick_group(0, "analysis")
+    pane = win.tabs.pane
+    win.tabs.pick_group("analysis")
     assert shown(win) == ["analysis"] and not pane.sub_head.isHidden()
     assert tab_texts(pane.sub_bar) == ["DataPad", "Single Plot", "Figure Canvas"]
     assert pane.bar.currentIndex() == 2                      # Start, Acquisition, Analysis
-    win.tabs.pick_group(0, "acquisition")
+    win.tabs.pick_group("acquisition")
     assert shown(win) == ["acq"] and not pane.sub_head.isHidden()
 
 
 def test_a_tab_comes_back_to_the_sub_page_last_used(win):
-    win.tabs.pick(0, "stim")
-    win.tabs.pick_group(0, "analysis")
-    win.tabs.pick_group(0, "acquisition")
+    win.tabs.pick("stim")
+    win.tabs.pick_group("analysis")
+    win.tabs.pick_group("acquisition")
     assert shown(win) == ["stim"]
-    assert win.tabs.panes[0].sub_bar.currentIndex() == 2
+    assert win.tabs.pane.sub_bar.currentIndex() == 2
 
 
 def test_clicking_the_sub_page_bar_picks_the_page(win):
-    pane = win.tabs.panes[0]
+    pane = win.tabs.pane
     pane.sub_bar.tabBarClicked.emit(1)
     assert shown(win) == ["simple"] and pane.bar.currentIndex() == 1
-
-
-def test_any_page_can_go_in_either_half(win):
-    """Two sub-pages of Acquisition side by side, or a sub-page beside another tab."""
-    win.tabs.set_layout(SIDE)
-    for left, right in (("acq", "stim"), ("simple", "acq"), ("stim", "analysis"), ("analysis", "simple"),
-                        ("sim", "stim"), ("acq", "sim")):
-        if win.tabs.shown[1] == left:                        # move it out of the way first,
-            spare = next(p for p in win.tabs.ids if p not in (left, right, win.tabs.shown[0]))
-            win.tabs.pick(1, spare)                          # or picking it would un-split
-        win.tabs.pick(0, left)
-        win.tabs.pick(1, right)
-        assert shown(win) == [left, right], (left, right)
-        for pane, pid in zip(win.tabs.panes, (left, right)):
-            assert pane.page_id == pid and win.tabs.pages[pid].isVisibleTo(pane)
-
-
-def test_picking_a_tab_in_a_split_avoids_the_page_the_other_half_shows(win):
-    win.tabs.set_layout(SIDE)                                # Record | Simple Stimulus
-    win.tabs.pick_group(1, "analysis")                       # Record | Analysis
-    win.tabs.pick_group(1, "acquisition")                    # back: Simple Stimulus, not Record again
-    assert shown(win) == ["acq", "simple"] and win.tabs.layout_mode == SIDE
-    win.tabs.pick_group(0, "analysis")                       # DataPad | Simple Stimulus
-    win.tabs.pick_group(1, "analysis")                       # DataPad | Single Plot: another of its pages
-    assert win.tabs.layout_mode == SIDE and shown(win) == ["analysis", "singleplot"]
 
 
 def test_tab_bars_never_show_scroll_arrows(app, win):
     win.resize(1024, 600)
     win.show()
-    win.tabs.set_layout(SIDE)                                  # narrowest tab bars
     pump(app, 0.05)
-    for pane in win.tabs.panes:
-        assert not pane.bar.usesScrollButtons()
-        assert not any(b.isVisible() for b in pane.bar.findChildren(QtWidgets.QToolButton))
+    pane = win.tabs.pane
+    assert not pane.bar.usesScrollButtons()
+    assert not any(b.isVisible() for b in pane.bar.findChildren(QtWidgets.QToolButton))
 
 
-def test_pick_tabs_and_split(win):
-    win.tabs.pick(0, "stim")
+def test_pick_tabs(win):
+    win.tabs.pick("stim")
     assert shown(win) == ["stim"]
-    win.tabs.set_layout(SIDE)
-    assert shown(win) == ["stim", "simple"]                  # the other half keeps its page
-    win.tabs.pick(1, "acq")
-    assert shown(win) == ["stim", "acq"]
-    win.tabs.set_layout(STACKED)
-    assert win.tabs.splitter.orientation().name == "Vertical"
-    win.tabs.set_layout(ONE)
-    assert shown(win) == ["stim"]
-
-
-def test_same_tab_in_both_halves_goes_back_to_one_tab(win):
-    win.tabs.set_layout(SIDE)
-    assert shown(win) == ["acq", "simple"]
-    win.tabs.pick(1, "acq")                                  # already open on the left
-    assert win.tabs.layout_mode == ONE and shown(win) == ["acq"]
+    win.tabs.pick("acq")
+    assert shown(win) == ["acq"] and not win.tabs.pages["stim"].isVisibleTo(win.tabs.pane)
 
 
 def test_open_stim_window_shows_the_tab(win):
     win.open_stim_window()
     assert win.tabs.is_visible("stim")
-    win.tabs.pick(0, "acq")
-    win.tabs.set_layout(SIDE)
-    win.tabs.pick(1, "simple")
-    win.open_stim_window()                                   # puts it in the second half
-    assert shown(win) == ["acq", "stim"]
 
 
 def test_toolbar_follows_visible_tabs(app, win):
@@ -124,33 +79,33 @@ def test_toolbar_follows_visible_tabs(app, win):
     shown = lambda: [w.isVisible() for w in (win.btn_comments, win.btn_run, win.btn_rec, win.rate_box)]
     assert all(shown())
     assert not win.comment_edit.isVisible()                  # no box on a bar: C opens it while recording
-    win.tabs.pick(0, "stim")
+    win.tabs.pick("stim")
     pump(app, 0.05)
     assert not any(shown())                                  # they're on the Record page
     assert win.btn_theme.isVisible()                         # the tab row's right end shows on every tab
-    win.tabs.set_layout(SIDE)
-    win.tabs.pick(1, "acq")                                  # Complex Stimulus | Record
+    win.tabs.pick("acq")
     pump(app, 0.05)
     assert all(shown()) and win.btn_theme.isVisible()
 
 
 # ---------------------------------------------------------------- hover strips
-def test_strips_compact_only_when_acquisition_shares_the_screen(app, win):
+def test_strips_compact_only_when_they_do_not_fit(app, win):
     win.resize(1300, 1000)                                   # tall enough for both strips open
     win.show()
     pump(app, 0.05)
     assert not any(s.compact for s in win.strips)
-    win.tabs.set_layout(SIDE)
+    win.resize(1300, 420)                                    # too short for them
+    pump(app, 0.1)
     assert all(s.compact and not s.expanded for s in win.strips)
     assert all(s.width() == 54 for s in win.strips)
-    win.tabs.set_layout(ONE)
+    win.resize(1300, 1000)
+    pump(app, 0.1)
     assert not any(s.compact for s in win.strips) and all(s.expanded for s in win.strips)
 
 
 def test_hover_expands_over_the_plot_without_squeezing_it(app, win):
-    win.resize(1300, 600)
+    win.resize(1300, 420)                                     # too short for the strips: compact
     win.show()
-    win.tabs.set_layout(SIDE)
     pump(app, 0.1)
     rw, strip = win.row_widgets[0], win.strips[0]
     plot_geom = rw.content.geometry()
@@ -162,9 +117,9 @@ def test_hover_expands_over_the_plot_without_squeezing_it(app, win):
 
 
 def test_hover_strip_stays_open_while_editing(app, win):
+    win.resize(1300, 420)                                     # compact strips
     win.show()
-    win.tabs.set_layout(SIDE)
-    pump(app, 0.05)
+    pump(app, 0.1)
     strip = win.strips[0]
     strip._set_expanded(True)
     strip.name.setFocus()
@@ -178,8 +133,10 @@ def test_hover_strip_stays_open_while_editing(app, win):
     assert not strip.expanded
 
 
-def test_rebuilt_strips_keep_compact_mode(win):
-    win.tabs.set_layout(SIDE)
+def test_rebuilt_strips_keep_compact_mode(app, win):
+    win.resize(1300, 420)                                     # compact strips
+    win.show()
+    pump(app, 0.1)
     win.add_channel()
     assert all(s.compact for s in win.strips)
 
@@ -228,7 +185,6 @@ def test_one_toggle_switches_window_and_plots(app, win):
         win.toggle_plot_theme()
         assert app.palette().color(QtGui.QPalette.ColorRole.Window).name() == style.TOKENS["light"]["ground"]
         assert win.plot_widgets[0].backgroundBrush().color().name() == "#ffffff"
-        assert win.stim_page.preview.backgroundBrush().color().name() == "#ffffff"
         assert "click for dark mode" in win.btn_theme.toolTip()
     finally:
         style._applied["mode"] = None
@@ -265,7 +221,7 @@ def test_chip_shows_on_every_tab_while_repeating_and_stops_it(app, win):
     pump(app, 0.05)
     assert win.stim_chip.isVisible() and win.stim_chip_text.text() == "Stimulating"
     assert "every 0.2 s" in win.stim_chip.toolTip()
-    win.tabs.pick(0, "analysis")                              # still visible on another tab
+    win.tabs.pick("analysis")                              # still visible on another tab
     pump(app, 0.05)
     assert win.stim_chip.isVisible()
     win.btn_chip_stop.click()
@@ -350,7 +306,7 @@ def test_everything_fits_on_a_1024_px_wide_window(app, scaled_win, mode):
         win.set_repeat(True)                                   # chip showing too
         win.btn_comments.setText("Comments (88)")              # longest button text
         pump(app, 0.2)
-        for w in (win.btn_run, win.btn_rec, win.lbl_rate, win.rate_box, win.window_readout,
+        for w in (win.btn_run, win.btn_rec, win.lbl_rate, win.rate_box, win.window_box,
                   win.stim_chip, win.btn_comments, win.btn_theme, win.logo):     # (the comment box is a popup: C)
             assert w.isVisible(), w                            # not in the overflow menu
             right = w.mapTo(win, w.rect().topRight()).x()
@@ -397,16 +353,15 @@ def test_closing_stops_the_redraw_timer(app, win):
 
 def test_theme_control_sits_on_the_tab_row(app, win):
     """There's no toolbar row: the theme control is at the right end of the tab row, before the
-    logo, on every tab; side by side, on the right-hand half's row."""
+    logo, on every tab."""
     win.resize(1300, 600)
     win.show()
-    assert win.toolbar.parent() is None                      # the old row isn't in the window
-    for pick, mode in (("acq", ONE), ("stim", ONE), ("analysis", SIDE)):
-        win.tabs.pick(0, pick)
-        win.tabs.set_layout(mode)
+    assert not hasattr(win, "toolbar")                       # the old row is gone
+    for pick in ("acq", "stim", "analysis"):
+        win.tabs.pick(pick)
         pump(app, 0.05)
         assert win.btn_theme.isVisible() and win.logo.isVisible()
-        pane = win.tabs.panes[1 if mode == SIDE else 0]
+        pane = win.tabs.pane
         assert win.tab_corner.parent() is pane.head_layout.parentWidget()
         mid = lambda w: w.mapTo(win, w.rect().center()).y()
         assert abs(mid(win.btn_theme) - mid(pane.bar)) <= 2  # level with the tabs
@@ -621,31 +576,6 @@ def test_wheel_zoom_never_gets_stuck(app, win):
     assert win.window_box.text().strip() in ("13.4 s",)      # stays readable
 
 
-def test_trials_and_stimulator_plots_use_the_same_wheel_rules(app, win):
-    from newt.plotzoom import WheelViewBox
-    win.resize(1024, 640)
-    win.show()
-    tp = win.trials_page
-    for pw in (tp.preview, tp.curve_plot, win.stim_page.preview):
-        vb = pw.getPlotItem().vb
-        assert isinstance(vb, WheelViewBox)
-        vb.clamp_to_data = False                             # the wheel rules, whatever's plotted
-        vb.setRange(xRange=(0, 10), yRange=(-1, 1), padding=0)
-        vb.wheelEvent(_Wheel(vb, delta=120))                 # wheel: time zooms in, voltage stays
-        (lo, hi), yr = vb.viewRange()
-        assert hi - lo < 10 and yr == pytest.approx([-1, 1])
-        vb.wheelEvent(_Wheel(vb, delta=-120))
-        vb.wheelEvent(_Wheel(vb, delta=-120))                # and back out past where it started
-        lo, hi = vb.viewRange()[0]
-        assert hi - lo > 10
-        span = hi - lo
-        vb.wheelEvent(_Wheel(vb, delta=-120, shift=True))    # Shift: later by a tenth, no zoom
-        assert vb.viewRange()[0] == pytest.approx([lo + span / 10, hi + span / 10])
-        vb.wheelEvent(_Wheel(vb, delta=120, cmd=True))       # Cmd: voltage zooms, time stays
-        assert vb.viewRange()[1][1] - vb.viewRange()[1][0] < 2
-        assert vb.viewRange()[0] == pytest.approx([lo + span / 10, hi + span / 10])
-
-
 # ---------------------------------------------------------------- zoomed-out traces
 def test_zoomed_out_traces_average_without_shimmer(app):
     import numpy as np
@@ -823,7 +753,7 @@ def test_stacked_plots_line_up(app, win):
     xs = [p.vb.sceneBoundingRect().left() for p in win.plots]
     widths = [p.getAxis("left").width() for p in win.plots]
     assert max(widths) - min(widths) < 0.5 and max(xs) - min(xs) < 0.5
-    win.tabs.pick(0, "analysis")
+    win.tabs.pick("analysis")
     pump(app, 0.2)
     ap = win.analysis_page
     for k in ("Raster", "Rate"):                             # (a Response chart has no plot until its channels are picked)
@@ -867,7 +797,7 @@ def test_tall_tabs_fit_a_short_laptop_screen(app, tmp_path, tab, scale):
     """A 1280 × 800 laptop at 125% leaves about 1024 × 560 for the window. Analysis used to
     force it to 1,158 × 935 (one long message and a tall settings column); now the
     settings scroll and the messages wrap. `scale` widens the font as macOS's is: the
-    Analysis Blocks panel once left 4 px to spare here and didn't fit on the Mac runner.
+    Analysis Trials list once left 4 px to spare here and didn't fit on the Mac runner.
     Built as NEWT starts (font and stylesheet first, then the window): styling a window
     that already exists leaves some sizes as they were, and hid that."""
     from pyqtgraph.Qt import QtCore
@@ -885,7 +815,7 @@ def test_tall_tabs_fit_a_short_laptop_screen(app, tmp_path, tab, scale):
             pytest.skip("no Neural network simulator page with this backend")
         win.resize(1024, 560)
         win.show()
-        win.tabs.pick(0, tab)
+        win.tabs.pick(tab)
         pump(app, 0.2)
         assert (win.width(), win.height()) == (1024, 560)
         if tab == "sim":                                              # Analysis's settings are in windows

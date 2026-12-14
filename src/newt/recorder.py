@@ -28,8 +28,8 @@ LINE_UP_S = 0.25    # a waveform sent begins in the stream within this of when i
 _WAKE = object()    # on the writer's queue: run what _later queued
 
 
-def _block_attrs(f: h5py.File, backend: Backend) -> None:
-    """What every block says about how it was recorded."""
+def _trial_attrs(f: h5py.File, backend: Backend) -> None:
+    """What every trial says about how it was recorded."""
     cfg = backend.cfg
     a = f.attrs
     a["sample_rate"] = backend.actual_rate
@@ -59,9 +59,9 @@ def board_parts(cfg) -> list[dict]:
     return [{"kind": p.kind, "value": float(p.value), "r_s": float(p.r_s)} for p in board.parts if p.kind != "probe"]
 
 
-def write_block(path: str | Path, backend: Backend, raw: np.ndarray, rate: float,
+def write_trial(path: str | Path, backend: Backend, raw: np.ndarray, rate: float,
                 attrs: dict | None = None, comments: list[dict] = ()) -> Path:
-    """A whole block in one go, in the same form Recorder writes as it goes: `raw`
+    """A whole trial in one go, in the same form Recorder writes as it goes: `raw`
     (channels, samples) volts at `rate`, e.g. one stimulus's window from a protocol."""
     path = Path(path)
     raw = np.asarray(raw, np.float32)
@@ -71,7 +71,7 @@ def write_block(path: str | Path, backend: Backend, raw: np.ndarray, rate: float
         if not backend.hardware_timed:
             f.create_dataset("t", data=np.arange(raw.shape[1]) / rate, maxshape=(None,))
         f.create_dataset("comments", shape=(0,), maxshape=(None,), dtype=COMMENT_DT)
-        _block_attrs(f, backend)
+        _trial_attrs(f, backend)
         f.attrs["sample_rate"] = rate
         for k, v in (attrs or {}).items():
             f.attrs[k] = v
@@ -96,7 +96,7 @@ class Recorder:
         self._known = None
         self._waiting: list[tuple[int, float]] = []   # (which note, latest sample as it was sent)
         self.last_comment: dict | None = None   # the latest add_comment, as get_comments has it
-        self._sent: list[str] = []          # the block's stimulus notes, each kept as its JSON (_write_sent)
+        self._sent: list[str] = []          # the trial's stimulus notes, each kept as its JSON (_write_sent)
         self._jobs: deque = deque()         # (file, job): writes asked for by the GUI thread (_later)
         self._began_last = float("-inf")              # the last start a note took
         self._thread = threading.Thread(target=self._consume, daemon=True, name="daq-rec")
@@ -124,7 +124,7 @@ class Recorder:
         if not self.backend.hardware_timed:
             f.create_dataset("t", shape=(0,), maxshape=(None,), dtype="f8", chunks=(4096,))
         f.create_dataset("comments", shape=(0,), maxshape=(None,), dtype=COMMENT_DT)
-        _block_attrs(f, self.backend)
+        _trial_attrs(f, self.backend)
         f.flush()                               # a whole file from the start: it opens even if the program dies now
         with self._lock:
             self.samples_written = 0
@@ -152,24 +152,24 @@ class Recorder:
                 self._file = None
 
     def set_colors(self, colors: list[str]) -> None:
-        """Update the colors of the block being recorded (display metadata only)."""
+        """Update the colors of the trial being recorded (display metadata only)."""
         with self._lock:
             if self._file is not None:
                 self._file.attrs["colors"] = list(colors)
                 self._file.flush()
 
     @property
-    def block_started(self) -> bool:
-        """True once the first sample of the current block has arrived."""
+    def trial_started(self) -> bool:
+        """True once the first sample of the current trial has arrived."""
         return self._t_offset is not None
 
     @property
-    def block_start(self) -> float:
-        """Stream time (s) of the first sample of the current or last block."""
+    def trial_start(self) -> float:
+        """Stream time (s) of the first sample of the current or last trial."""
         return self._t_offset or 0.0
 
     def set_attr(self, key: str, value) -> None:
-        """Store extra information with the block being recorded (e.g. a trial protocol)."""
+        """Store extra information with the trial being recorded (e.g. a trial protocol)."""
         with self._lock:
             if self._file is not None:
                 self._file.attrs[key] = value
@@ -177,7 +177,7 @@ class Recorder:
 
     def add_stimulus(self, settings: dict, rate: float, output: str = "", second: dict | None = None,
                      known=None, sent_at: float | None = None) -> None:
-        """Save what was just sent with the block being recorded, at the latest acquired
+        """Save what was just sent with the trial being recorded, at the latest acquired
         sample, so analysis can line up the known waveform with the recording. `second`
         is what went to the other output at the same time: {"output", "settings"}.
 
@@ -212,22 +212,22 @@ class Recorder:
         self._later(write)
 
     def _later(self, job) -> None:
-        """Have the writer thread do `job()` (with the lock, this block's file open), so the GUI
+        """Have the writer thread do `job()` (with the lock, this trial's file open), so the GUI
         thread never waits on the file: a flush can take a while on a slow disk, and h5py lets
-        one thread in at a time. Run after the samples already queued, or when the block stops."""
+        one thread in at a time. Run after the samples already queued, or when the trial stops."""
         if self._file is not None:
             self._jobs.append((self._file, job))
             self._q.put(_WAKE)
 
     def _run_jobs(self) -> None:
-        """(With the lock.) What _later queued, in order (a job for a block that has closed: dropped)."""
+        """(With the lock.) What _later queued, in order (a job for a trial that has closed: dropped)."""
         while self._jobs:
             f, job = self._jobs.popleft()
             if f is self._file:
                 job()
 
     def _write_sent(self) -> None:
-        """(With the lock, the file open.) The block's stimulus notes into its "stimuli" attribute.
+        """(With the lock, the file open.) The trial's stimulus notes into its "stimuli" attribute.
         Each is kept encoded, so a long session doesn't decode and encode them all again on the
         GUI thread with every stimulus sent."""
         self._file.attrs["stimuli"] = "[" + ", ".join(self._sent) + "]"
@@ -261,7 +261,7 @@ class Recorder:
             self._write_sent()
 
     def get_comments(self) -> list[dict]:
-        """Comments of the block being recorded, as [{t, sample_index, text}]."""
+        """Comments of the trial being recorded, as [{t, sample_index, text}]."""
         with self._lock:
             self._run_jobs()                    # (with any still waiting for the writer)
             if self._file is None:
@@ -269,7 +269,7 @@ class Recorder:
             return decode_comments(self._file["comments"][:])
 
     def set_comments(self, comments: list[dict]) -> None:
-        """Replace the comments of the block being recorded (edit or delete)."""
+        """Replace the comments of the trial being recorded (edit or delete)."""
         with self._lock:
             self._run_jobs()
             if self._file is not None:

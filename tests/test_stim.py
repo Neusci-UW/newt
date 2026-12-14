@@ -265,7 +265,7 @@ def test_fired_stimulus_is_recorded_on_the_stim_channel_and_logged(app, win):
     pump(app, 0.4)
     win.btn_rec.setChecked(False)
     win.btn_run.setChecked(False)
-    blk = trialfile.read_block(win.blocks[-1])
+    blk = trialfile.read_trial(win.trials[-1])
     stim = blk["data"][2]
     assert stim.max() == pytest.approx(3, abs=0.02)
     assert (stim > 1.5).sum() == pytest.approx(0.1 * win.cfg.sample_rate, abs=3)   # 100 ms at the AI rate
@@ -338,11 +338,6 @@ def seg_field(page, col, label, out=0):
     raise KeyError(label)
 
 
-def preview_xy(page):
-    """The preview's bold line (drawn last): the samples Fire would send."""
-    return page.preview.getPlotItem().listDataItems()[-1].getData()
-
-
 def out_names(page):
     """The outputs whose segment tables show, by the name over each."""
     return [h.findChild(QtWidgets.QLabel, "outName").text().replace("<b>", "").replace("</b>", "")
@@ -359,7 +354,7 @@ def test_window_fields_build_the_stimulus_and_preview(app, win):
     s, p = win.stimulus, win.stimulus.parts[1]
     assert (s.shape, p["kind"], p["level"], p["dur"], p["count"], p["interval"]) == \
         ("segments", "pulse", 2.5, 2, 3, 10)
-    x, y = preview_xy(sw)
+    y = win.stimulus_waves()[1]                            # what Fire sends
     assert y.max() == pytest.approx(2.5) and "Pulse 2.5 V, 2 ms ×3 every 10 ms" in sw.message.text()
 
 
@@ -380,8 +375,8 @@ def test_window_segment_table_and_errors(app, win):
     assert "limit" in sw.message.text()
 
 
-def test_loading_a_stimulus_updates_preview_and_what_fire_sends(app, win, tmp_path):
-    sw = win.open_stim_window()
+def test_loading_a_stimulus_updates_what_fire_sends(app, win, tmp_path):
+    win.open_stim_window()
     custom = Stimulus(shape="custom", segments=[{"duration_ms": 10, "start_v": 0, "end_v": 3},
                                                 {"duration_ms": 10, "start_v": -1, "end_v": -1}])
     win.set_stimulus(custom)                                # what Load does
@@ -389,9 +384,8 @@ def test_loading_a_stimulus_updates_preview_and_what_fire_sends(app, win, tmp_pa
     assert [p["kind"] for p in win.stimulus.parts] == ["base", "ramp", "step"]
     sent = win.stimulus_waves()[1]
     assert len(sent) == len(custom.waveform(win.cfg.stim_rate))
-    x, y = preview_xy(sw)
-    assert y.min() == sent.min() == pytest.approx(-1)       # the preview is what Fire sends
-    assert y.max() == sent.max() == pytest.approx(3)        # (a ramp segment reaches its end level)
+    assert sent.min() == pytest.approx(-1)
+    assert sent.max() == pytest.approx(3)                   # (a ramp segment reaches its end level)
 
 
 # ---------------------------------------------------------------- units
@@ -560,21 +554,7 @@ def test_fields_show_numbers_under_1000_with_a_prefix(win):
     assert page.repeat.text() == "3600 s"
 
 
-def test_the_preview_fits_a_stimulus_that_changes_its_scale(app, win):
-    from newt.stim import Stimulus
-    page = win.stim_page
-    vb = page.preview.getPlotItem().vb
-    win.set_stimulus(Stimulus(shape="pulse", amplitude_v=1, width_ms=1))
-    page._update_preview()
-    vb.setXRange(0, 0.0005, padding=0)                               # zoomed in by hand
-    win.set_stimulus(Stimulus(shape="pulse", amplitude_v=1, width_ms=1, biphasic=True))
-    page._update_preview()
-    vb.updateAutoRange()
-    end = preview_xy(page)[0][-1]
-    assert vb.viewRange()[0][1] >= end * 0.99
-
-
-def test_a_block_saves_the_stimulus_sent(app, win):
+def test_a_trial_saves_the_stimulus_sent(app, win):
     win.set_record_stim("none")                             # Start sends nothing itself
     s = Stimulus(shape="sine", amplitude_v=1, freq_hz=20, duration_ms=200)
     win.set_stimulus(s)
@@ -589,9 +569,9 @@ def test_a_block_saves_the_stimulus_sent(app, win):
     win.btn_rec.setChecked(False)
     pump(app, 0.1)
     win.btn_run.setChecked(False)
-    block = trialfile.read_block(session.list_blocks(win.session_dir)[-1])
-    saved = block["stimuli"][0]
-    assert saved["rate"] == win.cfg.stim_rate and 0 <= saved["t"] < block["duration_s"] + 0.1
+    trial = trialfile.read_trial(session.list_trials(win.session_dir)[-1])
+    saved = trial["stimuli"][0]
+    assert saved["rate"] == win.cfg.stim_rate and 0 <= saved["t"] < trial["duration_s"] + 0.1
     assert Stimulus.from_dict(saved["settings"]) == sent
     assert s.repeat() == sent.repeat() == (0.05, 0.0, 4)
     assert Stimulus(shape="pulse", count=3, interval_ms=100, delay_ms=20).repeat() == (0.1, 0.02, 3)

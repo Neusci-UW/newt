@@ -442,8 +442,8 @@ class DockedTimed(QtWidgets.QFrame):
             else:                                        # straight on: a new trial, same stream
                 self._until = now + self.length.value()
                 if main.recorder.recording:
-                    main._stop_block()
-                    main._start_block()
+                    main._stop_trial()
+                    main._start_trial()
         self._show(now)
 
     def _show(self, now: float | None = None) -> None:

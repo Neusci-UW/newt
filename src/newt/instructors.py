@@ -404,8 +404,3 @@ class TraceWindow(QtWidgets.QDialog):
         v.addStretch(1)
         self.scroll.setWidget(feed)
 
-
-def open_trace(main) -> None:
-    """The Instructor tab's Edit Trace (instructorpage.py): instructors only."""
-    main.open_instructor("trace")
-

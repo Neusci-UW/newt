@@ -1,4 +1,4 @@
-"""Comments: the box, the panel, and editing comments in recorded blocks."""
+"""Comments: the box, the panel, and editing comments in recorded trials."""
 from pathlib import Path
 
 import numpy as np
@@ -49,13 +49,13 @@ def test_comment_box_only_works_while_recording(app, win):
 def test_comment_is_saved_as_soon_as_it_is_added(app, win):
     start_recording(app, win)
     comment(win, app, "stimulus on")
-    block = win.recorder.path
+    trial = win.recorder.path
     assert [c["text"] for c in win.recorder.get_comments()] == ["stimulus on"]   # in the open file
     assert panel_texts(win) == ["stimulus on"]
     assert win.btn_comments.text() == "Comments (1)"
     win.btn_rec.setChecked(False)
     win.btn_run.setChecked(False)
-    assert texts(block) == ["stimulus on"]
+    assert texts(trial) == ["stimulus on"]
 
 
 def test_record_button_shows_elapsed_time(app, win):
@@ -109,19 +109,19 @@ def test_edit_and_delete_while_recording(app, win):
     assert panel_texts(win) == ["b edited", "c"]
     assert len(win.markers) == 2                         # lines on the plots follow
     comment(win, app, "d")                               # adding still works after a rewrite
-    block = win.recorder.path
+    trial = win.recorder.path
     win.btn_rec.setChecked(False)
     win.btn_run.setChecked(False)
-    assert texts(block) == ["b edited", "c", "d"]
+    assert texts(trial) == ["b edited", "c", "d"]
 
 
-def test_last_block_stays_editable_after_recording(app, win):
+def test_last_trial_stays_editable_after_recording(app, win):
     start_recording(app, win)
     comment(win, app, "typo")
     win.btn_rec.setChecked(False)
     win.btn_run.setChecked(False)
     win.edit_comment(0, "fixed")
-    assert texts(win.blocks[-1]) == ["fixed"]
+    assert texts(win.trials[-1]) == ["fixed"]
 
 
 def test_clearing_text_deletes(app, win):
@@ -148,10 +148,10 @@ def recorded_session(app, w, tmp_path, comments=("one", "two")):
     return folder
 
 
-def test_review_add_edit_delete_saves_to_the_block(app, win, tmp_path):
+def test_review_add_edit_delete_saves_to_the_trial(app, win, tmp_path):
     folder = recorded_session(app, win, tmp_path)
-    block = session.list_blocks(folder)[0]
-    data_before = trialfile.read_block(block)["data"].copy()
+    trial = session.list_trials(folder)[0]
+    data_before = trialfile.read_trial(trial)["data"].copy()
     win.open_session(folder)
     assert panel_texts(win) == ["one", "two"] and len(win.markers) == 2
 
@@ -159,13 +159,13 @@ def test_review_add_edit_delete_saves_to_the_block(app, win, tmp_path):
     assert panel_texts(win)[0] == "early"                # kept in time order
     win.edit_comment(1, "ONE")
     win.delete_comment(2)
-    assert texts(block) == ["early", "ONE"]
+    assert texts(trial) == ["early", "ONE"]
     assert len(win.markers) == 2
-    np.testing.assert_array_equal(trialfile.read_block(block)["data"], data_before)
-    c = trialfile.read_comments(block)[0]
-    assert c["sample_index"] == round(0.05 * win.review_block["sample_rate"])
+    np.testing.assert_array_equal(trialfile.read_trial(trial)["data"], data_before)
+    c = trialfile.read_comments(trial)[0]
+    assert c["sample_index"] == round(0.05 * win.review_trial["sample_rate"])
     import h5py                                          # the recording keeps what was typed while recording
-    with h5py.File(block, "r") as f:
+    with h5py.File(trial, "r") as f:
         assert [r["text"].decode() for r in f["comments"][:]] == ["one", "two"]
 
 
@@ -266,11 +266,11 @@ def test_axis_keeps_counting_after_stop_recording_and_resets_on_next_record(app,
     comment(win, app, "first trial")
     pump(app, 0.2)
     win.btn_rec.setChecked(False)
-    end_of_block = axis_end(win)
+    end_of_trial = axis_end(win)
     pump(app, 0.4)
-    assert axis_end(win) > end_of_block + 0.25           # still counting, not reset
+    assert axis_end(win) > end_of_trial + 0.25           # still counting, not reset
     marker_t = win.markers[0][0]
-    win.btn_rec.setChecked(True)                         # new block: back to 0
+    win.btn_rec.setChecked(True)                         # new trial: back to 0
     pump(app, 0.3)
     assert axis_end(win) < 0.5
     assert win.markers and win.markers[0][0] < marker_t - 0.5   # old line moved left with the data
@@ -286,6 +286,6 @@ def test_restarting_acquisition_clears_old_lines_and_axis(app, win):
     win.btn_run.setChecked(True)
     pump(app, 0.3)
     assert not win.markers and win._axis_zero == 0.0
-    win.refresh_comments()                               # last block isn't on screen any more
+    win.refresh_comments()                               # last trial isn't on screen any more
     assert not win.markers
     win.btn_run.setChecked(False)

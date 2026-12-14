@@ -1,5 +1,4 @@
 """Trials: protocols that step one or two stimulus settings, lined up and measured."""
-import csv
 import json
 
 import h5py
@@ -231,6 +230,17 @@ def test_capture_waits_for_the_recording_to_move_on_before_the_next_trial():
     assert cap.can_send(0.5)
 
 
+def test_stimuli_too_close_to_tell_apart_are_refused_when_sent_as_one_waveform():
+    s = Stimulus(shape="pulse", delay_ms=5)                                  # 6 ms long
+    a = T.Variable("amplitude_v", "range", 0.5, 2, 0.5)
+    assert T.check(T.Protocol(a=a, rest_s=0.0), s, 5000, 5).ok               # sent one by one: spaced as they go
+    c = T.check(T.Protocol(a=a, rest_s=0.0), s, 5000, 5, read_s=0.05)        # as one waveform, read every 50 ms
+    assert not c.ok and "set Between to at least 0.21 s" in c.errors[0]
+    assert T.check(T.Protocol(a=a, rest_s=0.21), s, 5000, 5, read_s=0.05).ok
+    one = T.Protocol(a=T.Variable("amplitude_v", "list", text="1"), repeats=1, rest_s=0.0)
+    assert T.check(one, s, 5000, 5, read_s=0.05).ok                          # a single stimulus has no neighbour
+
+
 # ---------------------------------------------------------------- in the window
 def _ready(app, win, protocol):
     win.set_stim_monitor("ai3")
@@ -249,12 +259,12 @@ def _run_to_end(app, tp, limit=20):
 
 
 def _saved_stimuli(win):
-    """What a protocol run with Record on left in the session: each stimulus's window is a block
+    """What a protocol run with Record on left in the session: each stimulus's window is a trial
     of its own. [(its "trials" note, its "stimuli" note, its comments)], in the order sent."""
     out = []
-    for path in session.list_blocks(win.session_dir):
+    for path in session.list_trials(win.session_dir):
         with h5py.File(path) as f:
-            if "trials" in f.attrs:           # not the block Record began before Run ended it
+            if "trials" in f.attrs:           # not the trial Record began before Run ended it
                 texts = [c["text"].decode() if isinstance(c["text"], bytes) else c["text"] for c in f["comments"][:]]
                 out.append((json.loads(f.attrs["trials"]), json.loads(f.attrs["stimuli"]), texts))
     return out
@@ -263,7 +273,7 @@ def _saved_stimuli(win):
 def test_protocols_are_part_of_the_complex_stimulus_page(win):
     sp = win.stimulus_page
     assert win.tabs.pages["stim"] is sp and sp.trials is win.trials_page
-    assert win.tabs.panes[0].sub_bar.tabText(2) == "Complex Stimulus"   # a sub-page of Acquisition
+    assert win.tabs.pane.sub_bar.tabText(2) == "Complex Stimulus"   # a sub-page of Acquisition
     assert "trials" not in win.tabs.pages                           # no page of their own any more
     tp = win.trials_page
     for w in (tp.btn_run, tp.repeats, tp.order, tp.gap, tp.btn_add_b):   # its controls are that page's
@@ -273,7 +283,7 @@ def test_protocols_are_part_of_the_complex_stimulus_page(win):
 def test_run_records_the_stimulus_and_starts_acquiring_itself(app, win):
     tp = win.trials_page
     tp._load_protocol_into_widgets(T.Protocol(a=T.Variable("amplitude_v", "range", 0.5, 1, 0.5), repeats=1,
-                                              gap_s=0.3))
+                                              rest_s=0.3))
     assert not win.cfg.stim_monitor and tp.btn_run.isEnabled()       # nothing to set up first
     assert not win.btn_run.isChecked()
     assert tp.run_protocol()                                         # no need to press Start first
@@ -284,10 +294,18 @@ def test_run_records_the_stimulus_and_starts_acquiring_itself(app, win):
     win.btn_run.setChecked(False)
 
 
+def test_run_is_refused_while_stimuli_are_too_close_to_tell_apart(app, win):
+    tp = _ready(app, win, T.Protocol(a=T.Variable("amplitude_v", "range", 0.5, 2, 0.5), repeats=1, rest_s=0.0))
+    assert not tp.btn_run.isEnabled() and "set Between to at least 0.21 s" in tp.summary.text()
+    assert not tp.run_protocol() and not tp.running
+    tp.gap.setValue(0.21)
+    assert tp.btn_run.isEnabled() and "too close" not in tp.summary.text()
+
+
 def test_a_full_protocol_lines_up_every_trial_and_saves_it(app, win, tmp_path):
     p = T.Protocol(name="sd", a=T.Variable("amplitude_v", "range", 0.5, 1.5, 0.5),
                    b=T.Variable("width_ms", "list", text="0.4 1"), repeats=2, order="random",
-                   gap_s=0.3, before_ms=5, after_ms=20)
+                   rest_s=0.3, before_ms=5, after_ms=20)
     tp = _ready(app, win, p)
     # a protocol from before segments: a is the trial number now, and the amplitudes it stepped
     # are the pulse's per-trial list; b steps the pulse's width
@@ -297,7 +315,7 @@ def test_a_full_protocol_lines_up_every_trial_and_saves_it(app, win, tmp_path):
     pump(app, 0.1)
     assert tp.run_protocol()
     pump(app, 0.4)
-    assert tp.running and not win._tb_chip.isHidden() and win.stim_chip_text.text().startswith("Stimulus ")
+    assert tp.running and not win.stim_chip.isHidden() and win.stim_chip_text.text().startswith("Stimulus ")
     assert not win.strips[0].name.isEnabled() or not win.btn_add_ch.isEnabled()   # channels locked
     _run_to_end(app, tp)
     assert not tp.running and len(tp.results) == 12
@@ -310,42 +328,23 @@ def test_a_full_protocol_lines_up_every_trial_and_saves_it(app, win, tmp_path):
     assert "12 of 12" in tp.message.text()
     win.btn_rec.setChecked(False)
     pump(app, 0.2)
-    blocks = _saved_stimuli(win)                  # one block per stimulus, each with its own trial
-    assert len(blocks) == 12 and all(saved["protocol"]["name"] == "sd" for saved, _, _ in blocks)
-    trials = [t for saved, _, _ in blocks for t in saved["trials"]]
+    files = _saved_stimuli(win)                  # one file per stimulus, each with its own stimulus
+    assert len(files) == 12 and all(saved["protocol"]["name"] == "sd" for saved, _, _ in files)
+    trials = [t for saved, _, _ in files for t in saved["trials"]]
     assert [t["n"] for t in trials] == list(range(1, 13))
     assert all(t["found"] and t["t"] > 0 for t in trials)
-    assert all(len(sent) == 1 for _, sent, _ in blocks)
-    assert blocks[0][2][0].startswith("Stimulus 1/12: trial ")
-    out = tp.export_csv(tmp_path / "t.csv")
-    rows = list(csv.reader(out.open()))
-    assert rows[0][:2] == ["trial", "repeat"] and rows[0][2].startswith("a: Trial") and len(rows) == 13
-    assert rows[0][3] == "b: B · Pulse width (ms)"
-    win.btn_run.setChecked(False)
-
-
-def test_leaving_a_trial_out_changes_the_average_and_curve(app, win):
-    tp = _ready(app, win, T.Protocol(a=T.Variable("amplitude_v", "list", text="1 2"), repeats=2, gap_s=0.25,
-                                     after_ms=20))
-    assert tp.run_protocol()
-    _run_to_end(app, tp)
-    assert len(tp.results) == 4
-    r = tp.results[1]
-    item = tp.table.item(0, 0)
-    item.setCheckState(item.checkState().__class__.Unchecked)
-    assert not r.use
-    tp.show_view("curve")
-    assert tp.stack.currentIndex() == 2
+    assert all(len(sent) == 1 for _, sent, _ in files)
+    assert files[0][2][0].startswith("Stimulus 1/12: trial ")
     win.btn_run.setChecked(False)
 
 
 def test_escape_and_the_chip_stop_a_protocol_and_keep_the_trials_so_far(app, win):
-    tp = _ready(app, win, T.Protocol(a=T.Variable("amplitude_v", "range", 0.5, 2, 0.5), repeats=3, gap_s=0.3,
+    tp = _ready(app, win, T.Protocol(a=T.Variable("amplitude_v", "range", 0.5, 2, 0.5), repeats=3, rest_s=0.3,
                                      after_ms=20))
     assert tp.run_protocol()
     pump(app, 1.0)
     win._escape()
-    assert not tp.running and not win._tb_chip.isVisible()
+    assert not tp.running and not win.stim_chip.isVisible()
     assert 1 <= len(tp.results) < 12 and "Protocol stopped" in tp.message.text()
     assert win.btn_add_ch.isEnabled()                 # channels unlocked again
     assert tp.run_protocol()
@@ -356,7 +355,7 @@ def test_escape_and_the_chip_stop_a_protocol_and_keep_the_trials_so_far(app, win
 
 
 def test_stopping_acquisition_stops_the_protocol(app, win):
-    tp = _ready(app, win, T.Protocol(a=T.Variable("amplitude_v", "range", 0.5, 2, 0.5), repeats=3, gap_s=0.3,
+    tp = _ready(app, win, T.Protocol(a=T.Variable("amplitude_v", "range", 0.5, 2, 0.5), repeats=3, rest_s=0.3,
                                      after_ms=20))
     assert tp.run_protocol()
     pump(app, 0.5)
@@ -366,7 +365,7 @@ def test_stopping_acquisition_stops_the_protocol(app, win):
 
 
 def test_fire_repeat_and_channel_changes_are_refused_while_running(app, win):
-    tp = _ready(app, win, T.Protocol(a=T.Variable("amplitude_v", "range", 0.5, 2, 0.5), repeats=3, gap_s=0.3,
+    tp = _ready(app, win, T.Protocol(a=T.Variable("amplitude_v", "range", 0.5, 2, 0.5), repeats=3, rest_s=0.3,
                                      after_ms=20))
     assert tp.run_protocol()
     assert not win.fire_stimulus()
@@ -379,7 +378,7 @@ def test_fire_repeat_and_channel_changes_are_refused_while_running(app, win):
 
 
 def test_settings_are_locked_while_running(app, win):
-    tp = _ready(app, win, T.Protocol(a=T.Variable("amplitude_v", "range", 0.5, 2, 0.5), repeats=3, gap_s=0.3,
+    tp = _ready(app, win, T.Protocol(a=T.Variable("amplitude_v", "range", 0.5, 2, 0.5), repeats=3, rest_s=0.3,
                                      after_ms=20))
     assert tp.run_protocol()
     assert not tp.row_a.setting.isEnabled() and not tp.repeats.isEnabled() and not tp.btn_run.isEnabled()
@@ -404,7 +403,6 @@ def test_the_settings_to_step_follow_the_stimulators_segments(win):
     assert win.stimulus.shape == "segments" and [p["kind"] for p in win.stimulus.parts] == ["base", "sine"]
     assert offered() == ["trial", "seg:0:dur"] + ["seg:1:" + f for f, _, _ in T.SEG_FIELDS["sine"]]
     assert T.setting_info(win.stimulus, "seg:1:freq") == ("B · Sine frequency", "Hz")
-    assert not tp.shape.isVisibleTo(sp)                 # no Shape box: each segment has its own kind
     sp._pick(1)
     sp.panel.edited.emit(stim.new_part("step"))         # the sine made a step, on the picture's panel
     assert [p["kind"] for p in win.stimulus.parts] == ["base", "step"]
@@ -425,6 +423,7 @@ def test_range_or_list_for_each_variable_and_b_can_be_added_and_removed(win):
     tp.row_b.list_edit.setText("0.2, 1")
     tp.row_b.list_edit.editingFinished.emit()
     assert tp.protocol.b.values() == [0.2, 1.0] and "2 values" in tp.row_b.count.text()
+    tp.gap.setValue(0.3)                                # (stimuli this short need a rest between them)
     assert tp.chk.n_trials == 8 and tp.btn_run.text() == "Run 8 stimuli"         # 4 trials × 2 widths
     tp.row_b.mode.buttons["range"].click()
     tp.row_b.start.setValue(0.5); tp.row_b.stop.setValue(3); tp.row_b.step.setValue(0.7)
@@ -445,7 +444,7 @@ def test_settings_rows_have_space_between_their_parts(app, win):
     tp, sp = win.trials_page, win.stimulus_page
     win.resize(1300, 700)
     win.show()
-    win.tabs.pick(0, "stim")
+    win.tabs.pick("stim")
     pump(app, 0.2)
     gap = lambda a, b: b.mapTo(win, b.rect().topLeft()).x() - a.mapTo(win, a.rect().topRight()).x()
     assert all(w.isVisible() for w in (sp.n_trials, tp.repeats, tp.order, tp.gap, tp.btn_save, tp.btn_load))
@@ -522,7 +521,7 @@ def test_a_protocol_on_two_outputs_runs_lines_up_and_saves_both(app, win, tmp_pa
     win.set_stimulus(Stimulus(shape="pulse", amplitude_v=1, width_ms=2))
     win.set_stimulus2(Stimulus(shape="step", amplitude_v=-1, duration_ms=10))
     p = T.Protocol(name="two", a=T.Variable("ao1:amplitude_v", "list", text="-1, -2"),
-                   repeats=2, gap_s=0.3, before_ms=5, after_ms=20)
+                   repeats=2, rest_s=0.3, before_ms=5, after_ms=20)
     tp = _ready(app, win, p)
     assert [tp.row_a.setting.itemData(i) for i in range(tp.row_a.setting.count())][-1].startswith("ao1:")
     # from before segments: a is the trial number, and ao1's levels are its step's per-trial list
@@ -536,9 +535,9 @@ def test_a_protocol_on_two_outputs_runs_lines_up_and_saves_both(app, win, tmp_pa
     assert win.stim_out.last_channels == ["ao0", "ao1"]
     win.btn_rec.setChecked(False)
     pump(app, 0.2)
-    blocks = _saved_stimuli(win)                  # one block per stimulus, each with both outputs'
-    assert len(blocks) == 4
-    for saved, sent, _ in blocks:
+    trials = _saved_stimuli(win)                  # one trial per stimulus, each with both outputs'
+    assert len(trials) == 4
+    for saved, sent, _ in trials:
         second = sent[0]["second"]
         assert sent[0]["output"] == "ao0" and second["output"] == "ao1"
         step = second["settings"]["parts"][1]

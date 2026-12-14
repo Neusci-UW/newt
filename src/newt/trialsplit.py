@@ -216,4 +216,4 @@ def hide_originals(made: list[tuple[Path, list]]) -> None:
     for p, new in made:
         colors = trialfile.load_edits(p.parent)["colors"].get(p.stem)
         if colors:
-            trialfile.recolor_blocks([q for q, _, _ in new], colors)
+            trialfile.recolor_trials([q for q, _, _ in new], colors)

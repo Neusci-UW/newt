@@ -22,7 +22,7 @@ the Bristle simulator page, and backends.SimulatedBackend).
 from __future__ import annotations
 
 import math
-from dataclasses import asdict, dataclass, fields
+from dataclasses import dataclass, fields
 
 import numpy as np
 
@@ -189,7 +189,3 @@ def bristle_from_dict(d: dict) -> Bristle:
     """A bristle from asdict(bristle), as saved in a .newt file."""
     known = {f.name for f in fields(Bristle)}
     return Bristle(**{k: v for k, v in d.items() if k in known})
-
-
-def copy_bristle(b: Bristle) -> Bristle:
-    return bristle_from_dict(asdict(b))

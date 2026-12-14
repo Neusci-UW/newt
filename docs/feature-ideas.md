@@ -3,7 +3,7 @@
 This is a list of features found in other acquisition, analysis and simulation programs
 that could be worth adding here. It is limited to what helps an undergraduate teaching
 lab. Each entry names where the idea comes from. Entries marked ✅ already exist in
-neusci-daq-visualizer.
+newt-daq-visualizer.
 
 Programs referred to:
 

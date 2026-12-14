@@ -1053,7 +1053,7 @@ class PlotCanvasPage(QtWidgets.QWidget):
     def follow_charts(self) -> None:
         """Figures sent from a chart that's kept up to date (its Chart tab): made again from the
         chart as it is now, each in its place, if it's changed."""
-        charts = {getattr(c, "name", ""): c for c in self.page.canvas.here()}
+        charts = {getattr(c, "name", ""): c for c in self.page.canvas.charts()}
         opened = getattr(self.page.single_plot, "_replacing", None) or []   # opened from here into Single Plot
         for p in list(self.panels):
             d = p.data or {}

@@ -1,8 +1,8 @@
 """Analysis work saved with a session, beside its recordings (which it never changes):
 analysis.json has the settings, analysis_spikes.npz the spikes found, and analysis_figures.npz
 the figures' long lists of numbers (a chart's lines, point by point: megabytes as JSON, which
-every save would write again). Blocks are kept by file stem, so the file still means the same
-if blocks are added or removed.
+every save would write again). Trials are kept by file stem, so the file still means the same
+if trials are added or removed.
 """
 from __future__ import annotations
 
@@ -144,7 +144,7 @@ def save_spikes(folder: str | Path, events: A.Events | None, stems: list[str]) -
             return
         tmp = spikes.with_name(SPIKES + ".tmp")
         with tmp.open("wb") as f:
-            np.savez_compressed(f, stem=np.array(stems)[events.block], t=events.t, unit=events.unit,
+            np.savez_compressed(f, stem=np.array(stems)[events.trial], t=events.t, unit=events.unit,
                                 amplitude=events.amplitude, waves=events.waves, wave_t_ms=events.wave_t_ms,
                                 level=events.level, duration_s=events.duration_s,
                                 notes=np.array(events.notes, dtype=str))
@@ -152,7 +152,7 @@ def save_spikes(folder: str | Path, events: A.Events | None, stems: list[str]) -
 
 
 def load(folder: str | Path, stems: list[str]) -> tuple[dict, A.Events | None]:
-    """(the settings, the spikes) saved in this folder, without any in blocks that are gone."""
+    """(the settings, the spikes) saved in this folder, without any in trials that are gone."""
     folder = Path(folder)
     with LOCK:
         state = json.loads((folder / FILE).read_text(encoding="utf-8"))
@@ -163,7 +163,7 @@ def load(folder: str | Path, stems: list[str]) -> tuple[dict, A.Events | None]:
     where = {s: i for i, s in enumerate(stems)}
     with np.load(folder / SPIKES) as d:
         keep = np.array([s in where for s in d["stem"]], bool)
-        return state, A.Events(block=np.array([where[s] for s in d["stem"][keep]], int), t=d["t"][keep],
+        return state, A.Events(trial=np.array([where[s] for s in d["stem"][keep]], int), t=d["t"][keep],
                                unit=d["unit"][keep], amplitude=d["amplitude"][keep], waves=d["waves"][keep],
                                wave_t_ms=d["wave_t_ms"], level=float(d["level"]), duration_s=float(d["duration_s"]),
                                notes=[str(n) for n in d["notes"]])

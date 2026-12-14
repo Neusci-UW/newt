@@ -1,7 +1,7 @@
 """The .newt file (once .argus, which still opens): a whole session in one file, to save, share or hand in, that reopens
 Newt as it was left.
 
-It's a zip. session/ holds the session folder's files (the recordings, block_NNN.h5, and
+It's a zip. session/ holds the session folder's files (the recordings, trial_NNN.h5, and
 pages.json, analysis.json, analysis_spikes.npz, videos...), state.json what was on screen
 (tabs, layouts, charts, windows, stimulus, protocol, simulation), and manifest.json which
 files are current, with their sizes and times.
@@ -34,8 +34,6 @@ VERSION = 1
 class NewtError(Exception):
     pass
 
-
-ArgusError = NewtError             # the old name, for code written before the rename
 
 
 def is_session_file(path: str | Path) -> bool:
@@ -94,7 +92,7 @@ def save(path: str | Path, folder: str | Path, state: dict) -> dict:
     """Pack a session folder and the app's state into `path`. Returns the manifest's files,
     for telling later whether anything has changed since."""
     path, folder = Path(path), Path(folder)
-    now = files_of(folder)                           # no block_ files: a design file, still saved
+    now = files_of(folder)                           # no trial files: a design file, still saved
     old = read_manifest(path) if path.exists() else None
     if old is not None and old.get("version") == VERSION and old.get("wasted", 0) <= path.stat().st_size / 2:
         changed = [r for r, v in now.items() if old["files"].get(r) != v]

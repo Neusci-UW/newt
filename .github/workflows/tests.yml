@@ -12,10 +12,17 @@ on:
   pull_request:
   workflow_dispatch:        # a "Run workflow" button on the Actions tab
 
+# A newer push to the same branch cancels the older run, so stale runs don't hold the org's runners
+# (the lessons and guides sites publish through the same runners).
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     name: ${{ matrix.os }} · Python ${{ matrix.python }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30     # a hung GUI test stops here instead of holding a runner for 6 hours
     strategy:
       fail-fast: false      # one system failing shouldn't hide the others' results
       matrix:

@@ -295,9 +295,21 @@ def _sample_size() -> str:
     return s
 
 
+def _experiment() -> str:
+    """The loop: preparation, amplifier and digitizer along the top; actuator back along the bottom."""
+    s = '<rect x="10" y="33" width="30" height="24" rx="9" class="fill-a"/><rect x="10" y="33" width="30" height="24" rx="9" class="m"/>'
+    for x in (58, 106):
+        s += f'<rect x="{x}" y="12" width="36" height="20" rx="3" class="board"/>'
+    s += '<rect x="122" y="58" width="30" height="20" rx="3" class="board"/><rect x="66" y="58" width="36" height="20" rx="3" class="board"/>'
+    s += '<path d="M40 40 L56 24 M94 22 H104 M142 32 L137 56" class="a"/>'
+    s += '<path d="M120 68 H104 M64 68 L42 52" class="o"/>'
+    s += f'<path d="{_P([(61 + i * 1.5, 22 - 5 * math.sin(i / 2.2)) for i in range(21)])}" class="a thin"/>'
+    return s + '<circle cx="84" cy="68" r="4" class="dot-o"/>'
+
+
 DRAW = {                                    # by guide file, without .html
     "electricity": _electricity, "breadboard": _breadboard, "circuits": _circuits, "amplifiers": _amplifiers,
-    "recording": _recording, "sampling": _sampling, "signal-size": _signal_size,
+    "experiment": _experiment, "recording": _recording, "sampling": _sampling, "signal-size": _signal_size,
     "filtering": _filtering, "spikes": _spikes, "responses": _responses,
     "recipes": _recipes, "windows": _windows, "plots": _plots,
     "sample-size": _sample_size,

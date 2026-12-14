@@ -93,6 +93,10 @@ td.id{font-family:var(--font-mono);cursor:pointer}
 .sdetail .words{font-size:16px;white-space:pre-wrap;margin-bottom:14px}
 .sdetail .shot{border:1px solid var(--line);border-radius:8px;min-height:200px;display:flex;align-items:center;justify-content:center;color:var(--muted);background:#fafbfa;overflow:hidden}
 .sdetail .shot img{max-width:100%;display:block}
+.reply{margin-top:14px}
+.reply label{display:block;font-weight:600;margin-bottom:5px}
+.reply textarea{width:100%;box-sizing:border-box;min-height:64px;padding:7px 9px;border:1px solid var(--line);border-radius:7px;font:inherit;resize:vertical}
+.reply .hint{color:var(--muted);font-size:12.5px;margin-top:4px}
 .acts{display:flex;gap:8px;margin-top:14px}
 .acts .grow{flex:1}
 .btn.done{background:#1a7f37;border-color:#1a7f37;color:#fff}
@@ -368,6 +372,7 @@ $("reload").onclick = () => { Usage.loading(); ask("reload"); };
 const KIND = {wrong:["Something’s wrong","#b42318","#fdecea"], confusion:["Confusion point","#9a6700","#fff4d6"],
               idea:["An idea","#1a7f37","#e6f4ea"], quiz:["Quiz","#7a4fd0","#f1ebfd"]};
 let SUG = [], sugProblem = "", sugKind = "all", sugShown = null, pics = {}, tab = "usage";
+const drafts = {};   // the reply typed on each suggestion, kept while the page redraws
 const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const tagOf = s => { const [t,ink,fill] = KIND[s.type] || KIND.idea; return `<span class="tag" style="color:${ink};background:${fill}">${t}</span>`; };
 function showTab(t){
@@ -403,6 +408,9 @@ function sugDetail(){
     pics[s.picture] ? `<img src="${pics[s.picture]}">` : "Fetching the picture…";
   $("sdetail").innerHTML = `${tagOf(s)}<div class="head">${head}</div><div class="words">${esc(s.text)}</div>
     <div class="shot">${shot}</div>
+    <div class="reply"><label for="s-reply">Reply to ${esc(s.by)}</label>
+      <textarea id="s-reply" placeholder="What you’d like ${esc(s.by)} to know">${esc(drafts[s.number] || "")}</textarea>
+      <div class="hint">Optional. ${esc(s.by)} sees this in Newt, with their suggestion, once you press Done or Dismiss.</div></div>
     <div class="acts">
       ${student ? `<button class="btn" id="s-usage">See ${esc(s.by)}’s usage</button>` : ""}
       ${s.kind === "quiz" ? `<button class="btn" id="s-guide">Open the guide in Edit</button>` : ""}
@@ -415,8 +423,9 @@ function sugDetail(){
   on("s-usage", () => { who = s.by; showTab("usage"); draw(); });
   on("s-guide", () => ask("guide", {number: s.number}));
   on("s-github", () => ask("github", {number: s.number}));
-  on("s-done", () => ask("answer", {number: s.number, reason: "completed"}));
-  on("s-dismiss", () => ask("answer", {number: s.number, reason: "not_planned"}));
+  $("s-reply").oninput = e => { drafts[s.number] = e.target.value; };
+  on("s-done", () => ask("answer", {number: s.number, reason: "completed", reply: drafts[s.number] || ""}));
+  on("s-dismiss", () => ask("answer", {number: s.number, reason: "not_planned", reply: drafts[s.number] || ""}));
 }
 Object.assign(Usage, {
   suggestions(answer){
@@ -425,7 +434,7 @@ Object.assign(Usage, {
     $("srefresh").disabled = false; sugList(); srcLine();
   },
   picture(path, url){ pics[path] = url || ""; sugDetail(); },
-  answered(number){ SUG = SUG.filter(s => s.number !== number); Usage.suggestions({items: SUG, error: sugProblem}); },
+  answered(number){ delete drafts[number]; SUG = SUG.filter(s => s.number !== number); Usage.suggestions({items: SUG, error: sugProblem}); },
   tab: showTab,
   embed(){ $("tabs").classList.add("hide"); },     // in the Instructor tab: its sidebar picks Usage or Suggestions
 });

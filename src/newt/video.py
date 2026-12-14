@@ -1,14 +1,14 @@
 """USB camera: watch the preparation (or the animal) while recording, save a video with
 each block, and play it back in step with the traces.
 
-The Camera panel (Acquisition tab, Audio/Video ▾ › Camera) shows a USB camera live.
+The Camera panel (Acquisition tab, Setup › Audio/Video › Camera) shows a USB camera live.
 While Record is on, it also records block_NNN.mp4 next to block_NNN.h5. Its start is
 measured against the block's first sample and saved in block_NNN.video.json:
 time in the block = time in the video + offset_s. It's close (within about one read
 of data, ~50 ms); Video offset nudges it, and the nudge is saved too.
 
 In review, the panel plays the block's video: clicking a plot (or playing the sound,
-Audio/Video ▾ › Play) shows the frame at that time.
+Setup › Audio/Video › Play) shows the frame at that time.
 
 Qt Multimedia does the work (it comes with PyQt6). It sees the cameras the operating
 system lists as cameras (on Windows, the ones the Camera app can open), and the list

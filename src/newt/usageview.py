@@ -75,7 +75,7 @@ class UsageView(QtWidgets.QWidget):
             hub(self.main).picture(path, lambda data: self._js2(
                 "picture", path, "data:image/png;base64," + base64.b64encode(data).decode("ascii") if data else ""))
         elif what == "answer" and item is not None:
-            self._answer(item, "completed" if ask.get("reason") == "completed" else "not_planned")
+            self._answer(item, "completed" if ask.get("reason") == "completed" else "not_planned", str(ask.get("reply") or ""))
         elif what == "github" and item is not None and item.get("url"):
             QtGui.QDesktopServices.openUrl(QtCore.QUrl(item["url"]))
         elif what == "guide" and item is not None and item.get("kind") == "quiz":
@@ -94,10 +94,10 @@ class UsageView(QtWidgets.QWidget):
         if "error" not in answer:
             self.count.emit(len(self.items))
 
-    def _answer(self, item: dict, reason: str) -> None:
-        """Done or Dismiss: how it was addressed (suggestions.AnswerDialog), then closed on GitHub."""
+    def _answer(self, item: dict, reason: str, reply: str = "") -> None:
+        """Done or Dismiss (with the reply typed on the suggestion): how it was addressed (suggestions.AnswerDialog), then closed on GitHub."""
         from .suggestions import AnswerDialog
-        ask = AnswerDialog(item, reason, self)
+        ask = AnswerDialog(item, reason, self, reply=reply)
         if ask.exec() != QtWidgets.QDialog.DialogCode.Accepted:
             return
 
@@ -109,7 +109,7 @@ class UsageView(QtWidgets.QWidget):
             self._js("answered", item["number"])
             self.count.emit(len(self.items))
         hub(self.main).answer(item["number"], ask.reason(), ask.how.toPlainText(), item, closed,
-                                reply=ask.reply.toPlainText())
+                                reply=reply)
 
     def _js(self, call: str, arg) -> None:
         if self.view is not None:

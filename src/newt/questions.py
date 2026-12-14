@@ -8,7 +8,7 @@ sends no picture of the window, and everyone reads it:
   Ask a question here…        in every right-click menu: records where (the tab or guide).
                               The student picks whether other students see their NetID or
                               "A student"; instructors always see it.
-  Questions and answers       in every right-click menu and the Help menu: the board, newest first,
+  Questions and answers       in every right-click menu and the Learn menu: the board, newest first,
                               with I have this question too on the ones still waiting.
   Answer it…                  on the board: a student's answer, marked STUDENT ANSWER (grey, after the
                               instructors' and TAs'); the question still waits for the instructors.

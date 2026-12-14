@@ -110,6 +110,9 @@ def course() -> list[dict]:
     except (OSError, ValueError):
         return [dict(id=i, file=f, tab=t, on=True) for i, f, t in _COURSE_FALLBACK]
 _LESSON_NAME = re.compile(r"[a-z0-9_-]{1,64}")
+_PAGE_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}\.html")
+# Edit text: run into a lesson page when the instructor presses the button (pages don't load it)
+TEXT_EDITOR = LESSON_PAGES / "textedit.js"
 
 
 class LessonBridge(QtCore.QObject):
@@ -206,6 +209,46 @@ class LessonBridge(QtCore.QObject):
             QtCore.QTimer.singleShot(0, self.main.reload_lessons)   # after this call has answered the page
         return ""
 
+    # -- Edit text (lessons/textedit.js): a lesson page's words, changed in place ------------------
+    def _page_file(self, file: str):
+        """A lesson page of Newt's own copy, by its file name (None if it isn't one)."""
+        if not _PAGE_NAME.fullmatch(file or ""):
+            return None
+        f = LESSON_PAGES / file
+        return f if f.is_file() else None
+
+    @QtCore.pyqtSlot(str, result=str)
+    def pageSource(self, file: str) -> str:
+        """The page's HTML as it is in the file, as JSON {text} or {error}."""
+        f = self._page_file(file)
+        if f is None:
+            return json.dumps({"error": "not a lesson page of this computer's copy"})
+        try:
+            with open(f, encoding="utf-8", newline="") as fh:      # newline="": offsets match the file
+                return json.dumps({"text": fh.read()})
+        except OSError as e:
+            return json.dumps({"error": str(e)})
+
+    @QtCore.pyqtSlot(str, int, str, str, result=str)
+    def savePageText(self, file: str, at: int, old: str, new: str) -> str:
+        """Replace `old`, found at character `at` of the page's file, with `new`. Returns ""
+        when saved, otherwise what went wrong (the file changed since the page read it, say)."""
+        if self._live():
+            return self._LIVE
+        f = self._page_file(file)
+        if f is None:
+            return "not a lesson page of this computer's copy"
+        try:
+            with open(f, encoding="utf-8", newline="") as fh:
+                text = fh.read()
+            if at < 0 or text[at:at + len(old)] != old:
+                return "the file changed since this page read it; press Edit text again and retry"
+            with open(f, "w", encoding="utf-8", newline="") as fh:
+                fh.write(text[:at] + new + text[at + len(old):])
+        except OSError as e:
+            return str(e)
+        return ""
+
     # -- a guide's quiz (web/static/guides/quiz.js; quizzes.QuizHub does the work) ----------------
     quizReply = QtCore.pyqtSignal(str, str)      # the answer to a call that goes to GitHub: its tag, JSON
 
@@ -244,7 +287,7 @@ class LessonBridge(QtCore.QObject):
 
     @QtCore.pyqtSlot(int, str, str, str)
     def quizClose(self, number: int, reason: str, info: str, tag: str) -> None:
-        """Dismiss a suggestion: info is {how (it was addressed), about (the suggestion)}."""
+        """Dismiss a suggestion: info is {how (it was addressed), about (the suggestion), reply (to the student)}."""
         hub = self._quizzes()
         if hub is None:
             return self._answer(tag)({"error": "no quizzes here"})
@@ -253,7 +296,8 @@ class LessonBridge(QtCore.QObject):
         except ValueError:
             info = {}
         info = info if isinstance(info, dict) else {}
-        hub.answer(number, reason, str(info.get("how") or ""), info.get("about") or {}, self._answer(tag))
+        hub.answer(number, reason, str(info.get("how") or ""), info.get("about") or {}, self._answer(tag),
+                   reply=str(info.get("reply") or ""))
 
     @QtCore.pyqtSlot(str, str, str, str)
     def quizPublish(self, name: str, text: str, accepted: str, tag: str) -> None:
@@ -500,11 +544,18 @@ class MembranePage(QtWidgets.QWidget):
                                    "or to make a part of it a region that stays locked until questions are answered")
         self.btn_lesson.toggled.connect(self._edit_lesson)
         self.btn_lesson.hide()
+        self.btn_text = QtWidgets.QPushButton("Edit text")
+        self.btn_text.setCheckable(True)
+        self.btn_text.setToolTip("Change this page's words in place: click a paragraph, list item, heading or "
+                                 "caption to edit its HTML, and Save writes it into the page's file")
+        self.btn_text.toggled.connect(self._edit_text)
+        self.btn_text.hide()
         row = QtWidgets.QHBoxLayout()
         row.setContentsMargins(8, 6, 8, 0)
         for w in self._tools:
             row.addWidget(w)
         row.addStretch(1)
+        row.addWidget(self.btn_text)
         row.addWidget(self.btn_lesson)
         row.addWidget(self.btn_refresh)
         self._lay.addLayout(row)
@@ -565,6 +616,19 @@ class MembranePage(QtWidgets.QWidget):
         if self.view is not None and self._loaded:
             self.view.page().runJavaScript(f"window.ArgusLesson && ArgusLesson.setEdit({'true' if on else 'false'});")
 
+    def _edit_text(self, on: bool) -> None:
+        if self.view is None or not self._loaded:
+            return
+        if on:
+            try:
+                source = TEXT_EDITOR.read_text(encoding="utf-8")
+            except OSError:
+                self.btn_text.setChecked(False)
+                return
+            self.view.page().runJavaScript(source + "\nNewtTextEdit.set(true);")
+        else:
+            self.view.page().runJavaScript("window.NewtTextEdit && NewtTextEdit.set(false);")
+
     def _show_editing(self, on: bool) -> None:
         """The page opened or closed its lesson editor itself: keep the button in step."""
         self.btn_lesson.blockSignals(True)
@@ -582,6 +646,12 @@ class MembranePage(QtWidgets.QWidget):
             self._open_part()
         # A reload starts outside the editor; offer the button only on pages that have lessons
         self._show_editing(False)
+        self.btn_text.blockSignals(True)
+        self.btn_text.setChecked(False)
+        self.btn_text.blockSignals(False)
+        url = self.view.url()
+        self.btn_text.setVisible(ok and not self.live and url.isLocalFile() and bool(lesson_file(url))
+                                 and TEXT_EDITOR.exists())
         if ok:
             # ... and only on Newt's own copy: the editor saves into it
             self.view.page().runJavaScript("!!window.ArgusLesson",

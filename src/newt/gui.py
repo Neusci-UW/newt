@@ -17,7 +17,7 @@ Setup menu:
   Input wiring   RSE (8 inputs vs AI GND) or DIFF (4 inputs, aiN minus ai(N+4))
   Input device   the NI DAQ, the simulation, or a USB audio input (audio.py)
 
-Audio/Video menu: listen to a channel, play the shown part of a recorded block (Space),
+Setup › Audio/Video menu: listen to a channel, play the shown part of a recorded block (Space),
 the output device, and the Camera panel (video.py): a USB camera, recorded with each
 block and played back in step in review.
 
@@ -281,6 +281,9 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         from .bell import Bell
         self.bell = Bell(self)                  # what's unread: replies, What's New, suggestions waiting
         cb2.addWidget(self.bell)
+        from .visibilitypanel import StudentViewButton
+        self.btn_student_view = StudentViewButton(self)     # instructors: see Newt as students do
+        cb2.addWidget(self.btn_student_view)
         from .publishqueue import Pill
         self.publish_pill = Pill(self)          # the instructor's changes waiting to be published
         cb2.addWidget(self.publish_pill)
@@ -607,7 +610,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self.quest = Quest(self)       # the getting started quest: nothing is made until it is offered
         self.start_page.set_quest(self.quest)
         self.questbook = None          # Quests & Rewards: made the first time it is opened
-        self.dictionary = None         # Help › Newt Dictionary: made the first time it is opened
+        self.dictionary = None         # Learn › Newt Dictionary: made the first time it is opened
         self.user_badge.open_quests = self.open_quests
         from .questtest import QuestTester
         self.quest_tester = QuestTester(self)   # the instructor's: checkpoints, bug snapshots, jumps (Instructor tab)
@@ -628,7 +631,6 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self.act_new.setShortcut(QtGui.QKeySequence.StandardKey.New)
         self.act_open = m.addAction("&Open…", self.open_file_dialog)
         self.act_open.setShortcut(QtGui.QKeySequence.StandardKey.Open)
-        self.act_open_folder = m.addAction("Open Session &Folder…", self.open_session_dialog)
         self.act_open_mat = m.addAction("Open .&mat File…", self.open_mat_dialog)
         self.act_open_mat.setToolTip("Review a LabChart export, or a .mat this app exported. "
                                      "The file itself is never changed.")
@@ -682,7 +684,8 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self.act_stim_units.setToolTip("Show the stimulus in other units: a gain, or a current by Ohm's law")
         s.setToolTipsVisible(True)
 
-        av = self.menuBar().addMenu("&Audio/Video")
+        s.addSeparator()
+        av = s.addMenu("&Audio/Video")
         self.listen_menu = av.addMenu("&Listen to")
         self.listen_menu.setToolTipsVisible(True)
         self.listen_menu.aboutToShow.connect(self._fill_listen_menu)
@@ -704,7 +707,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self._play_start = 0.0
         self._play_timer = QtCore.QTimer(self, interval=30, timeout=self._play_tick)
 
-        v = self.menuBar().addMenu("&View")
+        v = s.addMenu("&Display")              # (was a View menu)
         self.act_auto_y = v.addAction("&Auto-scale voltage")
         self.act_auto_y.setCheckable(True)
         self.act_auto_y.setChecked(self.auto_scale_y)
@@ -734,15 +737,89 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
             self.act_trace_mode[key] = a
         tm.setToolTipsVisible(True)
         v.setToolTipsVisible(True)
-        h = self.menuBar().addMenu("&Help")
-        a = h.addAction("&Questions and answers…", lambda: questions.open_board(self))
-        a.setToolTip("Every student's questions and the instructors' answers; ask your own")
-        a = h.addAction("Newt &Dictionary…", self.open_dictionary)
+        # Learn: everything students study (lessons, guides, quests), filled as it opens
+        ln = self.menuBar().addMenu("&Learn")     # right after Setup
+        self.lessons_menu = ln.addMenu("&Lessons")
+        self.lessons_menu.aboutToShow.connect(self._fill_lessons_menu)
+        self.guides_menu = ln.addMenu("&Guides")
+        self.guides_menu.aboutToShow.connect(self._fill_guides_menu)
+        self.quests_menu = ln.addMenu("&Quests")
+        self.quests_menu.aboutToShow.connect(self._fill_quests_menu)
+        ln.addSeparator()
+        self.act_continue_quest = ln.addAction("&Continue current quest", self._continue_quest)
+        self.act_continue_quest.setShortcut(QtGui.QKeySequence("Ctrl+Shift+K"))
+        a = ln.addAction("Quests && &Rewards…", lambda: self.open_quests())
+        a.setShortcut(QtGui.QKeySequence("Ctrl+Shift+R"))
+        a.setToolTip("Every quest, what each one gives, and the logos, frames and titles to win")
+        ln.addSeparator()
+        a = ln.addAction("Newt &Dictionary…", self.open_dictionary)
         a.setToolTip("What each word in Newt means, and what other software and textbooks call it")
-        h.setToolTipsVisible(True)
+        a = ln.addAction("&Questions and answers…", lambda: questions.open_board(self))
+        a.setToolTip("Every student's questions and the instructors' answers; ask your own")
+        ln.aboutToShow.connect(lambda: self.act_continue_quest.setEnabled(self.quest.state == "on"))
+        ln.setToolTipsVisible(True)
+        a = ln.addAction("&About NEWT", self._show_about)
+        a.setMenuRole(QtGui.QAction.MenuRole.AboutRole)      # a Mac puts it in the app menu
+        # Learn › Guides › All guides…: made once (the Guides menu is refilled as it opens), and on
+        # the window too, so its shortcut works before that menu has ever been opened
+        self.act_all_guides = QtGui.QAction("All guides…", self, triggered=lambda: self.open_guide("index.html"))
+        self.act_all_guides.setShortcut(QtGui.QKeySequence("Ctrl+?"))
+        self.addAction(self.act_all_guides)
+
+    # -- the Learn menu ----------------------------------------------------
+    def _fill_lessons_menu(self) -> None:
+        """Learn › Lessons: the Overview, then the course's lessons students may see, ✓ when done."""
+        from .ranks import lesson_done, lesson_progress
+        m = self.lessons_menu
+        m.clear()
+        m.addAction("&Overview", lambda: self.tabs.show_tab("lessonhome"))
+        m.addSeparator()
+        progress = lesson_progress(self.settings)
+        for n, c in enumerate(self._course(), 1):
+            a = m.addAction(f"{n}  {c['title']}", lambda file=c["file"]: self.open_lesson(file))
+            a.setCheckable(True)
+            a.setChecked(lesson_done(progress.get(c["file"], {}) if isinstance(progress.get(c["file"]), dict) else {}))
+        if not self._course():
+            m.addAction("No lessons yet").setEnabled(False)
+
+    def _fill_guides_menu(self) -> None:
+        """Learn › Guides: a submenu for each step (Build, Record, …), as on the Start page."""
+        from .startpage import GUIDES
+        m = self.guides_menu
+        m.clear()
+        m.addAction(self.act_all_guides)
+        m.addSeparator()
+        for n, (group, pages) in enumerate(GUIDES, 1):
+            pages = [(f, name) for f, name in pages if visibility.shown(f"guide:{f}")]
+            if not pages:
+                continue
+            sub = m.addMenu(group if group == "More guides" else f"{n}  {group}")
+            for f, name in pages:
+                sub.addAction(name, lambda f=f: self.open_guide(f))
+
+    def _fill_quests_menu(self) -> None:
+        """Learn › Quests: a submenu for each quest line (only Getting started so far); ✓ done,
+        ● the one on. Starting one goes through the Start page's button, as Quests & Rewards does."""
+        from .ranks import done_levels
+        m = self.quests_menu
+        m.clear()
+        q, done = self.quest, done_levels(self.settings)
+        on = q.level if q.state == "on" else None
+        line = m.addMenu("&Getting started")
+        for i, lv in enumerate(q.levels):
+            if not visibility.shown(f"quest:{lv.key}"):
+                continue
+            mark = "  ●" if i == on else ""
+            a = line.addAction(f"{i + 1}  {lv.title}{mark}", lambda i=i: self.start_page.press(i))
+            a.setCheckable(True)
+            a.setChecked(lv.key in done)
+
+    def _continue_quest(self) -> None:
+        if self.quest.state == "on":
+            self.start_page.press(self.quest.level)
 
     def open_dictionary(self) -> None:
-        """Help › Newt Dictionary (dictionaryview.py): Newt's words, their meanings and other names."""
+        """Learn › Newt Dictionary (dictionaryview.py): Newt's words, their meanings and other names."""
         from .dictionaryview import DictionaryWindow
         if self.dictionary is None:
             self.dictionary = DictionaryWindow(self)
@@ -825,6 +902,8 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self.btn_theme.setIcon(theme.toggle_icon(self.plot_mode, ink))
         if hasattr(self, "bell"):
             self.bell.set_ink(ink)
+        if hasattr(self, "btn_student_view"):
+            self.btn_student_view.set_ink(ink)
         self.btn_theme.setToolTip("Dark mode: click for light mode" if self.plot_mode == theme.DARK
                                   else "Light mode: click for dark mode")
         for kind, b in getattr(self, "_time_buttons", {}).items():
@@ -950,7 +1029,9 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         if panel is not None:
             panel.b_preview.setChecked(False)       # (ends the preview)
         visibility.set_preview(False)
-        self.open_visibility()
+        if not getattr(self, "_preview_from_corner", False):
+            self.open_visibility()              # (Student view, by the bell, just ends)
+        self._preview_from_corner = False
 
     def _fetch_visibility(self) -> None:
         """Ask the lessons site for visibility.json; the answer comes back on the event loop."""
@@ -1551,7 +1632,24 @@ class _FileOpener(QtCore.QObject):
         self.waiting = []
 
 
+def _mac_app_name(name: str) -> None:
+    """Run from Python (not NEWT.app), a Mac names the app menu's Hide and Quit after the process
+    ("__main__.py"). Qt reads CFBundleName, then the process name: set both before the QApplication
+    is made. Needs pyobjc; without it the names stay as they were."""
+    if sys.platform != "darwin":
+        return
+    try:
+        from Foundation import NSBundle, NSProcessInfo
+    except ImportError:
+        return
+    info = NSBundle.mainBundle().localizedInfoDictionary() or NSBundle.mainBundle().infoDictionary()
+    if info is not None:
+        info["CFBundleName"] = name
+    NSProcessInfo.processInfo().setProcessName_(name)
+
+
 def run(cfg: Config, config_path: str | Path | None = None, open_path: str | None = None):
+    _mac_app_name("NEWT")
     app = pg.mkQApp("NEWT")
     opener = _FileOpener(app)
     ShowTheCode(app)                                   # Show the Code… in every right-click menu

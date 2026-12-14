@@ -164,7 +164,7 @@ class LiveMixin:
         self._autoscale_view(vb)
 
     def set_auto_scale_y(self, on: bool) -> None:
-        """View › Auto-scale voltage. Turning it off holds every plot's current range."""
+        """Setup › Display › Auto-scale voltage. Turning it off holds every plot's current range."""
         self.auto_scale_y = bool(on)
         self.settings.setValue("auto_scale_y", self.auto_scale_y)
         self.act_auto_y.blockSignals(True)
@@ -178,7 +178,7 @@ class LiveMixin:
             self._multi.set_auto(self.auto_scale_y)
 
     def set_overlay_axes(self, separate: bool) -> None:
-        """View › Overlaid channels on separate axes."""
+        """Setup › Display › Overlaid channels on separate axes."""
         self.settings.setValue("overlay_separate_axes", bool(separate))
         if self.act_separate_y.isChecked() != bool(separate):
             self.act_separate_y.blockSignals(True)
@@ -188,7 +188,7 @@ class LiveMixin:
             self.set_channel_overlay(True)              # rebuild with the new axes
 
     def set_trace_mode(self, mode: str) -> None:
-        """View › Zoomed-out traces: "mean" (moving average) or "peak" (min and max)."""
+        """Setup › Display › Zoomed-out traces: "mean" (moving average) or "peak" (min and max)."""
         TraceCurve.mode = mode if mode in ("mean", "peak") else "peak"
         self.settings.setValue("trace_mode", TraceCurve.mode)
         self.act_trace_mode[TraceCurve.mode].setChecked(True)

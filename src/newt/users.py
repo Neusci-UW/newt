@@ -36,6 +36,9 @@ RECORDS_NOTE = ("Newt records what you do in it (pages, your answers and what yo
                 "analysis steps) for your instructor. Not your data or files.")
 
 
+SIGNED_IN = "signed_in"   # machine setting: who stays signed in across launches until Log Out
+
+
 def _records() -> bool:
     from . import usage
     return usage.records(QtCore.QSettings(ORG, APP))
@@ -1046,14 +1049,25 @@ def sign_in(parent=None) -> UserSettings | None:
     """Ask who's using Newt (unless Switch User already did); None if the window was closed."""
     from . import roster
     name, role, r = os.environ.pop(ENV, None), "student", roster.cached()
+    machine = QtCore.QSettings(ORG, APP)
     ask = None
     if name is not None and (roster.is_staff(name, r) or name in r["refused"] or name == INSTRUCTOR):
-        ask, name = (name if name != INSTRUCTOR else None), None   # a relaunch asks staff for the password too
+        ask, name = (name if name != INSTRUCTOR else None), None   # Switch User to staff asks for the password
+    elif name is None:
+        name = machine.value(SIGNED_IN) or None    # signed in until Log Out, staff too (no password again)
+        if name in r["refused"] or name == INSTRUCTOR:
+            name = None
+        elif name is not None:
+            role = roster.role_in(name, r)
     if name is None:
         d = SignInDialog(parent, ask=ask)
         if d.exec() != QtWidgets.QDialog.DialogCode.Accepted or d.name is None:
             return None
         name, role = d.name, d.role
+    if name == GUEST:
+        machine.remove(SIGNED_IN)
+    else:
+        machine.setValue(SIGNED_IN, name)
     s = UserSettings(name)
     s.role = role
     s.admin = role == "instructor"
@@ -1105,6 +1119,7 @@ def relaunch_as(name: str | None) -> None:
         env.insert(ENV, name)
     else:
         env.remove(ENV)
+        QtCore.QSettings(ORG, APP).remove(SIGNED_IN)   # Log Out: the next launch asks who it is
     p = QtCore.QProcess()
     p.setProgram(sys.executable)
     p.setArguments(args)

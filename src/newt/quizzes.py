@@ -262,7 +262,7 @@ class QuizHub(QtCore.QObject):
     def publish(self, name: str, text: str, accepted: list, done) -> None:
         """Save, then put the quiz on the live site, then close the suggestions taken into it and
         trace it: what changed, word by word, and which suggestions were taken in, and how.
-        accepted: [{number, how, by, n}]."""
+        accepted: [{number, how, by, n, reply}]."""
         problem = self.save(name, text)
         if problem:
             return done({"error": problem})
@@ -292,8 +292,9 @@ class QuizHub(QtCore.QObject):
             if code not in (200, 201):
                 return done({"error": "token" if code == 401 else problem or self._say(code, data, LESSONS_REPO)})
             taken = [a for a in accepted or [] if isinstance(a, dict) and isinstance(a.get("number"), int)]
-            for a in taken:
-                self.close(a["number"], "completed", lambda _r: None)
+            for a in taken:                    # the reply to the student first, then closed as done
+                self.reply_then(a["number"], str(a.get("by") or ""), str(a.get("reply") or ""),
+                                lambda n=a["number"]: self.close(n, "completed", lambda _r: None), lambda _r: None)
             changes = quiz_changes(before, quiz)
             if changes or taken:
                 rec = {"trace": "publish", "by": self.editor(), "guide": name, "changes": changes,
@@ -445,13 +446,19 @@ class QuizHub(QtCore.QObject):
         def replied(r):
             if "error" in r:
                 return done(r)
-            if not reply:
-                return self.close(number, reason, done)
-            body = f"**Reply to {student}:** {reply}\n\n" + _hidden({"reply": reply, "by": rec["by"]}, _REPLY)
-            self._request("POST", f"/repos/{SUGGEST_REPO}/issues/{int(number)}/comments", token, {"body": body},
-                          lambda c, d, p: self.close(number, reason, done) if c == 201
-                          else done({"error": p or self._say(c, d, SUGGEST_REPO)}))
+            self.reply_then(number, student, reply, lambda: self.close(number, reason, done), done)
         self.trace(rec, f"**{verb}** by {rec['by']}" + (f": {how}" if how else "."), int(number), replied)
+
+    def reply_then(self, number: int, student: str, reply: str, then, failed) -> None:
+        """Post the instructor's reply to the student on suggestion number (a comment the student's
+        Newt reads: mine()), then then(); no reply goes straight on. failed({error}) if GitHub refuses."""
+        reply = str(reply or "").strip()[:_LONG]
+        if not reply:
+            return then()
+        body = f"**Reply to {student or 'the student'}:** {reply}\n\n" + _hidden({"reply": reply, "by": self.editor()}, _REPLY)
+        self._request("POST", f"/repos/{SUGGEST_REPO}/issues/{int(number)}/comments", app_token(self.main.settings),
+                      {"body": body}, lambda c, d, p: then() if c == 201
+                      else failed({"error": p or self._say(c, d, SUGGEST_REPO)}))
 
     def mine(self, done) -> None:
         """This user's own suggestions (notes and quiz suggestions), newest first, each with its

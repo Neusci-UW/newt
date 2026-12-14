@@ -350,7 +350,7 @@ class TraceCurve(pg.PlotDataItem):
     doesn't shimmer as it scrolls or zooms (pyqtgraph's own downsampling regroups
     from the left edge of the view every frame, which aliases)."""
 
-    mode = "peak"                      # for every TraceCurve; View › Zoomed-out traces
+    mode = "peak"                      # for every TraceCurve; Setup › Display › Zoomed-out traces
     _stream = None                     # live samples (set_stream), or None for setData's
     hide: tuple = ()                   # live: ((t0, t1), …) stream times not drawn, in order and apart
 

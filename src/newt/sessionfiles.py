@@ -77,7 +77,7 @@ class SessionFilesMixin:
 
     def _update_menu_state(self):
         recording = self.recorder.recording
-        for a in (self.act_new, self.act_open, self.act_open_folder, self.act_open_mat, self.act_append):
+        for a in (self.act_new, self.act_open, self.act_open_mat, self.act_append):
             a.setEnabled(not recording)
         self.act_save.setEnabled(not recording)        # with no trials it's a design file
         self.act_save_as.setEnabled(not recording)
@@ -324,13 +324,6 @@ class SessionFilesMixin:
             groupsfile.untick(path.parent, [path.stem])
         except OSError:
             pass
-
-    def open_session_dialog(self):
-        if not self._leave_live():
-            return
-        path = QtWidgets.QFileDialog.getExistingDirectory(self, "Open session folder", self._start_dir())
-        if path:
-            self._try(lambda: self.open_session(path), "Could not open session")
 
     def open_mat_dialog(self):
         if not self._leave_live():

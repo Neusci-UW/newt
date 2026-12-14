@@ -69,7 +69,7 @@ To try review mode with sample data: `python examples/make_demo_session.py demo`
   - Spike charts: overlays and averages, with ± SD or SEM across trials; the stimulus; raster, rate, a PCA map of the units, waveforms, and size and ISI histograms.
   - Response charts: channels and derivatives, PSTH and spike-triggered averages, and stimulus cycles: the repeats overlaid by phase, with a raster per cycle, a phase histogram with vector strength, and a loop of response against stimulus. Charts against time can swap their axes for draggable scale bars.
   - Waveform charts: the action potentials as a phase plot of V against dV/dt, and against time.
-- **Saving**: File › Save puts everything in one `.newt` file: the recordings, groups, analysis, layouts and chart settings, the tabs and windows open, the stimulus and protocol, and the simulated network. Opening it (or double-clicking it, with `NEWT.app` on a Mac, made by `python tools/make_mac_app.py`) puts NEWT back as it was (files saved as `.argus`, from before NEWT was renamed, open too). NEWT still records into a working folder, and Save packs it; saving again only adds what changed. NEWT asks before closing if anything has changed since. File › Open Session Folder… and Save Session Folder As… still work with plain folders.
+- **Saving**: File › Save puts everything in one `.newt` file: the recordings, groups, analysis, layouts and chart settings, the tabs and windows open, the stimulus and protocol, and the simulated network. Opening it (or double-clicking it, with `NEWT.app` on a Mac, made by `python tools/make_mac_app.py`) puts NEWT back as it was (files saved as `.argus`, from before NEWT was renamed, open too). NEWT still records into a working folder, and Save packs it; saving again only adds what changed. NEWT asks before closing if anything has changed since. File › Save Session Folder As… still writes a plain folder.
 - **Measuring** (the Measure tool, on the board): drag across a chart against time to measure a window of each trial, or, in Phase, across a chart against phase to measure the same part of every stimulus cycle. Windows can be dragged and repeat along the trace. A DataPad table chart holds the measurements (mean, peak, area, slope, frequency, spike count…) per trial, per group average, or as mean ± SD per group, exported as CSV or copied to a spreadsheet; a Scatter chart plots one column against another and fits a curve.
 - **Recordings never change**: comments and channel colors edited later are kept beside them, in `trial_edits.json`.
 - **Neural network simulator**: a network of up to 10 integrate-and-fire cells with tunable synapses, to practice without an animal.
@@ -85,9 +85,9 @@ To try review mode with sample data: `python examples/make_demo_session.py demo`
 - **USB audio and video** (`pip install -e ".[audio]"` for audio):
   - **Setup › Input device** switches to a USB audio interface, a SpikerBox-style device or a
     microphone as the input. Its inputs become channels in1, in2, and so on.
-  - **Audio/Video › Listen to** plays a channel through the speakers live, to hear spikes.
-  - **Audio/Video › Play** (Space) plays the shown part of a recorded block, with a moving cursor.
-  - **Audio/Video › Camera panel** shows a USB camera and records a video with each block. In review,
+  - **Setup › Audio/Video › Listen to** plays a channel through the speakers live, to hear spikes.
+  - **Setup › Audio/Video › Play** (Space) plays the shown part of a recorded block, with a moving cursor.
+  - **Setup › Audio/Video › Camera panel** shows a USB camera and records a video with each block. In review,
     the video plays back in step with the traces, and clicking a plot shows that moment.
   - **AmScope microscope cameras** (the MU series, which Windows doesn't list as cameras) appear in
     the same list as "… (AmScope)", through AmScope's own library. Install AmScope's software

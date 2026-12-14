@@ -1,4 +1,4 @@
-"""Help › Newt Dictionary: each word Newt uses, what it means, and what other software and
+"""Learn › Newt Dictionary: each word Newt uses, what it means, and what other software and
 textbooks call it (dictionary.py), with a search box and a filter for Newt's own words."""
 from __future__ import annotations
 

@@ -285,12 +285,13 @@ _KIND_TAG = {"wrong": ("Something’s wrong", "#b42318", "#fdecea"),
 class AnswerDialog(QtWidgets.QDialog):
     """Done or Dismiss, and how it was addressed (a line other instructors read in the Edit Trace)."""
 
-    def __init__(self, item: dict, reason: str, parent=None):
+    def __init__(self, item: dict, reason: str, parent=None, reply: str = ""):
         super().__init__(parent)
         self.setWindowTitle("Answer the suggestion")
         self.setObjectName("sugg")
         self.setStyleSheet(_STYLE + """
-            #sugg QPushButton#kind:checked { background: #e6f4ea; border-color: #1a7f37; color: #1a7f37; }""")
+            #sugg QPushButton#kind:checked { background: #e6f4ea; border-color: #1a7f37; color: #1a7f37; }
+            #sugg QLabel#reply { background: #f6f2fe; border-radius: 6px; padding: 7px 10px; }""")
         v = QtWidgets.QVBoxLayout(self)
         v.setContentsMargins(22, 18, 22, 14)
         v.setSpacing(8)
@@ -315,14 +316,16 @@ class AnswerDialog(QtWidgets.QDialog):
         row.addStretch(1)
         v.addLayout(row)
         student = item.get("by") or "the student"
-        v.addWidget(_bold(f"Reply to {student}", 10))
-        self.reply = QtWidgets.QPlainTextEdit()
-        self.reply.setPlaceholderText(f"What you'd like {student} to know")
-        self.reply.setFixedHeight(64)
-        v.addWidget(self.reply)
-        hint = QtWidgets.QLabel(f"Optional. {student} sees this in Newt, with their suggestion.", objectName="hint")
-        hint.setWordWrap(True)
-        v.addWidget(hint)
+        if reply.strip():                       # typed on the suggestion itself (usage.html); shown, not edited here
+            v.addWidget(_bold(f"Your reply to {student}", 10))
+            sent = QtWidgets.QLabel(reply.strip(), objectName="reply")
+            sent.setWordWrap(True)
+            sent.setMaximumWidth(460)
+            v.addWidget(sent)
+        else:
+            hint = QtWidgets.QLabel(f"No reply: {student} sees only whether it was done or dismissed.", objectName="hint")
+            hint.setWordWrap(True)
+            v.addWidget(hint)
         v.addSpacing(6)
         v.addWidget(_bold("How it was addressed", 10))
         self.how = QtWidgets.QPlainTextEdit()
@@ -345,7 +348,7 @@ class AnswerDialog(QtWidgets.QDialog):
         v.addLayout(buttons)
         self.choice.buttonToggled.connect(lambda *_: self.ok.setText("Mark done" if self.reason() == "completed" else "Dismiss"))
         self.ok.setText("Mark done" if reason == "completed" else "Dismiss")
-        self.reply.setFocus()
+        self.how.setFocus()
 
     def reason(self) -> str:
         return self.choice.checkedButton().property("key")

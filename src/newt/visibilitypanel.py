@@ -33,6 +33,9 @@ _STYLE = """
     #vis QWidget#body, #vis QScrollArea { background: #ffffff; }
     #vis QLineEdit#note { color: #1f2328; border-style: dashed; padding: 3px 8px; }
     #vis QLineEdit { background: #fff; color: #1f2328; border: 1px solid #c9ced6; border-radius: 8px; padding: 6px 9px; }
+    #vis QComboBox { background: #fff; color: #1f2328; border: 1px solid #c9ced6; border-radius: 8px; padding: 5px 9px; }
+    #vis QComboBox QAbstractItemView { background: #fff; color: #1f2328; border: 1px solid #c9ced6;
+        selection-background-color: #e6f4f2; selection-color: #1f2328; outline: 0; }
     #vis QToolButton#seg { border: 1px solid #c9ced6; padding: 4px 10px; background: #fff; color: #1f2328; }
     #vis QToolButton#seg:checked { background: #0f766e; color: #fff; border-color: #0f766e; }
     #vis QPushButton { padding: 6px 14px; border-radius: 8px; border: 1px solid #c9ced6; background: #fff; color: #1f2328; }
@@ -126,6 +129,67 @@ class _Outline(QtWidgets.QWidget):
         w = 5
         p.setPen(QtGui.QPen(QtGui.QColor(PREVIEW_COLOR), w))
         p.drawRect(self.rect().adjusted(w // 2, w // 2, -(w + 1) // 2, -(w + 1) // 2))
+
+
+def _eye_icon(ink: str, size: int = 32) -> QtGui.QIcon:
+    """An eye: Student view's icon in the corner box."""
+    scale = 2.0
+    pix = QtGui.QPixmap(int(size * scale), int(size * scale))
+    pix.setDevicePixelRatio(scale)
+    pix.fill(QtCore.Qt.GlobalColor.transparent)
+    p = QtGui.QPainter(pix)
+    p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+    s = size / 32
+    pen = QtGui.QPen(QtGui.QColor(ink), 2.4 * s)
+    p.setPen(pen)
+    p.setBrush(QtCore.Qt.BrushStyle.NoBrush)
+    path = QtGui.QPainterPath()
+    path.moveTo(3 * s, 16 * s)
+    path.quadTo(16 * s, 2 * s, 29 * s, 16 * s)
+    path.quadTo(16 * s, 30 * s, 3 * s, 16 * s)
+    p.drawPath(path)
+    p.setPen(QtCore.Qt.PenStyle.NoPen)
+    p.setBrush(QtGui.QColor(ink))
+    p.drawEllipse(QtCore.QPointF(16 * s, 16 * s), 4.5 * s, 4.5 * s)
+    p.end()
+    return QtGui.QIcon(pix)
+
+
+class StudentViewButton(QtWidgets.QToolButton):
+    """Next to the bell, instructors only: Newt as students see it now (the published rules), click again to end."""
+    def __init__(self, main):
+        super().__init__()
+        self.main = main
+        self.ink = "#000000"
+        self.setCheckable(True)
+        self.setAutoRaise(True)
+        self.setIconSize(QtCore.QSize(26, 26))
+        self.setFixedSize(40, 40)
+        self.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+        self.setStyleSheet("QToolButton { border: 0; background: transparent; padding: 0; border-radius: 9px; }"
+                           f"QToolButton:checked {{ background: {PREVIEW_COLOR}; }}")
+        self.clicked.connect(self._clicked)
+        V.signals.changed.connect(self.refresh)
+        self.refresh()
+
+    def set_ink(self, ink: str) -> None:
+        self.ink = ink
+        self.refresh()
+
+    def refresh(self) -> None:
+        on = V.preview
+        self.setVisible(bool(getattr(self.main.settings, "admin", False)))
+        self.setChecked(on)
+        self.setIcon(_eye_icon("#1d2330" if on else self.ink))
+        self.setToolTip("Student view on: click to end it" if on
+                        else "Student view: see Newt as students see it now")
+
+    def _clicked(self, on: bool) -> None:
+        panel = getattr(self.main, "_vis_panel", None)
+        if not on and panel is not None:
+            panel.b_preview.setChecked(False)
+        self.main._preview_from_corner = on
+        V.set_preview(on)
 
 
 class PreviewFrame(QtCore.QObject):

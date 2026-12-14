@@ -6,8 +6,8 @@
  * from the Newt app or a browser. Responses made offline wait in this computer's
  * localStorage and go the next time a page opens online.
  *
- * Two identical copies: lessons/feedback.js (the lessons repo, also served on the live
- * site) and web/static/feedback.js (the guides). Change both.
+ * Three identical copies: lessons/feedback.js (the lessons repo, also served on the live
+ * site), web/static/guides/feedback.js (the guides repo) and web/static/feedback.js. Change all three.
  */
 (function () {
   'use strict';
@@ -72,7 +72,7 @@
     ['clarity', 'How clear was it?', ['1', '2', '3', '4', '5'], '1 confusing · 5 very clear'],
     ['useful', 'How useful for the course?', ['1', '2', '3', '4', '5'], '1 not useful · 5 very useful'],
     ['difficulty', 'Difficulty', ['Too easy', 'About right', 'Too hard']],
-    ['minutes', 'Minutes spent', ['<5', '5–15', '15–30', '30+']],
+    ['minutes', 'Time spent', ['<5 min', '5–15', '15–30', '30–60', '1–2 h', '2+ h']],
   ];
   const TEXTS = [['helped', 'What helped most?'], ['confused', 'What confused you, or what should change?']];
 

@@ -70,15 +70,16 @@ def test_record_button_shows_elapsed_time(app, win):
 
 def test_c_shortcut_jumps_to_the_box_only_when_usable(app, win):
     win._focus_comment()
-    assert not win.comment_edit.hasFocus()
+    assert not win.comment_pop.isVisible() and not win.comment_edit.hasFocus()
     start_recording(app, win)
-    win.resize(1300, 600)        # narrow windows push the box into the toolbar's overflow menu
+    win.resize(1300, 600)
     win.show()
     win.activateWindow()
     pump(app, 0.05)
     win._focus_comment()
     pump(app, 0.05)
-    assert win.focusWidget() is win.comment_edit
+    assert win.comment_pop.isVisible()                        # the box opens in a small window over the plots
+    assert win.comment_pop.focusWidget() is win.comment_edit
     win.btn_rec.setChecked(False)
     win.btn_run.setChecked(False)
 
@@ -245,7 +246,8 @@ def test_axis_restarts_at_zero_when_recording_starts(app, win):
     pump(app, 0.3)
     secs = win.recorder.samples_written / win.backend.actual_rate
     assert abs(axis_end(win) - secs) < 0.1              # 0 = first recorded sample
-    assert (win.curves[0].xData < 0).any()              # earlier data shown at negative times
+    assert (win.curves[0].xData >= 0).all()             # nothing before 0 s is drawn: what came before
+    assert win.plots[0].vb.viewRange()[0][0] >= 0       # Record is kept (at negative times), out of view
     win.btn_rec.setChecked(False)
     win.btn_run.setChecked(False)
 

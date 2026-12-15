@@ -223,7 +223,7 @@ class ChannelSetupMixin:
 
         if self.recorder.recording:
             return refuse(f"Stop recording before changing the {what}.")
-        if hasattr(self, "trials_page") and self.trials_page.running:
+        if hasattr(self, "protocol_runner") and self.protocol_runner.running:
             return refuse(f"Stop the protocol before changing the {what}.")
         if self.mode != LIVE and not self.leave_review():   # looking at a trial: live again first
             return refuse(f"Kept the {what} as they were.")
@@ -274,8 +274,8 @@ class ChannelSetupMixin:
         self._sync_setup_controls()
         if self.sim_page:
             self.sim_page.sync()          # inputs and their channel names
-        if getattr(self, "board_page", None):
-            self.board_page.sync()
+        if getattr(self, "breadboard_page", None):
+            self.breadboard_page.sync()
         if getattr(self, "bristle_page", None):
             self.bristle_page.sync()
         if running and hardware_changed and not self.btn_run.isChecked():

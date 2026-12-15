@@ -615,7 +615,7 @@ class SimpleStimPage(QtWidgets.QWidget):
     # -- sending -------------------------------------------------------------------------
     def fire(self) -> bool:
         main = self.main
-        if main.trials_page.running:
+        if main.protocol_runner.running:
             self.show_message("A protocol is running on Complex Stimulus; stop it first.", error=True)
             return False
         if main.repeating:
@@ -746,7 +746,7 @@ class SimpleStimPage(QtWidgets.QWidget):
         main = self.main
         backend = getattr(main, "backend", None)
         live = main.mode == LIVE and backend is not None and backend.running
-        protocol = main.trials_page.running
+        protocol = main.protocol_runner.running
         if main.stim_out is None:
             state, ok = "No stimulator: it needs the nidaqmx (or simulated) backend.", False
         elif protocol:

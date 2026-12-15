@@ -1,7 +1,7 @@
 """The Stimulator's Python half: Simple Stimulus's settings, shared by the Stimulator tab and
 the stimulator docked on Record (change one, the other follows), and sending them: once,
 or every few seconds until Stop, raising the amplitude after each if asked, as the Qt
-Simple Stimulus page does (simplestim.py). The stimulus itself is simplestimulus.py's.
+Simple Stimulus page does (simplestimpage.py). The stimulus itself is simplestimulus.py's.
 
 Settings and presets are kept in ~/.newt/web.json (the Qt app keeps its own in its settings).
 """

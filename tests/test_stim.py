@@ -230,7 +230,7 @@ def test_an_existing_channel_can_record_the_stimulus_from_acquisition(app, win):
     strips[1].stim.setChecked(True)                         # Ch2 records the stimulus
     pump(app, 0.05)
     assert win.cfg.stim_monitor == "ai1" and [c.name for c in win.cfg.channels] == ["Ch1", "Ch2"]
-    assert win.stim_page.monitor.currentData() == "ai1"     # the Stimulator tab agrees
+    assert win.stim_editors.monitor.currentData() == "ai1"     # Complex Stimulus agrees
     strips = [s for s in win.strips if isinstance(s, ChannelStrip)]
     strips[0].stim.setChecked(True)                         # only one at a time
     pump(app, 0.05)
@@ -295,12 +295,12 @@ def test_repeat_fires_until_stopped(app, win):
     win.set_stimulus(Stimulus(shape="pulse", amplitude_v=1, width_ms=1))
     win.btn_run.setChecked(True)
     pump(app, 0.2)
-    win.stim_page.btn_repeat.click()                       # the Repeat button on the tab
+    win.stim_editors.btn_repeat.click()                       # the Repeat button on the tab
     pump(app, 0.55)
     n = win.stim_out.fired
     assert n >= 3
     win.btn_run.setChecked(False)                          # Stop also stops repeating
-    assert not win.repeating and not win.stim_page.btn_repeat.isChecked()
+    assert not win.repeating and not win.stim_editors.btn_repeat.isChecked()
     pump(app, 0.3)
     assert win.stim_out.fired == n
 
@@ -308,7 +308,7 @@ def test_repeat_fires_until_stopped(app, win):
 def test_output_choice_and_stimulus_are_remembered(win, tmp_path):
     from newt.gui import MainWindow
     win.set_stim_output("ao1")
-    assert win.cfg.stim_output == "ao1" and win.stim_page.output.currentText() == "ao1"
+    assert win.cfg.stim_output == "ao1" and win.stim_editors.output.currentText() == "ao1"
     win.set_stimulus(Stimulus(shape="ramp", end_v=2))
     w2 = MainWindow(make_cfg(tmp_path), settings=win.settings)
     ramp = w2.stimulus.parts[1]                              # kept as segments: A its delay, B the ramp
@@ -413,7 +413,7 @@ def test_units_setting_is_saved_and_checked(tmp_path):
 def test_stimulator_fields_show_units_but_stimulus_stays_in_volts(win):
     win.cfg.stim_units, win.cfg.stim_scale = "µA", 100
     win.cfg.stim_max_v = 5
-    page = win.stim_page
+    page = win.stim_editors
     page.sync()                                            # picks up the new units
     win.set_stimulus(Stimulus(shape="pulse", amplitude_v=2, width_ms=1))
     amp = seg_box(page, 1)                                 # B, the pulse
@@ -449,7 +449,7 @@ def type_into(box, text):
 
 
 def test_stimulator_fields_take_typed_units(win):
-    page = win.stim_page
+    page = win.stim_editors
     win.set_stimulus(Stimulus(shape="pulse", amplitude_v=1, width_ms=1, count=2))
     amp, width, every = seg_box(page, 1), seg_box(page, 1, "dur"), seg_field(page, 1, "Every")   # B, the pulses
     type_into(amp, "500 mV")
@@ -470,7 +470,7 @@ def test_stimulator_fields_take_typed_units(win):
 
 
 def test_fields_keep_the_typed_unit(win):
-    page = win.stim_page
+    page = win.stim_editors
     win.set_stimulus(Stimulus(shape="step", amplitude_v=1, duration_ms=100))
     dur = seg_box(page, 1, "dur")                            # B, the step
     step_ms = lambda: win.stimulus.parts[1]["dur"]
@@ -491,7 +491,7 @@ def test_fields_keep_the_typed_unit(win):
 
 def test_typed_units_with_converted_stimulator_units(win):
     win.cfg.stim_units, win.cfg.stim_scale = "µA", 100       # 100 µA per V
-    page = win.stim_page
+    page = win.stim_editors
     page.sync()
     win.set_stimulus(Stimulus(shape="step", amplitude_v=1, duration_ms=10))
     amp = seg_box(page, 1)                                   # B, the step
@@ -514,13 +514,12 @@ def test_start_runs_the_run_bar_stimulus(app, win):
     win.btn_run.setChecked(False)
 
     sp = win.simple_page
-    win.set_record_stim("simple")                            # Simple: one stimulus, a buffer each side
+    win.set_record_stim("simple")                            # Simple: one stimulus (its Pre/Post stim is part of it)
     sp.mode_buttons["single"].setChecked(True)
     sp._changed()
-    buf = sp.buffer_ms() / 1000
+    buf = sp.buffer_ms() / 1000                              # (no buffer outside what's sent any more: 0)
     win.btn_run.setChecked(True)
-    pump(app, 0.05)
-    assert win.stim_out.fired == 0                           # the buffer before it, first
+    assert win.stim_out.fired == 0                           # acquiring first: sent a moment after Start
     pump(app, buf + 0.3)
     assert win.stim_out.fired == 1 and not sp.repeating
     pump(app, sp.stim_seconds() + buf + 0.8)
@@ -538,7 +537,7 @@ def test_start_runs_the_run_bar_stimulus(app, win):
 
 
 def test_fields_show_numbers_under_1000_with_a_prefix(win):
-    page = win.stim_page
+    page = win.stim_editors
     win.set_stimulus(Stimulus(shape="step", amplitude_v=0.0004, duration_ms=10000))
     amp, dur = seg_box(page, 1), seg_box(page, 1, "dur")     # B, the step
     assert dur.text() == "10 s" and amp.text() == "400 µV"
@@ -647,7 +646,7 @@ def test_second_output_follows_the_first_and_both_are_saved(app, win, tmp_path, 
 def test_a_second_output_over_the_limit_is_refused_with_its_name(app, win):
     win.cfg.stim_max_v = 5
     win.set_stimulus2(Stimulus(shape="step", amplitude_v=8))
-    assert "ao1:" in win.stim_page.message.text() and "limit" in win.stim_page.message.text()
+    assert "ao1:" in win.stim_editors.message.text() and "limit" in win.stim_editors.message.text()
     win.btn_run.setChecked(True)
     pump(app, 0.2)
     assert not win.fire_stimulus() and "limit" in win.statusBar().currentMessage()

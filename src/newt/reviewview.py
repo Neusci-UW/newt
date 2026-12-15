@@ -103,7 +103,7 @@ class ReviewMixin:
             self.settings.setValue(key, name)
         if not from_monitor and self.mode == LIVE:
             phys = next((r.ch.physical for r in self.rows if r.ch.name == name), "") if name else ""
-            locked = self.recorder.recording or (hasattr(self, "trials_page") and self.trials_page.running)
+            locked = self.recorder.recording or (hasattr(self, "protocol_runner") and self.protocol_runner.running)
             if phys != (self.cfg.stim_monitor or "") and not locked:
                 if phys:
                     if not self.set_stim_monitor(phys):  # an existing channel: no restart

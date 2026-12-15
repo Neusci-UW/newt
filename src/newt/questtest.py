@@ -91,7 +91,7 @@ class QuestTester(QtCore.QObject):
         ap = m.analysis_page
         from .padpage import PadView
         return {"styles_saved": type(ap.single_plot).styles_saved, "newt_saves": getattr(m, "newt_saves", 0),
-                "boards_exported": ap.plot_canvas.boards_exported, "recipes_saved": PadView.recipes_saved}
+                "boards_exported": ap.figure_canvas.boards_exported, "recipes_saved": PadView.recipes_saved}
 
     def _settings(self) -> dict:
         s, out = self.main.settings, {}
@@ -220,7 +220,7 @@ class QuestTester(QtCore.QObject):
             m.stim_repeat_s = float(s.value("stim_repeat_s", 1.0))
             if hasattr(m, "simple_page"):
                 m.simple_page._set_values(m.simple_page._load_settings())
-            m.trials_page.set_varying(s.value("stim_varying", False, type=bool))
+            m.protocol_runner.set_varying(s.value("stim_varying", False, type=bool))
         except Exception:
             traceback.print_exc(file=sys.stderr)
         m.restore_app_state(state["app"])
@@ -283,7 +283,7 @@ class QuestTester(QtCore.QObject):
         m = self.main
         done = done_levels(m.settings)
         save_done(m.settings, done | {key} if on else done - {key})
-        m.start_page.refresh()
+        m.guide_page.refresh()
         if m.questbook is not None:
             m.questbook.refresh()
 

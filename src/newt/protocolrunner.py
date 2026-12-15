@@ -1,6 +1,6 @@
 """The protocol runner: send a stimulus many times while stepping one or two of its
 settings, line each one up on the recorded stimulus, and save each as a trial. It was once a
-page of its own; now Complex Stimulus (stimuluspage.py) lays out its controls, and this file
+page of its own; now Complex Stimulus (complexstimpage.py) lays out its controls, and this file
 is those controls and the runner. The protocol logic lives in protocols.py.
 """
 from __future__ import annotations
@@ -217,7 +217,7 @@ class VarRow(QtWidgets.QWidget):
             w.setToolTip(what + hint)                 # also when the setting has no unit
 
 
-class ProtocolsPage(QtWidgets.QWidget):
+class ProtocolRunner(QtWidgets.QWidget):
     placed = QtCore.Signal()       # what's varied, or whether it can be changed, may have changed
     progressed = QtCore.Signal()   # a response came in: how far the run is, how many are saved
 
@@ -233,7 +233,7 @@ class ProtocolsPage(QtWidgets.QWidget):
         self.trials: list[T.Trial] = []
         self.results: dict[int, T.Result] = {}
         self.running = False
-        self.resting, self._sent_in_trial = False, []   # not acquiring during a long wait; the stimuli sent in the trial being recorded
+        self.resting, self._sent_in_recording = False, []   # not acquiring during a long wait; the protocol trials sent during the recording under way
         self._full, self._out_on, self._sched, self._tw = True, False, {}, []   # the whole protocol as one output
         self._windows, self._sent = False, {}            # saving each stimulus's window; what each trial sent
         self._bars, self._origin = {}, None             # bars drawn as sent (_bar_now); the output's clock in the stream
@@ -252,7 +252,7 @@ class ProtocolsPage(QtWidgets.QWidget):
         self.sync()
 
     def _build_controls(self) -> None:
-        """The controls Complex Stimulus lays out on its own page (stimuluspage.py). Two stay
+        """The controls Complex Stimulus lays out on its own page (complexstimpage.py). Two stay
         here, unseen: `row_a` holds what is stepped per trial, `summary` the text of the
         state line."""
         self.name = QtWidgets.QLineEdit()
@@ -543,7 +543,7 @@ class ProtocolsPage(QtWidgets.QWidget):
                      "trial": main.recorder.path.name if main.recorder.recording and main.recorder.path else ""}
         self.results = {}
         self.running, self.paused, self.next_i = True, False, 0
-        self.resting, self._sent_in_trial = False, []
+        self.resting, self._sent_in_recording = False, []
         self._next_fire = time.monotonic() + 0.2
         main._lock_channels(True)
         self.btn_pause.blockSignals(True)
@@ -609,7 +609,7 @@ class ProtocolsPage(QtWidgets.QWidget):
             main._log_comment(label)
         for fn in getattr(main, "sent_hooks", ()):
             fn(label, t.stimulus)
-        self._sent_in_trial.append(tr.n)
+        self._sent_in_recording.append(tr.n)
         self._sent[tr.n] = (label, t.stimulus, t.stimulus2, t.delay_ms)
         self.next_i += 1
         self._next_fire = self._sched.get(self.next_i, time.monotonic())
@@ -634,7 +634,7 @@ class ProtocolsPage(QtWidgets.QWidget):
         """A long wait before the next stimulus: stop acquiring until just before it.
         While recording, the stretch so far is saved as a trial of its own."""
         self._save_to_trial()
-        self._sent_in_trial = []
+        self._sent_in_recording = []
         self.resting = True
         self.main.rest_acquiring()
         self.main._lock_channels(True)          # ending the trial unlocked them
@@ -793,7 +793,7 @@ class ProtocolsPage(QtWidgets.QWidget):
             # lined up on the first output's waveform: that's the one recorded (Line up on)
             self.capture.sent(tr, t.first, self._run["out_rate"], t.delay_ms)
             self._bar_now(tr.n)
-            self._sent_in_trial.append(tr.n)
+            self._sent_in_recording.append(tr.n)
             self._sent[tr.n] = (label, t.stimulus, t.stimulus2, t.delay_ms)
             self.next_i += 1
             self._next_fire = max(self._next_fire + p.gap_s, now + 0.05)
@@ -942,12 +942,12 @@ class ProtocolsPage(QtWidgets.QWidget):
     def _save_to_trial(self):
         """Keep the protocol and each trial's values and timing with the recording."""
         rec = self.main.recorder
-        if not rec.recording or not self._run or not self._sent_in_trial:
+        if not rec.recording or not self._run or not self._sent_in_recording:
             return
         import json
         trials = []
         for tr in self.trials:
-            if tr.n not in self._sent_in_trial:   # sent in an earlier trial (before a rest), or not yet
+            if tr.n not in self._sent_in_recording:   # sent in an earlier trial (before a rest), or not yet
                 continue
             r = self.results.get(tr.n)
             trials.append({"n": tr.n, "rep": tr.rep, "a": tr.a, "b": tr.b,

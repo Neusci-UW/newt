@@ -10,7 +10,7 @@ duration can change per trial (its dashed box).
 Right: Run (or Send, for one stimulus), its progress, sending one trial, and folded
 Output and Save.
 
-The Stimulator (stimwindow.py) and the protocol runner (protocolspage.py) keep their own
+The Stimulator (stimeditors.py) and the protocol runner (protocolrunner.py) keep their own
 code and widgets; this page shows the ones it needs and keeps the rest hidden. Their
 Plan / Responses / Curve views aren't shown: responses are looked at on the Record page
 and in Analysis. A protocol's a is the trial number (protocols.trials_variable).
@@ -25,7 +25,7 @@ from . import style
 from dataclasses import replace
 
 from .designparts import KindPicker, SegmentPanel, StimPicture
-from .simplestim import level_spin, set_level_units
+from .simplestimpage import level_spin, set_level_units
 from .stimdesign import MAX_FADED, seg_name, segment_spans, trials_note
 from .unitbox import symbol_field
 
@@ -35,10 +35,10 @@ def _heading(text: str, hint: str = "") -> QtWidgets.QLabel:
                                                 if hint else ""))
 
 
-class StimulusPage(QtWidgets.QWidget):
-    def __init__(self, main, stim, trials):
+class ComplexStimPage(QtWidgets.QWidget):
+    def __init__(self, main, stim_editors, runner):
         super().__init__()
-        self.main, self.stim, self.trials = main, stim, trials
+        self.main, self.stim_editors, self.runner = main, stim_editors, runner
         self._placing = False
         self._pushing = False
         self._mode = style.LIGHT
@@ -65,10 +65,10 @@ class StimulusPage(QtWidgets.QWidget):
         self.name.setAccessibleName("Stimulus name")
         top.addWidget(self.name)
         top.addWidget(QtWidgets.QLabel("Offset"))
-        self.offset = level_spin(stim._unit_label, stim._scale,
+        self.offset = level_spin(stim_editors._unit_label, stim_editors._scale,
                                  "A steady level the whole stimulus sits on, baselines included (0 = none). "
                                  "Each segment can have its own offset too.")
-        self._offset_units = (stim._unit_label, stim._scale)
+        self._offset_units = (stim_editors._unit_label, stim_editors._scale)
         self.offset.setMinimumWidth(100)
         top.addWidget(self.offset)
         self.out_switch = QtWidgets.QWidget()
@@ -130,15 +130,15 @@ class StimulusPage(QtWidgets.QWidget):
             box.addWidget(w)
             tr_row.addLayout(box)
         col("How many", self.n_trials)
-        col("Repeat each", trials.repeats)
-        col("Order", trials.order)
-        col("Between", trials.gap)
+        col("Repeat each", runner.repeats)
+        col("Order", runner.order)
+        col("Between", runner.gap)
         tr_row.addStretch(1)
-        tr_row.addWidget(trials.btn_add_b, 0, QtCore.Qt.AlignmentFlag.AlignBottom)
+        tr_row.addWidget(runner.btn_add_b, 0, QtCore.Qt.AlignmentFlag.AlignBottom)
         lv.addLayout(tr_row)
         self.n_note = QtWidgets.QLabel()
         lv.addWidget(self.n_note)
-        lv.addWidget(trials.row_b)
+        lv.addWidget(runner.row_b)
         lv.addStretch(1)
 
         self.left_scroll = QtWidgets.QScrollArea()
@@ -156,19 +156,19 @@ class StimulusPage(QtWidgets.QWidget):
         rv = QtWidgets.QVBoxLayout(side)
         rv.setContentsMargins(16, 16, 16, 16)
         rv.setSpacing(10)
-        big = trials.btn_run.font()
+        big = runner.btn_run.font()
         big.setPointSizeF(big.pointSizeF() * 1.3)
         # a protocol: Run, then Pause and Stop
         self.run_box = QtWidgets.QWidget()
         rb = QtWidgets.QVBoxLayout(self.run_box)
         rb.setContentsMargins(0, 0, 0, 0)
         rb.setSpacing(8)
-        trials.btn_run.setMinimumHeight(48)
-        trials.btn_run.setFont(big)
-        rb.addWidget(trials.btn_run)
+        runner.btn_run.setMinimumHeight(48)
+        runner.btn_run.setFont(big)
+        rb.addWidget(runner.btn_run)
         ps = QtWidgets.QHBoxLayout()
-        ps.addWidget(trials.btn_pause, 1)
-        ps.addWidget(trials.btn_stop, 1)
+        ps.addWidget(runner.btn_pause, 1)
+        ps.addWidget(runner.btn_stop, 1)
         rb.addLayout(ps)
         rv.addWidget(self.run_box)
         # one stimulus: Send, then Repeat every … and Stop
@@ -176,17 +176,17 @@ class StimulusPage(QtWidgets.QWidget):
         fb = QtWidgets.QGridLayout(self.fire_box)
         fb.setContentsMargins(0, 0, 0, 0)
         fb.setSpacing(6)
-        stim.btn_fire.setText("Send")
-        stim.btn_fire.setObjectName("start")
-        stim.btn_fire.setMinimumHeight(48)
-        stim.btn_fire.setFont(big)
-        stim.btn_fire.style().unpolish(stim.btn_fire)
-        stim.btn_fire.style().polish(stim.btn_fire)
-        fb.addWidget(stim.btn_fire, 0, 0, 1, 4)
-        fb.addWidget(stim.btn_repeat, 1, 0)
+        stim_editors.btn_fire.setText("Send")
+        stim_editors.btn_fire.setObjectName("start")
+        stim_editors.btn_fire.setMinimumHeight(48)
+        stim_editors.btn_fire.setFont(big)
+        stim_editors.btn_fire.style().unpolish(stim_editors.btn_fire)
+        stim_editors.btn_fire.style().polish(stim_editors.btn_fire)
+        fb.addWidget(stim_editors.btn_fire, 0, 0, 1, 4)
+        fb.addWidget(stim_editors.btn_repeat, 1, 0)
         fb.addWidget(QtWidgets.QLabel("every"), 1, 1)
-        fb.addWidget(stim.repeat, 1, 2)
-        fb.addWidget(stim.btn_stop, 1, 3)
+        fb.addWidget(stim_editors.repeat, 1, 2)
+        fb.addWidget(stim_editors.btn_stop, 1, 3)
         rv.addWidget(self.fire_box)
         self.lamp = QtWidgets.QLabel()
         self.lamp.setWordWrap(True)
@@ -195,7 +195,7 @@ class StimulusPage(QtWidgets.QWidget):
         self.progress.setTextVisible(False)
         self.progress.setFixedHeight(8)
         rv.addWidget(self.progress)
-        rv.addWidget(trials.message)
+        rv.addWidget(runner.message)
         self.btn_once = QtWidgets.QPushButton()
         self.btn_once.setToolTip("Send the trial the picture shows, once, outside the protocol")
         rv.addWidget(self.btn_once)
@@ -211,10 +211,10 @@ class StimulusPage(QtWidgets.QWidget):
         rv.addWidget(self._side_heading("Saved"))
         nrow = QtWidgets.QHBoxLayout()
         nrow.addWidget(QtWidgets.QLabel("Name"))
-        nrow.addWidget(trials.name, 1)
+        nrow.addWidget(runner.name, 1)
         rv.addLayout(nrow)
         srow = QtWidgets.QHBoxLayout()
-        for b in (trials.btn_save, trials.btn_load, stim.btn_save, stim.btn_load):
+        for b in (runner.btn_save, runner.btn_load, stim_editors.btn_save, stim_editors.btn_load):
             srow.addWidget(b)
         srow.addStretch(1)
         rv.addLayout(srow)
@@ -227,7 +227,7 @@ class StimulusPage(QtWidgets.QWidget):
         self.out_body = QtWidgets.QWidget()
         ol = QtWidgets.QVBoxLayout(self.out_body)
         ol.setContentsMargins(0, 0, 0, 0)
-        ol.addWidget(stim.output_panel)
+        ol.addWidget(stim_editors.output_panel)
         orow = QtWidgets.QHBoxLayout()
         self.btn_second = QtWidgets.QPushButton()
         self.btn_second.setToolTip("Send a second stimulus on the other output, starting with the first")
@@ -238,10 +238,10 @@ class StimulusPage(QtWidgets.QWidget):
         rv.addWidget(self.out_body)
         main.sent_hooks = getattr(main, "sent_hooks", []) + [self._sent_one]
 
-        # what the Stimulator and the protocol have that this page doesn't show
+        # what the stimulus editors and the protocol runner have that this page doesn't show
         self._hidden = QtWidgets.QWidget()
         hl = QtWidgets.QVBoxLayout(self._hidden)
-        for w in (stim.fields_panel, stim.preview_panel, stim.buttons_panel, trials):
+        for w in (stim_editors.fields_panel, stim_editors.preview_panel, stim_editors.buttons_panel, runner):
             hl.addWidget(w)                              # (trials: what is left of it, row_a and summary)
         self._hidden.hide()
 
@@ -255,22 +255,22 @@ class StimulusPage(QtWidgets.QWidget):
         self.picker = KindPicker(self)
 
         # ---- the protocol's trial number, and signals ----------------------------------
-        trials.row_a.setVisible = lambda *_: None
-        trials.row_b.set_inline(False)
-        trials.btn_add_b.setText("+ Also step a setting")
-        trials.btn_add_b.setToolTip("Send every trial at each value of a second setting: a grid, "
+        runner.row_a.setVisible = lambda *_: None
+        runner.row_b.set_inline(False)
+        runner.btn_add_b.setText("+ Also step a setting")
+        runner.btn_add_b.setToolTip("Send every trial at each value of a second setting: a grid, "
                                     "e.g. 5 trials × 4 widths")
-        a = trials.row_a.var()
+        a = runner.row_a.var()
         self.n_trials.setValue(int(a.stop) if a.key == "trial" else 1)
         if a.key != "trial":
-            trials.row_a.set_var(T.trials_variable(self.n_trials.value()))
-            trials._settings_changed()
+            runner.row_a.set_var(T.trials_variable(self.n_trials.value()))
+            runner._settings_changed()
         self.n_trials.valueChanged.connect(self._n_changed)
-        for ed in stim.editors:
+        for ed in stim_editors.editors:
             ed.list_typed.connect(self._list_typed)
-        trials.placed.connect(self.place)
-        stim.monitor.currentIndexChanged.connect(lambda *_: self._output_title())
-        stim.output.currentIndexChanged.connect(lambda *_: self._output_title())
+        runner.placed.connect(self.place)
+        stim_editors.monitor.currentIndexChanged.connect(lambda *_: self._output_title())
+        stim_editors.output.currentIndexChanged.connect(lambda *_: self._output_title())
         self.picture.picked.connect(self._pick)
         self.panel.edited.connect(self._edited)
         self.panel.moved.connect(self._move)
@@ -284,7 +284,7 @@ class StimulusPage(QtWidgets.QWidget):
         self.btn_second.clicked.connect(self._second_output)
         self.btn_once.clicked.connect(self._send_once)
         self.offset.valueChanged.connect(
-            lambda v: self._push_stimulus(replace(self._stimulus(), offset_v=v / (self.stim._scale or 1.0))))
+            lambda v: self._push_stimulus(replace(self._stimulus(), offset_v=v / (self.stim_editors._scale or 1.0))))
         self.name.editingFinished.connect(self._name_edited)
         self.progress_timer = QtCore.QTimer(self, interval=250, timeout=self._show_progress)
         self.progress_timer.start()
@@ -299,7 +299,7 @@ class StimulusPage(QtWidgets.QWidget):
     def _sent_one(self, desc: str, stimulus) -> None:
         """A stimulus went out: list it if it was this page's (a protocol's trial, Send,
         or Send trial N once), not Simple Stimulus's."""
-        if not (self.trials.running or self._once or stimulus is self.main.stimulus):
+        if not (self.runner.running or self._once or stimulus is self.main.stimulus):
             return
         import time
         self._sent += 1
@@ -401,7 +401,7 @@ class StimulusPage(QtWidgets.QWidget):
 
     def _second_output(self) -> None:
         if self.main.stimulus2 is None:
-            self.stim._add_output()
+            self.stim_editors._add_output()
             self.which = 1
         else:
             self.main.set_stimulus2(None)
@@ -433,12 +433,12 @@ class StimulusPage(QtWidgets.QWidget):
     # -- showing it ----------------------------------------------------------------------
     def undo_state(self) -> dict:
         """What's set here, for Undo: each output's stimulus, the number of trials and the protocol."""
-        m, t = self.main, self.trials
+        m, t = self.main, self.runner
         return {"s": m.stimulus.to_dict(), "s2": m.stimulus2.to_dict() if m.stimulus2 is not None else None,
                 "n": self.n_trials.value(), "protocol": t.protocol.dumps(), "varying": t.varying}
 
     def undo_put(self, st: dict) -> None:
-        m, t = self.main, self.trials
+        m, t = self.main, self.runner
         if (m.stimulus2.to_dict() if m.stimulus2 is not None else None) != st["s2"]:
             m.set_stimulus2(stimmod.Stimulus.from_dict(st["s2"]) if st["s2"] else None)
         if m.stimulus.to_dict() != st["s"]:
@@ -457,7 +457,7 @@ class StimulusPage(QtWidgets.QWidget):
 
     def refresh(self, editor: bool = True) -> None:
         """Redraw the picture (and, with `editor`, the picked segment's settings)."""
-        main, stim = self.main, self.stim
+        main, stim_editors = self.main, self.stim_editors
         s = self._stimulus()
         if not self.name.hasFocus():
             self.name.setText(self.main.stimulus.name)
@@ -465,7 +465,7 @@ class StimulusPage(QtWidgets.QWidget):
         self.panel.setVisible(bool(parts))
         if not parts:                                   # nothing yet: + Add segment
             self.sel = 0
-            self.picture.set_data([], [], [], -1, [], main.cfg.stim_rate, stim._unit_label, stim._scale)
+            self.picture.set_data([], [], [], -1, [], main.cfg.stim_rate, stim_editors._unit_label, stim_editors._scale)
             self.summary_label.setText("No segments yet")
             self._show_problem("")
             return
@@ -493,7 +493,7 @@ class StimulusPage(QtWidgets.QWidget):
         except ValueError:
             spans = segment_spans(s, rate)
         names = [seg_name(p) for p in parts]
-        units, k = stim._unit_label, stim._scale
+        units, k = stim_editors._unit_label, stim_editors._scale
         if self._offset_units != (units, k):        # Setup ▸ Stimulus units changed
             set_level_units(self.offset, units, k)
             self._offset_units = (units, k)
@@ -534,14 +534,14 @@ class StimulusPage(QtWidgets.QWidget):
                     put(got)
         finally:
             self._pushing = False
-        tr = self.trials
+        tr = self.runner
         tr.row_a.set_var(T.trials_variable(n))
         tr._settings_changed()
         self.place()
 
     def _list_typed(self, n: int) -> None:
         """A per-trial list was typed: one trial per value, if there were fewer."""
-        if self.n_trials.value() < n and not self.trials.running:
+        if self.n_trials.value() < n and not self.runner.running:
             self.n_trials.setValue(n)
 
     def place(self) -> None:
@@ -551,7 +551,7 @@ class StimulusPage(QtWidgets.QWidget):
             return
         self._placing = True
         try:
-            tr, stim = self.trials, self.stim
+            tr, stim_editors = self.runner, self.stim_editors
             a = tr.row_a.var()
             if a.key == "trial" and int(a.stop) != self.n_trials.value():      # e.g. after Load…
                 self.n_trials.blockSignals(True)
@@ -564,7 +564,7 @@ class StimulusPage(QtWidgets.QWidget):
             if tr.varying != want:
                 tr.set_varying(want)
             self._show_mode(want)
-            stim.set_locked(tr.running)
+            stim_editors.set_locked(tr.running)
             for w in (self.n_trials, self.panel, self.btn_add, self.picture, self.offset):
                 w.setEnabled(not tr.running)
             self._output_title()
@@ -574,18 +574,18 @@ class StimulusPage(QtWidgets.QWidget):
             self._placing = False
 
     def _show_mode(self, protocol: bool) -> None:
-        tr, stim = self.trials, self.stim
+        tr, stim_editors = self.runner, self.stim_editors
         self.run_box.setVisible(protocol)
         self.fire_box.setVisible(not protocol)
         for b in (tr.btn_save, tr.btn_load):         # a protocol saves with its trials;
             b.setVisible(protocol)                   # one stimulus saves on its own
-        for b in (stim.btn_save, stim.btn_load):
+        for b in (stim_editors.btn_save, stim_editors.btn_load):
             b.setVisible(not protocol)
         self._show_progress()
 
     def _show_progress(self) -> None:
         """The state line (like Simple Stimulus's), the progress, and what can be pressed."""
-        tr, main = self.trials, self.main
+        tr, main = self.runner, self.main
         t = style.tokens(self._mode)
         running = tr.running and self.isVisible()
         self.progress.setVisible(running)
@@ -613,8 +613,8 @@ class StimulusPage(QtWidgets.QWidget):
 
     def apply_theme(self, mode: str) -> None:
         self._mode = mode
-        self.stim.apply_theme(mode)
-        self.trials.apply_theme(mode)
+        self.stim_editors.apply_theme(mode)
+        self.runner.apply_theme(mode)
         t = style.tokens(mode)
         self.setStyleSheet(f"QWidget#designSide {{ background: {t['ground']}; border-left: 1px solid {t['line']}; }}"
                            f"QPushButton#addSegment {{ color: {t['focus']}; font-weight: 600;"

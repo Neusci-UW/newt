@@ -73,7 +73,7 @@ def constrained(kind: str, p0: QtCore.QPointF, p1: QtCore.QPointF) -> QtCore.QPo
 class Panel(QtWidgets.QGraphicsObject):
     """One figure on the page."""
 
-    def __init__(self, canvas: "PlotCanvasPage", spec: dict, data: dict, linked: bool = True):
+    def __init__(self, canvas: "FigureCanvasPage", spec: dict, data: dict, linked: bool = True):
         super().__init__()
         self.canvas, self.spec, self.data, self.linked = canvas, F.on_page(spec, data), data, linked
         self.letter = ""
@@ -96,7 +96,7 @@ class Panel(QtWidgets.QGraphicsObject):
         return QtCore.QRectF(-2, -2, s.width() + 4, s.height() + 4)
 
     def rerender(self) -> None:
-        """The figure changed: drawn again soon (PlotCanvasPage.draw_soon), its old picture
+        """The figure changed: drawn again soon (FigureCanvasPage.draw_soon), its old picture
         shown until then."""
         self._img_dpi = 0.0
         self.prepareGeometryChange()
@@ -304,7 +304,7 @@ class AnnText(QtWidgets.QGraphicsTextItem):
     figure's top left corner, it catches there (`on`: that figure) and moves with it; dragged
     away, it's free again."""
 
-    def __init__(self, canvas: "PlotCanvasPage", text: str, size: float, color: str, bold: bool = False,
+    def __init__(self, canvas: "FigureCanvasPage", text: str, size: float, color: str, bold: bool = False,
                  width: float = 0.0):
         super().__init__(text)
         self.canvas, self.size, self.color, self.bold = canvas, size, color, bold
@@ -409,7 +409,7 @@ class AnnShape(QtWidgets.QGraphicsObject):
     Caught by its line, not by what's inside it (a box round a figure leaves the figure to be
     picked); once picked, pulled by its ends or corners to reshape it (Shift: see constrained)."""
 
-    def __init__(self, canvas: "PlotCanvasPage", kind: str, p0: QtCore.QPointF, p1: QtCore.QPointF,
+    def __init__(self, canvas: "FigureCanvasPage", kind: str, p0: QtCore.QPointF, p1: QtCore.QPointF,
                  color: str, width: float):
         super().__init__()
         self.canvas, self.kind, self.color, self.width = canvas, kind, color, width
@@ -693,7 +693,7 @@ class _View(QtWidgets.QGraphicsView):
             super().keyPressEvent(ev)
 
 
-class PlotCanvasPage(QtWidgets.QWidget):
+class FigureCanvasPage(QtWidgets.QWidget):
     def __init__(self, page):
         super().__init__()
         self.page = page
@@ -1053,7 +1053,7 @@ class PlotCanvasPage(QtWidgets.QWidget):
     def follow_charts(self) -> None:
         """Figures sent from a chart that's kept up to date (its Chart tab): made again from the
         chart as it is now, each in its place, if it's changed."""
-        charts = {getattr(c, "name", ""): c for c in self.page.canvas.charts()}
+        charts = {getattr(c, "name", ""): c for c in self.page.chart_list.charts()}
         opened = getattr(self.page.single_plot, "_replacing", None) or []   # opened from here into Single Plot
         for p in list(self.panels):
             d = p.data or {}

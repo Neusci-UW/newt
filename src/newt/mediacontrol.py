@@ -222,7 +222,7 @@ class MediaMixin:
         """Use another input device, in this window. Acquiring stops (ending any trial), the
         input changes, and if it was acquiring it carries on from the new device: with Record
         on, in a new trial of the same session. Everything else stays as it was."""
-        if self.trials_page.running:
+        if self.protocol_runner.running:
             QtWidgets.QMessageBox.information(self, "Busy", "Stop the protocol first.")
             return False
         if backend == self.cfg.backend and (backend != "audio" or device == self.cfg.audio_device):
@@ -344,8 +344,8 @@ class MediaMixin:
         simulator pages' banners, the stimulators (an audio input has no output), the title."""
         from .simpage import show_banner
         self._show_input_mode()
-        for page in (self.sim_page, self.board_page, self.bristle_page):
+        for page in (self.sim_page, self.breadboard_page, self.bristle_page):
             show_banner(page, self.cfg.backend != "simulated")
         self.set_record_stim(self.settings.value("record_stim", "none"))
-        self.stim_page._show_sim_note()     # "⚡ Simulated: …", or nothing
+        self.stim_editors._show_sim_note()     # "⚡ Simulated: …", or nothing
         self._update_title()

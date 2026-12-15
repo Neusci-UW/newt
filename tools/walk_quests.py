@@ -74,7 +74,7 @@ class Walker:
     def __init__(self, m):
         self.m = m
         self.q = m.quest
-        self.bp = m.board_page
+        self.bp = m.breadboard_page
         self.view = self.bp.view
 
     # -- helpers
@@ -131,7 +131,7 @@ class Walker:
                         hid = ap.hidden_trials()
                         print("series:", [(i, self.pv.src.series(i), i in hid) for i in range(len(ap.trials))], flush=True)
                         print("stimulus name:", self.m.stimulus.name, "board:", self.board_name(), flush=True)
-                        pc = ap.plot_canvas
+                        pc = ap.figure_canvas
                         for a in pc.artboards():
                             print("artboard", a.sceneBoundingRect(), "holds", len(pc.contents(a)), flush=True)
                         for p in pc.panels:
@@ -172,14 +172,14 @@ class Walker:
             self.place("vin", "a4", "t-4")
 
     def o2(self, st):
+        if self.part("resistor") is None:
+            self.place("resistor", "b4", "b8")
+
+    def o4(self, st):       # series resistance, once the parts are on the board
         self.select("vin")
         self.bp.r_s.setValue(1e6)
 
     def o3(self, st):
-        if self.part("resistor") is None:
-            self.place("resistor", "b4", "b8")
-
-    def o4(self, st):
         if self.part("capacitor") is None:
             self.place("capacitor", "c4", "c8")
         if self.part("wire") is None:
@@ -308,7 +308,7 @@ class Walker:
         self.add_col(P.Column("I_max", "measure", "mean", self.stim_ch(), sel, title="Max Current",
                               title_auto=False))
 
-    def o13(self, st):
+    def o14(self, st):
         from newt import padmodel as P
         self.to_pad()
         self.add_col(P.Column("τ", "measure", "fit", self.probe_ch(), P.Selection("B", "B", "all"),
@@ -318,7 +318,7 @@ class Walker:
     C_UNITS = {("ms", "kΩ"): "µF", ("s", "kΩ"): "mF", ("s", "Ω"): "F", ("ms", "Ω"): "mF", ("s", "MΩ"): "µF",
                ("ms", "MΩ"): "nF"}
 
-    def o14(self, st):
+    def o13(self, st):
         from newt import padmodel as P
         self.to_pad()
         u = self.R_UNITS[(self.unit_of("V_max"), self.unit_of("I_max"))]
@@ -341,7 +341,7 @@ class Walker:
 
     def family(self, st=None):
         from newt import stim as S
-        m, spg, sp = self.m, self.m.stimulus_page, self.m.simple_page
+        m, spg, sp = self.m, self.m.complex_page, self.m.simple_page
         m.tabs.pick("stim")
         pump(0.2)
         spg.n_trials.setValue(11)
@@ -352,7 +352,7 @@ class Walker:
         spg._push_stimulus(S.Stimulus(shape="segments", parts=parts, name=S.to_segments(m.stimulus).name))
         pump()
         spg.refresh()
-        m.trials_page.repeats.setValue(3)
+        m.protocol_runner.repeats.setValue(3)
         spg.name.setText(self.board_name())
         spg._name_edited()
         pump(0.2)
@@ -363,7 +363,7 @@ class Walker:
         self.m.set_record_stim("complex")
 
     def run_family(self, st=None):
-        m, tr = self.m, self.m.trials_page
+        m, tr = self.m, self.m.protocol_runner
         m.tabs.pick("acq")
         pump(0.2)
         n0 = len(m.analysis_trials())
@@ -403,7 +403,7 @@ class Walker:
 
     def vfig(self):
         from newt.padcharts import ScatterChart
-        return next(ch for ch in self.ap.canvas.charts() if isinstance(ch, ScatterChart) and not ch.group
+        return next(ch for ch in self.ap.chart_list.charts() if isinstance(ch, ScatterChart) and not ch.group
                     and ch.xs.currentData() == "I_max" and "V_max" in ch.columns.ticked())
 
     def o24(self, st):
@@ -459,7 +459,7 @@ class Walker:
         self.settle()
 
     def charts(self, cls):
-        return [ch for ch in self.ap.canvas.charts() if isinstance(ch, cls)]
+        return [ch for ch in self.ap.chart_list.charts() if isinstance(ch, cls)]
 
     def histogram(self, y, n=8):
         from newt.padcharts import HistogramChart
@@ -521,7 +521,7 @@ class Walker:
             self.bp.ohms.setValue(r * 2)
             pump(0.3)
         else:
-            spg = self.m.stimulus_page
+            spg = self.m.complex_page
             self.m.tabs.pick("stim")
             pump(0.2)
             spg.name.setText(self.board_name())
@@ -606,7 +606,7 @@ class Walker:
 
     def o44(self, st):
         from newt.padcharts import HistogramChart
-        pc = self.ap.plot_canvas
+        pc = self.ap.figure_canvas
         if pc.panels:
             return
         self.m.tabs.pick("singleplot")
@@ -622,8 +622,8 @@ class Walker:
         self.send(self.rb("C"))
 
     def o45(self, st):
-        from newt.plotcanvas import PX
-        pc = self.ap.plot_canvas
+        from newt.figurecanvas import PX
+        pc = self.ap.figure_canvas
         self.m.tabs.pick("plotcanvas")
         pump(0.3)
         panels = list(pc.panels)                  # sent in reading order: raw, per trial, summaries, compared
@@ -653,7 +653,7 @@ class Walker:
         pc.changed()
 
     def o46(self, st):
-        pc = self.ap.plot_canvas
+        pc = self.ap.figure_canvas
         a = pc.artboards()[0]
         pc.scene.clearSelection()
         a.setSelected(True)
@@ -661,7 +661,7 @@ class Walker:
         orig = QtWidgets.QFileDialog.getSaveFileName
         QtWidgets.QFileDialog.getSaveFileName = staticmethod(lambda *a_, **k: (out, "PDF (*.pdf)"))
         try:
-            pc.export()
+            pc.export("board")
         finally:
             QtWidgets.QFileDialog.getSaveFileName = orig
         self.exported = out
@@ -687,8 +687,8 @@ def check(path: Path) -> bool:
             print(f"  {lv.title}: {wk.say(st.title)}: {'yes' if got else 'NO'}", flush=True)
     n = len(m.analysis_trials())
     print(f"  trials: {n}, unticked: {len(m.analysis_page.hidden_trials())}, "
-          f"charts: {len(list(m.analysis_page.canvas.charts()))}, canvas figures: {len(m.analysis_page.plot_canvas.panels)}, "
-          f"artboards: {len(m.analysis_page.plot_canvas.artboards())}", flush=True)
+          f"charts: {len(list(m.analysis_page.chart_list.charts()))}, canvas figures: {len(m.analysis_page.figure_canvas.panels)}, "
+          f"artboards: {len(m.analysis_page.figure_canvas.artboards())}", flush=True)
     return ok
 
 

@@ -1,8 +1,8 @@
 """Stimulus Design in plain Python: the kinds of segment "+ Add segment" offers, each kind's
 settings, the words that explain them, where each segment sits in the waveform, the trial
 colors, and the picked segment's numbers for the picture. Shared by the Qt page
-(designparts.py, stimuluspage.py) and the HTML front end (web/design.py); moved here from
-designparts.py and stimuluspage.py, unchanged."""
+(designparts.py, complexstimpage.py) and the HTML front end (web/design.py); moved here from
+designparts.py and complexstimpage.py, unchanged."""
 from __future__ import annotations
 
 import math

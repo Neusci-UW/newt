@@ -75,7 +75,7 @@ def describe(main, key: str):
                 main.quest.offer(i)
         return kind, f"{i + 1}. {levels[i].title}", go
     if kind == "guide":
-        from .startpage import GUIDES
+        from .guidepage import GUIDES
         title = next((t for _, pages in GUIDES for f, t in pages if f == name), None)
         return None if title is None else (kind, title, lambda: main.open_guide(name))
     if kind == "page":

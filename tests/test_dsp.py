@@ -132,10 +132,10 @@ def test_analysis_can_find_spikes_on_a_filtered_channel(app, win):
     win.show()
     win.tabs.pick("analysis")
     pump(app, 0.2)
-    raw = win.analysis_page.raw
-    assert "Ch1 spikes" in [raw.channel.itemText(i) for i in range(raw.channel.count())]
-    raw.channel.setCurrentText("Ch1 spikes")
-    ev = raw.find()
+    spikes = win.analysis_page.spikes
+    assert "Ch1 spikes" in [spikes.channel.itemText(i) for i in range(spikes.channel.count())]
+    spikes.channel.setCurrentText("Ch1 spikes")
+    ev = spikes.find()
     assert ev is not None and len(ev.t) > 0
     assert "Ch1 spikes" not in [win.analysis_page.stim_channel.itemData(i)
                                 for i in range(win.analysis_page.stim_channel.count())]
@@ -314,13 +314,13 @@ def test_spike_sorting_gives_its_threshold_as_a_level(app, win):
     win.show()
     win.tabs.pick("analysis")
     pump(app, 0.2)
-    raw = win.analysis_page.raw
-    raw.channel.setCurrentText("Ch2")
-    raw.threshold.setText("100 mV")
-    raw.threshold.editingFinished.emit()
-    d = raw.cyclic_defaults()
-    assert d["channel"] == "Ch2" and d["dir"] == "below" and d["dead"] == raw.dead.value()
-    assert d["level"] == pytest.approx(raw.baseline() - 0.1)
+    spikes = win.analysis_page.spikes
+    spikes.channel.setCurrentText("Ch2")
+    spikes.threshold.setText("100 mV")
+    spikes.threshold.editingFinished.emit()
+    d = spikes.cyclic_defaults()
+    assert d["channel"] == "Ch2" and d["dir"] == "below" and d["dead"] == spikes.dead.value()
+    assert d["level"] == pytest.approx(spikes.baseline() - 0.1)
 
 
 def test_custom_formula_shows_how_to_write_one(app, win):

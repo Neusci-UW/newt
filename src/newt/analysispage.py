@@ -1,8 +1,8 @@
 """The Analysis tab: every trial of the session, the action potentials in them, and how
 the channels respond. This page is the tab's DataPad sub-page, and it owns the other two,
-Single Plot (singleplot.py) and the Figure Canvas (plotcanvas.py).
+Single Plot (singleplot.py) and the Figure Canvas (figurecanvas.py).
 
-The charts are kept in a list (canvas.py) that is never on screen: each opens in Single Plot,
+The charts are kept in a list (chartlist.py) that is never on screen: each opens in Single Plot,
 one at a time.
 
 Left of the DataPad, a strip folds out what every chart shares (sidepanels.py): Trials, which
@@ -37,9 +37,9 @@ from . import stimmeasures as SM
 from . import style
 from .alikepanel import AlikePanel
 from .trialsbrowser import TrialsBrowser
-from .canvas import ChartCanvas
+from .chartlist import ChartList
 from .padpage import PadView
-from .plotcanvas import PlotCanvasPage
+from .figurecanvas import FigureCanvasPage
 from .singleplot import SinglePlotPage
 from .sidepanels import GroupColors, MinStrip, Rail, drawer
 from .stim import Stimulus
@@ -206,9 +206,9 @@ class AnalysisPage(QtWidgets.QWidget):
                                 "trials never change. Saved with the session")
         self.fit_box.currentTextChanged.connect(self._fit_picked)
 
-        self.raw = SpikeFinder(self)
+        self.spikes = SpikeFinder(self)
         self.repeats = RepeatFinder(self)
-        self.canvas = ChartCanvas(self)
+        self.chart_list = ChartList(self)
         self.btn_save = QtWidgets.QPushButton("Save")
         self.btn_save.setToolTip("Save everything in one .newt file: the recordings, the spikes found and units, "
                                  "the DataPad, figures, and how NEWT looks now, so it all comes back when it's opened")
@@ -219,9 +219,9 @@ class AnalysisPage(QtWidgets.QWidget):
         self.single_plot = SinglePlotPage(self)
         self._baseline_boxes: list = []
         self.baseline_on, self.baseline_sel = False, None
-        self.plot_canvas = PlotCanvasPage(self)
+        self.figure_canvas = FigureCanvasPage(self)
         self.pad_view.table_changed.connect(self.single_plot.data_changed)
-        self.pad_view.table_changed.connect(self.plot_canvas.data_changed)
+        self.pad_view.table_changed.connect(self.figure_canvas.data_changed)
         top.addWidget(self.btn_save)
         top.addWidget(self.baseline_box())
         self.btn_gains = QtWidgets.QPushButton("Amplifier gain…")
@@ -232,7 +232,7 @@ class AnalysisPage(QtWidgets.QWidget):
         self.trial_bar.hide()
         top.addWidget(self.trial_bar)
         top.addWidget(self.source, 1)
-        self.trials_panel.add_setting("Analyze", self.raw.channel)
+        self.trials_panel.add_setting("Analyze", self.spikes.channel)
         self.trials_panel.add_group_setting("Spread", self.spread_box)
         # how solid trials are drawn: Auto (by the Trials style) or a level you set
         op = QtWidgets.QWidget()
@@ -278,7 +278,7 @@ class AnalysisPage(QtWidgets.QWidget):
         drawer_row.setContentsMargins(0, 0, 0, 0)
         self.trials_panel.setMinimumWidth(260)        # as wide as the other panels: the names and buttons fit
         self.panels = {"trials": self.trials_panel, "groups": drawer(self.trials_panel.group_extras),
-                       "channels": drawer(self.trials_panel.extras), "spikes": drawer(self.raw)}
+                       "channels": drawer(self.trials_panel.extras), "spikes": drawer(self.spikes)}
         for w in self.panels.values():
             drawer_row.addWidget(w)
             w.hide()
@@ -369,8 +369,8 @@ class AnalysisPage(QtWidgets.QWidget):
             self.current.setValue(entry[1] + 1)
 
     def _current_changed(self, v: int) -> None:
-        self.raw.current_changed()
-        self.canvas.current_changed()
+        self.spikes.current_changed()
+        self.chart_list.current_changed()
         self.pad_view.current_changed()
         self.update_preview()
 
@@ -426,7 +426,7 @@ class AnalysisPage(QtWidgets.QWidget):
     # -- the trials --------------------------------------------------------------------------
     @property
     def events(self) -> A.Events | None:
-        return self.raw.events
+        return self.spikes.events
 
     def clear_charts(self) -> None:
         """A new session or a file opened: every active chart closed, without asking (a .newt
@@ -434,7 +434,7 @@ class AnalysisPage(QtWidgets.QWidget):
         sp = getattr(self, "single_plot", None)
         if sp is not None and sp.focus_chart is not None:
             sp.leave_focus(switch=False)
-        self.canvas.clear_all()
+        self.chart_list.clear_all()
 
     def source_changed(self) -> None:
         """The session or its trials changed: reload when next shown."""
@@ -550,9 +550,9 @@ class AnalysisPage(QtWidgets.QWidget):
         # calculated channels these trials can have (each may use the ones above it)
         self._calcs = {c.name: (c, f) for c, f in zip(self._chain.calcs, self._chain.formulas) if f is not None}
         names = self.names()
-        self.canvas.channels_changed()
+        self.chart_list.channels_changed()
         self._fill_stim_channel(recorded)             # the stimulus is a recorded channel
-        self.raw.set_channels([n for n in names if n != padmodel.SENT])    # (no spikes to sort on what was sent)
+        self.spikes.set_channels([n for n in names if n != padmodel.SENT])    # (no spikes to sort on what was sent)
         keep = self.gain_channel.currentText()
         self.gain_channel.blockSignals(True)
         self.gain_channel.clear()
@@ -562,7 +562,7 @@ class AnalysisPage(QtWidgets.QWidget):
         self._show_gain()
         self.repeats.stimulus_channel_changed()
         self._load_analysis()
-        self.raw.trials_changed()                     # find the spikes in trials not searched yet
+        self.spikes.trials_changed()                     # find the spikes in trials not searched yet
         self.pad_view.trials_changed()
 
     # -- saving ---------------------------------------------------------------------------------
@@ -570,9 +570,9 @@ class AnalysisPage(QtWidgets.QWidget):
         return [p.stem for p in self._paths]
 
     def _analysis_state(self) -> dict:
-        return {"spikes": self.raw.state(), "pad": self.pad_view.pad.state(),
+        return {"spikes": self.spikes.state(), "pad": self.pad_view.pad.state(),
                 "recipe": self.pad_view.recipe_state(),       # what Open recipe… takes from this session's .newt
-                "figure": getattr(self, "_web_figure", None), "plot_canvas": self.plot_canvas.state(),
+                "figure": getattr(self, "_web_figure", None), "plot_canvas": self.figure_canvas.state(),
                 "baseline": {"on": self.baseline_on,
                              "sel": self.baseline_sel.to_dict() if self.baseline_sel is not None else None}}
 
@@ -580,7 +580,7 @@ class AnalysisPage(QtWidgets.QWidget):
         """What there is to save, as one string, to tell if it's changed. A column's automatic
         title is left out: it follows what the column measures, and is only filled in when
         the DataPad works out its table (so it changes just by opening a session)."""
-        ev = self.raw.events
+        ev = self.spikes.events
         spikes = (ev.t.tobytes() + ev.unit.tobytes()) if ev is not None else b""
         state = self._analysis_state()
         for part in (state["pad"], state["recipe"] or {}):
@@ -595,10 +595,10 @@ class AnalysisPage(QtWidgets.QWidget):
         if folder is None:
             self.main.statusBar().showMessage("Record a trial or open a session first: analysis is saved with it.", 8000)
             return False
-        if self.raw._find_timer.isActive():       # a search waiting to run again: run it now, so it's saved
-            self.raw._find_timer.stop()
-            self.raw._find_again()
-        analysisfile.save(folder, self._analysis_state(), self.raw.events, self._stems())
+        if self.spikes._find_timer.isActive():       # a search waiting to run again: run it now, so it's saved
+            self.spikes._find_timer.stop()
+            self.spikes._find_again()
+        analysisfile.save(folder, self._analysis_state(), self.spikes.events, self._stems())
         self._saved = self._digest()
         return True
 
@@ -613,12 +613,12 @@ class AnalysisPage(QtWidgets.QWidget):
             try:
                 state, events = analysisfile.load(folder, self._stems())
                 if "spikes" in state:             # (not when only the HTML front end's charts were saved)
-                    self.raw.restore(state["spikes"], events)
+                    self.spikes.restore(state["spikes"], events)
                 try:
                     self.pad_view.pad.restore(state.get("pad"))
                 finally:
                     self.pad_view.hold_code()     # the file's Python columns wait for a yes (asked once it's open)
-                self.plot_canvas.restore(state.get("plot_canvas"))
+                self.figure_canvas.restore(state.get("plot_canvas"))
                 b = state.get("baseline") or {}
                 from .padmodel import Selection
                 self.baseline_sel = Selection.from_dict(b["sel"]) if b.get("sel") else None
@@ -634,14 +634,14 @@ class AnalysisPage(QtWidgets.QWidget):
         stems = self._stems()
         return {"stim_channel": self.stim_channel.currentData() or "", "current": self.index(),
                 "picked": [stems[i] for i in self.picked if i < len(stems)], "picked_pages": list(self.picked_groups),
-                "panel": self.panel(), "canvas": self.canvas.app_state()}
+                "panel": self.panel(), "canvas": self.chart_list.app_state()}
 
     def restore_app_state(self, s: dict) -> None:
         self.catch_up()
         i = self.stim_channel.findData(s["stim_channel"])
         if i >= 0 and i != self.stim_channel.currentIndex():
             self.stim_channel.setCurrentIndex(i)
-        self.canvas.restore_app_state(s["canvas"])
+        self.chart_list.restore_app_state(s["canvas"])
         self.groups_changed()                     # the ticks were saved beside the trials
         self.current.setValue(s["current"] + 1)
         self._analysis_from = None                # picking the trials cleared the spikes: as saved again
@@ -653,7 +653,7 @@ class AnalysisPage(QtWidgets.QWidget):
         folder = self._folder()
         if folder is None or self._saved is None:
             return False
-        anything = self.raw.events is not None or bool(self.pad_view.pad.columns) or analysisfile.exists(folder)
+        anything = self.spikes.events is not None or bool(self.pad_view.pad.columns) or analysisfile.exists(folder)
         return bool(anything) and self._digest() != self._saved
 
     def resolve_unsaved(self) -> bool:
@@ -789,7 +789,7 @@ class AnalysisPage(QtWidgets.QWidget):
         self.baseline_on = on
         self._show_baseline()
         if refresh:
-            self.canvas.refresh()
+            self.chart_list.refresh()
             self.pad_view.data_changed()          # the DataPad measures without the baseline too
 
     def baseline_window(self, i: int) -> tuple[float, float] | None:
@@ -993,7 +993,7 @@ class AnalysisPage(QtWidgets.QWidget):
         QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.CursorShape.WaitCursor)
         try:
             self.main._fill_recorded()              # the Acquisition Trials list groups the same way
-            self.raw.set_channels([n for n in self.names() if n != padmodel.SENT])
+            self.spikes.set_channels([n for n in self.names() if n != padmodel.SENT])
             self.repeats.stimulus_channel_changed()
             self._compute_groups()
             self.groups_changed()
@@ -1491,7 +1491,7 @@ class AnalysisPage(QtWidgets.QWidget):
         folder = self._folder()
         if folder is not None:
             groupsfile.save(folder, {**groupsfile.load(folder), "trial_opacity": self._looks["trial_opacity"]})
-        self.canvas.recolor()
+        self.chart_list.recolor()
 
     def trial_colors(self, trials: list[int]) -> dict[int, QtGui.QColor]:
         """How each of these trials is drawn: in order within its group, by the Trials setting."""
@@ -1618,23 +1618,23 @@ class AnalysisPage(QtWidgets.QWidget):
         return self.spread_box.currentData() or ""
 
     def spread_changed(self) -> None:
-        self.canvas.refresh()
+        self.chart_list.refresh()
 
     def groups_changed(self) -> None:
         self.picked, self.picked_groups = self._ticked()
         if self.picked and self.index() not in self.picked:
             self.current.setValue(self.picked[0] + 1)     # the highlighted trial is one of them
-        self.raw.settings_changed()
+        self.spikes.settings_changed()
         self.pad_view.refresh()
 
     def events_changed(self) -> None:
-        self.canvas.events_changed()
+        self.chart_list.events_changed()
         self.pad_view.spikes_changed()
 
     # -- the charts ---------------------------------------------------------------------------
     def chart(self, kind: str):
         """The first chart of this kind made."""
-        return self.canvas.first(kind)
+        return self.chart_list.first(kind)
 
     def layout_changed(self) -> None:
         """A chart was made or closed, or a file brought its own."""
@@ -1644,9 +1644,9 @@ class AnalysisPage(QtWidgets.QWidget):
     def apply_theme(self, mode: str) -> None:
         self._mode = mode
         self.trials_panel.preview.apply_theme(mode)   # the Trials list's preview, light or dark too
-        self.raw.apply_theme(mode)
-        self.canvas.apply_theme(mode)
-        self.plot_canvas.apply_theme(mode)
+        self.spikes.apply_theme(mode)
+        self.chart_list.apply_theme(mode)
+        self.figure_canvas.apply_theme(mode)
         self.pad_view.apply_theme(mode)
         self.pad_view.refresh()
         self.rail.restyle(mode)

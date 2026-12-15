@@ -218,6 +218,14 @@ class Chips(QtWidgets.QWidget):
                            f"QPushButton#plotChip:checked {{ background: {TEAL}; border-color: {TEAL};"
                            f" color: #ffffff; }}")
 
+    def resizeEvent(self, ev) -> None:
+        """Ask for the height the wrapped lines need: a dialog's layout ignores height-for-width,
+        so without this the second line of chips is drawn over the rows below."""
+        super().resizeEvent(ev)
+        h = self.layout().heightForWidth(self.width())
+        if h != self.minimumHeight():
+            self.setMinimumHeight(h)
+
     def ticked(self) -> list[str]:
         return [b.property("key") for b in self.buttons if b.isChecked()]
 

@@ -24,7 +24,7 @@ from . import visibility
 from . import style
 from .ranks import (DEFAULT_RANKS, QUESTS, SERIES_LOGO, done_levels, fraction, guides_read, lesson_done, lesson_progress,
                     points, rank_name, rank_of, title_shown, to_next, won_text, xp_of)
-from .startpage import GUIDES
+from .guidepage import GUIDES
 from .users import is_admin, look_of, paint_avatar, set_look
 
 AMBER, PURPLE, GREEN = "#f5a623", "#7c3aed", "#1f8a4c"
@@ -723,7 +723,7 @@ class QuestBook(QtWidgets.QDialog):
         kind, key = self.sel
         if kind == "level":
             self.hide()
-            self.main.start_page.press(key)
+            self.main.guide_page.press(key)
         elif kind == "guide":
             self.hide()
             self.main.open_guide(key)

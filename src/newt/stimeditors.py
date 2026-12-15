@@ -1,5 +1,5 @@
 """What is left of the Stimulator page: the output and its buttons (Send, Repeat, Stop, Save,
-Load), which Complex Stimulus (stimuluspage.py) lays out on its own page, and two parts it
+Load), which Complex Stimulus (complexstimpage.py) lays out on its own page, and two parts it
 keeps unseen: the segment editors, which hold each output's stimulus, and the stimulus in
 words. Every change applies straight away to the stimulus that Send and Repeat send.
 """
@@ -38,7 +38,7 @@ def _dot(color: str) -> QtGui.QIcon:
     return QtGui.QIcon(pix)
 
 
-class StimPage(QtWidgets.QWidget):
+class StimEditors(QtWidgets.QWidget):
     def __init__(self, main):
         super().__init__()
         self.main = main
@@ -51,7 +51,7 @@ class StimPage(QtWidgets.QWidget):
         outer.setSpacing(16)
 
         # ---- left: which output, then its shape and settings ----------------
-        # In panels, so the Stimulus page (stimuluspage.py) can lay them out with the protocol's.
+        # In panels, so the Stimulus page (complexstimpage.py) can lay them out with the protocol's.
         self.fields_panel = QtWidgets.QWidget()
         left = QtWidgets.QVBoxLayout(self.fields_panel)
         left.setContentsMargins(0, 0, 0, 0)
@@ -143,7 +143,7 @@ class StimPage(QtWidgets.QWidget):
         outer.addLayout(column, 0)
 
         # ---- right: the stimulus in words, or what is wrong with it. Unseen now: Complex
-        # Stimulus (stimuluspage.py) draws its own picture and parks this panel.
+        # Stimulus (complexstimpage.py) draws its own picture and parks this panel.
         self.preview_panel = QtWidgets.QWidget()
         right = QtWidgets.QVBoxLayout(self.preview_panel)
         right.setContentsMargins(0, 0, 0, 0)
@@ -376,4 +376,4 @@ class StimPage(QtWidgets.QWidget):
         self.main.set_stimulus(s)
 
 
-StimWindow = StimPage   # older name
+StimWindow = StimEditors   # older name

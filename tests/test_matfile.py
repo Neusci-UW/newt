@@ -114,7 +114,7 @@ def test_import_makes_a_session_and_never_changes_the_file(tmp_path):
     folder, notes = matfile.import_mat(src, tmp_path / "imported")
     assert folder == tmp_path / "imported" / "lab"
     trials = session.list_trials(folder)
-    assert [b.name for b in trials] == ["block_001.h5", "block_002.h5", "block_003.h5"]
+    assert [b.name for b in trials] == ["trial_001.h5", "trial_002.h5", "trial_003.h5"]
     blk = trialfile.read_trial(trials[0])
     assert blk["channel_names"] == ["Nerve", "Stim"] and blk["units"] == ["mV", "V"]
     assert [c[1] for c in blk["comments"]] == ["start", "on stim only [Stim]"]
@@ -198,4 +198,5 @@ def test_units_that_already_have_a_prefix_are_not_prefixed_again(win, tmp_path):
     win.open_mat(src)
     ax = win.plots[0].getAxis("left")                         # Nerve, in mV
     assert not ax.autoSIPrefix and "mV" in ax.labelText and "kmV" not in ax.labelString()
-    assert win.plots[1].getAxis("left").labelUnits == "V"   # plain V still gets mV, µV, kV
+    ax = win.plots[1].getAxis("left")                         # Stim, in V: the unit shows as set, with no
+    assert not ax.autoSIPrefix and ax.labelText.endswith("(V)") and not ax.labelUnits   # prefix of pyqtgraph's

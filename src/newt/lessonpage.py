@@ -135,7 +135,7 @@ class LessonBridge(QtCore.QObject):
 
     @QtCore.pyqtSlot(result=bool)
     def hasBreadboard(self) -> bool:
-        return self.main is not None and hasattr(self.main, "board_page")
+        return self.main is not None and hasattr(self.main, "breadboard_page")
 
     @QtCore.pyqtSlot(str, result=str)
     def toBreadboard(self, spec: str) -> str:
@@ -145,7 +145,7 @@ class LessonBridge(QtCore.QObject):
             return "the Breadboard simulator isn't available"
         import json
         try:
-            err = self.main.board_page.load_lesson_circuit(json.loads(spec))
+            err = self.main.breadboard_page.load_lesson_circuit(json.loads(spec))
         except ValueError as e:
             return str(e)
         if not err:
@@ -420,7 +420,7 @@ if QWebEnginePage is not None:
             return super().acceptNavigationRequest(url, kind, is_main_frame)
 
 
-class MembranePage(QtWidgets.QWidget):
+class LessonPage(QtWidgets.QWidget):
     def __init__(self, main=None, page: Path = PAGE, what: str = "membrane potential", on_link=None):
         super().__init__()
         self.main = main

@@ -138,7 +138,7 @@ def _after_discard(row: dict) -> None:
     if row.get("kind") == "page":                # this computer's copy of the page, as it was
         orig = (row.get("extra") or {}).get("orig")
         if isinstance(orig, str):
-            from .membranepage import LESSON_PAGES
+            from .lessonpage import LESSON_PAGES
             f = LESSON_PAGES / key.split(":", 1)[1]
             try:
                 with open(f, "w", encoding="utf-8", newline="") as fh:

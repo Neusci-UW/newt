@@ -7,7 +7,7 @@ from newt import analysis as A, trialfile
 from newt import colors as cm, groupsfile, session, simulation as sim
 from newt.channels import ColorButton
 from newt.gui import REVIEW
-from newt.canvas import KINDS
+from newt.chartlist import KINDS
 from newt.helpview import HelpDialog, TOPICS
 
 from test_channels import app, make_cfg, pump, win  # noqa: F401  (fixtures)
@@ -142,7 +142,7 @@ def test_analysis_tab_overlays_trials_and_finds_events(app, win, tmp_path):
     win.show()
     win.tabs.pick("analysis")
     pump(app, 0.2)
-    page = win.analysis_page.raw
+    page = win.analysis_page.spikes
     assert page.channel.count() == 2 and win.analysis_page.current.maximum() == 3
     assert len(means(R(page))) == 1 and not trial_curves(R(page))        # nothing picked: the group's average
     win.analysis_page.select_trials([1, 2])
@@ -162,7 +162,7 @@ def test_dragging_the_threshold_sets_a_fixed_level(app, win):
     win.show()
     win.tabs.pick("analysis")
     pump(app, 0.2)
-    page = win.analysis_page.raw
+    page = win.analysis_page.spikes
     base = page.baseline()
     R(page).thr_line.setValue(base - 0.3)
     R(page)._thr_dragged()
@@ -219,7 +219,7 @@ def test_threshold_field_takes_a_level_with_units(app, win):
     win.show()
     win.tabs.pick("analysis")
     pump(app, 0.2)
-    page = win.analysis_page.raw
+    page = win.analysis_page.spikes
     page.threshold.setText("500 mV")
     page.threshold.editingFinished.emit()
     ev = page.find()
@@ -250,9 +250,9 @@ def test_arrow_keys_and_slider_step_the_analysis_trial(app, win):
     win.tabs.pick("analysis")
     pump(app, 0.2)
     ap = win.analysis_page
-    assert not ap.canvas.charts()                                      # empty: you choose every chart
-    R(ap.raw).plots()[0].setFocus()
-    key(R(ap.raw).plots()[0], QtCore.Qt.Key.Key_Right)
+    assert not ap.chart_list.charts()                                      # empty: you choose every chart
+    R(ap.spikes).plots()[0].setFocus()
+    key(R(ap.spikes).plots()[0], QtCore.Qt.Key.Key_Right)
     pump(app, 0.05)
     assert ap.current.value() == 2 and win.trial_shown.index == 0   # Analysis, not review
     ap.current.setValue(4)
@@ -300,13 +300,13 @@ def test_raw_view_shows_rate_histogram_and_waveforms(app, win):
     win.show()
     win.tabs.pick("analysis")
     pump(app, 0.2)
-    raw = win.analysis_page.raw
-    raw.channel.setCurrentText("Ch2")
-    ev = raw.find()
+    spikes = win.analysis_page.spikes
+    spikes.channel.setCurrentText("Ch2")
+    ev = spikes.find()
     assert ev is not None and len(ev.t) > 5
-    assert C(raw, "Rate").plot.getPlotItem().listDataItems()                # spikes/s during a trial
-    assert C(raw, "AP sizes").plot.getPlotItem().listDataItems()                     # AP sizes
-    assert C(raw, "Waveforms").plot.getPlotItem().listDataItems()
+    assert C(spikes, "Rate").plot.getPlotItem().listDataItems()                # spikes/s during a trial
+    assert C(spikes, "AP sizes").plot.getPlotItem().listDataItems()                     # AP sizes
+    assert C(spikes, "Waveforms").plot.getPlotItem().listDataItems()
 
 
 def test_comparison_traces_derivatives_and_triggered_averages(app, win):
@@ -315,8 +315,8 @@ def test_comparison_traces_derivatives_and_triggered_averages(app, win):
     win.tabs.pick("analysis")
     pump(app, 0.2)
     ap = win.analysis_page
-    ap.raw.channel.setCurrentText("Ch2")
-    ap.raw.find()
+    ap.spikes.channel.setCurrentText("Ch2")
+    ap.spikes.find()
     put(ap, "Response")
     pump(app, 0.2)
     response = ap.chart("Response")
@@ -539,18 +539,18 @@ def test_trials_are_grouped_by_their_stimulus(app, win):
     win.tabs.pick("analysis")
     pump(app, 0.2)
     ap = win.analysis_page
-    raw = ap.raw
+    spikes = ap.spikes
     assert ap.stim_channel.currentData() == "Stim"                  # a stimulus channel: exact times
     ap.stim_channel.setCurrentIndex(0)                               # None: what each trial saved it sent
     assert [(label, trials) for label, trials in ap.groups] == [("Pulse 1 V", [0, 1]), ("Pulse 2 V", [2, 3])]
     ap.stim_channel.setCurrentIndex(ap.stim_channel.findData("Stim"))    # the same from the stimulus wire
     assert [(label, trials) for label, trials in ap.groups] == [("Pulse 1 V", [0, 1]), ("Pulse 2 V", [2, 3])]
     ap.select_trials([2, 3])                                         # just the 2 V trials
-    assert raw.chosen_or_none() == [2, 3]
-    assert len(means(R(raw))) == 1 and trials_shown(raw) == 0         # a group ticked whole: its average
+    assert spikes.chosen_or_none() == [2, 3]
+    assert len(means(R(spikes))) == 1 and trials_shown(spikes) == 0         # a group ticked whole: its average
     ap.select_trials([])                                             # all trials, then compare groups
-    raw.channel.setCurrentText("Ch2")
-    raw.find()
+    spikes.channel.setCurrentText("Ch2")
+    spikes.find()
     put(ap, "Response")
     pump(app, 0.2)
     ap.chart("Stimulus-triggered rate").trigger.setCurrentIndex(ap.chart("Stimulus-triggered rate").trigger.findData("Stim"))
@@ -590,9 +590,9 @@ def test_raw_view_shows_the_stimulus_groups(app, win):
     pump(app, 0.2)
     ap = win.analysis_page
     assert "2 different stimuli" in ap.group_note.text()
-    assert len(means(R(ap.raw))) == 2 and len(C(ap.raw, "Raster").group_marks.opts["x0"]) == 4   # an average each; row marks
+    assert len(means(R(ap.spikes))) == 2 and len(C(ap.spikes, "Raster").group_marks.opts["x0"]) == 4   # an average each; row marks
     ap.select_trials([2, 3])                                         # one group ticked whole: its average
-    assert ap.raw.chosen_or_none() == [2, 3] and len(means(R(ap.raw))) == 1
+    assert ap.spikes.chosen_or_none() == [2, 3] and len(means(R(ap.spikes))) == 1
 
 
 def test_isi_histogram():
@@ -712,26 +712,26 @@ def test_averages_show_and_export_sd_and_sem(app, win, tmp_path):
     win.tabs.pick("analysis")
     pump(app, 0.2)
     ap = win.analysis_page
-    raw = ap.raw
-    raw.channel.setCurrentText("Ch1")
+    spikes = ap.spikes
+    spikes.channel.setCurrentText("Ch1")
     ap.spread_box.setCurrentIndex(1)                                 # ± SD
-    assert len(means(R(raw))) == 2 and len(bands(R(raw))) == 2           # each group: line + band
-    chosen = raw.chosen_or_none()
+    assert len(means(R(spikes))) == 2 and len(bands(R(spikes))) == 2           # each group: line + band
+    chosen = spikes.chosen_or_none()
     rows = [ap.trace(i, "Ch1") for i in chosen if i in ap.groups[0][1]][:2]
     n = min(len(y) for y in rows)                                    # trials can differ by a chunk
     Y = np.array([y[:n] for y in rows])
     mean, sd = Y.mean(0), Y.std(0, ddof=1)
-    up = bands(R(raw))[0].getOriginalDataset()[1][:n]
+    up = bands(R(spikes))[0].getOriginalDataset()[1][:n]
     assert np.allclose(up, mean + sd)                                # the band is mean ± SD
     ap.spread_box.setCurrentIndex(2)                                 # ± SEM
-    assert np.allclose(bands(R(raw))[0].getOriginalDataset()[1][:n], mean + sd / np.sqrt(2))
-    out = raw.export_averages(tmp_path / "avg.csv")
+    assert np.allclose(bands(R(spikes))[0].getOriginalDataset()[1][:n], mean + sd / np.sqrt(2))
+    out = spikes.export_averages(tmp_path / "avg.csv")
     rows = list(csv.reader(out.open()))
     assert rows[0][0] == "time_s" and rows[0][1].startswith(ap.groups[0][0]) and "mean" in rows[0][1]
     assert float(rows[11][1]) == pytest.approx(mean[10], rel=1e-4)
     assert float(rows[11][2]) == pytest.approx(sd[10], rel=1e-4) and rows[11][4] == "2"
-    raw.channel.setCurrentText("Ch2")                                # the spike rate gets bands too
-    raw.find()
+    spikes.channel.setCurrentText("Ch2")                                # the spike rate gets bands too
+    spikes.find()
     put(ap, "Response")
     pump(app, 0.2)
     ap.chart("Stimulus-triggered rate").trigger.setCurrentIndex(ap.chart("Stimulus-triggered rate").trigger.findData("Stim"))
@@ -739,7 +739,7 @@ def test_averages_show_and_export_sd_and_sem(app, win, tmp_path):
     assert len(fills) == 2
     put(ap, "Spike Sorting")
     ap.spread_box.setCurrentIndex(0)
-    assert bands(R(raw)) == []
+    assert bands(R(spikes)) == []
 
 
 # ---------------------------------------------------------------- measuring (the DataPad)
@@ -865,13 +865,13 @@ def test_the_fx_bar_reads_recipes_back():
 
 def test_datapad_spike_column_counts_what_the_sorter_found(app, win):
     from newt import padmodel as P
-    ap, raw = two_stimulus_charts(app, win)
-    ev = raw.find()
+    ap, spikes = two_stimulus_charts(app, win)
+    ev = spikes.find()
     pv = ap.pad_view
     pv.pad.columns = [P.Column("n", key="spikes", over="row")]
     pv.column_edited()
     pump(app, 0.2)
-    shown = list(raw.shown_units())
+    shown = list(spikes.shown_units())
     for r, row in zip(pv.tab.values["n"], pv.tab.rows):
         assert r == ((ev.trial == row.trial) & np.isin(ev.unit, shown)).sum()
 
@@ -902,17 +902,17 @@ def test_spike_sorting_shows_the_stimulus_and_leaves_it_out_of_the_channels(app,
     win.show()
     win.tabs.pick("analysis")
     pump(app, 0.2)
-    ap, raw = win.analysis_page, win.analysis_page.raw
-    channels = [raw.channel.itemText(i) for i in range(raw.channel.count())]
+    ap, spikes = win.analysis_page, win.analysis_page.spikes
+    channels = [spikes.channel.itemText(i) for i in range(spikes.channel.count())]
     assert ap.stim_channel.currentData() == "Stim" and "Stim" not in channels and "Ch2" in channels
-    assert C(raw, "Stimulus").plot.isVisible()
-    x, y = C(raw, "Stimulus").stim_items[0].getOriginalDataset()
+    assert C(spikes, "Stimulus").plot.isVisible()
+    x, y = C(spikes, "Stimulus").stim_items[0].getOriginalDataset()
     y = y[0]
     assert len(y) and np.nanmax(y) == pytest.approx(1, abs=0.05)     # the 1 V pulses of trial 1
-    assert len(C(raw, "Stimulus").stim_onsets.data) == 0            # the trace is enough: no triangles on it
+    assert len(C(spikes, "Stimulus").stim_onsets.data) == 0            # the trace is enough: no triangles on it
     ap.stim_channel.setCurrentIndex(0)                               # None: what each trial saved it sent
-    assert "Stim" in [raw.channel.itemText(i) for i in range(raw.channel.count())]
-    assert "as sent" in C(raw, "Stimulus").plot.getPlotItem().getAxis("left").labelText
+    assert "Stim" in [spikes.channel.itemText(i) for i in range(spikes.channel.count())]
+    assert "as sent" in C(spikes, "Stimulus").plot.getPlotItem().getAxis("left").labelText
 
 
 def test_ticking_units_chooses_what_the_charts_show(app, win):
@@ -920,30 +920,30 @@ def test_ticking_units_chooses_what_the_charts_show(app, win):
     win.show()
     win.tabs.pick("analysis")
     pump(app, 0.2)
-    raw = win.analysis_page.raw
-    raw.channel.setCurrentText("Ch2")
-    ev = raw.find()
+    spikes = win.analysis_page.spikes
+    spikes.channel.setCurrentText("Ch2")
+    ev = spikes.find()
     assert ev is not None and len(ev.t) >= 4
     ev.unit = np.arange(len(ev.t)) % 2                               # two units, whatever the sorter made
-    raw._show_results()
-    raw.page.events_changed()
-    assert raw.table.rowCount() == 2
-    assert R(raw).event_hl.getData()[0] is None or not len(R(raw).event_hl.getData()[0])   # nothing yet
-    assert len(R(raw).marks.data) == len(ev.t)                          # every chosen trial's events are marked
-    assert raw.table.item(0, 0).checkState() == QtCore.Qt.CheckState.Checked
-    raw.table.item(0, 0).setCheckState(QtCore.Qt.CheckState.Unchecked)   # leave out unit 1
+    spikes._show_results()
+    spikes.page.events_changed()
+    assert spikes.table.rowCount() == 2
+    assert R(spikes).event_hl.getData()[0] is None or not len(R(spikes).event_hl.getData()[0])   # nothing yet
+    assert len(R(spikes).marks.data) == len(ev.t)                          # every chosen trial's events are marked
+    assert spikes.table.item(0, 0).checkState() == QtCore.Qt.CheckState.Checked
+    spikes.table.item(0, 0).setCheckState(QtCore.Qt.CheckState.Unchecked)   # leave out unit 1
     mine = ev.unit == 1
-    xs = R(raw).event_hl.getData()[0]
+    xs = R(spikes).event_hl.getData()[0]
     assert np.isfinite(xs).sum() > 0 and mine.sum() == np.isnan(xs).sum()   # one segment per event, in any trial
-    assert len(R(raw).marks.data) == mine.sum() and len(C(raw, "Raster").raster_dots.data) == mine.sum()   # the others are gone
-    assert len(C(raw, "AP sizes").plot.getPlotItem().listDataItems()) == 1   # just that unit on the charts
-    assert set(C(raw, "Rate")._rate_items) == {1}
-    C(raw, "Waveforms").norm_waves.setChecked(True)                                  # redrawn: the ticks stay
-    assert raw.shown_units() == {1} and raw.table.item(0, 0).checkState() == QtCore.Qt.CheckState.Unchecked
-    raw.show_units(set())                                            # none: nothing to see
-    assert len(R(raw).marks.data) == 0 and not C(raw, "Rate")._rate_items
-    raw.show_units({0, 1})
-    assert len(R(raw).marks.data) == len(ev.t) and None in C(raw, "Rate")._rate_items
+    assert len(R(spikes).marks.data) == mine.sum() and len(C(spikes, "Raster").raster_dots.data) == mine.sum()   # the others are gone
+    assert len(C(spikes, "AP sizes").plot.getPlotItem().listDataItems()) == 1   # just that unit on the charts
+    assert set(C(spikes, "Rate")._rate_items) == {1}
+    C(spikes, "Waveforms").norm_waves.setChecked(True)                                  # redrawn: the ticks stay
+    assert spikes.shown_units() == {1} and spikes.table.item(0, 0).checkState() == QtCore.Qt.CheckState.Unchecked
+    spikes.show_units(set())                                            # none: nothing to see
+    assert len(R(spikes).marks.data) == 0 and not C(spikes, "Rate")._rate_items
+    spikes.show_units({0, 1})
+    assert len(R(spikes).marks.data) == len(ev.t) and None in C(spikes, "Rate")._rate_items
 
 
 def test_normalize_options(app, win):
@@ -951,27 +951,27 @@ def test_normalize_options(app, win):
     win.show()
     win.tabs.pick("analysis")
     pump(app, 0.2)
-    raw = win.analysis_page.raw
-    raw.channel.setCurrentText("Ch2")
-    ev = raw.find()
+    spikes = win.analysis_page.spikes
+    spikes.channel.setCurrentText("Ch2")
+    ev = spikes.find()
     assert ev is not None and len(ev.t)
-    C(raw, "AP sizes").norm.setChecked(True)
-    C(raw, "Intervals").norm.setChecked(True)
-    C(raw, "Waveforms").norm_waves.setChecked(True)
-    C(raw, "Rate").norm_rate.setChecked(True)
-    for pw in (C(raw, "AP sizes").plot, C(raw, "Intervals").plot):
+    C(spikes, "AP sizes").norm.setChecked(True)
+    C(spikes, "Intervals").norm.setChecked(True)
+    C(spikes, "Waveforms").norm_waves.setChecked(True)
+    C(spikes, "Rate").norm_rate.setChecked(True)
+    for pw in (C(spikes, "AP sizes").plot, C(spikes, "Intervals").plot):
         sums = [item.getData()[1].sum() for item in pw.getPlotItem().listDataItems()]
         assert max(sums) == pytest.approx(1)                         # a fraction of the unit's events (a
                                                                      # small unit may have no intervals)
     peak = int(np.argmin(np.abs(ev.wave_t_ms)))
-    mean = C(raw, "Waveforms").plot.getPlotItem().listDataItems()[1].getData()[1]
+    mean = C(spikes, "Waveforms").plot.getPlotItem().listDataItems()[1].getData()[1]
     assert abs(mean[peak]) == pytest.approx(1, abs=1e-6)             # the unit's average peak is 1
-    shown = C(raw, "Waveforms").plot.getPlotItem().listDataItems()[0].getData()[1]
+    shown = C(spikes, "Waveforms").plot.getPlotItem().listDataItems()[0].getData()[1]
     tall = ev.waves[ev.unit == 0][:, peak]
     if np.ptp(tall):                                                 # spikes keep their sizes within a unit
-        spikes = shown.reshape(-1, len(ev.wave_t_ms) + 1)[:, peak]
-        assert np.ptp(np.abs(spikes)) > 0
-    rate = C(raw, "Rate").plot.getPlotItem().listDataItems()[-1].getData()[1]
+        sizes = shown.reshape(-1, len(ev.wave_t_ms) + 1)[:, peak]
+        assert np.ptp(np.abs(sizes)) > 0
+    rate = C(spikes, "Rate").plot.getPlotItem().listDataItems()[-1].getData()[1]
     assert np.nanmax(rate) == pytest.approx(1)
 
 
@@ -979,15 +979,15 @@ def test_normalize_options(app, win):
 
 
 
-def trials_shown(raw):
-    return sum(item.getOriginalDataset()[1].shape[0] for item in trial_curves(R(raw)))
+def trials_shown(spikes):
+    return sum(item.getOriginalDataset()[1].shape[0] for item in trial_curves(R(spikes)))
 
 
-def R(raw):
+def R(spikes):
     """Response showing just the sorted channel's V, as the Trials chart did (Response took
     its place)."""
-    chart = C(raw, "Response")
-    want = {(raw.channel.currentText(), 0)}
+    chart = C(spikes, "Response")
+    want = {(spikes.channel.currentText(), 0)}
     if chart.ticked() != want:
         chart.series.blockSignals(True)
         for r in range(chart.series.rowCount()):
@@ -1020,26 +1020,26 @@ def bands(chart):
             if isinstance(i, TraceCurve) and not isinstance(i, OverlayCurve) and i.zValue() == 4][::2]
 
 
-def see_board(ap):
+def see_charts(ap):
     """The list of charts is never on screen (each chart opens in Single Plot). Shown here, all its
     charts at once, so every one draws: a chart draws only while it can be seen."""
-    held = ap.canvas
+    held = ap.chart_list
     if not held.isVisible():
         held.resize(1400, 900)
         held.show()
 
 
-def C(raw, kind):
-    """The first chart of this kind on the board, put there first if it isn't yet; the board seen."""
-    see_board(raw.page)
-    chart = raw.page.chart(kind)
+def C(spikes, kind):
+    """The first chart of this kind in the chart list, made first if it isn't there yet; the list shown."""
+    see_charts(spikes.page)
+    chart = spikes.page.chart(kind)
     if chart is None:
-        chart = raw.page.canvas.add(kind)
+        chart = spikes.page.chart_list.add(kind)
         pump(QtWidgets.QApplication.instance(), 0.05)
     return chart
 
 
-# The charts the tests use together: what the built-in layouts held, before the board started empty.
+# The charts the tests use together: what the built-in layouts held, before the chart list started empty.
 SETS = {
     "Spike Sorting": ("Stimulus", "Response", "Raster", "Rate", "PCA map", "Waveforms", "AP sizes", "Intervals"),
     "Response": ("Response", "Stimulus-triggered rate", "Spike-triggered average", "Response against stimulus",
@@ -1049,11 +1049,11 @@ SETS = {
 
 
 def put(ap, name):
-    """Put these charts on the board (those not on it yet), as a student would; the board seen."""
-    see_board(ap)
+    """Make these charts (those not made yet), as a student would; the list shown."""
+    see_charts(ap)
     for kind in SETS[name]:
-        if ap.canvas.first(kind) is None:
-            ap.canvas.add(kind)
+        if ap.chart_list.first(kind) is None:
+            ap.chart_list.add(kind)
     pump(QtWidgets.QApplication.instance(), 0.05)
 
 
@@ -1063,68 +1063,68 @@ def _spike_sorting(app, win):
     win.tabs.pick("analysis")
     pump(app, 0.2)
     ap = win.analysis_page
-    ap.raw.channel.setCurrentText("Ch2")
+    ap.spikes.channel.setCurrentText("Ch2")
     put(ap, "Spike Sorting")
-    return ap, ap.raw
+    return ap, ap.spikes
 
 
 def test_ticks_choose_the_trials_and_highlighting_just_looks(app, win):
-    ap, raw = _spike_sorting(app, win)
+    ap, spikes = _spike_sorting(app, win)
     assert ap.trials_panel.isVisible() and ap.trials_panel.title.text().startswith("<b>Trials</b>")
     panel, tree = ap.trials_panel, ap.trials_panel.tree
-    every = len(raw.chosen_or_none())
+    every = len(spikes.chosen_or_none())
     assert not panel.btn_tick_hl.isEnabled() and not panel.btn_only_hl.isEnabled()
     for item in panel.items():                                       # as a drag across two trials would
         data = item.data(0, QtCore.Qt.ItemDataRole.UserRole)
         item.setSelected(data[0] == "trial" and data[1] in (0, 2))
     pump(app, 0.3)
-    assert ap.picked == [] and len(raw.chosen_or_none()) == every    # highlighting alone analyzes nothing new
+    assert ap.picked == [] and len(spikes.chosen_or_none()) == every    # highlighting alone analyzes nothing new
     assert ap.index() in (0, 2) and panel.btn_only_hl.isEnabled()    # but shows the trial you're on
     panel.btn_only_hl.click()
     pump(app, 0.3)
-    assert ap.picked == [0, 2] and raw.chosen_or_none() == [0, 2]
+    assert ap.picked == [0, 2] and spikes.chosen_or_none() == [0, 2]
     assert tree.selectedItems()
     ap.source_changed()                                              # a refill keeps the highlight
     assert panel.selected_trials() == [0, 2]
     panel.btn_select.click()                                         # Select all: every trial again
     pump(app, 0.05)
-    assert ap.picked == [] and len(raw.chosen_or_none()) == every
+    assert ap.picked == [] and len(spikes.chosen_or_none()) == every
 
 
 def test_tick_highlighted_adds_to_the_ticked_trials(app, win):
-    ap, raw = _spike_sorting(app, win)
+    ap, spikes = _spike_sorting(app, win)
     ap.select_trials([0])
-    assert raw.chosen_or_none() == [0]
+    assert spikes.chosen_or_none() == [0]
     ap.tick_highlighted([2], [], False)
-    assert raw.chosen_or_none() == [0, 2]                           # added, nothing unticked
+    assert spikes.chosen_or_none() == [0, 2]                           # added, nothing unticked
 
 
 def test_spikes_are_found_by_themselves_on_the_ticked_trials(app, win):
-    ap, raw = _spike_sorting(app, win)
-    raw.clear()
-    raw._paused = False
+    ap, spikes = _spike_sorting(app, win)
+    spikes.clear()
+    spikes._paused = False
     ap.select_trials([0])
     pump(app, 0.6)                                                   # no Find pressed
-    assert raw.events is not None and set(raw.events.trial.tolist()) <= {0}
-    found = dict(raw._memo)
+    assert spikes.events is not None and set(spikes.events.trial.tolist()) <= {0}
+    found = dict(spikes._memo)
     ap.tick_highlighted([1], [], False)
     pump(app, 0.6)
-    assert raw.events is not None and set(raw.events.trial.tolist()) <= {0, 1}
-    assert all(k in raw._memo for k in found)                        # trial 0 wasn't searched again
-    raw.clear()
+    assert spikes.events is not None and set(spikes.events.trial.tolist()) <= {0, 1}
+    assert all(k in spikes._memo for k in found)                        # trial 0 wasn't searched again
+    spikes.clear()
     ap.tick_highlighted([2], [], False)
     pump(app, 0.6)
-    assert raw.events is None                                        # Clear stops it until Find again
+    assert spikes.events is None                                        # Clear stops it until Find again
 
 
 def test_spikes_are_found_when_a_session_opens(app, win):
-    ap, raw = _spike_sorting(app, win)
-    raw.clear()
-    raw._paused = False                                              # as when NEWT starts
-    raw._done = set()
+    ap, spikes = _spike_sorting(app, win)
+    spikes.clear()
+    spikes._paused = False                                              # as when NEWT starts
+    spikes._done = set()
     ap.refresh()                                                     # the trials read, as on opening
     pump(app, 0.6)
-    assert raw.events is not None                                    # nothing ticked or pressed
+    assert spikes.events is not None                                    # nothing ticked or pressed
 
 
 def test_units_keep_their_numbers_when_more_trials_are_sorted():
@@ -1141,35 +1141,35 @@ def test_units_keep_their_numbers_when_more_trials_are_sorted():
 
 
 def test_the_raster_has_a_row_for_each_chosen_trial(app, win):
-    ap, raw = _spike_sorting(app, win)
+    ap, spikes = _spike_sorting(app, win)
     ap.select_trials([0, 2])
-    ev = raw.find()
-    vb = C(raw, "Raster").plot.getPlotItem().vb
+    ev = spikes.find()
+    vb = C(spikes, "Raster").plot.getPlotItem().vb
     assert vb.viewRange()[1] == pytest.approx([0.5, 2.5])
-    assert set(C(raw, "Raster").raster_dots.data["y"]) <= {1, 2} and C(raw, "Raster").raster_dots.opts["size"] == 4
-    assert np.array_equal(C(raw, "Raster").raster_dots.data["y"], np.where(ev.trial == 0, 1, 2))
-    assert not C(raw, "Raster").plot.getPlotItem().getAxis("left").style["showValues"]   # no trial numbers
+    assert set(C(spikes, "Raster").raster_dots.data["y"]) <= {1, 2} and C(spikes, "Raster").raster_dots.opts["size"] == 4
+    assert np.array_equal(C(spikes, "Raster").raster_dots.data["y"], np.where(ev.trial == 0, 1, 2))
+    assert not C(spikes, "Raster").plot.getPlotItem().getAxis("left").style["showValues"]   # no trial numbers
     ap.current.setValue(2)                                           # not chosen: no highlighted row
-    assert not C(raw, "Raster").cur_band.isVisible()
+    assert not C(spikes, "Raster").cur_band.isVisible()
     ap.current.setValue(3)
-    assert C(raw, "Raster").cur_band.isVisible() and C(raw, "Raster").cur_band.getRegion() == pytest.approx((1.5, 2.5))
+    assert C(spikes, "Raster").cur_band.isVisible() and C(spikes, "Raster").cur_band.getRegion() == pytest.approx((1.5, 2.5))
 
 
 def test_the_central_plots_share_one_time_axis_that_stops_at_the_data(app, win):
-    ap, raw = _spike_sorting(app, win)
-    raw.find()
+    ap, spikes = _spike_sorting(app, win)
+    spikes.find()
     pump(app, 0.05)
-    plots = [R(raw).plots()[0], C(raw, "Stimulus").plot, C(raw, "Raster").plot, C(raw, "Rate").plot]
+    plots = [R(spikes).plots()[0], C(spikes, "Stimulus").plot, C(spikes, "Raster").plot, C(spikes, "Rate").plot]
     x = lambda pw: pw.getPlotItem().vb.viewRange()[0]
-    end = R(raw)._end
+    end = R(spikes)._end
     for pw in plots:
         assert x(pw) == pytest.approx([0, end], abs=1e-6)
-    C(raw, "Rate").plot.getPlotItem().vb.zoom_time(0.5, end / 2)           # zoom one: they all follow
+    C(spikes, "Rate").plot.getPlotItem().vb.zoom_time(0.5, end / 2)           # zoom one: they all follow
     pump(app, 0.05)
-    assert x(R(raw).plots()[0])[1] - x(R(raw).plots()[0])[0] == pytest.approx(end / 2, rel=0.01)
+    assert x(R(spikes).plots()[0])[1] - x(R(spikes).plots()[0])[0] == pytest.approx(end / 2, rel=0.01)
     for pw in plots:
-        assert x(pw) == pytest.approx(x(R(raw).plots()[0]))
-    C(raw, "Raster").plot.getPlotItem().vb.zoom_time(100, end / 2)              # out: never past the data
+        assert x(pw) == pytest.approx(x(R(spikes).plots()[0]))
+    C(spikes, "Raster").plot.getPlotItem().vb.zoom_time(100, end / 2)              # out: never past the data
     pump(app, 0.05)
     for pw in plots:
         assert x(pw) == pytest.approx([0, end], abs=1e-6)
@@ -1187,7 +1187,7 @@ def test_spikes_per_second_during_a_trial():
 
 
 def test_the_trials_list_picks_the_trial(app, win):
-    ap, raw = _spike_sorting(app, win)
+    ap, spikes = _spike_sorting(app, win)
     assert ap.trials_panel.isVisible() and not ap.trial_bar.isVisible()   # no trial bar: the Trials list picks it
     ap._trial_clicked(("trial", 1))                                  # a trial clicked in the Trials list
     assert ap.index() == 1
@@ -1200,135 +1200,135 @@ def test_the_trials_list_picks_the_trial(app, win):
 
 
 def test_rate_bins_are_in_the_rate_charts_settings(app, win):
-    ap, raw = _spike_sorting(app, win)
-    chart = C(raw, "Rate")
+    ap, spikes = _spike_sorting(app, win)
+    chart = C(spikes, "Rate")
     ap.single_plot.focus(chart)                                      # its settings: beside it, in Single Plot
     ap.show_sub("singleplot")
     pump(app, 0.05)
-    assert chart.rate_bin.isVisible() and ap.canvas.options.currentWidget() is chart.options_panel
-    raw.find()
+    assert chart.rate_bin.isVisible() and ap.chart_list.options.currentWidget() is chart.options_panel
+    spikes.find()
     n = len(chart.plot.getPlotItem().listDataItems()[0].getData()[0])
     chart.rate_bin.setValue(0.05)
     assert len(chart.plot.getPlotItem().listDataItems()[0].getData()[0]) > n
 
 
 def test_a_group_shows_its_average_and_trials_their_own_traces(app, win):
-    ap, raw = _spike_sorting(app, win)
+    ap, spikes = _spike_sorting(app, win)
     name = ap.shown[0][0]
     ap.select_groups([name])
-    assert len(means(R(raw))) == 1 and not trial_curves(R(raw))
-    assert means(R(raw))[0].opts["pen"].color() == QtGui.QColor(ap.group_color(0))
+    assert len(means(R(spikes))) == 1 and not trial_curves(R(spikes))
+    assert means(R(spikes))[0].opts["pen"].color() == QtGui.QColor(ap.group_color(0))
     ap.select_trials([0, 1])
-    assert not means(R(raw)) and trials_shown(raw) == 2
-    alpha = trial_curves(R(raw))[0].opts["pen"].color().alpha()
+    assert not means(R(spikes)) and trials_shown(spikes) == 2
+    alpha = trial_curves(R(spikes))[0].opts["pen"].color().alpha()
     ap.select_trials([0])
-    assert trial_curves(R(raw))[0].opts["pen"].color().alpha() == 255 > alpha   # one on its own is solid
+    assert trial_curves(R(spikes))[0].opts["pen"].color().alpha() == 255 > alpha   # one on its own is solid
 
 
 def test_group_colors_are_editable_and_saved_with_the_session(app, win):
-    ap, raw = _spike_sorting(app, win)
+    ap, spikes = _spike_sorting(app, win)
     name = ap.shown[0][0]
     ap.set_group_color(name, "#123456")
     ap.select_groups([name])
-    assert means(R(raw))[0].opts["pen"].color() == QtGui.QColor("#123456")
+    assert means(R(spikes))[0].opts["pen"].color() == QtGui.QColor("#123456")
     assert groupsfile.load(ap._folder())["colors"] == {name: "#123456"}
     ap.set_group_color(name, None)
     assert ap.group_color(0) != "#123456"
 
 
 def test_color_maps_run_across_groups_and_trials(app, win):
-    ap, raw = _spike_sorting(app, win)
+    ap, spikes = _spike_sorting(app, win)
     ap.group_map.setCurrentText("Viridis")
     assert ap.group_color(0) == cm.sample("Viridis", 0).name()
     assert groupsfile.load(ap._folder())["page_map"] == "Viridis"
     ap.select_trials([0, 1, 2])
-    chart = R(raw)                                                   # a whole group ticked: its average, until
+    chart = R(spikes)                                                   # a whole group ticked: its average, until
     chart.view_pick.setCurrentIndex(chart.view_pick.findData("trials"))   # the chart's Show is All trials
     ap.trial_map.setCurrentText("Opacity")
-    alphas = sorted(item.opts["pen"].color().alpha() for item in trial_curves(R(raw)))
+    alphas = sorted(item.opts["pen"].color().alpha() for item in trial_curves(R(spikes)))
     assert len(alphas) == 3 and alphas[0] < alphas[-1] == 255
     ap.trial_map.setCurrentText("Plasma")
-    assert len({item.opts["pen"].color().name() for item in trial_curves(R(raw))}) == 3
+    assert len({item.opts["pen"].color().name() for item in trial_curves(R(spikes))}) == 3
 
 
 def test_the_stimulus_chart_shows_every_chosen_trial(app, win):
-    ap, raw = _spike_sorting(app, win)
-    assert sum(s.getOriginalDataset()[1].shape[0] for s in C(raw, "Stimulus").stim_items) == len(ap.trials)
+    ap, spikes = _spike_sorting(app, win)
+    assert sum(s.getOriginalDataset()[1].shape[0] for s in C(spikes, "Stimulus").stim_items) == len(ap.trials)
     ap.select_trials([0, 1])
-    assert sum(s.getOriginalDataset()[1].shape[0] for s in C(raw, "Stimulus").stim_items) == 2
+    assert sum(s.getOriginalDataset()[1].shape[0] for s in C(spikes, "Stimulus").stim_items) == 2
 
 
 def test_the_stimulus_is_the_color_of_its_response(app, win):
-    ap, raw = _spike_sorting(app, win)
+    ap, spikes = _spike_sorting(app, win)
     name = ap.shown[0][0]
     ap.select_groups([name])
-    assert C(raw, "Stimulus").stim_items[0].opts["pen"].color() == means(R(raw))[0].opts["pen"].color()
+    assert C(spikes, "Stimulus").stim_items[0].opts["pen"].color() == means(R(spikes))[0].opts["pen"].color()
     ap.trial_map.setCurrentText("Plasma")
     ap.select_trials([0, 1])
-    trials = {item.opts["pen"].color().name() for item in trial_curves(R(raw))}
-    assert {item.opts["pen"].color().name() for item in C(raw, "Stimulus").stim_items} == trials and len(trials) == 2
+    trials = {item.opts["pen"].color().name() for item in trial_curves(R(spikes))}
+    assert {item.opts["pen"].color().name() for item in C(spikes, "Stimulus").stim_items} == trials and len(trials) == 2
 
 
 def test_clear_stops_searching_until_find(app, win):
-    ap, raw = _spike_sorting(app, win)
-    raw.btn_find.click()
-    assert raw.events is not None
-    raw.btn_clear.click()
-    assert raw.events is None and raw.table.rowCount() == 0
-    raw.dead.setValue(2.0)
+    ap, spikes = _spike_sorting(app, win)
+    spikes.btn_find.click()
+    assert spikes.events is not None
+    spikes.btn_clear.click()
+    assert spikes.events is None and spikes.table.rowCount() == 0
+    spikes.dead.setValue(2.0)
     pump(app, 0.5)
-    assert raw.events is None                                        # paused
-    raw.btn_find.click()
-    assert raw.events is not None
-    raw.dead.setValue(3.0)
+    assert spikes.events is None                                        # paused
+    spikes.btn_find.click()
+    assert spikes.events is not None
+    spikes.dead.setValue(3.0)
     pump(app, 0.5)
-    assert raw.events is not None                                    # and back on
+    assert spikes.events is not None                                    # and back on
 
 
 def test_raster_points_keep_their_size_and_it_can_be_set(app, win):
-    ap, raw = _spike_sorting(app, win)
-    ev = raw.find()
+    ap, spikes = _spike_sorting(app, win)
+    ev = spikes.find()
     ev.unit = np.arange(len(ev.t)) % 2
-    raw._show_results()
-    raw.page.events_changed()
-    R(raw).mark_size.setValue(4)
-    assert R(raw).marks.opts["size"] == 4
-    R(raw).mark_size.setValue(9)
-    C(raw, "Raster").point_size.setValue(5)
-    assert C(raw, "Raster").raster_dots.opts["size"] == 5
-    raw.find()
-    raw.show_units({0})
-    assert C(raw, "Raster").raster_dots.opts["size"] == 5
-    R(raw).mark_size.setValue(4)
-    assert R(raw).marks.opts["size"] == 4
-    R(raw).mark_size.setValue(9)
-    raw.show_units(raw.shown_units() | set(range(raw.events.n_units)))
+    spikes._show_results()
+    spikes.page.events_changed()
+    R(spikes).mark_size.setValue(4)
+    assert R(spikes).marks.opts["size"] == 4
+    R(spikes).mark_size.setValue(9)
+    C(spikes, "Raster").point_size.setValue(5)
+    assert C(spikes, "Raster").raster_dots.opts["size"] == 5
+    spikes.find()
+    spikes.show_units({0})
+    assert C(spikes, "Raster").raster_dots.opts["size"] == 5
+    R(spikes).mark_size.setValue(4)
+    assert R(spikes).marks.opts["size"] == 4
+    R(spikes).mark_size.setValue(9)
+    spikes.show_units(spikes.shown_units() | set(range(spikes.events.n_units)))
 
 
 def test_the_threshold_says_what_it_is(app, win):
-    ap, raw = _spike_sorting(app, win)
-    raw.find()
-    assert "threshold" in R(raw).thr_label.toPlainText()
+    ap, spikes = _spike_sorting(app, win)
+    spikes.find()
+    assert "threshold" in R(spikes).thr_label.toPlainText()
 
 
 def test_the_threshold_can_be_hidden_without_changing_the_search(app, win):
-    ap, raw = _spike_sorting(app, win)
-    raw.btn_clear.click()
-    ap.canvas.close_chart(R(raw))
-    assert not R(raw).show_thr.isChecked() and not R(raw).show_dots.isChecked()   # off until spikes are found
-    found = len(raw.find().t)
-    assert R(raw).show_thr.isChecked() and R(raw).show_dots.isChecked() and R(raw).thr_line.isVisible()
-    R(raw).show_thr.setChecked(False)
-    assert not R(raw).thr_line.isVisible()
-    assert len(raw.find().t) == found
-    assert not R(raw).thr_line.isVisible()                              # a new search leaves it hidden
-    R(raw).show_thr.setChecked(True)
-    assert R(raw).thr_line.isVisible()
+    ap, spikes = _spike_sorting(app, win)
+    spikes.btn_clear.click()
+    ap.chart_list.close_chart(R(spikes))
+    assert not R(spikes).show_thr.isChecked() and not R(spikes).show_dots.isChecked()   # off until spikes are found
+    found = len(spikes.find().t)
+    assert R(spikes).show_thr.isChecked() and R(spikes).show_dots.isChecked() and R(spikes).thr_line.isVisible()
+    R(spikes).show_thr.setChecked(False)
+    assert not R(spikes).thr_line.isVisible()
+    assert len(spikes.find().t) == found
+    assert not R(spikes).thr_line.isVisible()                              # a new search leaves it hidden
+    R(spikes).show_thr.setChecked(True)
+    assert R(spikes).thr_line.isVisible()
 
 
 def test_the_raster_shows_as_many_rows_as_trials_are_chosen(app, win):
-    ap, raw = _spike_sorting(app, win)
-    vb = C(raw, "Raster").plot.getPlotItem().vb
+    ap, spikes = _spike_sorting(app, win)
+    vb = C(spikes, "Raster").plot.getPlotItem().vb
     for pick in ([0], [0, 1], [0, 1, 2], [1], [0, 2]):
         ap.select_trials(pick)
         pump(app, 0.05)
@@ -1336,74 +1336,74 @@ def test_the_raster_shows_as_many_rows_as_trials_are_chosen(app, win):
 
 
 def test_pca_map_shows_every_unit_even_while_one_is_highlighted(app, win):
-    ap, raw = _spike_sorting(app, win)
-    ev = raw.find()
+    ap, spikes = _spike_sorting(app, win)
+    ev = spikes.find()
     ev.unit = np.arange(len(ev.t)) % 2
-    raw._show_results()
-    raw.page.events_changed()
-    p = C(raw, "PCA map").plot.getPlotItem()
+    spikes._show_results()
+    spikes.page.events_changed()
+    p = C(spikes, "PCA map").plot.getPlotItem()
     assert len(p.listDataItems()) == 2 and "PC1" in p.getAxis("bottom").labelText
-    raw.show_units({0})
+    spikes.show_units({0})
     assert all(item.isVisible() for item in p.listDataItems())
-    raw.show_units({0, 1})
+    spikes.show_units({0, 1})
 
 
 def test_charts_open_close_and_come_back_from_a_file(app, win, tmp_path):
     from newt.gui import MainWindow
-    ap, raw = _spike_sorting(app, win)
-    canvas = ap.canvas
-    canvas.close_chart(C(raw, "Intervals"))
+    ap, spikes = _spike_sorting(app, win)
+    chart_list = ap.chart_list
+    chart_list.close_chart(C(spikes, "Intervals"))
     pump(app, 0.1)
-    assert ap.chart("Intervals") is None and C(raw, "AP sizes").plot.isVisible()
-    canvas.add("Intervals")
+    assert ap.chart("Intervals") is None and C(spikes, "AP sizes").plot.isVisible()
+    chart_list.add("Intervals")
     pump(app, 0.1)
-    assert C(raw, "Intervals").plot.isVisible()
-    canvas.clear_all()
+    assert C(spikes, "Intervals").plot.isVisible()
+    chart_list.clear_all()
     pump(app, 0.1)
-    assert not canvas.charts()
-    canvas.add("Raster")
+    assert not chart_list.charts()
+    chart_list.add("Raster")
     w2 = MainWindow(make_cfg(tmp_path), settings=win.settings)        # open it again: no charts, not
     w2._ask_unsaved = lambda: "discard"                               # the ones left open last time
-    c2 = w2.analysis_page.canvas
+    c2 = w2.analysis_page.chart_list
     assert not c2.charts()
-    c2.restore_app_state(canvas.app_state())                         # a .newt file brings its own back
+    c2.restore_app_state(chart_list.app_state())                         # a .newt file brings its own back
     assert [c.kind for c in c2.charts()] == ["Raster"]
     w2.close()
-    canvas.clear_all()                                               # Clear charts: none again
+    chart_list.clear_all()                                               # Clear charts: none again
     pump(app, 0.1)
-    assert not canvas.charts()
+    assert not chart_list.charts()
 
 
 def test_a_chart_you_open_stays_and_says_why_it_is_empty(app, win):
-    ap, raw = _spike_sorting(app, win)
+    ap, spikes = _spike_sorting(app, win)
     ap.stim_channel.setCurrentIndex(0)                               # no stimulus channel
-    for c in ap.canvas.charts():
+    for c in ap.chart_list.charts():
         if c.kind == "Stimulus":
-            ap.canvas.close_chart(c)
+            ap.chart_list.close_chart(c)
     ap.groups_changed()
     pump(app, 0.1)
     if not ap.how():
-        chart = ap.canvas.add("Stimulus")
+        chart = ap.chart_list.add("Stimulus")
         pump(app, 0.2)
         assert chart.isVisible() and chart.plot.width() > 50
-    again = ap.canvas.add("Raster")                                # a second one of a kind
+    again = ap.chart_list.add("Raster")                                # a second one of a kind
     pump(app, 0.05)
     assert again.isVisible()
-    fit = ap.canvas.add("Stimulus fit")
+    fit = ap.chart_list.add("Stimulus fit")
     pump(app, 0.2)
     assert fit.isVisible()
 
 
 def test_any_chart_can_be_open_twice_with_its_own_settings(app, win):
-    ap, raw = _spike_sorting(app, win)
-    canvas = ap.canvas
-    ev = raw.find()
+    ap, spikes = _spike_sorting(app, win)
+    chart_list = ap.chart_list
+    ev = spikes.find()
     ev.unit = np.arange(len(ev.t)) % 2
-    raw._show_results()
+    spikes._show_results()
     ap.events_changed()
-    first = C(raw, "Raster")
+    first = C(spikes, "Raster")
     first.point_size.setValue(4)
-    second = canvas.add("Raster")                                    # a second one of the kind
+    second = chart_list.add("Raster")                                    # a second one of the kind
     pump(app, 0.2)
     assert second.name == "Raster 2" and second.isVisible()
     second.point_size.setValue(7)
@@ -1412,36 +1412,36 @@ def test_any_chart_can_be_open_twice_with_its_own_settings(app, win):
     second.units_own.setChecked(True)                                # its own units
     second.show_unit(0, False)
     assert len(second.raster_dots.data) == (ev.unit == 1).sum() and len(first.raster_dots.data) == len(ev.t)
-    raw.show_units({0})                                              # the others follow the ticks; it doesn't
+    spikes.show_units({0})                                              # the others follow the ticks; it doesn't
     assert len(first.raster_dots.data) == (ev.unit == 0).sum()
     assert len(second.raster_dots.data) == (ev.unit == 1).sum()
     assert "Unit 2" in second.tag()
     for kind in KINDS:                                               # every kind can be opened again
-        chart = canvas.add(kind)
+        chart = chart_list.add(kind)
         pump(app, 0.02)
-        assert canvas.add(kind).kind == KINDS[kind].kind == chart.kind   # ("Bars", an old name, opens as Groups)
-    assert ap.canvas.first("Raster") is first
+        assert chart_list.add(kind).kind == KINDS[kind].kind == chart.kind   # ("Bars", an old name, opens as Groups)
+    assert ap.chart_list.first("Raster") is first
 
 
 def test_a_pinned_chart_keeps_its_trials(app, win):
-    ap, raw = _spike_sorting(app, win)
+    ap, spikes = _spike_sorting(app, win)
     ap.select_trials([0])
-    raster = C(raw, "Raster")
+    raster = C(spikes, "Raster")
     raster.set_pinned(True)
     assert raster.pin["stems"] == [ap._paths[0].stem] and "1 trial" in raster.tag()
     ap.select_trials([1, 2])
     pump(app, 0.1)
-    assert raster.trials() == [0] and R(raw).trials() == [1, 2]
-    ev = raw.find()
+    assert raster.trials() == [0] and R(spikes).trials() == [1, 2]
+    ev = spikes.find()
     assert set(ev.trial.tolist()) <= {0, 1, 2} and 0 in ev.trial.tolist()   # its trials are searched too
     assert len(raster.raster_dots.data) == (ev.trial == 0).sum()
-    assert len(R(raw).marks.data) == (ev.trial != 0).sum()
+    assert len(R(spikes).marks.data) == (ev.trial != 0).sum()
     raster.set_pinned(False)
     assert raster.trials() == [1, 2]
 
 
 def test_the_left_panel_takes_only_the_room_it_shows(app, win):
-    ap, raw = _spike_sorting(app, win)
+    ap, spikes = _spike_sorting(app, win)
     win.show()
     for key in ("spikes", "trials", "groups", "channels"):
         ap.open_panel(key)
@@ -1449,7 +1449,7 @@ def test_the_left_panel_takes_only_the_room_it_shows(app, win):
         shown = ap.panels[key]
         assert ap.panel() == key
         assert ap.drawer.width() <= shown.width() + 2                  # no blank strip over the board
-        assert ap.canvas.geometry().left() <= ap.drawer.geometry().right() + 2
+        assert ap.chart_list.geometry().left() <= ap.drawer.geometry().right() + 2
     ap.open_panel("")
     assert ap.panel() == "" and not ap.drawer.isVisible()
 
@@ -1458,8 +1458,8 @@ def test_the_quick_charts_menu_offers_only_the_basics(app, win):
     """Single Plot's Quick charts ▾: the basic charts (canvas.TOP), then a submenu of the two spike
     sorting checks (canvas.GROUPS). The analyses (Raster, Rate, the cycle charts…) aren't handed
     out: a student builds them in the DataPad. Their charts are still known, for saved sessions."""
-    from newt.canvas import GROUPS, TOP
-    ap, raw = _spike_sorting(app, win)
+    from newt.chartlist import GROUPS, TOP
+    ap, spikes = _spike_sorting(app, win)
     menu = QtWidgets.QMenu()
     ap.single_plot._fill_quick(menu)
     heads = [a.text() for a in menu.actions() if a.menu() is not None]
@@ -1474,51 +1474,51 @@ def test_the_quick_charts_menu_offers_only_the_basics(app, win):
     check = next(a.menu() for a in menu.actions() if a.text() == "Check the spike sorting")
     assert [a.text() for a in check.actions()] == ["Waveforms", "PCA map"]
     assert items["Histogram"].toolTip() == KINDS["Histogram"].tip
-    n = len(ap.canvas.charts())
+    n = len(ap.chart_list.charts())
     items["Histogram"].trigger()                                     # a new one, opened here to change
-    assert len(ap.canvas.charts()) == n + 1 and ap.single_plot.focus_chart.kind == "Histogram"
+    assert len(ap.chart_list.charts()) == n + 1 and ap.single_plot.focus_chart.kind == "Histogram"
 
 
 def test_old_traces_and_trials_charts_open_as_response(app, win):
     import json
-    ap, raw = _spike_sorting(app, win)
-    raw.btn_clear.click()                                            # no spikes yet
+    ap, spikes = _spike_sorting(app, win)
+    spikes.btn_clear.click()                                            # no spikes yet
     old = {"charts": [{"id": "Traces 1", "kind": "Traces", "name": "Traces", "ticked": [["Ch1", 0], ["Stim", 0]],
                        "place": [0, 0, 400, 280]},
                       {"id": "Trials 2", "kind": "Trials", "name": "Trials", "fields": {"channel": "", "dots": 5},
                        "place": [0, 300, 400, 280]}]}
-    ap.canvas.restore_app_state({"layout": "Old", "layouts": {"Old": old}, "own": ["Old"], "lock": False})   # a file's
+    ap.chart_list.restore_app_state({"layout": "Old", "layouts": {"Old": old}, "own": ["Old"], "lock": False})   # a file's
     pump(app, 0.2)
-    traces, trials = ap.canvas.charts()
+    traces, trials = ap.chart_list.charts()
     assert traces.kind == trials.kind == "Response" and (traces.name, trials.name) == ("Response", "Response 2")
     assert traces.ticked() == {("Ch1", 0)}                           # the stimulus is left out
     assert not traces.show_thr.isChecked()
     assert trials.ticked() == {("Ch2", 0)} and trials.show_thr.isChecked() and trials.show_dots.isChecked()
     assert trials.mark_size.value() == 5
-    raw.find()
+    spikes.find()
     assert trials.show_thr.isChecked() and traces.show_thr.isChecked()   # spikes found: on by themselves
     trials.show_dots.setChecked(False)
-    raw.find()
+    spikes.find()
     assert not trials.show_dots.isChecked() and not len(trials.marks.data)   # after that, as you set it
 
 
 def test_a_chart_can_show_its_own_groups(app, win):
-    ap, raw = two_stimulus_charts(app, win)
+    ap, spikes = two_stimulus_charts(app, win)
     first, second = ap.shown[0][0], ap.shown[1][0]
-    trials = R(raw)
+    trials = R(spikes)
     assert trials.pin is None and set(trials.trials()) == set(ap.shown[0][1]) | set(ap.shown[1][1])   # the page's
     trials.set_own_groups([second])
     pump(app, 0.1)
     assert trials.pin["pages"] == [second] and second in trials.tag()
     assert set(trials.trials()) == set(ap.shown[1][1])
     ap.set_hidden(("group", second), True)                            # hidden on the page: still its own
-    assert set(trials.trials()) == set(ap.shown[1][1]) and not set(C(raw, "Raster").trials()) & set(ap.shown[1][1])
+    assert set(trials.trials()) == set(ap.shown[1][1]) and not set(C(spikes, "Raster").trials()) & set(ap.shown[1][1])
     trials.set_own_groups(None)                                      # the page's again
     assert trials.pin is None and not set(trials.trials()) & set(ap.shown[1][1])
 
 
 def test_the_repeats_show_with_whichever_phase_chart_is_open(app, win):
-    ap, raw = _spike_sorting(app, win)
+    ap, spikes = _spike_sorting(app, win)
     put(ap, "Response")
     pump(app, 0.1)
     one, other = ap.chart("Spikes per phase"), ap.chart("Stimulus cycle")
@@ -1530,14 +1530,14 @@ def test_the_repeats_show_with_whichever_phase_chart_is_open(app, win):
     assert ap.repeats.cycle_len.isVisible() and ap.single_plot.data_page.isAncestorOf(ap.repeats)
     ap.single_plot._close_chart()                                    # the × at its corner: they outlive it
     pump(app, 0.05)
-    assert other not in ap.canvas.charts()
+    assert other not in ap.chart_list.charts()
     ap.repeats.cycle_len.setValue(50)
     assert ap.repeats.setting()[0] == pytest.approx(0.05)
 
 
 def test_charts_against_time_zoom_together_unless_told_not_to(app, win):
-    ap, raw = _spike_sorting(app, win)
-    raster, rate = C(raw, "Raster"), C(raw, "Rate")
+    ap, spikes = _spike_sorting(app, win)
+    raster, rate = C(spikes, "Raster"), C(spikes, "Rate")
     raster.plot.getPlotItem().setXRange(0.1, 0.2, padding=0)
     pump(app, 0.05)
     assert rate.plot.getPlotItem().viewRange()[0] == pytest.approx([0.1, 0.2], abs=0.01)
@@ -1548,22 +1548,22 @@ def test_charts_against_time_zoom_together_unless_told_not_to(app, win):
 
 
 def test_opening_a_chart_shows_its_settings(app, win):
-    ap, raw = _spike_sorting(app, win)
-    canvas, sp = ap.canvas, ap.single_plot
-    chart = C(raw, "Rate")
+    ap, spikes = _spike_sorting(app, win)
+    chart_list, sp = ap.chart_list, ap.single_plot
+    chart = C(spikes, "Rate")
     sp.focus(chart)                                                  # as Active charts ▾ does
     pump(app, 0.05)
     assert sp.focus_chart is chart and win.tabs.is_visible("singleplot")
-    assert canvas.active is chart and canvas.options.currentWidget() is chart.options_panel
+    assert chart_list.active is chart and chart_list.options.currentWidget() is chart.options_panel
     assert sp.right.tabText(sp.right.currentIndex()) == "Data"
     sp.leave_focus()
-    assert sp.focus_chart is None and chart.parent() is canvas       # back in the list
+    assert sp.focus_chart is None and chart.parent() is chart_list       # back in the list
 
 
 def test_a_charts_look_line_thickness_grid_and_axis_ranges(app, win):
-    ap, raw = _spike_sorting(app, win)
+    ap, spikes = _spike_sorting(app, win)
     win.show()
-    chart = C(raw, "Rate")
+    chart = C(spikes, "Rate")
     sp = ap.single_plot
     sp.focus(chart)                                                  # its look is Single Plot's Figure tab:
     pump(app, 0.1)
@@ -1593,14 +1593,14 @@ def test_a_charts_look_line_thickness_grid_and_axis_ranges(app, win):
 
 
 def test_the_left_strip_folds_out_one_panel_at_a_time(app, win):
-    ap, raw = _spike_sorting(app, win)
-    assert ap.panel() == "trials" and ap.trials_panel.tree.isVisible() and not raw.isVisible()
+    ap, spikes = _spike_sorting(app, win)
+    assert ap.panel() == "trials" and ap.trials_panel.tree.isVisible() and not spikes.isVisible()
     ap.rail.buttons["spikes"].click()
     pump(app, 0.05)
-    assert ap.panel() == "spikes" and raw.btn_find.isVisible() and not ap.trials_panel.tree.isVisible()
+    assert ap.panel() == "spikes" and spikes.btn_find.isVisible() and not ap.trials_panel.tree.isVisible()
     ap.rail.buttons["channels"].click()
     pump(app, 0.05)
-    assert ap.stim_channel.isVisible() and not raw.isVisible()
+    assert ap.stim_channel.isVisible() and not spikes.isVisible()
     ap.rail.buttons["channels"].click()                              # again: folded away
     pump(app, 0.05)
     assert ap.panel() == "" and not ap.stim_channel.isVisible()
@@ -1610,16 +1610,16 @@ def test_the_left_strip_folds_out_one_panel_at_a_time(app, win):
 
 
 def two_stimulus_charts(app, win):
-    """Two stimuli, so two groups, with the spike-sorting charts on the board."""
+    """Two stimuli, so two groups, with the spike-sorting charts made."""
     two_stimulus_session(app, win)
     win.show()
     win.tabs.pick("analysis")
     pump(app, 0.2)
     ap = win.analysis_page
-    ap.raw.channel.setCurrentText("Ch2")
+    ap.spikes.channel.setCurrentText("Ch2")
     put(ap, "Spike Sorting")
     assert len(ap.shown) >= 2
-    return ap, ap.raw
+    return ap, ap.spikes
 
 
 def _sine_session(app, win, n=2):
@@ -1640,7 +1640,7 @@ def _sine_session(app, win, n=2):
     win.tabs.pick("analysis")
     pump(app, 0.2)
     ap = win.analysis_page
-    ap.raw.channel.setCurrentText("Ch2")
+    ap.spikes.channel.setCurrentText("Ch2")
     put(ap, "Response")
     pump(app, 0.2)
     return ap, ap
@@ -1659,13 +1659,13 @@ def test_comparison_overlays_cycles_by_phase(app, win):
     ap.repeats.cycle_skip.setValue(5)
     assert ap.chart("Stimulus cycle").plot.getPlotItem().listDataItems()
     assert not ap.chart("Spikes per phase").plot.getPlotItem().listDataItems()   # no spikes found yet
-    ap.raw.find()
+    ap.spikes.find()
     pump(app, 0.1)
     assert ap.chart("Spikes per phase").plot.getPlotItem().listDataItems()
 
 
 def test_cycle_charts_have_check_boxes_and_say_when_there_are_none(app, win):
-    ap, raw = _spike_sorting(app, win)
+    ap, spikes = _spike_sorting(app, win)
     put(ap, "Response")
     pump(app, 0.1)
     ap.stim_channel.setCurrentIndex(ap.stim_channel.findData("Ch1"))
@@ -1674,8 +1674,8 @@ def test_cycle_charts_have_check_boxes_and_say_when_there_are_none(app, win):
 
 
 def test_waveforms_plot_v_against_dv_dt(app, win):
-    ap, raw = _spike_sorting(app, win)
-    ev = raw.find()
+    ap, spikes = _spike_sorting(app, win)
+    ev = spikes.find()
     put(ap, "Waveforms")
     pump(app, 0.1)
     view = ap.chart("V against dV/dt")
@@ -1685,30 +1685,30 @@ def test_waveforms_plot_v_against_dv_dt(app, win):
     view.each.setChecked(False)
     assert len(view.plot.getPlotItem().listDataItems()) == ev.n_units
     if ev.n_units > 1:
-        raw.show_units({0})                                          # the units ticked
+        spikes.show_units({0})                                          # the units ticked
         assert len(view.plot.getPlotItem().listDataItems()) == 1
-        raw.show_units(set(range(ev.n_units)))
-    raw.clear()
+        spikes.show_units(set(range(ev.n_units)))
+    spikes.clear()
     assert not view.plot.getPlotItem().listDataItems()
 
 
 def test_scale_bars_replace_the_axes_and_follow_the_zoom(app, win):
-    ap, raw = _spike_sorting(app, win)
+    ap, spikes = _spike_sorting(app, win)
     win.resize(1600, 1000)
     pump(app, 0.1)
-    p = R(raw).plots()[0].getPlotItem()
-    raster = C(raw, "Raster").plot.getPlotItem()
+    p = R(spikes).plots()[0].getPlotItem()
+    raster = C(spikes, "Raster").plot.getPlotItem()
     assert p.getAxis("left").isVisible() and getattr(p, "_scale_bar", None) is None
-    R(raw).bars.setChecked(True)                                     # each chart's own Scale bars box
+    R(spikes).bars.setChecked(True)                                     # each chart's own Scale bars box
     pump(app, 0.05)
     bar = p._scale_bar
     assert not p.getAxis("left").isVisible() and raster.getAxis("left").isVisible()   # just this chart's
     for kind in ("Raster", "Stimulus"):
-        C(raw, kind).bars.setChecked(True)
+        C(spikes, kind).bars.setChecked(True)
     pump(app, 0.05)
     assert not raster.getAxis("left").isVisible()
     assert bar.x_text.endswith("s") and bar.y_text.endswith("V")
-    assert C(raw, "Stimulus").plot.getPlotItem()._scale_bar.x_text == ""       # it shares the time below
+    assert C(spikes, "Stimulus").plot.getPlotItem()._scale_bar.x_text == ""       # it shares the time below
     data = p.vb.sceneBoundingRect()
     line = bar.mapRectToScene(QtCore.QRectF(-1, -bar.py, bar.px + 1, bar.py + 1))
     assert line.left() < data.left() and line.bottom() > data.bottom()   # outside the plotting area
@@ -1725,10 +1725,10 @@ def test_scale_bars_replace_the_axes_and_follow_the_zoom(app, win):
     bar.mouseDragEvent(Drag())
     assert bar.pos().x() == pytest.approx(at.x() - 30)
     gap = bar.gap
-    R(raw).redraw()                                              # redrawing keeps it there
-    p = R(raw).plots()[0].getPlotItem()                              # (Response draws its plots anew)
+    R(spikes).redraw()                                              # redrawing keeps it there
+    p = R(spikes).plots()[0].getPlotItem()                              # (Response draws its plots anew)
     assert p._scale_bar.gap == gap
-    resp = R(raw)
+    resp = R(spikes)
     resp.bars.setChecked(False)
     assert p.getAxis("left").isVisible() and p._scale_bar is None
     assert resp.state()["fields"]["bars"] is False                   # kept with the chart, in its layout
@@ -1762,7 +1762,7 @@ def test_a_trace_drawn_small_regroups_when_its_plot_grows(app, win):
 
 
 def test_response_traces_follow_spike_sortings_rules(app, win):
-    ap, raw = _spike_sorting(app, win)
+    ap, spikes = _spike_sorting(app, win)
     put(ap, "Response")
     pump(app, 0.1)
     from newt.plotzoom import OverlayCurve, TraceCurve
@@ -1784,33 +1784,33 @@ def test_response_traces_follow_spike_sortings_rules(app, win):
 
 def test_response_uses_the_units_ticked_on_spike_sorting(app, win):
     ap, cmp = _sine_session(app, win)
-    raw = ap.raw
-    ev = raw.find()
+    spikes = ap.spikes
+    ev = spikes.find()
     ev.unit = np.arange(len(ev.t)) % 2
-    raw._show_results()
-    raw.page.events_changed()
+    spikes._show_results()
+    spikes.page.events_changed()
     put(ap, "Response")
     pump(app, 0.1)
     assert sum(len(v) for v in ap.chart("Spike-triggered average")._times().values()) == len(ev.t)
-    raw.color_of(0)
+    spikes.color_of(0)
     dots = [i for i in ap.chart("Spikes by cycle").plot.getPlotItem().items if isinstance(i, __import__("pyqtgraph").ScatterPlotItem)]
-    assert {d.opts["brush"].color().name() for d in dots} == {raw.color_of(0).lower(), raw.color_of(1).lower()}
-    raw.show_units({1})
+    assert {d.opts["brush"].color().name() for d in dots} == {spikes.color_of(0).lower(), spikes.color_of(1).lower()}
+    spikes.show_units({1})
     assert sum(len(v) for v in ap.chart("Spike-triggered average")._times().values()) == int((ev.unit == 1).sum())
     dots = [i for i in ap.chart("Spikes by cycle").plot.getPlotItem().items if isinstance(i, __import__("pyqtgraph").ScatterPlotItem)]
-    assert {d.opts["brush"].color().name() for d in dots} == {raw.color_of(1).lower()}
+    assert {d.opts["brush"].color().name() for d in dots} == {spikes.color_of(1).lower()}
 
 
 def test_gain_corrects_every_analysis_and_not_the_recording(app, win):
-    ap, raw = _spike_sorting(app, win)
+    ap, spikes = _spike_sorting(app, win)
     before = ap.trace(0, "Ch2").copy()
     stored = ap.trials[0]["data"][ap.trials[0]["channel_names"].index("Ch2")].copy()
-    amplitude = np.abs(raw.find().amplitude).mean()
+    amplitude = np.abs(spikes.find().amplitude).mean()
     ap.gain_channel.setCurrentText("Ch2")
     ap.gain.setValue(2)
     pump(app, 0.3)
     assert ap.trace(0, "Ch2") == pytest.approx(before / 2)
-    assert np.abs(raw.find().amplitude).mean() == pytest.approx(amplitude / 2, rel=0.02)
+    assert np.abs(spikes.find().amplitude).mean() == pytest.approx(amplitude / 2, rel=0.02)
     assert ap.trials[0]["data"][ap.trials[0]["channel_names"].index("Ch2")] == pytest.approx(stored)
     saved = groupsfile.load(ap._folder())
     assert saved["gains"] == {"Ch2": 2}
@@ -1861,11 +1861,11 @@ def test_a_pulse_recording_has_no_cycles_to_overlay_when_it_is_one_pulse():
 
 
 def test_every_analysis_chart_zooms_by_the_same_rules(app, win):
-    from newt.canvas import KINDS
+    from newt.chartlist import KINDS
     from newt.padcharts import PadChart
     from newt.plotzoom import WheelViewBox
     for kind in KINDS:
-        win.analysis_page.canvas.add(kind)
+        win.analysis_page.chart_list.add(kind)
     drawn = [k for k, c in KINDS.items() if not issubclass(c, PadChart)]   # the DataPad's charts: uPlot, not here
     zooms = lambda pw: any(pw.getPlotItem().vb.state["mouseEnabled"])
     assert not zooms(win.analysis_page.alike.plot)                   # the alike map is a still picture: left out
@@ -1880,57 +1880,57 @@ def test_every_help_topic_opens(app, win):
         dlg = HelpDialog(key)
         assert dlg.findChild(QtWidgets.QLabel) is not None and TOPICS[key]["glossary"]
         dlg.deleteLater()
-    assert win.analysis_page.raw.btn_help.toolTip()
+    assert win.analysis_page.spikes.btn_help.toolTip()
 
 
 def test_find_rescales_y_and_settings_search_again(app, win):
-    ap, raw = _spike_sorting(app, win)
-    raw.btn_find.click()
-    first = raw.events
+    ap, spikes = _spike_sorting(app, win)
+    spikes.btn_find.click()
+    first = spikes.events
     assert first is not None
     pump(app, 0.2)
-    vb = lambda: R(raw).plots()[0].getPlotItem().vb                  # Response draws its plots again
+    vb = lambda: R(spikes).plots()[0].getPlotItem().vb                  # Response draws its plots again
     fit = vb().viewRange()[1]
     vb().setYRange(fit[0] / 100, fit[1] / 100, padding=0)              # zoomed in, as by hand
-    C(raw, "AP sizes").plot.getPlotItem().setYRange(0, 0.001, padding=0)
-    C(raw, "Raster").plot.getPlotItem().setYRange(1, 2, padding=0)
-    raw.btn_find.click()
+    C(spikes, "AP sizes").plot.getPlotItem().setYRange(0, 0.001, padding=0)
+    C(spikes, "Raster").plot.getPlotItem().setYRange(1, 2, padding=0)
+    spikes.btn_find.click()
     pump(app, 0.2)
     lo, hi = vb().viewRange()[1]
-    assert lo <= R(raw).marks.data["y"].min() and hi - lo > 50 * (fit[1] - fit[0]) / 100
-    assert C(raw, "AP sizes").plot.getPlotItem().vb.viewRange()[1][1] > 0.001
-    assert C(raw, "Raster").plot.getPlotItem().vb.viewRange()[1] == pytest.approx([0.5, len(C(raw, "Raster")._rows) + 0.5])
+    assert lo <= R(spikes).marks.data["y"].min() and hi - lo > 50 * (fit[1] - fit[0]) / 100
+    assert C(spikes, "AP sizes").plot.getPlotItem().vb.viewRange()[1][1] > 0.001
+    assert C(spikes, "Raster").plot.getPlotItem().vb.viewRange()[1] == pytest.approx([0.5, len(C(spikes, "Raster")._rows) + 0.5])
     zoomed = (fit[0] / 100, fit[1] / 100)
     vb().setYRange(*zoomed, padding=0)
-    for change in (lambda: raw.dead.setValue(2.0), lambda: raw.post.setValue(3.0),
-                   lambda: raw.units.setCurrentIndex(2), lambda: raw.bip_frac.setValue(0.5)):
-        was = raw.events
+    for change in (lambda: spikes.dead.setValue(2.0), lambda: spikes.post.setValue(3.0),
+                   lambda: spikes.units.setCurrentIndex(2), lambda: spikes.bip_frac.setValue(0.5)):
+        was = spikes.events
         change()
         pump(app, 0.5)
-        assert raw.events is not None and raw.events is not was      # searched without pressing Find
+        assert spikes.events is not None and spikes.events is not was      # searched without pressing Find
     assert vb().viewRange()[1] == pytest.approx(zoomed, rel=1e-3)      # and left the zoom alone
-    R(raw).thr_line.setValue(R(raw).thr_line.value() * 1.1)
-    R(raw)._thr_dragged()
+    R(spikes).thr_line.setValue(R(spikes).thr_line.value() * 1.1)
+    R(spikes)._thr_dragged()
     pump(app, 0.5)
-    assert raw.events is not None
+    assert spikes.events is not None
 
 
 def test_a_unit_color_reaches_every_graph(app, win):
-    ap, raw = _spike_sorting(app, win)
-    ev = raw.find()
+    ap, spikes = _spike_sorting(app, win)
+    ev = spikes.find()
     ev.unit = np.arange(len(ev.t)) % 2
-    raw._show_results()
-    raw.page.events_changed()
-    assert isinstance(raw.table.cellWidget(0, 5), ColorButton) and raw.table.cellWidget(0, 5).toolTip()
-    raw.set_unit_color(0, "#123456")
+    spikes._show_results()
+    spikes.page.events_changed()
+    assert isinstance(spikes.table.cellWidget(0, 5), ColorButton) and spikes.table.cellWidget(0, 5).toolTip()
+    spikes.set_unit_color(0, "#123456")
     want = QtGui.QColor("#123456")
-    assert raw.table.cellWidget(0, 5).color == "#123456"
-    assert C(raw, "Rate")._rate_items[0].opts["pen"].color() == want
+    assert spikes.table.cellWidget(0, 5).color == "#123456"
+    assert C(spikes, "Rate")._rate_items[0].opts["pen"].color() == want
     for kind in ("AP sizes", "Intervals", "Waveforms"):
-        assert C(raw, kind).plot.getPlotItem().listDataItems()[1 if kind == "Waveforms" else 0].opts["pen"].color() == want
+        assert C(spikes, kind).plot.getPlotItem().listDataItems()[1 if kind == "Waveforms" else 0].opts["pen"].color() == want
     first = np.flatnonzero(ev.unit == 0)[0]
-    assert C(raw, "Raster").raster_dots.data["brush"][first].color() == want
-    assert R(raw).marks.data["brush"][first].color() == want
+    assert C(spikes, "Raster").raster_dots.data["brush"][first].color() == want
+    assert R(spikes).marks.data["brush"][first].color() == want
 
 
 def test_groups_and_trials_can_be_hidden_and_color_maps_skip_them(app, win):
@@ -1939,22 +1939,22 @@ def test_groups_and_trials_can_be_hidden_and_color_maps_skip_them(app, win):
     win.tabs.pick("analysis")
     pump(app, 0.2)
     ap = win.analysis_page
-    ap.raw.channel.setCurrentText("Ch2")
+    ap.spikes.channel.setCurrentText("Ch2")
     ap.group_map.setCurrentText(next(n for n in cm.MAPS))
     first, second = (name for name, _ in ap.shown)
     before = ap.group_color(1)
     ap.set_hidden(("group", first), True)
     pump(app, 0.1)
-    assert not set(ap.raw.chosen_or_none()) & set(ap.shown[0][1])    # gone from everything
+    assert not set(ap.spikes.chosen_or_none()) & set(ap.shown[0][1])    # gone from everything
     assert ap.group_color(1) != before                               # the map spreads across what's left
     assert groupsfile.load(ap._folder())["hidden_groups"] == [first]
     assert ap.trials_panel.tree.topLevelItem(0).checkState(0) == QtCore.Qt.CheckState.Unchecked
     one = ap.shown[1][1][0]
     ap.set_hidden(("trial", one), True)
-    assert one not in ap.raw.chosen_or_none()
+    assert one not in ap.spikes.chosen_or_none()
     ap.show_all()
     pump(app, 0.1)
-    assert len(ap.raw.chosen_or_none()) == len(ap.trials) and ap.group_color(1) == before
+    assert len(ap.spikes.chosen_or_none()) == len(ap.trials) and ap.group_color(1) == before
 
 
 def test_a_groups_tick_sets_its_trials_unless_you_set_one(app, win):
@@ -1963,19 +1963,19 @@ def test_a_groups_tick_sets_its_trials_unless_you_set_one(app, win):
     win.tabs.pick("analysis")
     pump(app, 0.2)
     ap = win.analysis_page
-    ap.raw.channel.setCurrentText("Ch2")
+    ap.spikes.channel.setCurrentText("Ch2")
     name, members = ap.shown[0]
     keep, out = members[0], members[1]
     ap.set_hidden(("trial", keep), False)                            # you ticked this one yourself
     ap.set_hidden(("group", name), True)
-    assert keep in ap.raw.chosen_or_none() and out not in ap.raw.chosen_or_none()
+    assert keep in ap.spikes.chosen_or_none() and out not in ap.spikes.chosen_or_none()
     ap.set_hidden(("trial", out), True)                              # and unticked this one
     ap.set_hidden(("group", name), False)
-    assert out not in ap.raw.chosen_or_none() and keep in ap.raw.chosen_or_none()
+    assert out not in ap.spikes.chosen_or_none() and keep in ap.spikes.chosen_or_none()
     ap.hide_all()
-    assert ap.raw.chosen_or_none() == []
+    assert ap.spikes.chosen_or_none() == []
     ap.show_all()
-    assert len(ap.raw.chosen_or_none()) == len(ap.trials)
+    assert len(ap.spikes.chosen_or_none()) == len(ap.trials)
     assert ap.trials_panel.btn_select.isVisible() and ap.trials_panel.btn_deselect.isVisible()
 
 
@@ -2066,14 +2066,14 @@ def test_saved_order_goes_first_and_new_groups_after():
 def test_analysis_saves_with_the_session_and_comes_back(app, win, tmp_path):
     from newt import analysisfile
     from newt.gui import MainWindow
-    ap, raw = _spike_sorting(app, win)
+    ap, spikes = _spike_sorting(app, win)
     assert not ap.has_unsaved_analysis()
-    ev = raw.find()
-    raw.threshold.setText("6 SD")
-    raw.find()
-    ev = raw.events
-    raw.set_unit_color(0, "#123456")
-    raw.unit_opacity[0] = 0.5
+    ev = spikes.find()
+    spikes.threshold.setText("6 SD")
+    spikes.find()
+    ev = spikes.events
+    spikes.set_unit_color(0, "#123456")
+    spikes.unit_opacity[0] = 0.5
     from newt import padmodel as P
     ap.pad_view.pad.columns.append(P.Column("n", key="spikes", over="row"))
     n = len(ap.pad_view.pad.columns)
@@ -2092,9 +2092,9 @@ def test_analysis_saves_with_the_session_and_comes_back(app, win, tmp_path):
     w2.tabs.pick("analysis")
     pump(app, 0.3)
     a2 = w2.analysis_page
-    assert a2.raw.events is not None and len(a2.raw.events.t) == len(ev.t)
-    assert a2.raw.events.t == pytest.approx(ev.t) and a2.raw.threshold.text() == "6 SD"
-    assert a2.raw.color_of(0) == "#123456" and a2.raw.opacity_of(0) == 0.5
+    assert a2.spikes.events is not None and len(a2.spikes.events.t) == len(ev.t)
+    assert a2.spikes.events.t == pytest.approx(ev.t) and a2.spikes.threshold.text() == "6 SD"
+    assert a2.spikes.color_of(0) == "#123456" and a2.spikes.opacity_of(0) == 0.5
     assert len(a2.pad_view.pad.columns) == n and a2.pad_view.pad.columns[-1].key == "spikes"
     assert not a2.has_unsaved_analysis()
     assert sorted(p.name for p in session.list_trials(folder)) == before
@@ -2102,10 +2102,10 @@ def test_analysis_saves_with_the_session_and_comes_back(app, win, tmp_path):
 
 
 def test_zoom_and_move_buttons_show_over_a_chart(app, win):
-    ap, raw = _spike_sorting(app, win)
+    ap, spikes = _spike_sorting(app, win)
     win.resize(1400, 900)
     pump(app, 0.2)
-    chart, other = C(raw, "Raster"), C(raw, "Rate")
+    chart, other = C(spikes, "Raster"), C(spikes, "Rate")
     pw = chart.plot
     assert pw.buttons.x.isHidden()
     app.sendEvent(pw, QtCore.QEvent(QtCore.QEvent.Type.Enter))
@@ -2126,7 +2126,7 @@ def test_zoom_and_move_buttons_show_over_a_chart(app, win):
 
 
 def test_channels_and_groups_settings_fold_out_on_the_left(app, win):
-    ap, raw = _spike_sorting(app, win)
+    ap, spikes = _spike_sorting(app, win)
     ap.open_panel("channels")
     pump(app, 0.05)
     assert ap.stim_channel.isVisible() and ap.fit_box.isVisible() and ap.gain.isVisible()
@@ -2138,17 +2138,17 @@ def test_channels_and_groups_settings_fold_out_on_the_left(app, win):
 
 
 def test_a_units_opacity_reaches_the_charts(app, win):
-    ap, raw = _spike_sorting(app, win)
-    raw.find()
-    button = raw.table.cellWidget(0, 5)
+    ap, spikes = _spike_sorting(app, win)
+    spikes.find()
+    button = spikes.table.cellWidget(0, 5)
     row = button._opacity_row()                                      # what the menu holds
     button.opacity_slider.setValue(30)
     pump(app, 0.2)
-    assert raw.opacity_of(0) == pytest.approx(0.3)
-    assert raw.table.cellWidget(0, 5) is button                      # the menu stays open as it moves
-    brush = R(raw).marks.data["brush"][0]
+    assert spikes.opacity_of(0) == pytest.approx(0.3)
+    assert spikes.table.cellWidget(0, 5) is button                      # the menu stays open as it moves
+    brush = R(spikes).marks.data["brush"][0]
     assert brush.color().alphaF() == pytest.approx(0.3, abs=0.01)
-    assert C(raw, "Raster").raster_dots.data["brush"][0].color().alphaF() == pytest.approx(0.3, abs=0.01)
+    assert C(spikes, "Raster").raster_dots.data["brush"][0].color().alphaF() == pytest.approx(0.3, abs=0.01)
 
 
 def test_every_setting_says_what_it_does(app, win):
@@ -2157,7 +2157,7 @@ def test_every_setting_says_what_it_does(app, win):
     win.show()
     pump(app, 0.1)
     bare = []
-    for page in (win, win.stim_page, win.trials_page, win.analysis_page, win.sim_page, win.camera_panel):
+    for page in (win, win.stim_editors, win.protocol_runner, win.analysis_page, win.sim_page, win.camera_panel):
         for w in page.findChildren(QtWidgets.QWidget):
             owners = []
             q = w.parentWidget()
@@ -2173,8 +2173,8 @@ def test_every_setting_says_what_it_does(app, win):
 
 def test_save_as_takes_the_analysis_with_it(app, win, tmp_path):
     from newt import analysisfile
-    ap, raw = _spike_sorting(app, win)
-    raw.find()
+    ap, spikes = _spike_sorting(app, win)
+    spikes.find()
     assert ap.has_unsaved_analysis()
     folder = win.save_as(tmp_path / "kept")                    # one save step: the analysis goes too
     assert analysisfile.exists(folder) and not ap.has_unsaved_analysis()

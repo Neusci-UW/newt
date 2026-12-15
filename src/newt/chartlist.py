@@ -7,8 +7,9 @@ charts with their settings (app_state for a .newt file, undo_state for Undo), ke
 against the same axis zooming together, and passes on what changed: channels, units, the
 stimulus, the theme.
 
-This was an endless whiteboard once, with layouts, tools and a figure export of its own;
-`ChartCanvas` and `page.canvas` are named for that.
+This was an endless whiteboard once (canvas.py, `ChartCanvas`), with layouts, tools and a
+figure export of its own. A .newt file still keeps the charts under "canvas", in the shape the
+whiteboard wrote, so older files open.
 """
 from __future__ import annotations
 
@@ -38,7 +39,7 @@ BOARD = "Board"                    # the one layout a .newt file names (see app_
 SIZE = {"Response": (560, 320)}     # (w, h) a chart is while nobody shows it; else 400 × 280
 
 
-class ChartCanvas(QtWidgets.QWidget):
+class ChartList(QtWidgets.QWidget):
     def __init__(self, page):
         super().__init__(page)
         self.hide()                               # never shown: it only holds the charts
@@ -105,7 +106,7 @@ class ChartCanvas(QtWidgets.QWidget):
         self._charts.remove(chart)
         self._forget(chart)
         self.relink()
-        self.page.raw.pins_changed()
+        self.page.spikes.pins_changed()
         self.page.layout_changed()
         self.select(self.active)
 
@@ -189,7 +190,7 @@ class ChartCanvas(QtWidgets.QWidget):
         if old == "Traces":
             return s
         fields = dict(s.get("fields", {}))
-        channel = fields.pop("channel", "") or self.page.raw.channel.currentText()
+        channel = fields.pop("channel", "") or self.page.spikes.channel.currentText()
         size = fields.pop("dots", None)
         fields.update({"threshold": True, "dots": True, **({"dot_size": size} if size is not None else {})})
         return {**s, "fields": fields, "ticked": [[channel, 0]] if channel else [], "spikes_set": True}
@@ -224,7 +225,7 @@ class ChartCanvas(QtWidgets.QWidget):
                 c.refresh()
             c.show_title()
         self.relink()
-        self.page.raw.pins_changed()
+        self.page.spikes.pins_changed()
         self.page.layout_changed()
         self.select(self.active)
         if single.focus_chart is not None:
@@ -270,7 +271,7 @@ class ChartCanvas(QtWidgets.QWidget):
         new.channels_changed()
         new.show_title()
         new.refresh()
-        self.page.raw.pins_changed()
+        self.page.spikes.pins_changed()
         self.select(new)
 
     # -- zooming together ----------------------------------------------------------------------

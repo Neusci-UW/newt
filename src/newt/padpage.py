@@ -40,7 +40,7 @@ from . import padscene as PS
 from . import style
 from . import plotpicker as PK
 from .helpview import guide_button
-from .simplestim import DIM
+from .simplestimpage import DIM
 from .unitbox import symbol_field
 
 
@@ -113,13 +113,13 @@ class PageSource(P.Source):
             return None
         m = ev.trial == i
         if units is None:
-            m &= np.isin(ev.unit, list(self.page.raw.shown_units()))
+            m &= np.isin(ev.unit, list(self.page.spikes.shown_units()))
         elif units != [-1]:
             m &= np.isin(ev.unit, units)
         return ev.t[m]
 
     def spike_channel(self):
-        return self.page.raw.channel.currentText()
+        return self.page.spikes.channel.currentText()
 
     def groups(self) -> list[tuple[str, list[int]]]:
         """The groups, [(name, trials)]: the Trials list's own. Each is one stimulus of one series,
@@ -1954,7 +1954,7 @@ class PadView(QtWidgets.QWidget):
     def _when_ready(self) -> None:
         """The table, once a spike search that's about to start has finished: worked out before
         it, it would be worked out again straight after, with the spikes."""
-        finder = getattr(self.page, "raw", None)
+        finder = getattr(self.page, "spikes", None)
         if finder is not None and finder.search_pending():
             self._timer.start()
             return
@@ -2202,7 +2202,7 @@ class PadView(QtWidgets.QWidget):
         if ev is None or ch != self.src.spike_channel():
             self.preview.show_spikes(np.array([]), np.array([]), [])
             return
-        m = (ev.trial == i) & np.isin(ev.unit, list(self.page.raw.shown_units()))
+        m = (ev.trial == i) & np.isin(ev.unit, list(self.page.spikes.shown_units()))
         got = self.src.trace(i, ch)
         if got is None or not m.any():
             self.preview.show_spikes(np.array([]), np.array([]), [])
@@ -2220,9 +2220,9 @@ class PadView(QtWidgets.QWidget):
             x = ((t - xf[3]) % xf[2]) / xf[2] * 360
         else:
             keep, x = np.ones(len(t), bool), t
-        side = self.page.raw.marker_side(ev.amplitude[m])
+        side = self.page.spikes.marker_side(ev.amplitude[m])
         lift = 0.10 * float(np.nanmax(y) - np.nanmin(y) or 1.0)      # well clear of the AP
-        self.preview.show_spikes(x[keep], (y[k] + side * lift)[keep], self.page.raw.brushes(units[keep]),
+        self.preview.show_spikes(x[keep], (y[k] + side * lift)[keep], self.page.spikes.brushes(units[keep]),
                                  side[keep])
 
     def _preview_window(self) -> None:
@@ -2888,7 +2888,7 @@ class PadView(QtWidgets.QWidget):
 
     def _open_chart(self, kind: str, *chosen) -> None:
         """A new Scatter, Groups or Histogram chart (padcharts.py) of the columns chosen here, big in chart focus."""
-        chart = self.page.canvas.add(kind)
+        chart = self.page.chart_list.add(kind)
         if chart is None:
             return
         chart.choose(*chosen)
@@ -2898,8 +2898,8 @@ class PadView(QtWidgets.QWidget):
         old = c.name
         self.pad.rename(c, new)
         self.plot_xy = [new if n == old else n for n in self.plot_xy]
-        canvas = getattr(self.page, "canvas", None)
-        for chart in (canvas.charts() if canvas is not None else []):   # charts keep plotting it, under its new name
+        chart_list = getattr(self.page, "chart_list", None)
+        for chart in (chart_list.charts() if chart_list is not None else []):   # charts keep plotting it, under its new name
             if hasattr(chart, "column_renamed"):
                 chart.column_renamed(old, new)
         self.column_edited()
@@ -3460,8 +3460,8 @@ class PadView(QtWidgets.QWidget):
 
     def _pad_charts(self) -> list:
         """The DataPad's charts among those made."""
-        canvas = getattr(self.page, "canvas", None)
-        return [c for c in (canvas.charts() if canvas is not None else []) if c.kind in self.PAD_CHARTS]
+        chart_list = getattr(self.page, "chart_list", None)
+        return [c for c in (chart_list.charts() if chart_list is not None else []) if c.kind in self.PAD_CHARTS]
 
     def recipe_state(self) -> dict:
         """The recipe: the columns, and the settings of the charts drawn from them. Not a chart's
@@ -3483,8 +3483,8 @@ class PadView(QtWidgets.QWidget):
             self.hold_code()                     # a recipe file's Python columns wait for a yes
         self.restored()
         self.columns_changed.emit()
-        canvas = getattr(self.page, "canvas", None)
-        if canvas is None:
+        chart_list = getattr(self.page, "chart_list", None)
+        if chart_list is None:
             return
         have = [(c.kind, c.state()["fields"]) for c in self._pad_charts()]
         first = None
@@ -3497,8 +3497,8 @@ class PadView(QtWidgets.QWidget):
             if (ch["kind"], fields) in have:
                 first = first or next(c for c in self._pad_charts() if (c.kind, c.state()["fields"]) == (ch["kind"], fields))
                 continue
-            taken = {c.name for c in canvas.charts()}
-            new = canvas.add(ch["kind"])
+            taken = {c.name for c in chart_list.charts()}
+            new = chart_list.add(ch["kind"])
             if new is None:
                 continue
             name = ch.get("name") if ch.get("name") and ch.get("name") not in taken else new.name

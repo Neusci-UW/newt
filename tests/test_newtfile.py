@@ -84,10 +84,10 @@ def test_save_reopens_newt_as_it_was(app, win, tmp_path):
     win.tabs.pick("analysis")
     pump(app, 0.2)
     ap = win.analysis_page
-    ap.raw.channel.setCurrentText("Ch2")
-    ev = ap.raw.find()
-    ap.canvas.add("Response")
-    ap.canvas.add("Response").rename("Mine")
+    ap.spikes.channel.setCurrentText("Ch2")
+    ev = ap.spikes.find()
+    ap.chart_list.add("Response")
+    ap.chart_list.add("Response").rename("Mine")
     win.set_stimulus(Stimulus(shape="sine", amplitude_v=0.5, freq_hz=7, duration_ms=300))
     path = tmp_path / "lab.newt"
     win.save_newt(path)
@@ -99,7 +99,7 @@ def test_save_reopens_newt_as_it_was(app, win, tmp_path):
     win._ask_unsaved_file = lambda: asked.append(1) or "cancel"
     assert not win._resolve_unsaved() and asked
     win.save()                                                      # into the same file, no dialog
-    assert ap.raw.events is not None                                # a search waiting to run ran first
+    assert ap.spikes.events is not None                                # a search waiting to run ran first
     assert not win._has_unsaved()
     w2 = MainWindow(make_cfg(tmp_path / "other"), settings=win.settings)
     w2._ask_unsaved = lambda: "discard"
@@ -111,8 +111,8 @@ def test_save_reopens_newt_as_it_was(app, win, tmp_path):
     assert w2.mode == "review" and len(w2.review_trials) == len(session.list_trials(win.session_dir))
     sine = next(p for p in w2.stimulus.parts if p["kind"] == "sine")      # kept as a segment, with its frequency
     assert sine["freq"] == 7 and w2.tabs.visible() == win.tabs.visible()
-    assert "Mine" in [c.name for c in a2.canvas.charts()]
-    assert a2.raw.events is not None and len(a2.raw.events.t) == len(ev.t)
+    assert "Mine" in [c.name for c in a2.chart_list.charts()]
+    assert a2.spikes.events is not None and len(a2.spikes.events.t) == len(ev.t)
     assert a2.group_color(0) == "#123456"
     assert not w2._has_unsaved()
     w2.close()

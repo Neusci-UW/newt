@@ -33,7 +33,8 @@ def test_rate_change_updates_config_read_size_and_display(win):
     type_rate(win, "5000")
     assert win.cfg.sample_rate == 5000
     assert win.cfg.chunk_size == 250          # ~50 ms per read
-    assert win.cap == int(win.window_box.value() * 5000)
+    from newt.liveview import KEEP_S
+    assert win.cap == int(max(win.window_box.value(), KEEP_S) * 5000)   # Window, and never under the last minute
     assert win.rate_box.currentText() == "5 kHz"
 
 

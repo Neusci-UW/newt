@@ -10,7 +10,7 @@ stimulus: an input–output curve, the trials as dots and each group's average a
 and the spikes found (spikes.py): a raster, trial by trial, and each unit's waveforms.
 Every channel is read through trials.py (its gain, the stimulus fit, calculated channels).
 
-Saved with the session in analysis.json, under "board", in the Qt board's format (canvas.py:
+Saved with the session in analysis.json, under "board", in the Qt board's format (chartlist.py:
 state_of), so the Qt app keeps them; it skips the kind it doesn't have.
 
 Not yet as in Qt: no spikes or threshold on the traces; the rate, PCA, sizes and intervals

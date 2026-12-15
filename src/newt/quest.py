@@ -240,14 +240,14 @@ class Quest(QtCore.QObject):
 
     # -- the steps ---------------------------------------------------------------------
     def _hole(self, hole: str) -> tuple:
-        view = self.main.board_page.view
+        view = self.main.breadboard_page.view
         s, ox, oy = view._scale()
         x, y = hole_xy(hole)
         return view, QtCore.QRect(round(ox + x * s) - 12, round(oy + y * s) - 12, 24, 24), True
 
     def _make_levels(self) -> list[Level]:
         m = self.main
-        bp, tabs = m.board_page, m.tabs
+        bp, tabs = m.breadboard_page, m.tabs
         view = bp.view
         parts = lambda: m.cfg.sim_breadboard.parts
         has = lambda k: next((p for p in parts() if p.kind == k), None)
@@ -1071,7 +1071,7 @@ class Quest(QtCore.QObject):
         ]
 
         # -- a family of steps from Complex Stimulus: −5 V to +5 V, 11 trials (1 V apart), 3 of each ---------------
-        spg, tr = m.stimulus_page, m.trials_page
+        spg, tr = m.complex_page, m.protocol_runner
         cstim = lambda: spg._stimulus()
         kinds = lambda: [q.get("kind") for q in cstim().parts]
         near = lambda x, y: abs(float(x) - float(y)) <= max(0.01, 1e-3 * abs(float(y)))   # ms
@@ -1117,14 +1117,14 @@ class Quest(QtCore.QObject):
         c_col = lambda: c_all() or solved(cap(), 0.2) or mine("C")
 
         def menu_btn(text: str) -> tuple:       # Single Plot's Quick charts ▾ or Active charts ▾ (the pair in view):
-            b = next((b for b in one.findChildren(QtWidgets.QPushButton)   # charts open there, the whiteboard unseen
+            b = next((b for b in one.findChildren(QtWidgets.QPushButton)   # charts open there; the chart list is never on screen
                       if b.text() == text and b.isVisible()), None)
             return w(b) if b is not None else w(one)
 
-        def scatter_of(y, by: str = ""):        # the Scatter of column y and I_max (either on X), on the whiteboard, or None:
+        def scatter_of(y, by: str = ""):        # the Scatter of column y and I_max (either on X), in the chart list, or None:
             col = y()                           # a point per trial, or (by "group") per group of the table
             name = col if isinstance(col, str) else getattr(col, "name", None)
-            return next((ch for ch in ap.canvas.charts() if name is not None and isinstance(ch, ScatterChart)
+            return next((ch for ch in ap.chart_list.charts() if name is not None and isinstance(ch, ScatterChart)
                          and ((ch.xs.currentData() == i_name() and name in ch.columns.ticked())     # either way round:
                               or (ch.xs.currentData() == name and i_name() in ch.columns.ticked()))  # which goes on X is theirs
                          and (json.loads(ch.group).get("by") if ch.group else "") == by), None)
@@ -1143,14 +1143,14 @@ class Quest(QtCore.QObject):
             return name is not None and self._seen(f"spread:{name}", any(
                 (isinstance(ch, HistogramChart) and ch.xs.currentData() == name and isinstance(ch.bin_spec(), tuple))
                 or (pooled(ch) and name in ch.columns.ticked() and ch.show_as.currentData() in ("box", "violin", "dots"))
-                for ch in ap.canvas.charts()))
+                for ch in ap.chart_list.charts()))
 
         def sure_shown(y) -> bool:              # its mean, ± how sure of it: the SEM or the 95% CI (the SD is its spread)
             name = name_of(y)
             return name is not None and any(
                 pooled(ch) and name in ch.columns.ticked()
                 and ch.show_as.currentData() and ch.error.currentData() in ("sem", "ci95")
-                for ch in ap.canvas.charts())
+                for ch in ap.chart_list.charts())
 
         # rows where no current flowed: V_max and I_max are both noise there, so R = V_max / I_max is noise over noise
         def near_zero() -> int:
@@ -1197,7 +1197,7 @@ class Quest(QtCore.QObject):
         # -- a Groups chart of R or C shown as bars, a box, a violin and dots: the ways seen, kept
         def groups_of_rc() -> list:
             names = {name_of(r_col), name_of(c_col)} - {None}
-            return [ch for ch in ap.canvas.charts() if isinstance(ch, GroupsChart) and names & set(ch.columns.ticked())]
+            return [ch for ch in ap.chart_list.charts() if isinstance(ch, GroupsChart) and names & set(ch.columns.ticked())]
 
         def shows_seen() -> set[str]:           # the ways one chart was shown, since this step began (asked only then)
             seen: dict[int, set] = {}
@@ -1242,11 +1242,11 @@ class Quest(QtCore.QObject):
         hist_of = lambda y: name_of(y) is not None and any(
             isinstance(ch, HistogramChart) and ch.xs.currentData() == name_of(y)
             and isinstance(ch.bin_spec(), tuple) and ch.bin_spec()[0] != "auto"     # its bins set by the student
-            for ch in ap.canvas.charts())
+            for ch in ap.chart_list.charts())
 
         # -- the V_max figure made readable: its Figure tab, labels, a look, no key, lines at zero ------
         one = ap.single_plot
-        pc = ap.plot_canvas
+        pc = ap.figure_canvas
         # trials there before the second family: counted once the new circuit is named (its recording begins), so
         # any recorded before that, under the old name, aren't its
         fam2 = lambda: self._first("fam2", n_trials())
@@ -1264,7 +1264,7 @@ class Quest(QtCore.QObject):
             return hd, QtCore.QRect(hd.sectionViewportPosition(1), 0, hd.sectionSize(1), hd.height()), False
 
         def rb_chart(col: str):                 # a Groups chart of this column, one group per series (circuit)
-            return next((ch for ch in ap.canvas.charts() if isinstance(ch, GroupsChart) and ch.group
+            return next((ch for ch in ap.chart_list.charts() if isinstance(ch, GroupsChart) and ch.group
                          and json.loads(ch.group).get("by") == "series" and col in ch.columns.ticked()), None)
 
         def tested(col: str):                   # that chart, with a test run on it
@@ -1286,13 +1286,13 @@ class Quest(QtCore.QObject):
 
         def comparing(q) -> bool:               # a Canvas figure of the circuits compared
             name = (q.data or {}).get("chart")
-            ch = next((c for c in ap.canvas.charts() if getattr(c, "name", None) == name), None) if name else None
+            ch = next((c for c in ap.chart_list.charts() if getattr(c, "name", None) == name), None) if name else None
             return ch is not None and (ch is scatter_of(lambda: "V_max", "group") or ch in (rb_chart("R"), rb_chart("C")))
         canvas_charts = lambda: [q for q in pc.panels if q.spec.get("kind") != "image"]
 
         def rank(q) -> int | None:              # a Canvas figure: 0 raw traces, 1 a point per trial, 2 a summary
             name = (q.data or {}).get("chart")
-            ch = next((c for c in ap.canvas.charts() if getattr(c, "name", None) == name), None) if name else None
+            ch = next((c for c in ap.chart_list.charts() if getattr(c, "name", None) == name), None) if name else None
             if ch is None:
                 return None
             if isinstance(ch, (GroupsChart, HistogramChart)) or (isinstance(ch, ScatterChart) and ch.group):
@@ -1386,12 +1386,12 @@ class Quest(QtCore.QObject):
             say = ("Every trial left is one estimate of one resistor: where do most of them fall, and how far do "
                    "the rest stray? Plot a chart that shows how one column’s values spread, over all of them at once.")
             if any(isinstance(ch, GroupsChart) and not pooled(ch) and name_of(r_col) in ch.columns.ticked()
-                   for ch in ap.canvas.charts()):
+                   for ch in ap.chart_list.charts()):
                 say += (" Your Groups chart splits R by the Trials list’s groups. For all of them at once here, a "
                         "chart that counts the values in bins.")
             return say
 
-        hist_chart = lambda y: next((ch for ch in ap.canvas.charts() if isinstance(ch, HistogramChart)
+        hist_chart = lambda y: next((ch for ch in ap.chart_list.charts() if isinstance(ch, HistogramChart)
                                      and name_of(y) is not None and ch.xs.currentData() == name_of(y)), None)
 
         def chart_tab() -> tuple:               # Single Plot's Chart tab: the chart's own settings
@@ -1407,7 +1407,7 @@ class Quest(QtCore.QObject):
 
         # a chart's settings are in Single Plot: a step finished there moves there once its chart is made
         follows = lambda chart: (lambda: "singleplot" if chart() is not None else "analysis")
-        pooled_of = lambda y: next((ch for ch in reversed(list(ap.canvas.charts()))
+        pooled_of = lambda y: next((ch for ch in reversed(list(ap.chart_list.charts()))
                                     if pooled(ch) and name_of(y) in ch.columns.ticked()), None)
 
         def sure_target(y) -> tuple:            # the pooled chart's Show as (each shows a mean), then its Error bar
@@ -1629,7 +1629,7 @@ class Quest(QtCore.QObject):
             S(45, laid_out, "plotcanvas", lambda: w(pc.view), "The whole story, in reading order", layout_text),
             S(46, lambda: pc.boards_exported > self._first("boards_exported", pc.boards_exported), "plotcanvas",
               lambda: w(pc.btn_export), "Export the finished figure",
-              "Click the artboard’s dashed edge to pick it, then Export…: the file is that artboard alone, at its size."),
+              "Click the artboard’s dashed edge to pick it, then Export ▸ The picked artboard…: the file is that artboard alone, at its size."),
         ]
 
         def one_pulse() -> None:

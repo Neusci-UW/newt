@@ -245,10 +245,10 @@ def test_stimuli_too_close_to_tell_apart_are_refused_when_sent_as_one_waveform()
 def _ready(app, win, protocol):
     win.set_stim_monitor("ai3")
     win.set_stimulus(Stimulus(shape="pulse", delay_ms=5, amplitude_v=1, width_ms=1))
-    win.trials_page._load_protocol_into_widgets(protocol)
+    win.protocol_runner._load_protocol_into_widgets(protocol)
     win.btn_run.setChecked(True)
     pump(app, 0.3)
-    return win.trials_page
+    return win.protocol_runner
 
 
 def _run_to_end(app, tp, limit=20):
@@ -271,17 +271,17 @@ def _saved_stimuli(win):
 
 
 def test_protocols_are_part_of_the_complex_stimulus_page(win):
-    sp = win.stimulus_page
-    assert win.tabs.pages["stim"] is sp and sp.trials is win.trials_page
+    sp = win.complex_page
+    assert win.tabs.pages["stim"] is sp and sp.runner is win.protocol_runner
     assert win.tabs.pane.sub_bar.tabText(2) == "Complex Stimulus"   # a sub-page of Acquisition
     assert "trials" not in win.tabs.pages                           # no page of their own any more
-    tp = win.trials_page
+    tp = win.protocol_runner
     for w in (tp.btn_run, tp.repeats, tp.order, tp.gap, tp.btn_add_b):   # its controls are that page's
         assert sp.isAncestorOf(w)
 
 
 def test_run_records_the_stimulus_and_starts_acquiring_itself(app, win):
-    tp = win.trials_page
+    tp = win.protocol_runner
     tp._load_protocol_into_widgets(T.Protocol(a=T.Variable("amplitude_v", "range", 0.5, 1, 0.5), repeats=1,
                                               rest_s=0.3))
     assert not win.cfg.stim_monitor and tp.btn_run.isEnabled()       # nothing to set up first
@@ -397,7 +397,7 @@ def test_settings_are_locked_while_running(app, win):
 
 
 def test_the_settings_to_step_follow_the_stimulators_segments(win):
-    tp, sp = win.trials_page, win.stimulus_page
+    tp, sp = win.protocol_runner, win.complex_page
     offered = lambda: [tp.row_b.setting.itemData(i) for i in range(tp.row_b.setting.count())]
     win.set_stimulus(Stimulus(shape="sine"))            # an older shape: it becomes segments
     assert win.stimulus.shape == "segments" and [p["kind"] for p in win.stimulus.parts] == ["base", "sine"]
@@ -410,7 +410,7 @@ def test_the_settings_to_step_follow_the_stimulators_segments(win):
 
 
 def test_range_or_list_for_each_variable_and_b_can_be_added_and_removed(win):
-    tp, sp = win.trials_page, win.stimulus_page
+    tp, sp = win.protocol_runner, win.complex_page
     win.set_stimulus(Stimulus(shape="pulse"))
     sp.n_trials.setValue(4)                             # a is the trial number: How many
     tp.repeats.setValue(1)
@@ -433,15 +433,15 @@ def test_range_or_list_for_each_variable_and_b_can_be_added_and_removed(win):
 
 
 def test_protocol_is_remembered(win, tmp_path):
-    tp = win.trials_page
+    tp = win.protocol_runner
     tp.repeats.setValue(7)
-    from newt.protocolspage import ProtocolsPage
-    again = ProtocolsPage(win)
+    from newt.protocolrunner import ProtocolRunner
+    again = ProtocolRunner(win)
     assert again.protocol.repeats == 7
 
 
 def test_settings_rows_have_space_between_their_parts(app, win):
-    tp, sp = win.trials_page, win.stimulus_page
+    tp, sp = win.protocol_runner, win.complex_page
     win.resize(1300, 700)
     win.show()
     win.tabs.pick("stim")
@@ -569,8 +569,8 @@ def test_a_preview_builds_only_the_output_it_shows(monkeypatch):
 
 def test_showing_a_stimulus_in_the_stimulator_does_not_recheck_the_protocol_twice(app, win, monkeypatch):
     calls = []
-    real = win.trials_page.stimulus_changed
-    monkeypatch.setattr(win.trials_page, "stimulus_changed", lambda: calls.append(1) or real())
+    real = win.protocol_runner.stimulus_changed
+    monkeypatch.setattr(win.protocol_runner, "stimulus_changed", lambda: calls.append(1) or real())
     win.set_stimulus2(stim.to_segments(Stimulus(shape="step", amplitude_v=2)))
     assert len(calls) == 1                        # not again when the fields load it
     win.set_stimulus2(None)

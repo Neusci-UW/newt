@@ -22,7 +22,7 @@ def tab_texts(bar):
 def test_starts_on_acquisition_record_with_sub_pages(win):
     assert shown(win) == ["acq"]
     pane = win.tabs.pane
-    assert tab_texts(pane.bar) == ["Start", "Acquisition", "Analysis", "Data Simulation", "Lessons"]
+    assert tab_texts(pane.bar) == ["Guide", "Acquisition", "Analysis", "Data Simulation", "Lessons"]
     assert tab_texts(pane.sub_bar) == ["Record", "Simple Stimulus", "Complex Stimulus"]
     assert pane.sub_bar.currentIndex() == 0 and not pane.sub_head.isHidden()
 
@@ -205,7 +205,7 @@ def test_both_stylesheets_reference_existing_images():
 
 # ---------------------------------------------------------------- stimulator tab and chip
 def test_no_stimulator_menu_any_more(win):
-    assert [a.text().replace("&", "") for a in win.menuBar().actions()] == ["File", "Setup", "Audio/Video", "View"]
+    assert [a.text().replace("&", "") for a in win.menuBar().actions()] == ["File", "Edit", "Setup", "Learn"]
 
 
 def test_chip_shows_on_every_tab_while_repeating_and_stops_it(app, win):
@@ -217,7 +217,7 @@ def test_chip_shows_on_every_tab_while_repeating_and_stops_it(app, win):
     pump(app, 0.2)
     assert not win.stim_chip.isVisible()
     pump(app, win.simple_page.buffer_ms() / 1000 + 0.2)   # Start's own stimulus goes out after its buffer
-    win.stim_page.btn_repeat.click()
+    win.stim_editors.btn_repeat.click()
     pump(app, 0.05)
     assert win.stim_chip.isVisible() and win.stim_chip_text.text() == "Stimulating"
     assert "every 0.2 s" in win.stim_chip.toolTip()
@@ -227,7 +227,7 @@ def test_chip_shows_on_every_tab_while_repeating_and_stops_it(app, win):
     win.btn_chip_stop.click()
     pump(app, 0.1)
     assert not win.repeating and not win.stim_chip.isVisible()
-    assert not win.stim_page.btn_repeat.isChecked()
+    assert not win.stim_editors.btn_repeat.isChecked()
     win.btn_run.setChecked(False)
 
 
@@ -259,7 +259,7 @@ def test_stimulator_tab_shows_the_stimulus_that_fires(win):
     field would silently swap back to the old one."""
     s = Stimulus(shape="pulse", amplitude_v=2, width_ms=5, count=4, interval_ms=60)
     win.set_stimulus(s)
-    page = win.stim_page
+    page = win.stim_editors
     rate = 5000.0
     assert np.allclose(page.stimulus().waveform(rate), s.waveform(rate))    # its segments are the pulses
     assert np.allclose(win.stimulus.waveform(rate), s.waveform(rate))       # and loading them changed nothing
@@ -352,8 +352,8 @@ def test_closing_stops_the_redraw_timer(app, win):
 
 
 def test_theme_control_sits_on_the_tab_row(app, win):
-    """There's no toolbar row: the theme control is at the right end of the tab row, before the
-    logo, on every tab."""
+    """There's no toolbar row: the theme control is at the top right, in a box across the tab
+    row and the row under it, before the logo, on every tab."""
     win.resize(1300, 600)
     win.show()
     assert not hasattr(win, "toolbar")                       # the old row is gone
@@ -362,9 +362,11 @@ def test_theme_control_sits_on_the_tab_row(app, win):
         pump(app, 0.05)
         assert win.btn_theme.isVisible() and win.logo.isVisible()
         pane = win.tabs.pane
-        assert win.tab_corner.parent() is pane.head_layout.parentWidget()
+        assert win.tab_corner.parent() is pane              # floats at the pane's top right, over both rows
         mid = lambda w: w.mapTo(win, w.rect().center()).y()
-        assert abs(mid(win.btn_theme) - mid(pane.bar)) <= 2  # level with the tabs
+        top = pane.bar.mapTo(win, pane.bar.rect().topLeft()).y()
+        low = pane.sub_head.mapTo(win, pane.sub_head.rect().bottomLeft()).y()
+        assert top <= mid(win.btn_theme) <= low              # within the two rows
         right = win.btn_theme.mapTo(win, win.btn_theme.rect().topRight()).x()
         assert win.width() - 40 - win.logo.width() - 6 < right < win.width()      # only the logo after it
 
@@ -373,7 +375,7 @@ def test_long_comment_labels_are_shortened_on_the_plot(app, win):
     win.btn_run.setChecked(True)
     pump(app, 0.2)
     win.btn_rec.setChecked(True)
-    long = "Stim: 10 ms delay, Pulse 2 V, 5 ms ×4 every 60 ms"
+    long = "Saline changed to 10 mM potassium, 5 minutes to settle"   # (a "Stim: " note prints no label)
     win.comment_edit.setText(long)
     win._add_comment()
     label = win.markers[0][1]
@@ -426,6 +428,8 @@ def test_window_can_never_be_longer_than_the_data(app, win):
     win.btn_run.setChecked(False)
     pump(app, 0.05)
     wb, vb = win.window_box, win.plots[0].vb
+    assert wb.value() == 5.0                                 # Stop holds the view as it was
+    win._time_to_end()                                       # the first move in time ends the hold
     assert wb.value() == wb.maximum() < 1.0                  # only this much was recorded
     wb.setValue(wb.maximum() + 10)
     x0, x1 = vb.viewRange()[0]
@@ -757,7 +761,7 @@ def test_stacked_plots_line_up(app, win):
     pump(app, 0.2)
     ap = win.analysis_page
     for k in ("Raster", "Rate"):                             # (a Response chart has no plot until its channels are picked)
-        ap.canvas.add(k)
+        ap.chart_list.add(k)
     pump(app, 0.2)
     ws = [ap.chart(k).plots()[0].getPlotItem().getAxis("left").width() for k in ("Raster", "Rate")]
     assert max(ws) - min(ws) < 0.5

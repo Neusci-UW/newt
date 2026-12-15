@@ -101,7 +101,7 @@ class Chart(View):
         self._mode = page._mode
         self.id = cid
         self.name = self.kind
-        self.listed = False                   # in the chart list (canvas.py): made, themed and held there
+        self.listed = False                   # in the chart list (chartlist.py): made, themed and held there
         self.pin: dict | None = None          # {"stems": trials, "picked": those of them, "pages": names}
         self.own_units: set[int] | None = None
         self.linked = True
@@ -311,7 +311,7 @@ class Chart(View):
 
     def _link_toggled(self, on: bool) -> None:
         self.linked = on
-        self.page.canvas.relink()
+        self.page.chart_list.relink()
 
     def rename(self, name: str) -> None:
         name = name.strip()
@@ -337,7 +337,7 @@ class Chart(View):
     # -- what it shows -------------------------------------------------------------------------
     @property
     def finder(self):
-        return self.page.raw
+        return self.page.spikes
 
     @property
     def data(self):
@@ -375,7 +375,7 @@ class Chart(View):
         self.pin_box.blockSignals(False)
         self._show_pin()
         self.show_title()
-        self.page.raw.pins_changed()
+        self.page.spikes.pins_changed()
         self.refresh()
 
     def set_own_groups(self, names: list[str] | None) -> None:
@@ -392,7 +392,7 @@ class Chart(View):
         self.pin_box.blockSignals(False)
         self._show_pin()
         self.show_title()
-        self.page.raw.pins_changed()
+        self.page.spikes.pins_changed()
         self.refresh()
 
     def _show_pin(self) -> None:
@@ -703,7 +703,7 @@ class Chart(View):
 
     def measure_channel(self, k: int) -> str:
         """The channel a window dragged across plot k measures: the one the spikes are found on."""
-        return self.page.raw.channel.currentText()
+        return self.page.spikes.channel.currentText()
 
     def showEvent(self, ev):
         super().showEvent(ev)

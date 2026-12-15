@@ -89,7 +89,7 @@ spec). So each setting has one definition and two places it acts.
     - Annotate (Equation, Parameters, p-values, R², r) · **fixed** (five boxes in one row were squeezed to half their width; now two rows)
     - Copy the results · ok
 
-## Figure Canvas (`plotcanvas.py`)
+## Figure Canvas (`figurecanvas.py`)
 
 - **Page bar**
   - Page: paper · width × height → `set_page` · ok
@@ -192,9 +192,9 @@ Exponential decay/rise, Boltzmann (sigmoid), Power law, Logarithmic, R², p-valu
    average, Number of ticks, Color bar) change nothing on screen until Send to Canvas. Either
    hide them live, or mark them.
 4. **Two front ends, two copies** of the Canvas logic: `web/figures.py` has its own `_add`,
-   `_set_look`, `_set_link`, `_set_text` and `_follow` beside `plotcanvas.py`'s `add_panel`,
+   `_set_look`, `_set_link`, `_set_text` and `_follow` beside `figurecanvas.py`'s `add_panel`,
    `set_look`, `set_link` and `follow_charts`, and pictures are read twice
-   (`plotcanvas.image_png`, `figpage.picture_png`). They could share one page model in
+   (`figurecanvas.image_png`, `figpage.picture_png`). They could share one page model in
    `figpage.py`. Not touched (Qt first).
 5. **No test** imports figspec or figpage, and only `tests/test_analysis.py` touches Single Plot
    (one test of the look). Its helpers call `ap.set_quick`, which the working tree no longer has.

@@ -48,8 +48,11 @@ def test_groups_sort_by_several_measures_each_way():
     assert order([]) == ["a", "b", "c", "d"]
 
 
-def test_old_sorts_still_load(tmp_path):
-    (tmp_path / G.FILE).write_text('{"sort": "amplitude"}')
-    assert G.load(tmp_path)["sorts"] == [["amp", 1]]
-    (tmp_path / G.FILE).write_text('{"sort": "amplitude", "sorts": []}')
-    assert G.load(tmp_path)["sorts"] == []
+def test_old_sorts_load_as_your_order(tmp_path):
+    """Groups sort by acquisition order or by stimulus shape now; a sort an older file names
+    (by amplitude, say) is read as your order."""
+    for old in ('{"sort": "amplitude"}', '{"sort": "amplitude", "sorts": []}', '{"sorts": [["amp", 1]]}'):
+        (tmp_path / G.FILE).write_text(old)
+        assert G.load(tmp_path)["sorts"] == []
+    (tmp_path / G.FILE).write_text('{"sorts": [["shape", 1]]}')
+    assert G.load(tmp_path)["sorts"] == [["shape", 1]]

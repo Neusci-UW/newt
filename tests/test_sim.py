@@ -278,8 +278,8 @@ def test_hardware_shows_simulators_with_banner(app, tmp_path):
     cfg.backend = "multichannelio"
     st = QtCore.QSettings(str(tmp_path / "s.ini"), QtCore.QSettings.Format.IniFormat)
     w = MainWindow(cfg, settings=st, config_path=tmp_path / "config.toml")
-    assert w.sim_page is not None and w.board_page is not None
-    assert w.sim_page.sim_banner is not None and w.board_page.sim_banner is not None
+    assert w.sim_page is not None and w.breadboard_page is not None
+    assert w.sim_page.sim_banner is not None and w.breadboard_page.sim_banner is not None
     w.close()
 
 
@@ -303,8 +303,8 @@ def test_simulation_tab_shows_and_sets_what_the_stimulator_drives(app, win):
     page.stim_input.setCurrentIndex(page.stim_input.findData(spare))  # record the stimulus for Trials
     assert win.cfg.stim_monitor == spare and page.stim_input.currentData() == spare
     assert "isn't recorded" not in page.stim_wire.text()
-    win.stim_page._show_sim_note()
-    assert "cell 1 (25 mV), cell 2 (15 mV), cell 3 (5 mV)" in win.stim_page.sim_note.text()
+    win.stim_editors._show_sim_note()
+    assert "cell 1 (25 mV), cell 2 (15 mV), cell 3 (5 mV)" in win.stim_editors.sim_note.text()
 
 
 def test_the_backend_injects_the_waveform_and_stop_cuts_it_off():

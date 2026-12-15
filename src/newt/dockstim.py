@@ -12,7 +12,7 @@ from pyqtgraph.Qt import QtCore, QtWidgets
 from . import stim as stimmod
 from . import style
 from .designparts import StimPicture
-from .simplestim import DIM, MODES, WAVES, PulseDiagram, TimeSpin
+from .simplestimpage import DIM, MODES, WAVES, PulseDiagram, TimeSpin
 from .simplestimulus import time_text
 
 NOUNS = {"single": "pulse", "pair": "pulse pair", "train": "train", "sine": "sine wave", "triangle": "triangle wave"}
@@ -251,12 +251,12 @@ class DockedDesign(QtWidgets.QFrame):
         v.addWidget(self.status)
 
         self.btn_edit.clicked.connect(lambda: main.tabs.show_tab("stim"))
-        main.trials_page.placed.connect(self.redraw)
+        main.protocol_runner.placed.connect(self.redraw)
         self.timer = QtCore.QTimer(self, interval=300, timeout=self.refresh)
 
     def _run(self) -> None:
         """What the run bar's Start does with Stimulus on Complex."""
-        tr = self.main.trials_page
+        tr = self.main.protocol_runner
         if tr.varying:
             if not tr.run_protocol():
                 self.refresh()                  # its summary says what's missing
@@ -269,7 +269,7 @@ class DockedDesign(QtWidgets.QFrame):
             return
         main = self.main
         s = stimmod.to_segments(main.stimulus)
-        n = main.stimulus_page.n_trials.value() if hasattr(main, "stimulus_page") else 1
+        n = main.complex_page.n_trials.value() if hasattr(main, "complex_page") else 1
         waves, ids = [], []
         for t in list(range(1, min(n, self.MAX_DRAWN))) + [0]:
             try:
@@ -282,7 +282,7 @@ class DockedDesign(QtWidgets.QFrame):
         self.refresh()
 
     def refresh(self) -> None:
-        main, tr = self.main, self.main.trials_page
+        main, tr = self.main, self.main.protocol_runner
         t = style.tokens(self._mode)
         running = tr.running
         what, plan = main.describe_stimuli(), ""

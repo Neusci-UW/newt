@@ -2,13 +2,13 @@
 without PyQt6-WebEngine."""
 from pyqtgraph.Qt import QtWidgets
 
-from newt import membranepage, style
+from newt import lessonpage, style
 
 from test_channels import app, pump, win  # noqa: F401  (fixtures)
 
 
 def test_page_ships_with_the_package():
-    page = membranepage.PAGE
+    page = lessonpage.PAGE
     assert page.exists(), page
     html = page.read_text(encoding="utf-8")
     assert html.lstrip().startswith("<!DOCTYPE html>")
@@ -26,7 +26,7 @@ def test_tab_shows_the_page_or_explains_what_to_install(app, win):
     win.tabs.pick("membrane")
     pump(app, 0.3)
     page = win.lesson_pages["membrane"]
-    if membranepage.available():
+    if lessonpage.available():
         assert page.view is not None and page.view.url().toLocalFile().endswith("membrane_potential.html")
         assert page.btn_refresh.isVisible()
     else:
@@ -43,14 +43,14 @@ def test_follows_the_app_theme(win):
 
 
 def test_rc_page_ships_and_is_under_simulation(app, win):
-    html = membranepage.RC_PAGE.read_text(encoding="utf-8")
+    html = lessonpage.RC_PAGE.read_text(encoding="utf-8")
     assert "<title>Time</title>" in html
     assert win.tabs.pages["rc"] is win.lesson_pages["rc"]
     assert win.tabs.group_of["rc"] == "lessons"
     win.show()
     win.tabs.pick("rc")
     pump(app, 0.3)
-    if membranepage.available():
+    if lessonpage.available():
         assert win.lesson_pages["rc"].view.url().toLocalFile().endswith("rc_membrane.html")
     else:
         texts = " ".join(lbl.text() for lbl in win.lesson_pages["rc"].findChildren(QtWidgets.QLabel))

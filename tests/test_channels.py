@@ -158,7 +158,7 @@ def test_rename_only_keeps_acquiring_without_new_session(win, app):
     win.btn_run.setChecked(True)
     pump(app, 0.3)
     assert edit(win, 0, "name", "Leg nerve")
-    assert win.plots[0].getAxis("left").labelText == "Leg nerve"
+    assert win.plots[0].getAxis("left").labelText == "Leg nerve (V)"   # the name, then the unit as set
     assert win.buf_t.size > 0                                  # display buffer kept
     win.btn_run.setChecked(False)
 

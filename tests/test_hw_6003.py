@@ -1,5 +1,5 @@
 """On a real USB-6003 only: sending a whole Complex Stimulus protocol as ONE hardware-timed
-output (protocolspage._start_output) has only been tried on the simulated backend. These run
+output (protocolrunner._start_output) has only been tried on the simulated backend. These run
 the real thing and skip themselves (saying why) when no USB-6003 is connected.
 
 Wiring: a wire from ao0 to an analog input, ai3 unless NEWT_6003_LOOPBACK says otherwise
@@ -80,8 +80,8 @@ def _protocol(w, gap_s: float, n: int = 4):
         {"kind": "base", "level": 0.0, "dur": 100.0},
         {"kind": "step", "level": 1.0, "dur": 100.0, "d_level": levels},
         {"kind": "base", "level": 0.0, "dur": 100.0}]}))
-    w.stimulus_page.n_trials.setValue(n)
-    tr = w.trials_page
+    w.complex_page.n_trials.setValue(n)
+    tr = w.protocol_runner
     tr.repeats.setValue(1)
     tr.gap.setValue(gap_s)
     w.set_record_stim("complex")
@@ -107,7 +107,7 @@ def test_the_longest_whole_protocol_output_writes_and_starts(hw):
     """FULL_MAX_SAMPLES of output in one go: it must start (and how long writing it took is
     printed: that's how late the protocol's first stimulus is after Run)."""
     app, w = hw
-    from newt.protocolspage import FULL_MAX_SAMPLES
+    from newt.protocolrunner import FULL_MAX_SAMPLES
     rate = w.cfg.stim_rate
     wave = np.zeros(FULL_MAX_SAMPLES)
     wave[: int(0.1 * rate)] = 1.0                       # a 100 ms pulse first, to see it start

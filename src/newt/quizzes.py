@@ -15,7 +15,7 @@ through GitHub's API). The instructor reads both kinds in one list.
 
 Publishing uses the instructor's own GitHub key (one that can write LESSONS_REPO), typed in
 once, the first time they publish. The page side is web/static/guides/quiz.js, reached through
-membranepage.LessonBridge. Nothing here waits on the network: each call answers through `done`,
+lessonpage.LessonBridge. Nothing here waits on the network: each call answers through `done`,
 on the event loop."""
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ from pathlib import Path
 
 from pyqtgraph.Qt import QtCore
 
-from .membranepage import LESSON_PAGES
+from .lessonpage import LESSON_PAGES
 from .users import is_admin
 
 QUIZ_DIR = LESSON_PAGES / "quizzes"

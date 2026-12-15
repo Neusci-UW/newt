@@ -69,7 +69,7 @@ def test_the_split_dialog_shows_the_cuts_as_you_set_them(app):
     rec = {"data": np.vstack([y, np.zeros_like(y)]), "sample_rate": FS, "channel_names": ["Stim", "Vm"],
            "units": ["V", "mV"]}
     dlg = SplitAtRestDialog(None, rec, "Stim", 3, 100, "block001")
-    assert dlg.table.topLevelItemCount() == 5 and dlg.go.text() == "Split into 5 trials"
+    assert dlg.table.topLevelItemCount() == 5 and dlg.go.text() == "Cut into 5 trials"
     assert dlg.table.topLevelItem(2).text(1) == "Train of 5 pulses of 2 V, 2 ms, every 20 ms"
     dlg.gap[0].setValue(5)
     dlg.refresh()

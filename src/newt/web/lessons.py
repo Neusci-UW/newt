@@ -5,7 +5,7 @@ Each lesson page is served as it is, except that its <head> first loads
 /static/lessonbridge.js (what the Qt app's web channel gives a page: Save for the
 lesson editor, "Build on breadboard") and Newt's own copy of its fonts, so it needs
 no internet. The files themselves are never changed, except the lesson files the
-lesson editor saves into questions/, as the Qt app does (membranepage.LessonBridge).
+lesson editor saves into questions/, as the Qt app does (lessonpage.LessonBridge).
 """
 from __future__ import annotations
 

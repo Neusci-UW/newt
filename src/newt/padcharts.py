@@ -442,9 +442,9 @@ class PadChart(Chart):
         elif op == "pick":                               # picked on the board, to split off
             eid = d.get("id") if d.get("id") in self.drawn_ids() else \
                 next((e.get("id") for e in self.scene.get("legend") or [] if e["key"] == d.get("key")), None)
-            canvas = getattr(self.page, "canvas", None)
-            if eid is not None and canvas is not None:
-                canvas.entry_picked(self, eid, bool(d.get("add")))
+            chart_list = getattr(self.page, "chart_list", None)
+            if eid is not None and chart_list is not None:
+                chart_list.entry_picked(self, eid, bool(d.get("add")))
             return
         elif op == "fit":                                # the fit's numbers, dragged to another corner
             sp = getattr(self.page, "single_plot", None)
@@ -551,15 +551,15 @@ class PadChart(Chart):
 
     def menu_entries(self) -> list[tuple[str, object, str]]:
         """Its right-click menu: (text, act, why not: "" when it can)."""
-        canvas = getattr(self.page, "canvas", None)
-        if canvas is None or self not in canvas.charts():
+        chart_list = getattr(self.page, "chart_list", None)
+        if chart_list is None or self not in chart_list.charts():
             return []
         out = []
         if self.entry_picks:
-            out.append(("Split off picked entries", lambda: canvas.split_picked(),
+            out.append(("Split off picked entries", lambda: chart_list.split_picked(),
                         self.split_why(self.entry_picks)))
         if self.scene.get("y2"):
-            out.append(("Split the two Y axes into two charts", lambda: canvas.split_axes(self),
+            out.append(("Split the two Y axes into two charts", lambda: chart_list.split_axes(self),
                         self.split_axes_why()))
         if not out:
             out.append(("Split off…", None, "Click entries in its legend (shift-click for more) to split "

@@ -1,5 +1,5 @@
 """Stimulus Design's Python half (the Stimulator tab's second sub-tab), as the Qt page does
-it (stimuluspage.py): a stimulus built from segments, sent as trials.
+it (complexstimpage.py): a stimulus built from segments, sent as trials.
 
 The stimulus is a stim.Stimulus of segments; each segment's level and duration can change
 from trial to trial ("+0.5" adds 0.5 each trial, "0.5, 1, 2" lists one value per trial).

@@ -1,7 +1,7 @@
 """Simple Stimulus's "save just around each stimulus": with Record on, each stimulus sent
 becomes a trial of its own, from Before it to After it (always the whole stimulus), and
 nothing in between is recorded. Complex Stimulus's protocols do the same for their trials
-(protocolspage); this is that for single stimuli, lined up the same way: on the recorded
+(protocolrunner); this is that for single stimuli, lined up the same way: on the recorded
 stimulus when there's a Stim channel, else on when it was sent.
 
 Plain Python (protocols.Capture does the lining up), so the Qt app (windowsaver.py, on a

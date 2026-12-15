@@ -1,6 +1,6 @@
 """Simple Stimulus's stimulus in plain Python: the pulse types, their settings, and the
-Stimulus each sends (volts at the output). Shared by the Qt page (simplestim.py) and the
-HTML front end; moved here from simplestim.py, unchanged."""
+Stimulus each sends (volts at the output). Shared by the Qt page (simplestimpage.py) and the
+HTML front end; moved here from simplestimpage.py, unchanged."""
 from __future__ import annotations
 
 from dataclasses import replace

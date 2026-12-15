@@ -119,6 +119,8 @@ def test_every_page_loads_only_files_the_app_has_and_nothing_from_the_internet(w
             assert not re.match(r"(https?:)?//", ref), f"{page} loads {ref}: Newt runs without internet"
             if ref.startswith(("data:", "about:", "#")) or (ref.startswith("/static/lessons/") and not any(LESSONS.glob("*.html"))):
                 continue
+            if "${" in ref:                      # in a page's script, filled in as it runs: not a file
+                continue
             status, _, _ = web.get(urljoin(at, ref.split("#")[0]), key=None)
             assert status == 200, f"{page} asks for {ref}: {status}"
 
@@ -188,7 +190,8 @@ def test_run_stimulate_and_record_then_the_trial_is_on_analysis(web):
     rec = web.parts.recording
     web.do("/live/cmd", {"cmd": "run", "on": True})
     web.do("/live/cmd", {"cmd": "record", "on": True})
-    assert wait(lambda: rec.state()["recording"]), rec.state()
+    # Record as it starts out: saving just around each stimulus ("windows"), not one long trial
+    assert wait(lambda: rec.state()["on"] and rec.state()["windows"]), rec.state()
 
     req = urllib.request.Request(urljoin(web.base, "/live/stream"), headers={"X-Newt-Key": KEY})
     with urllib.request.urlopen(req, timeout=10) as stream:       # a frame of the live traces
@@ -200,13 +203,13 @@ def test_run_stimulate_and_record_then_the_trial_is_on_analysis(web):
     assert sent["sent"] == 1
     for path in ("/live/state", "/breadboard/state", "/network/rates", "/stim/state", "/design/state"):
         web.json(path)                                            # each page's state, while it runs
-    time.sleep(0.6)
+    assert wait(lambda: rec.state()["n_trials"] >= 1), rec.state()    # saved once all of it is in (3 s as it starts out)
 
     web.do("/live/cmd", {"cmd": "record", "on": False})
     web.do("/live/cmd", {"cmd": "run", "on": False})
-    assert wait(lambda: not rec.state()["recording"] and rec.state()["n_trials"] >= 1), rec.state()
+    assert wait(lambda: not rec.state()["on"] and not rec.state()["windows"] and rec.state()["n_trials"] >= 1), rec.state()
     folder = rec.state()["folder"]
-    trials = sorted(Path(folder).glob("block_*.h5"))
+    trials = sorted(Path(folder).glob("trial_*.h5"))
     assert trials, f"no trial saved in {folder}"
     b = trialfile.read_trial(trials[0])
     assert b["data"].shape[0] == len(b["channel_names"]) and b["data"].shape[1] > 0

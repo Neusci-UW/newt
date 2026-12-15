@@ -12,7 +12,7 @@ The Figure Canvas: a page (A4, Letter, a slide) to lay figures out on, with pane
 text, lines, arrows, boxes, ellipses and pictures, exported whole.
 
 Saved with the session in analysis.json as the Qt app saves them: "figure" (Single Plot's
-spec) and "plot_canvas" (plotcanvas.PlotCanvasPage.state), so either front end opens what
+spec) and "plot_canvas" (figurecanvas.FigureCanvasPage.state), so either front end opens what
 the other saved.
 """
 from __future__ import annotations
@@ -152,7 +152,7 @@ class Figures:
                 self.anns.append({**d, "id": self._id()})
 
     def canvas_state(self) -> dict:
-        """The Figure Canvas as the Qt app saves it (PlotCanvasPage.state)."""
+        """The Figure Canvas as the Qt app saves it (FigureCanvasPage.state)."""
         p = self.page
         return {"paper": p["paper"], "size": list(p["size"]), "letters": p["letters"], "text_pt": p["text_pt"], "links": dict(p["links"]),
                 "look": dict(p["look"]),
@@ -550,7 +550,7 @@ class Figures:
 
     def _add(self, spec: dict, data: dict, at=None, linked: bool = True, edited: dict | None = None,
              restoring: bool = False) -> dict:
-        """A figure on the page (as PlotCanvasPage.add_panel): the sections linked across the
+        """A figure on the page (as FigureCanvasPage.add_panel): the sections linked across the
         page made the same, the first figure setting them."""
         spec = F.on_page(spec, data)
         if spec.get("kind") != "image" and not restoring:

@@ -63,13 +63,13 @@ from .ringbuffer import RingBuffer
 from .simpage import SimPage, with_banner
 from .breadpage import BreadboardPage
 from .quest import Quest
-from .startpage import GuideDrawer, StartPage
+from .guidepage import GuideDrawer, GuidePage
 from .bristlepage import BristlePage
-from .membranepage import COURSE_PAGE, HOME_PAGE, LESSON_PAGES, LIVE_SITE, MembranePage, course, parse_course   # imports QtWebEngine, which must come before the QApplication
-from .stimwindow import StimPage
-from .protocolspage import ProtocolsPage
-from .stimuluspage import StimulusPage
-from .simplestim import SimpleStimPage
+from .lessonpage import COURSE_PAGE, HOME_PAGE, LESSON_PAGES, LIVE_SITE, LessonPage, course, parse_course   # imports QtWebEngine, which must come before the QApplication
+from .stimeditors import StimEditors
+from .protocolrunner import ProtocolRunner
+from .complexstimpage import ComplexStimPage
+from .simplestimpage import SimpleStimPage
 from .simplestimulus import time_text
 from .dockstim import NOUNS, DockedDesign, DockedStimulator, DockedTimed, complex_plan, simple_plan
 from .windowsaver import WindowSaver
@@ -322,8 +322,8 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         QtGui.QShortcut(QtGui.QKeySequence("Shift+Up"), self, activated=lambda: self.step_trial(-1, extend=True))
         QtGui.QShortcut(QtGui.QKeySequence("Shift+Down"), self, activated=lambda: self.step_trial(1, extend=True))
 
-        central = QtWidgets.QWidget()
-        lay = QtWidgets.QVBoxLayout(central)
+        record_page = QtWidgets.QWidget()
+        lay = QtWidgets.QVBoxLayout(record_page)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
         self.plot_area = PlotArea()
@@ -502,9 +502,9 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         lay.addWidget(self._build_run_bar())
         lay.addWidget(self.bottom_bar)
         lay.addWidget(self.scroll)
-        self.stim_page = StimPage(self)
-        self.trials_page = ProtocolsPage(self)
-        self.stimulus_page = StimulusPage(self, self.stim_page, self.trials_page)   # the two, as one page
+        self.stim_editors = StimEditors(self)
+        self.protocol_runner = ProtocolRunner(self)
+        self.complex_page = ComplexStimPage(self, self.stim_editors, self.protocol_runner)   # the two, as one page
         self.simple_page = SimpleStimPage(self)       # a pulse, pair or train, for teaching labs
         self.window_saver = WindowSaver(self)         # its "save just around each stimulus"
         self.dock_stim = DockedStimulator(self, self.simple_page)    # its main controls, under Trials
@@ -522,7 +522,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         # What the simulated backend records. Always editable; with a real input device a banner
         # over each says so and offers to switch.
         self.sim_page = SimPage(self)
-        self.board_page = BreadboardPage(self)
+        self.breadboard_page = BreadboardPage(self)
         self.bristle_page = BristlePage(self)
         # The lessons: teaching pages, always available, in the course's order (lessons/course.js).
         # Only the lessons the course includes get a tab; Choose lessons picks them and their order.
@@ -531,13 +531,13 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self._live_course = None     # the live site's course list, once fetched (or as last seen)
         self._live_fetched = 0.0
         self._net = None
-        self.lesson_pages = {c["id"]: MembranePage(self, page=LESSON_PAGES / c["file"], what=c.get("tab") or c["id"],
+        self.lesson_pages = {c["id"]: LessonPage(self, page=LESSON_PAGES / c["file"], what=c.get("tab") or c["id"],
                                                    on_link=self._lesson_link)
                              for c in course() if c.get("on")}
         lesson_tabs = [(pid, page.what, page) for pid, page in self.lesson_pages.items()]
-        self.course_page = MembranePage(self, page=COURSE_PAGE, what="Choose lessons")
+        self.course_page = LessonPage(self, page=COURSE_PAGE, what="Choose lessons")
         # The landing page: the neuron map and the lesson list. Its links show the lesson's tab.
-        self.home_page = MembranePage(self, page=HOME_PAGE, what="Overview", on_link=self._lesson_link)
+        self.home_page = LessonPage(self, page=HOME_PAGE, what="Overview", on_link=self._lesson_link)
         self.chk_live_lessons = QtWidgets.QCheckBox("Lessons from the live site")
         self.chk_live_lessons.setChecked(self.settings.value("lessons_live", True, type=bool))
         self.chk_live_lessons.setToolTip("Show the lessons as they are on the lessons website, so newly unlocked lessons "
@@ -545,11 +545,10 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
                                          "use and edit this computer's copy: Choose lessons and Edit lesson.")
         self.chk_live_lessons.toggled.connect(self.set_live_lessons)
         self.home_page.add_tool(self.chk_live_lessons)
-        # Record and Stimulus (the stimulator and its protocols) are sub-pages of Acquisition. Either half of
-        # a split can show any page, two of Acquisition's included.
-        # Start: the getting started quests and the guides. Last in the list of pages (Record is still
-        # what a split or a plain start shows first), first along the tabs.
-        self.start_page = StartPage(self)
+        # Record, Simple Stimulus and Complex Stimulus are sub-pages of Acquisition.
+        # The Guide: the getting started quests and the guides. Last in the list of pages (Record is
+        # what a plain start shows first), first along the tabs.
+        self.guide_page = GuidePage(self)
         from .users import is_admin
         self.instructor_page = None             # the Instructor tab: instructors, and TAs in part (instructorpage.py)
         from .roster import is_ta
@@ -557,20 +556,25 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
             from .instructorpage import InstructorPage
             self.instructor_page = InstructorPage(self)
         instructor = [("instructor", "Instructor", self.instructor_page)] if self.instructor_page else []
+        # Each tab: (id, its name on screen, its page). The ids are older than the names and stay as
+        # they are because they are saved: in .newt files (tabs.shown), in instructors' visibility
+        # lists ("page:stim") and in the quests' steps. So "acq" is Record, "stim" Complex Stimulus,
+        # "analysis" the DataPad, "plotcanvas" the Figure Canvas, "board" the Breadboard simulator
+        # and "start" the Guide.
         self.tabs = TabArea([
-            ("acq", "Record", central),
+            ("acq", "Record", record_page),
             ("simple", "Simple Stimulus", self.simple_page),
-            ("stim", "Complex Stimulus", self.stimulus_page),
+            ("stim", "Complex Stimulus", self.complex_page),
             ("analysis", "DataPad", self.analysis_page),
             ("singleplot", "Single Plot", self.analysis_page.single_plot),
-            ("plotcanvas", "Figure Canvas", self.analysis_page.plot_canvas),
-            ("board", "Breadboard simulator", with_banner(self, self.board_page)),
+            ("plotcanvas", "Figure Canvas", self.analysis_page.figure_canvas),
+            ("board", "Breadboard simulator", with_banner(self, self.breadboard_page)),
             ("bristle", "Bristle simulator", with_banner(self, self.bristle_page)),
             ("sim", "Neural network simulator", with_banner(self, self.sim_page)),
             ("lessonhome", "Overview", self.home_page),
             *lesson_tabs,
             ("course", "Choose lessons", self.course_page),
-            ("start", "Guide", self.start_page),
+            ("start", "Guide", self.guide_page),
             *instructor], groups=[
             ("start", "Guide", ["start"]),
             ("acquisition", "Acquisition", ["acq", "simple", "stim"]),
@@ -599,7 +603,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self.body_split.setStretchFactor(0, 1)
         self.setCentralWidget(self.body_split)
         self.quest = Quest(self)       # the getting started quest: nothing is made until it is offered
-        self.start_page.set_quest(self.quest)
+        self.guide_page.set_quest(self.quest)
         self.questbook = None          # Quests & Rewards: made the first time it is opened
         self.dictionary = None         # Learn › Newt Dictionary: made the first time it is opened
         self.user_badge.open_quests = self.open_quests
@@ -774,8 +778,8 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
             m.addAction("No lessons yet").setEnabled(False)
 
     def _fill_guides_menu(self) -> None:
-        """Learn › Guides: a submenu for each step (Build, Record, …), as on the Start page."""
-        from .startpage import GUIDES
+        """Learn › Guides: a submenu for each step (Build, Record, …), as on the Guide tab."""
+        from .guidepage import GUIDES
         m = self.guides_menu
         m.clear()
         m.addAction(self.act_all_guides)
@@ -790,7 +794,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
 
     def _fill_quests_menu(self) -> None:
         """Learn › Quests: a submenu for each quest line (only Getting started so far); ✓ done,
-        ● the one on. Starting one goes through the Start page's button, as Quests & Rewards does."""
+        ● the one on. Starting one goes through the Guide tab's button, as Quests & Rewards does."""
         from .ranks import done_levels
         m = self.quests_menu
         m.clear()
@@ -801,13 +805,13 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
             if not visibility.shown(f"quest:{lv.key}"):
                 continue
             mark = "  ●" if i == on else ""
-            a = line.addAction(f"{i + 1}  {lv.title}{mark}", lambda i=i: self.start_page.press(i))
+            a = line.addAction(f"{i + 1}  {lv.title}{mark}", lambda i=i: self.guide_page.press(i))
             a.setCheckable(True)
             a.setChecked(lv.key in done)
 
     def _continue_quest(self) -> None:
         if self.quest.state == "on":
-            self.start_page.press(self.quest.level)
+            self.guide_page.press(self.quest.level)
 
     def open_dictionary(self) -> None:
         """Learn › Newt Dictionary (dictionaryview.py): Newt's words, their meanings and other names."""
@@ -934,7 +938,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
             if c.get("on"):
                 page = old.get(c["id"])
                 if page is None:
-                    page = MembranePage(self, page=LESSON_PAGES / c["file"], what=c.get("tab") or c["id"],
+                    page = LessonPage(self, page=LESSON_PAGES / c["file"], what=c.get("tab") or c["id"],
                                         on_link=self._lesson_link)
                     page.set_live(self.lessons_live)
                     page.apply_theme(self._app_mode())
@@ -1001,7 +1005,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
                 c["id"] not in self.lesson_pages for c in self._course() if c.get("on")):
             self.reload_lessons()
         self.home_page.hide_lessons(hid_lessons)
-        self.start_page.apply_visibility()
+        self.guide_page.apply_visibility()
         visibility.apply_controls()
         if getattr(self, "questbook", None) is not None and self.questbook.isVisible():
             self.questbook.refresh()
@@ -1123,8 +1127,8 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         text = bytes(reply.readAll()).decode("utf-8", "replace") if err == reply.NetworkError.NoError else None
         if ranks.store_live(text):
             self.user_badge.update()
-            if hasattr(self, "start_page"):
-                self.start_page.refresh()
+            if hasattr(self, "guide_page"):
+                self.guide_page.refresh()
             if getattr(self, "questbook", None) is not None and self.questbook.isVisible():
                 self.questbook.refresh()
 
@@ -1177,7 +1181,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
             self._lesson_windows = {}
         win = self._lesson_windows.get(file)
         if win is None:
-            win = MembranePage(self, page=LESSON_PAGES / file, what=c.get("tab") or c["id"], on_link=self._lesson_link)
+            win = LessonPage(self, page=LESSON_PAGES / file, what=c.get("tab") or c["id"], on_link=self._lesson_link)
             win.setWindowFlag(QtCore.Qt.WindowType.Window, True)
             win.setWindowTitle(f"{win.what} (not in the course)")
             win.resize(1100, 800)
@@ -1194,18 +1198,18 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         mode = self._app_mode()
         style.restyle(mode)
         self.comments_panel.link_color = style.tokens(mode)["link"]
-        self.stim_page.apply_theme(mode)
+        self.stim_editors.apply_theme(mode)
         if hasattr(self, "simple_page"):
             self.simple_page.apply_theme(mode)
         if hasattr(self, "dock_stim"):
             self.dock_stim.apply_theme(mode)
             self.dock_design.apply_theme(mode)
             self.dock_timed.apply_theme(mode)
-        if hasattr(self, "trials_page"):
-            self.trials_page.apply_theme(mode)
-        if hasattr(self, "stimulus_page"):
-            self.stimulus_page.apply_theme(mode)
-        for page in (getattr(self, "sim_page", None), getattr(self, "board_page", None),
+        if hasattr(self, "protocol_runner"):
+            self.protocol_runner.apply_theme(mode)
+        if hasattr(self, "complex_page"):
+            self.complex_page.apply_theme(mode)
+        for page in (getattr(self, "sim_page", None), getattr(self, "breadboard_page", None),
                      getattr(self, "bristle_page", None)):
             if page is not None:
                 page.apply_theme(mode)
@@ -1213,7 +1217,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
                     page.sim_banner.apply_theme(mode)
         for page in (*getattr(self, "lesson_pages", {}).values(), getattr(self, "course_page", None),
                      getattr(self, "home_page", None), getattr(self, "guide_drawer", None),
-                     getattr(self, "start_page", None), getattr(self, "questbook", None)):
+                     getattr(self, "guide_page", None), getattr(self, "questbook", None)):
             if page is not None:
                 page.apply_theme(mode)
         if hasattr(self, "analysis_page"):
@@ -1253,19 +1257,19 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         acq.add("acq", "Record", pages["acq"], self.channels_undo_put, self.channels_undo_state)
         acq.add("acq.comments", "Comments", None, self.put_comment)
         acq.add("simple", "Simple Stimulus", pages["simple"], self.simple_page.undo_put, self.simple_page.values)
-        acq.add("stim", "Complex Stimulus", pages["stim"], self.stimulus_page.undo_put, self.stimulus_page.undo_state)
+        acq.add("stim", "Complex Stimulus", pages["stim"], self.complex_page.undo_put, self.complex_page.undo_state)
 
         an = U.History(show)
         an.add("analysis", "DataPad", pages["analysis"], ap.pad_view.undo_put, ap.pad_view.undo_state)
-        an.add("singleplot", "Single Plot", pages["singleplot"], ap.canvas.undo_put, ap.canvas.undo_state)
+        an.add("singleplot", "Single Plot", pages["singleplot"], ap.chart_list.undo_put, ap.chart_list.undo_state)
         an.add("singleplot.view", "Single Plot", None, ap.single_plot.put_view)
-        an.add("plotcanvas", "Figure Canvas", pages["plotcanvas"], ap.plot_canvas._put)     # it tells its own
+        an.add("plotcanvas", "Figure Canvas", pages["plotcanvas"], ap.figure_canvas._put)     # it tells its own
         ap.single_plot.on_view_step = lambda a, b: an.push("singleplot.view", a, b, "view", within=0.35)
-        ap.plot_canvas.on_step = lambda a, b, tag: an.push("plotcanvas", a, b, tag, within=1.0)
+        ap.figure_canvas.on_step = lambda a, b, tag: an.push("plotcanvas", a, b, tag, within=1.0)
 
         sim = U.History(show)
         for pid, name, page, attr in (("sim", "Neural network simulator", self.sim_page, "sim_network"),
-                                      ("board", "Breadboard simulator", self.board_page, "sim_breadboard"),
+                                      ("board", "Breadboard simulator", self.breadboard_page, "sim_breadboard"),
                                       ("bristle", "Bristle simulator", self.bristle_page, "sim_bristle")):
             def put(s, attr=attr, page=page) -> None:
                 setattr(self.cfg, attr, copy.deepcopy(s))  # a new object: the acquisition thread takes it whole
@@ -1373,8 +1377,8 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         sp = self.simple_page
         sp.changed.connect(self._show_run_plan)
         sp.state_changed.connect(self._show_run_plan)
-        self.trials_page.placed.connect(self._show_run_plan)
-        self.trials_page.progressed.connect(self._show_run_plan)
+        self.protocol_runner.placed.connect(self._show_run_plan)
+        self.protocol_runner.progressed.connect(self._show_run_plan)
 
     def _run_toggled(self, on: bool) -> None:
         """Start or Stop (after liveview's _toggle_run): the run bar follows, and when a run
@@ -1423,7 +1427,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         how far it is, and a warning while nothing is being saved."""
         if not hasattr(self, "dock_timed") or not hasattr(self, "run_plan"):
             return
-        sp, tp, dt = self.simple_page, self.trials_page, self.dock_timed
+        sp, tp, dt = self.simple_page, self.protocol_runner, self.dock_timed
         mode = self.settings.value("record_stim", "none")
         timed = mode == "none"                     # (no stimulator and not None: Start just acquires)
         mode = mode if self.stim_out is not None else "none"
@@ -1493,10 +1497,10 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
 
     def _update_stim_chip(self):
         busy = self.stim_out is not None and self.stim_out.busy
-        protocol = hasattr(self, "trials_page") and self.trials_page.running
+        protocol = hasattr(self, "protocol_runner") and self.protocol_runner.running
         on = self.repeating or busy or protocol
         if protocol:
-            self.stim_chip_text.setText(self.trials_page.chip_text())
+            self.stim_chip_text.setText(self.protocol_runner.chip_text())
             self.stim_chip.setToolTip("A protocol is running (Acquisition › Complex Stimulus). Stop ends it.")
         elif on:
             self.stim_chip_text.setText("Stimulating")      # the interval is in the tooltip
@@ -1536,7 +1540,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         if not self._resolve_unsaved():
             ev.ignore()
             return
-        self.trials_page.shutdown()          # stops a protocol; deletes its plots now
+        self.protocol_runner.shutdown()          # stops a protocol; deletes its plots now
         self.stop_playback()
         if self._monitor is not None:
             self._monitor.stop()

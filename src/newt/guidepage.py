@@ -1,4 +1,4 @@
-"""The Guide tab (StartPage), and the drawer the guides open in.
+"""The Guide tab (GuidePage), and the drawer the guides open in.
 
 Guide is the first tab: the getting started quests as cards with their progress, and every
 guide under them, a row to each step, each guide with its thumbnail (guidethumbs, as on the HTML index). Newt opens on it until the first quest is finished; after that it opens
@@ -17,7 +17,7 @@ from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 from . import visibility
 from . import guidethumbs, style
-from .membranepage import MembranePage
+from .lessonpage import LessonPage
 from .quest import AMBER
 from .quizzes import hub
 from .ranks import guides_read, rank_name, rank_of, to_next
@@ -169,7 +169,7 @@ class _GuideCard(QtWidgets.QPushButton):
         return QtCore.QSize(200, _Thumb.SIZE.height() + 16)
 
 
-class StartPage(QtWidgets.QWidget):
+class GuidePage(QtWidgets.QWidget):
     PER_ROW = 4                                     # quest cards to a row
 
     def __init__(self, main):
@@ -357,7 +357,7 @@ class GuideDrawer(QtWidgets.QWidget):
     def __init__(self, main):
         super().__init__()
         self.main = main
-        self.page: MembranePage | None = None
+        self.page: LessonPage | None = None
         self._mode = style.LIGHT
         self.setMinimumWidth(360)
         v = QtWidgets.QVBoxLayout(self)
@@ -476,7 +476,7 @@ class GuideDrawer(QtWidgets.QWidget):
         else:
             path = GUIDE_PAGES / file
         if self.page is None:
-            self.page = MembranePage(self.main, page=path, what="Newt guides")
+            self.page = LessonPage(self.main, page=path, what="Newt guides")
             self.page.apply_theme(self._mode)
             self._body.addWidget(self.page, 1)
             if part:

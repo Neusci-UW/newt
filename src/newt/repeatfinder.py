@@ -44,13 +44,13 @@ class RepeatFinder(View):
         f.addRow("Skip first", self.cycle_skip)
         f.addRow(self.message)
         outer.addWidget(box)
-        self.cycle_skip.valueChanged.connect(lambda *_: self.page.canvas.refresh_cycles())
+        self.cycle_skip.valueChanged.connect(lambda *_: self.page.chart_list.refresh_cycles())
         self.cycle_len.valueChanged.connect(self._repeat_typed)
         self.btn_mark.toggled.connect(lambda *_: self.listen())
 
     def stimulus_channel_changed(self) -> None:
-        self.page.canvas.stimulus_changed()
-        self.page.canvas.refresh_cycles()
+        self.page.chart_list.stimulus_changed()
+        self.page.chart_list.refresh_cycles()
 
     def channel(self) -> str:
         return self.page.stim_channel.currentData() or ""
@@ -67,10 +67,10 @@ class RepeatFinder(View):
         if self.page._looks["stim_fit"] in ("Repeat average", "Harmonics"):
             self.page.groups_changed()              # those fits follow the repeats
         else:
-            self.page.canvas.refresh_cycles()
+            self.page.chart_list.refresh_cycles()
 
     def listen(self) -> None:
-        for c in self.page.canvas.charts():
+        for c in self.page.chart_list.charts():
             c.listen_for_mark(self._marked if self.btn_mark.isChecked() else None)
 
     def _marked(self, x0: float, x1: float, finished: bool) -> None:

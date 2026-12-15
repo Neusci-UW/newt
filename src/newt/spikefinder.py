@@ -160,7 +160,7 @@ class SpikeFinder(View):
         self._find_timer = QtCore.QTimer(self, singleShot=True, interval=250)
         self._find_timer.timeout.connect(self._find_again)
         self._opacity_timer = QtCore.QTimer(self, singleShot=True, interval=80)   # a slider moves many steps
-        self._opacity_timer.timeout.connect(lambda: (self.page.canvas.units_changed(), self.page.pad_view.spikes_restyled()))
+        self._opacity_timer.timeout.connect(lambda: (self.page.chart_list.units_changed(), self.page.pad_view.spikes_restyled()))
         self.threshold.editingFinished.connect(self._detection_changed)
         for w in (self.method, self.polarity, self.units):
             w.currentIndexChanged.connect(lambda *_: self._detection_changed())
@@ -209,7 +209,7 @@ class SpikeFinder(View):
         self.events = events
         self._done = set(self._searched()) if events is not None else set()   # what was saved covers them
         self._show_results()
-        self.page.canvas.refresh()
+        self.page.chart_list.refresh()
         self.page.events_changed()
 
     def trials_changed(self) -> None:
@@ -259,7 +259,7 @@ class SpikeFinder(View):
 
     def _searched(self) -> list[int]:
         """What to search: the chosen trials, and those charts are pinned to."""
-        return sorted(set(self.chosen_or_none()) | set(self.page.canvas.pinned_trials()))
+        return sorted(set(self.chosen_or_none()) | set(self.page.chart_list.pinned_trials()))
 
     def _trace(self, i: int) -> np.ndarray:
         return self.page.trace(i, self.channel.currentText())
@@ -270,7 +270,7 @@ class SpikeFinder(View):
         self.events = None
         self._show_message("")
         self._show_results()
-        self.page.canvas.refresh()
+        self.page.chart_list.refresh()
 
     def search_pending(self) -> bool:
         """A search is about to start (a setting or the ticked trials just changed), or is under
@@ -283,7 +283,7 @@ class SpikeFinder(View):
             self._find_timer.start()
 
     def current_changed(self) -> None:
-        self.page.canvas.threshold_changed()      # the baseline is the highlighted trial's
+        self.page.chart_list.threshold_changed()      # the baseline is the highlighted trial's
 
     # -- the units --------------------------------------------------------------------------------
     def shown_units(self) -> set[int]:
@@ -305,7 +305,7 @@ class SpikeFinder(View):
         now = item.checkState() != QtCore.Qt.CheckState.Checked
         if was != now:
             self._unticked ^= {u}
-            self.page.canvas.units_changed()
+            self.page.chart_list.units_changed()
             self.page.pad_view.spikes_changed()        # DataPad spike columns count the ticked units
 
     def color_of(self, u: int) -> str:
@@ -324,7 +324,7 @@ class SpikeFinder(View):
     def set_unit_color(self, u: int, color: str) -> None:
         self.unit_colors[u] = color
         self._show_results()
-        self.page.canvas.units_changed()
+        self.page.chart_list.units_changed()
         self.page.pad_view.spikes_restyled()
 
     def set_unit_opacity(self, u: int, opacity: float) -> None:
@@ -397,7 +397,7 @@ class SpikeFinder(View):
             return
         self.events = None
         self._show_results()
-        self.page.canvas.threshold_changed()
+        self.page.chart_list.threshold_changed()
         self.page.events_changed()
         if not self._paused:
             self._find_timer.start()
@@ -458,7 +458,7 @@ class SpikeFinder(View):
         self._find_timer.stop()
         self._memo.clear()                        # everything over again
         if self.find() is not None:
-            self.page.canvas.rescale()
+            self.page.chart_list.rescale()
 
     def _key(self, i: int) -> tuple:
         """What trial i's trace on the search channel is: its file and how it's read."""

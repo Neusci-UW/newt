@@ -522,7 +522,7 @@ class SessionFilesMixin:
         protocol, and the simulated network, breadboard and bristle."""
         d = {"version": newtfile.VERSION, "tabs": {"shown": [self.tabs.page]},
              "analysis": self.analysis_page.app_state(), "stimulus": self.stimulus.to_dict(),
-             "protocol": self.trials_page.protocol.to_dict()}
+             "protocol": self.protocol_runner.protocol.to_dict()}
         d["sim"] = dataclasses.asdict(self.cfg.sim_network)
         d["board"] = dataclasses.asdict(self.cfg.sim_breadboard)
         d["bristle"] = dataclasses.asdict(self.cfg.sim_bristle)
@@ -541,8 +541,8 @@ class SessionFilesMixin:
 
         def protocol():
             p = protocolsmod.Protocol.from_dict(d["protocol"])
-            self.trials_page.protocol = p
-            self.trials_page._load_protocol_into_widgets(p)
+            self.protocol_runner.protocol = p
+            self.protocol_runner._load_protocol_into_widgets(p)
         part("the protocol", protocol)
         if "sim" in d:
             def network():
@@ -554,7 +554,7 @@ class SessionFilesMixin:
                 b = bb.board_from_dict(d["board"])
                 bb.validate(b)
                 self.cfg.sim_breadboard = b
-                self.board_page.load()
+                self.breadboard_page.load()
             part("the breadboard", board)
         if "bristle" in d:
             def the_bristle():

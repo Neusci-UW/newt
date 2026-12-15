@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from newt import membranepage
+from newt import lessonpage
 
 from test_channels import app  # noqa: F401  (fixture)
 
@@ -21,15 +21,15 @@ def read_lesson(path):
 
 
 def lesson_files():
-    return sorted(membranepage.LESSONS.glob("*.js"))
+    return sorted(lessonpage.LESSONS.glob("*.js"))
 
 
 def test_the_membrane_page_has_a_lesson():
-    html = membranepage.PAGE.read_text(encoding="utf-8")
+    html = lessonpage.PAGE.read_text(encoding="utf-8")
     assert '<script src="lesson.js"></script>' in html
     listed = re.search(r"lessons: \[([^\]]*)\]", html).group(1)
     for name in re.findall(r"'([a-z0-9_-]+)'", listed):
-        assert (membranepage.LESSONS / f"{name}.js").exists(), name
+        assert (lessonpage.LESSONS / f"{name}.js").exists(), name
 
 
 @pytest.mark.parametrize("path", lesson_files(), ids=lambda p: p.stem)
@@ -56,7 +56,7 @@ def test_lesson_file_is_valid(path):
 @pytest.mark.parametrize("path", lesson_files(), ids=lambda p: p.stem)
 def test_lesson_only_uses_what_its_page_offers(path):
     """Settings, readings and regions a lesson names must be in its page's lesson adapter."""
-    html = membranepage.PAGE.read_text(encoding="utf-8")
+    html = lessonpage.PAGE.read_text(encoding="utf-8")
     adapter = html[html.index("window.LESSON_ADAPTER"):]
     lesson = read_lesson(path)
     keys = set()
@@ -76,8 +76,8 @@ def test_lesson_only_uses_what_its_page_offers(path):
 
 
 def test_newt_saves_lessons_into_the_lessons_folder(tmp_path, monkeypatch):
-    monkeypatch.setattr(membranepage, "LESSONS", tmp_path / "lessons")
-    bridge = membranepage.LessonBridge()
+    monkeypatch.setattr(lessonpage, "LESSONS", tmp_path / "lessons")
+    bridge = lessonpage.LessonBridge()
     text = 'ArgusLesson.define({"id": "intro", "questions": [], "regions": []});\n'
     assert bridge.save("intro", text) == ""
     assert (tmp_path / "lessons" / "intro.js").read_text(encoding="utf-8") == text
@@ -85,8 +85,8 @@ def test_newt_saves_lessons_into_the_lessons_folder(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("name", ["../escape", "Intro", "a b", "", "x" * 65, "intro.js"])
 def test_newt_refuses_lesson_names_outside_the_folder(tmp_path, monkeypatch, name):
-    monkeypatch.setattr(membranepage, "LESSONS", tmp_path)
-    assert membranepage.LessonBridge().save(name, "ArgusLesson.define({});") != ""
+    monkeypatch.setattr(lessonpage, "LESSONS", tmp_path)
+    assert lessonpage.LessonBridge().save(name, "ArgusLesson.define({});") != ""
     assert not any(tmp_path.iterdir())
 
 
@@ -98,10 +98,10 @@ def wait_for(app, ok, s=20.0):
     return ok()
 
 
-@pytest.mark.skipif(not membranepage.available(), reason="needs PyQt6-WebEngine")
+@pytest.mark.skipif(not lessonpage.available(), reason="needs PyQt6-WebEngine")
 def test_the_page_in_newt_offers_the_editor_and_saves_through_it(app, tmp_path, monkeypatch):
-    monkeypatch.setattr(membranepage, "LESSONS", tmp_path)
-    page = membranepage.MembranePage()
+    monkeypatch.setattr(lessonpage, "LESSONS", tmp_path)
+    page = lessonpage.LessonPage()
     page.resize(1200, 800)
     page.show()
     try:
@@ -125,6 +125,6 @@ def test_the_page_in_newt_offers_the_editor_and_saves_through_it(app, tmp_path, 
 
 
 def test_newt_saves_only_lesson_files(tmp_path, monkeypatch):
-    monkeypatch.setattr(membranepage, "LESSONS", tmp_path)
-    assert membranepage.LessonBridge().save("intro", "alert('hi')") != ""
+    monkeypatch.setattr(lessonpage, "LESSONS", tmp_path)
+    assert lessonpage.LessonBridge().save("intro", "alert('hi')") != ""
     assert not any(tmp_path.iterdir())

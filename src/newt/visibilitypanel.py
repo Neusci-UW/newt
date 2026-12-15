@@ -17,7 +17,7 @@ from datetime import date, timedelta
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 from . import visibility as V
-from .startpage import GUIDES
+from .guidepage import GUIDES
 
 SIM_PAGES = ("board", "bristle", "sim")          # app pages listed with the simulators
 _CHOICES = ("Shown", "Hidden", "From a date")

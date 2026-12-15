@@ -156,7 +156,7 @@ def change_html(c: dict) -> str:
 
 
 def _guide_titles() -> dict:
-    from .startpage import GUIDES
+    from .guidepage import GUIDES
     return {f[:-5]: t for _, pages in GUIDES for f, t in pages}
 
 

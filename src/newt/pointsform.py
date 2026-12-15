@@ -16,7 +16,7 @@ from pyqtgraph.Qt import QtCore, QtWidgets
 from . import ranks
 from .questbook import own_rewards
 from .quizzes import LESSONS_REPO
-from .startpage import GUIDES
+from .guidepage import GUIDES
 
 KINDS = {"logo": "Logo", "frame": "Frame", "title": "Title"}
 
@@ -294,8 +294,8 @@ class PointsForm(QtWidgets.QWidget):
         self._loaded = text
         self.book.refresh()
         self.main.user_badge.update()
-        if hasattr(self.main, "start_page"):
-            self.main.start_page.refresh()
+        if hasattr(self.main, "guide_page"):
+            self.main.guide_page.refresh()
         self._changed()
 
     def save_here(self) -> None:

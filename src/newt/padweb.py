@@ -1,7 +1,7 @@
 """A DataPad chart's drawing on screen: web/static/padplot.html (uPlot) in a QWebEngineView.
 Python makes the scene (padscene.py) and keeps the look; the page draws them and says what was
 done on it (a point clicked, the view zoomed, text typed over, the legend moved) through Qt's
-web channel, as the lessons' pages do (membranepage.py).
+web channel, as the lessons' pages do (lessonpage.py).
 
 Every chart's view shares one profile, kept in memory only, so they share one renderer
 process. The wheel goes to the board until the chart is picked there, as on the app's other
@@ -15,7 +15,7 @@ from pathlib import Path
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 from . import codeview, style, theme
-from .membranepage import QWebChannel, QWebEnginePage, QWebEngineProfile, QWebEngineScript, QWebEngineView
+from .lessonpage import QWebChannel, QWebEnginePage, QWebEngineProfile, QWebEngineScript, QWebEngineView
 
 PAGE = Path(__file__).with_name("web") / "static" / "padplot.html"
 _PROFILE = None

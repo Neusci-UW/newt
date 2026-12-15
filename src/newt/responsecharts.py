@@ -430,7 +430,7 @@ class ResponseChart(Chart):
         self._show_spikes()
         self.threshold_changed()
         self.page.repeats.listen()
-        self.page.canvas.relink()
+        self.page.chart_list.relink()
 
     # -- the spikes, on the channel the Spikes panel sorts ------------------------------------------
     def _put_spikes(self, where, faded: list) -> None:

@@ -10,7 +10,7 @@ from . import stim as stimmod
 from .channels import ChannelRow, ChannelStrip
 from .config import Channel, valid_inputs
 from .stim import Stimulus
-from .stimwindow import StimPage
+from .stimeditors import StimEditors
 from . import colors
 from .mainparts import LIVE
 from pyqtgraph.Qt import QtCore
@@ -42,14 +42,14 @@ class StimulatorMixin:
         if self.stim_out is not None and self.stim_out.busy:
             self.stop_stimulus()
         self._stimulus2_edited(s)
-        if hasattr(self, "stim_page"):
-            self.stim_page.outputs_changed()
+        if hasattr(self, "stim_editors"):
+            self.stim_editors.outputs_changed()
 
     def _stimulus2_edited(self, s: Stimulus | None) -> None:
         self.stimulus2 = s
         self.settings.setValue("stimulus2", json.dumps(s.to_dict()) if s is not None else "")
-        if hasattr(self, "trials_page"):
-            self.trials_page.stimulus_changed()
+        if hasattr(self, "protocol_runner"):
+            self.protocol_runner.stimulus_changed()
 
     def stimulus_waves(self, trial: int = 0) -> tuple[list[str], np.ndarray]:
         """(outputs, waveform) Fire sends: the first stimulus on its output and the second,
@@ -84,33 +84,33 @@ class StimulatorMixin:
         """How many trials Repeat steps through: Complex Stimulus's How many when a
         segment changes from trial to trial, else 1 (the same stimulus every time)."""
         steps = self.stimulus.steps or (self.stimulus2 is not None and self.stimulus2.steps)
-        page = getattr(self, "stimulus_page", None)
+        page = getattr(self, "complex_page", None)
         return max(1, page.n_trials.value()) if steps and page is not None else 1
 
     def set_stimulus(self, s: Stimulus) -> None:
-        """Use stimulus `s` for Fire and Repeat, and show it in the Stimulator tab."""
+        """Use stimulus `s` for Fire and Repeat, and show it on Complex Stimulus."""
         self._stimulus_edited(s)
-        if hasattr(self, "stim_page"):
-            self.stim_page.set_stimulus(s)
+        if hasattr(self, "stim_editors"):
+            self.stim_editors.set_stimulus(s)
 
     def _stimulus_edited(self, s: Stimulus) -> None:
         """The stimulus that Fire and Repeat send (remembered between runs)."""
         self.stimulus = s
         self.settings.setValue("stimulus", json.dumps(s.to_dict()))
-        if hasattr(self, "trials_page"):
-            self.trials_page.stimulus_changed()
+        if hasattr(self, "protocol_runner"):
+            self.protocol_runner.stimulus_changed()
 
-    def open_stim_window(self) -> StimPage:
-        """Show the Stimulator tab."""
+    def open_stim_window(self) -> StimEditors:
+        """Show the Complex Stimulus tab."""
         self.tabs.show_tab("stim")
-        return self.stim_page
+        return self.stim_editors
 
     def _stim_message(self, text: str, error: bool = False) -> None:
         self.statusBar().showMessage(("⚠ " if error else "") + text, 10000)
-        self.stim_page.show_message(text, error)
+        self.stim_editors.show_message(text, error)
 
     def _escape(self):
-        if self.trials_page.running:              # stopping a stimulus always comes first
+        if self.protocol_runner.running:              # stopping a stimulus always comes first
             self.stop_stimulus()
             return
         if self.repeating or getattr(getattr(self, "simple_page", None), "repeating", False) \
@@ -126,7 +126,7 @@ class StimulatorMixin:
         if self.stim_out is None:
             self._stim_message("The stimulator needs the nidaqmx (or simulated) backend.", error=True)
             return False
-        if self.trials_page.running:
+        if self.protocol_runner.running:
             self._stim_message("A protocol is running (Acquisition › Complex Stimulus); stop it first.", error=True)
             return False
         try:
@@ -199,7 +199,7 @@ class StimulatorMixin:
                                            known=known, sent_at=sent_at)
         self._stim_sent, self._stim_idle_since = True, None   # acquiring stops after the last one
         ws = getattr(self, "window_saver", None)
-        if ws is not None and ws.running and not self.trials_page.running:
+        if ws is not None and ws.running and not self.protocol_runner.running:
             ws.sent(wave, self.cfg.stim_rate, desc, stimulus, stimulus2 if len(channels) > 1 else None,
                     (self.cfg.stim_output, self.second_output))
         for fn in getattr(self, "sent_hooks", ()):     # pages that list what was sent
@@ -209,8 +209,8 @@ class StimulatorMixin:
         return True
 
     def stop_stimulus(self) -> None:
-        if hasattr(self, "trials_page") and self.trials_page.running:
-            self.trials_page.stop_protocol("Protocol stopped")
+        if hasattr(self, "protocol_runner") and self.protocol_runner.running:
+            self.protocol_runner.stop_protocol("Protocol stopped")
         self.set_repeat(False)
         if hasattr(self, "simple_page"):
             self.simple_page.halt()
@@ -221,7 +221,7 @@ class StimulatorMixin:
         self._update_stim_chip()
 
     def set_repeat(self, on: bool) -> None:
-        if on and hasattr(self, "trials_page") and self.trials_page.running:
+        if on and hasattr(self, "protocol_runner") and self.protocol_runner.running:
             self._stim_message("A protocol is running (Acquisition › Complex Stimulus); stop it first.", error=True)
             on = False
         if on and not self.repeating:
@@ -236,7 +236,7 @@ class StimulatorMixin:
             self.repeating = False
             self.stim_timer.stop()
         self.settings.setValue("stim_repeat_s", self.stim_repeat_s)
-        b = self.stim_page.btn_repeat
+        b = self.stim_editors.btn_repeat
         if b.isChecked() != self.repeating:
             b.blockSignals(True)
             b.setChecked(self.repeating)
@@ -258,10 +258,10 @@ class StimulatorMixin:
         if self.stim_out is not None and self.stim_out.busy:
             self.stop_stimulus()
         self.cfg.stim_output = ch
-        self.stim_page.sync()
-        self.stim_page.outputs_changed()
-        if hasattr(self, "trials_page"):
-            self.trials_page.stimulus_changed()
+        self.stim_editors.sync()
+        self.stim_editors.outputs_changed()
+        if hasattr(self, "protocol_runner"):
+            self.protocol_runner.stimulus_changed()
         self.statusBar().showMessage(f"Stimulator output: {ch}", 6000)
 
     def _load_stim_units(self) -> None:
@@ -314,11 +314,11 @@ class StimulatorMixin:
                                                          "vars": self.cfg.stim_vars, "formula_unit": formula_unit}))
         if hasattr(self, "simple_page"):
             self.simple_page.units_changed(old)
-        self.stim_page.sync()
-        if hasattr(self, "stimulus_page"):
-            self.stimulus_page.refresh()
-        if hasattr(self, "trials_page"):
-            self.trials_page.stimulus_changed()
+        self.stim_editors.sync()
+        if hasattr(self, "complex_page"):
+            self.complex_page.refresh()
+        if hasattr(self, "protocol_runner"):
+            self.protocol_runner.stimulus_changed()
         if hasattr(self, "dock_stim"):             # the docked Simple and Complex Stimulus, in the new units
             self.dock_stim.sync()
         if hasattr(self, "dock_design"):
@@ -401,14 +401,14 @@ class StimulatorMixin:
                 strip.stim.blockSignals(True)
                 strip.stim.setChecked(bool(phys) and strip.row.ch.physical == phys)
                 strip.stim.blockSignals(False)
-        self.stim_page.sync()
+        self.stim_editors.sync()
         if self.sim_page:
             self.sim_page.sync()
-        if getattr(self, "board_page", None):
-            self.board_page.sync()
+        if getattr(self, "breadboard_page", None):
+            self.breadboard_page.sync()
         if getattr(self, "bristle_page", None):
             self.bristle_page.sync()
-        self.trials_page.sync()
+        self.protocol_runner.sync()
         name = next((r.ch.name for r in self.rows if r.ch.physical == phys), "") if phys else ""
         if self.mode == LIVE:                            # the Trials list's Stimulus channel follows
             self.set_stim_channel(name, from_monitor=True)

@@ -1,4 +1,4 @@
-"""The parts of Acquisition › Complex Stimulus (stimuluspage.py), in the Simple Stimulus style:
+"""The parts of Acquisition › Complex Stimulus (complexstimpage.py), in the Simple Stimulus style:
 
 - StimPicture: the whole stimulus drawn large, segment by segment (A, B, C…). Every trial
   is drawn faded and the one shown bold; the selected segment is shaded and its numbers
@@ -20,7 +20,7 @@ from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 from . import stim as stimmod
 from . import style
-from .simplestim import DIM, _spin, _time_spin, level_families, level_spin, unit_spin
+from .simplestimpage import DIM, _spin, _time_spin, level_families, level_spin, unit_spin
 from .units import _converter
 from .stimdesign import FIELDS, HINTS, KINDS, TRIAL_STOPS, icon_points, trial_rgb
 from .stimdesign import dims as part_dims

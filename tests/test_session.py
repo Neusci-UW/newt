@@ -50,11 +50,12 @@ def record_trials(app, w, n, secs=0.4, comment=None):
 
 # ---------------------------------------------------------------- pure helpers
 def test_list_trials_orders_by_number_and_ignores_others(tmp_path):
-    for name in ["block_010.h5", "block_002.h5", "block_001.h5", "notes.txt", "block_x.h5", "s.mat"]:
+    # trial_NNN.h5 is the name now; block_NNN.h5, from before December 2026, is still a trial
+    for name in ["trial_010.h5", "block_002.h5", "trial_001.h5", "notes.txt", "trial_x.h5", "block_x.h5", "s.mat"]:
         (tmp_path / name).write_bytes(b"")
-    assert [p.name for p in session.list_trials(tmp_path)] == ["block_001.h5", "block_002.h5", "block_010.h5"]
-    assert session.next_trial_path(tmp_path).name == "block_011.h5"   # never reuses a gap
-    assert session.next_trial_path(tmp_path / "empty").name == "block_001.h5"
+    assert [p.name for p in session.list_trials(tmp_path)] == ["trial_001.h5", "block_002.h5", "trial_010.h5"]
+    assert session.next_trial_path(tmp_path).name == "trial_011.h5"   # never reuses a gap
+    assert session.next_trial_path(tmp_path / "empty").name == "trial_001.h5"
     assert not session.is_session(tmp_path / "empty")
 
 
@@ -84,14 +85,14 @@ def test_record_save_open_append_export_recent(tmp_path, app, settings):
     # First Save (as): moves the folder, writes the .mat, remembers it
     sess = w.save_as(tmp_path / "my_prep")
     assert not unsaved.exists() and w.session_saved
-    assert [p.name for p in session.list_trials(sess)] == ["block_001.h5", "block_002.h5"]
+    assert [p.name for p in session.list_trials(sess)] == ["trial_001.h5", "trial_002.h5"]
     assert len(neuscitk.LabChartDataset(str(sess / "my_prep.mat")).data["Channel 1"]) == 2
     assert w.recent_sessions()[0] == str(sess)
     assert w.windowTitle().startswith("my_prep — NEWT")
 
     # Keep recording into the saved session; saving it in place updates the .mat
     record_trials(app, w, 1)
-    assert [p.name for p in session.list_trials(sess)][-1] == "block_003.h5"
+    assert [p.name for p in session.list_trials(sess)][-1] == "trial_003.h5"
     assert w.save_as(sess) == sess
     assert len(neuscitk.LabChartDataset(str(sess / "my_prep.mat")).data["Channel 1"]) == 3
 
@@ -107,7 +108,7 @@ def test_record_save_open_append_export_recent(tmp_path, app, settings):
     # Open: review mode shows trial 1 with its comment
     w.open_session(sess)
     assert w.mode == REVIEW and w.trial_shown.count == 3
-    blk = trialfile.read_trial(sess / "block_001.h5")
+    blk = trialfile.read_trial(sess / "trial_001.h5")
     x, y = w.curves[0].getOriginalDataset()
     assert len(x) == blk["data"].shape[1]
     np.testing.assert_allclose(y, blk["data"][0])
@@ -119,19 +120,19 @@ def test_record_save_open_append_export_recent(tmp_path, app, settings):
     w.window_box.setValue(0.1)
     w.scroll.setValue(w.scroll.maximum())
     lo, hi = w.plots[0].viewRange()[0]
-    assert hi == pytest.approx(blk_dur := trialfile.trial_info(sess / "block_002.h5")["duration_s"], abs=0.01)
+    assert hi == pytest.approx(blk_dur := trialfile.trial_info(sess / "trial_002.h5")["duration_s"], abs=0.01)
 
     # Export from review
     out = w.export(tmp_path / "review.mat")
     assert len(neuscitk.LabChartDataset(str(out)).data["Channel 1"]) == 3
 
     # Append: back to live, new trial continues numbering, old trials untouched
-    before = (sess / "block_001.h5").stat().st_mtime
+    before = (sess / "trial_001.h5").stat().st_mtime
     w.append_session(sess)
     assert w.mode == LIVE and w.session_saved
     record_trials(app, w, 1)
-    assert [p.name for p in session.list_trials(sess)][-1] == "block_004.h5"
-    assert (sess / "block_001.h5").stat().st_mtime == before
+    assert [p.name for p in session.list_trials(sess)][-1] == "trial_004.h5"
+    assert (sess / "trial_001.h5").stat().st_mtime == before
     assert w.close()  # saved session: no prompt, auto-exports
     ds = neuscitk.LabChartDataset(str(sess / "my_prep.mat"))
     assert len(ds.data["Channel 1"]) == 4
@@ -327,9 +328,9 @@ def test_groups_are_named_trials_take_their_name_and_can_move(app, settings, tmp
     texts = [it.text(0) for it in win.trials_panel.items()]
     assert any(t.startswith("Drug  (1)") for t in texts) and any(t.startswith("Drug 1") for t in texts)
     saved = groupsfile.load(win.session_dir)
-    assert saved["renamed"] == {"All trials": "Baseline"} and saved["moved"] == {"block_003": "Drug"}
+    assert saved["renamed"] == {"All trials": "Baseline"} and saved["moved"] == {"trial_003": "Drug"}
     win.rename_group("Drug", "Drug A")                                # its trial follows
-    assert groupsfile.load(win.session_dir)["moved"] == {"block_003": "Drug A"}
+    assert groupsfile.load(win.session_dir)["moved"] == {"trial_003": "Drug A"}
     win.move_trial(2, "Baseline")                                    # back home: no longer "moved"
     assert groupsfile.load(win.session_dir)["moved"] == {}
     win.move_trial(0, "Somewhere")
@@ -448,7 +449,7 @@ def test_back_to_live_from_an_opened_session_asks_and_can_add_to_it(app, setting
     pump(app, 0.3)
     win.btn_rec.setChecked(False)
     win.btn_run.setChecked(False)
-    assert [b.name for b in session.list_trials(folder)] == ["block_001.h5", "block_002.h5", "block_003.h5"]
+    assert [b.name for b in session.list_trials(folder)] == ["trial_001.h5", "trial_002.h5", "trial_003.h5"]
     win.open_session(folder)
     win._ask_leave_review = lambda path: "new"                       # or a new session: nothing lost
     win._activate("live")

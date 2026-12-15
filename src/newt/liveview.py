@@ -438,7 +438,7 @@ class LiveMixin:
 
         dlg = AnalysisChannelDialog(self, sources, units, fs, calc=None if k is None else calcs[k],
                                     taken={c.name for j, c in enumerate(calcs) if j != k}, preview=preview,
-                                    sorter=self.analysis_page.raw.cyclic_defaults())
+                                    sorter=self.analysis_page.spikes.cyclic_defaults())
         if dlg.exec() != QtWidgets.QDialog.DialogCode.Accepted:
             return False
         if k is None:
@@ -517,7 +517,7 @@ class LiveMixin:
         """
         self._clear_plot_area()
         inputs = valid_inputs(self.cfg)
-        locked = self.recorder.recording or (hasattr(self, "trials_page") and self.trials_page.running)
+        locked = self.recorder.recording or (hasattr(self, "protocol_runner") and self.protocol_runner.running)
         for r in self.rows:
             strip = ChannelStrip(r, inputs, self.cfg.terminal_config == "DIFF",
                                  self._channel_edited, self._channel_removed, self._channel_recolored,
@@ -551,8 +551,8 @@ class LiveMixin:
         self._fit_strips()
         self.btn_add_ch.setEnabled(not locked)
         self.rate_box.setEnabled(not locked)
-        if hasattr(self, "trials_page"):
-            self.trials_page.sync()
+        if hasattr(self, "protocol_runner"):
+            self.protocol_runner.sync()
 
     def _build_review_plots(self, names: list[str], units: list[str], colors: list[str]):
         """Plots for a saved session: one per recorded channel, each with its strip as
@@ -876,7 +876,7 @@ class LiveMixin:
             self._stim_sent, self._stim_idle_since = False, None
             self._trials_at_start = len(self.trials)     # the trials this run saves are counted from here
             windows = self._simple_windows()
-            tp = getattr(self, "trials_page", None)
+            tp = getattr(self, "protocol_runner", None)
             protocol = (self.settings.value("record_stim", "none") == "complex" and tp is not None
                         and tp.varying and self.stim_out is not None)   # it saves each stimulus's window
             # Window: this run's length, when it's known; the buffer holds all of it
@@ -958,11 +958,11 @@ class LiveMixin:
             return None
         mode = self.settings.value("record_stim", "none")
         if mode == "complex":
-            tp = getattr(self, "trials_page", None)
+            tp = getattr(self, "protocol_runner", None)
             if tp is None or not tp.varying or tp.chk is None or not tp.chk.ok:
                 return None
             # every trial a gap apart (the last one's gap covering its After window), sent
-            # 0.2 s after Start (ProtocolsPage.run_protocol)
+            # 0.2 s after Start (ProtocolRunner.run_protocol)
             return 0.2 + tp.chk.duration_s + STIM_LATENCY_S + 2 * self.timer.interval() / 1000.0
         sp = getattr(self, "simple_page", None)
         if sp is None or mode != "simple":
@@ -1271,7 +1271,7 @@ class LiveMixin:
                 or self.settings.value("record_stim", "none") == "none"):
             self._stim_idle_since = None
             return False
-        tp, sp = getattr(self, "trials_page", None), getattr(self, "simple_page", None)
+        tp, sp = getattr(self, "protocol_runner", None), getattr(self, "simple_page", None)
         ws = getattr(self, "window_saver", None)
         if ((self.stim_out is not None and self.stim_out.busy) or self.repeating
                 or (tp is not None and tp.running) or (sp is not None and sp.repeating)
@@ -1308,7 +1308,7 @@ class LiveMixin:
     def _toggle_rec(self, on: bool):
         """Record is an on/off switch. Turned on while acquiring, a trial starts now;
         on while stopped, Start begins recording straight away. Off ends the trial."""
-        tp = getattr(self, "trials_page", None)
+        tp = getattr(self, "protocol_runner", None)
         if tp is not None and tp.running:    # a protocol saves each stimulus's window instead
             tp.set_saving_windows(on)
         elif self._simple_windows(record_on=True):   # so does Simple Stimulus

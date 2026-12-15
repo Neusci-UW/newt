@@ -110,15 +110,30 @@ def test_every_analysis_plot_follows_the_theme(app, win):
     """The stimulus strip under Spike Sorting's overlay stayed black in light mode."""
     import pyqtgraph as pg
     from newt import theme
-    from newt.canvas import KINDS
+    from newt.chartlist import KINDS
     win.tabs.pick("analysis")
-    for kind in KINDS:                                               # the board starts empty: every chart
-        win.analysis_page.canvas.add(kind)
-    for mode, dark in ((theme.LIGHT, False), (theme.DARK, True)):
-        win.set_plot_theme(mode)
-        plots = win.analysis_page.findChildren(pg.PlotWidget)
-        assert plots
-        wrong = [pw.getPlotItem().titleLabel.text or type(pw.parent()).__name__ for pw in plots
-                 if (pw.backgroundBrush().color().lightness() < 128) != dark]
-        assert not wrong, (mode, wrong)
-    win.set_plot_theme(theme.LIGHT)
+    for kind in KINDS:                                               # the chart list starts empty: every chart
+        win.analysis_page.chart_list.add(kind)
+
+    def back(pw):                                                    # a see-through plot (the map of alike
+        b = pw.backgroundBrush()                                     # stimuli) shows the panel it sits on
+        if b.style() != QtCore.Qt.BrushStyle.NoBrush:
+            return b.color()
+        return pw.parent().palette().color(pw.parent().backgroundRole())
+
+    from newt import style
+    old_sheet, old_pal = app.styleSheet(), app.palette()
+    try:
+        style.apply(app, style.LIGHT)                                # the window's colors too, as in the app
+        for mode, dark in ((theme.LIGHT, False), (theme.DARK, True)):
+            win.set_plot_theme(mode)
+            plots = win.analysis_page.findChildren(pg.PlotWidget)
+            assert plots
+            wrong = [pw.getPlotItem().titleLabel.text or type(pw.parent()).__name__ for pw in plots
+                     if (back(pw).lightness() < 128) != dark]
+            assert not wrong, (mode, wrong)
+        win.set_plot_theme(theme.LIGHT)
+    finally:
+        style._applied["mode"] = None
+        app.setStyleSheet(old_sheet)
+        app.setPalette(old_pal)

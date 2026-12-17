@@ -44,6 +44,7 @@ class _TraceViewBox(WheelViewBox):
         # Right-click: Newt's own menu, not pyqtgraph's (View All, X/Y axis, Mouse Mode, Plot
         # Options, Export...: the library's names, and they went round Window and drag-to-pan)
         self.own_menu = QtWidgets.QMenu()
+        self.destroyed.connect(self.own_menu.deleteLater)   # a view box can't be its parent: it goes with it
         if autoscale is not None:                       # fit y to the data, as Setup › Display › Auto-scale does
             self.own_menu.addAction("Auto-scale this channel", lambda: autoscale(self))
 

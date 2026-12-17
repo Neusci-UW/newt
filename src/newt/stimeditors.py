@@ -10,6 +10,7 @@ from pathlib import Path
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 from . import style
+from .owned import own
 from .unitbox import UnitSpinBox
 
 from . import stim as stimmod
@@ -41,6 +42,7 @@ def _dot(color: str) -> QtGui.QIcon:
 class StimEditors(QtWidgets.QWidget):
     def __init__(self, main):
         super().__init__()
+        own(main, self)
         self.main = main
         self._colors = OUTPUT_COLORS[False]
         self._loading = False

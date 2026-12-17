@@ -47,7 +47,9 @@ def _no_waiting_dialogs(monkeypatch):
 def _free_windows(_no_dialog_about_analysis, _no_waiting_dialogs):
     """Delete every window a test leaves behind. Closing only hides a window: each one kept
     its plots and timers alive, so the suite grew ~35 MB and a little slower with every test
-    (4.5 s alone, 36 s at test 170). Runs before the dialog patches above are undone."""
+    (4.5 s alone, 36 s at test 170). Runs before the dialog patches above are undone.
+    Pop-ups and timers that went with no parent kept whole windows alive the same way (see
+    owned.py), and every app-wide restyle walked them all, so CI timed out in test_layout."""
     yield
     import gc
     from pyqtgraph.Qt import QtCore, QtWidgets
@@ -60,6 +62,12 @@ def _free_windows(_no_dialog_about_analysis, _no_waiting_dialogs):
             if w.isVisible():
                 w.close()
             w.deleteLater()
-    QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
-    app.processEvents()
-    gc.collect()
+    # Deleting a window queues more deletes (PyQt's slot holders, then what they kept alive):
+    # flush until a round frees nothing.
+    for _ in range(5):
+        n = len(app.allWidgets())
+        QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+        app.processEvents()
+        gc.collect()
+        if len(app.allWidgets()) == n:
+            break

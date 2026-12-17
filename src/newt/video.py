@@ -26,6 +26,7 @@ from pathlib import Path
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 from . import amscope
+from .owned import own_attributes
 from .videofile import save_nudge, sidecar, video_ms, video_of
 
 try:
@@ -163,6 +164,7 @@ class CameraPanel(QtWidgets.QFrame):
         self.size_box.activated.connect(self._size_picked)
         self.nudge.valueChanged.connect(self._nudged)
         self.set_live(True)
+        own_attributes(self)                   # the media objects go with the panel
 
     # -- live --------------------------------------------------------------------------------
     def set_live(self, live: bool) -> None:

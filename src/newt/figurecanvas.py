@@ -38,6 +38,7 @@ from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 from . import chartstyle as CS
 from . import figpage
+from .owned import own
 from . import figspec as F
 from .toolicons import tool_button
 from .figpage import COLUMNS, CUSTOM, LINKS, MARGIN, PAPERS, SIDE_MM     # the page's papers, margin and links
@@ -715,6 +716,7 @@ class FigureCanvasPage(QtWidgets.QWidget):
         self.letters = QtWidgets.QCheckBox("Panel labels")
         self.letters.setToolTip("A, B, C… at each figure's top left corner, in reading order")
         self.letters.setChecked(False)
+        own(self, self.letters)
         self.btn_edit = QtWidgets.QPushButton("Open its chart")
         self.btn_edit.setToolTip("The chart this figure was sent from, in Single Plot, to change what it shows "
                                  "(or double-click the figure). Its fonts, ticks and fits are set there too")

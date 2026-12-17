@@ -88,6 +88,7 @@ from .reviewview import ReviewMixin, TrialShown
 from .sessionfiles import SessionFilesMixin
 from .stimcontrol import StimulatorMixin
 from .units import whole
+from .owned import own
 
 
 
@@ -239,6 +240,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         cpl.addWidget(QtWidgets.QLabel("New comment, saved when you press Enter"))
         cpl.addWidget(self.comment_edit)
         self.trial_shown = TrialShown()
+        own(self, self.trial_shown)
         self.trial_shown.changed.connect(self._show_review_trial)
         self.btn_comments = QtWidgets.QPushButton("Comments (0)", checkable=True)
         self.btn_comments.setToolTip("Show or hide this trial's comments")
@@ -545,6 +547,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
                                          "use and edit this computer's copy: Choose lessons and Edit lesson.")
         self.chk_live_lessons.toggled.connect(self.set_live_lessons)
         self.home_page.add_tool(self.chk_live_lessons)
+        own(self, self.chk_live_lessons)
         # Record, Simple Stimulus and Complex Stimulus are sub-pages of Acquisition.
         # The Guide: the getting started quests and the guides. Last in the list of pages (Record is
         # what a plain start shows first), first along the tabs.
@@ -588,8 +591,11 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
             self.instructor_page.count.connect(self._suggestions_waiting)
             self.instructor_page.asked.connect(self._questions_waiting)
             QtCore.QTimer.singleShot(4000, self.instructor_page.prefetch)   # the count, without opening the tab
-        QtCore.QTimer.singleShot(8000, lambda: suggestions.check_replies(self))   # replies to this user's suggestions
-        QtCore.QTimer.singleShot(9000, lambda: questions.check(self))   # answers to this user's questions; questions waiting
+        # Timers of the window's own, so a closed window neither waits for them nor gets called back
+        QtCore.QTimer(self, singleShot=True, interval=8000,
+                      timeout=lambda: suggestions.check_replies(self)).start()   # replies to this user's suggestions
+        QtCore.QTimer(self, singleShot=True, interval=9000,
+                      timeout=lambda: questions.check(self)).start()   # answers to this user's questions; questions waiting
         self.tabs.changed.connect(self._tabs_changed)
         self._build_undo()
         self.tabs.set_corner(self.tab_corner)
@@ -1268,6 +1274,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         ap.figure_canvas.on_step = lambda a, b, tag: an.push("plotcanvas", a, b, tag, within=1.0)
 
         sim = U.History(show)
+        own(self, acq, an, sim)
         for pid, name, page, attr in (("sim", "Neural network simulator", self.sim_page, "sim_network"),
                                       ("board", "Breadboard simulator", self.breadboard_page, "sim_breadboard"),
                                       ("bristle", "Bristle simulator", self.bristle_page, "sim_bristle")):

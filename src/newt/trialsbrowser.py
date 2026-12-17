@@ -14,6 +14,7 @@ import pyqtgraph as pg
 from pyqtgraph.Qt import QtCore, QtWidgets
 
 from . import theme
+from .owned import own_attributes
 
 LIVE = "live"
 ROLE = QtCore.Qt.ItemDataRole.UserRole
@@ -399,6 +400,7 @@ class TrialsBrowser(QtWidgets.QWidget):
         self._queue: list = []
         self._timer = QtCore.QTimer(self, singleShot=True, interval=0)
         self._timer.timeout.connect(self._run)
+        own_attributes(self)                      # the windows and the widgets this pane doesn't place
 
     def sizeHint(self) -> QtCore.QSize:
         return QtCore.QSize(self.maximumWidth(), super().sizeHint().height()) if self.for_analysis \

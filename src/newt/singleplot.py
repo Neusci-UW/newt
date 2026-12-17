@@ -29,6 +29,7 @@ from .helpview import guide_label
 from . import panelkit as PK
 from .viewkit import scroll_column
 from .unitbox import symbol_field
+from .owned import own
 
 # the Marker row's shapes as a DataPad chart's legend marks (padplot.js MARKS)
 PAD_MARKS = {"circle": "o", "square": "s", "triangle": "t1", "diamond": "d"}
@@ -219,6 +220,7 @@ class SinglePlotPage(QtWidgets.QWidget):
         self.focus_holder.addWidget(self.tool_bar)
         self.chart_box = _AspectBox()                 # the chart, at the shape you chose
         self._preview_sizer = _Resized(self._preview_resized)   # resized: its print preview scaled again
+        own(self, self._preview_sizer)
         self.focus_holder.addWidget(self.chart_box, 1)
         fcol.addLayout(self.focus_holder, 1)
         fl.addLayout(fcol, 1)

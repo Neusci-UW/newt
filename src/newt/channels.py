@@ -15,6 +15,7 @@ from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 from .colors import CHOICES, CHOICE_NAMES, normalize_color
 from .config import Channel
+from .owned import own
 from . import style
 from .unitbox import symbol_field
 from .units import unit_factor
@@ -362,6 +363,7 @@ class ChannelStrip(QtWidgets.QFrame):
         self.compact = False
         self.expanded = True
         self._collapse_timer = QtCore.QTimer(self, interval=250, timeout=self._maybe_collapse)
+        own(self, self.per_volt)                  # placed only for a channel with a scale
 
     # -- y scale -------------------------------------------------------------------
     def attach_plot(self, vb, unit: str, si: bool, autoscale, on_hold=None) -> None:

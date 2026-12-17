@@ -6,6 +6,8 @@ from __future__ import annotations
 
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
+from .owned import own
+
 class _MarkBar(QtWidgets.QTabBar):
     """A tab bar that outlines the tabs students don't see (visibility.mark), for the instructor."""
 
@@ -287,6 +289,7 @@ class TabArea(QtWidgets.QWidget):
         self.pane.group_picked.connect(self.pick_group)
         lay.addWidget(self.pane)
         self._hold = QtWidgets.QWidget()          # parks pages that aren't shown
+        own(self, self._hold)
         self._hold.hide()
         for w in self.pages.values():
             w.setParent(self._hold)

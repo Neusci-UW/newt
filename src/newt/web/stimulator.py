@@ -17,7 +17,7 @@ from .. import stim
 
 SETTINGS = Path.home() / ".newt" / "web.json"
 INTS = ("count", "repeats")
-BOOLS = ("ramp", "windows")
+BOOLS = ("windows",)
 _FILE_LOCK = threading.Lock()          # Simple Stimulus and Stimulus Design both keep theirs there
 
 
@@ -110,27 +110,7 @@ class Stimulator:
             self._say("")
             if self.repeating:
                 self.rep_sent += 1
-            if self.values["ramp"]:
-                self._raise_amplitude()
             return True
-
-    def _raise_amplitude(self) -> None:
-        v, units = self.values, self.cfg.stim_units or "V"
-        by, to = v["ramp_by"], v["ramp_to"]
-        nxt = v["level"] + by
-        if (by > 0 and nxt > to + 1e-9) or (by < 0 and nxt < to - 1e-9) or by == 0:
-            # At Raise's limit. Repeats, when set, still says how many go out: the rest are sent
-            # at this amplitude. "until Stop" (0) has nothing else to end it, so the limit does.
-            if self.repeating and int(v["repeats"]):
-                if by:
-                    self._say(f"Raise's limit ({to:g} {units}) reached: the rest are sent at {v['level']:g} {units}.")
-            elif self.repeating:
-                self.halt()
-                self._say(f"Stopped after one: {v['level']:g} {units} is already Raise's limit ({to:g} {units})."
-                          if self.rep_sent <= 1 else f"Reached {v['level']:g} {units}, Raise's limit: stopped.")
-            return
-        v["level"] = round(nxt, 6)
-        self._save()
 
     def start_repeat(self) -> None:
         with self._lock:
@@ -140,7 +120,7 @@ class Stimulator:
             if not self.fire():
                 self.repeating = False
                 return
-            if not self._all_sent() and self.repeating:      # Raise may have stopped it already
+            if not self._all_sent() and self.repeating:
                 self._next()
 
     def _next(self) -> None:

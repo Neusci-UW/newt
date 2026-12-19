@@ -191,7 +191,7 @@ called `spikes`); repaired, it passes. The eight not listed above:
 
 **The sixteen traced (2026-12-14).** Each was run alone and followed to the code. Fifteen
 were out of date: the app does what its own descriptions say, and the test still checked an
-earlier design. Those tests are updated and pass. One is an app fault, not fixed.
+earlier design. Those tests are updated and pass. One was an app fault, fixed on 2026-12-15.
 
 | Test | Verdict | What changed in the app, and the test now |
 |---|---|---|
@@ -210,20 +210,26 @@ earlier design. Those tests are updated and pass. One is an app fault, not fixed
 | `test_setup.py::test_rate_change_updates_config_read_size_and_display` | Test out of date | The live buffer holds Window or the last minute (`KEEP_S`), whichever is longer: 60 s × 5 kHz |
 | `test_trialsplit.py::test_the_split_dialog_shows_the_cuts_as_you_set_them` | Test out of date | The dialog, its button and the menu all say 'Cut' |
 | `test_web.py::test_every_page_loads_only_files_the_app_has_and_nothing_from_the_internet` | Test out of date | The test took `<img src="${pics[s.picture]}">` in `usage.html`'s script for a file; it skips `${…}` now |
-| `test_web.py::test_run_stimulate_and_record_then_the_trial_is_on_analysis` | **App fault** (HTML front end), still failing | See below |
+| `test_web.py::test_run_stimulate_and_record_then_the_trial_is_on_analysis` | **App fault** (HTML front end), fixed; the test passes | See below |
 
-The fault: `web/stimulator.py` line 113 reads `self.values["ramp"]` after every stimulus it
-sends, and `_raise_amplitude` reads `ramp_by` and `ramp_to`. Simple Stimulus's shared values
+The fault: `web/stimulator.py` read `self.values["ramp"]` after every stimulus it
+sent, and `_raise_amplitude` read `ramp_by` and `ramp_to`. Simple Stimulus's shared values
 (`simplestimulus.DEFAULTS`) no longer have them, since Raise was taken out of the Qt page. So
-in the HTML front end every Fire sends the stimulus and then fails: the page gets a 400 with
-the problem 'ramp'. Repeat goes through the same `fire()`. The Qt app is not affected.
+in the HTML front end every Fire sent the stimulus and then failed: the page got a 400 with
+the problem 'ramp'. Repeat went through the same `fire()`. The Qt app was not affected.
+
+**Fixed on 2026-12-15** by taking what was left of Raise out of the HTML front end, as on the
+Qt page: the check after each send and `_raise_amplitude` in `web/stimulator.py`, and the
+"After each stimulus, raise the amplitude by … up to …" row with its caption on the Simple
+Stimulus page (`static/stimui.js`). That row could not be set: `set` drops values that are not
+in `DEFAULTS`. Checked by that one test only; the page was not opened.
 
 The same test had two stale parts, now updated: Record starts out saving just around each
 stimulus (`windows` is on by default), so `recording` stays false and the test waits for `on`
 and `windows`; and the stimulus as it starts out is 3 s long (1 s pre, 1 s pulse, 1 s post),
-so the test waits for the trial to be saved instead of 0.6 s. With `ramp` set by hand the
-updated test passes. Seen on the way, not looked into: stopping Record 0.6 s into that
-stimulus saves no trial, though `StimWindows.stop` says the windows still waiting are kept.
+so the test waits for the trial to be saved instead of 0.6 s. Seen on the way, not looked
+into: stopping Record 0.6 s into that stimulus saves no trial, though `StimWindows.stop`
+says the windows still waiting are kept.
 
 Five files and five single layout tests ended with a crash on exit (exit 138 or 139) after
 every test in them had passed. The same crash happens on the code before the cuts

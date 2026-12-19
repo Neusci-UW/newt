@@ -139,10 +139,6 @@ const StimUI = (() => {
             <div class="check">Every <input ${TBOX} class="inl tm" data-k="every"> ·
               Repeats <input type="number" class="inl" data-k="repeats" step="1" min="0"></div>
             <p class="caption">Repeats 0: until Stop.</p>
-            <label class="check"><input type="checkbox" data-k="ramp"> <span>After each stimulus, raise the amplitude by
-              <input type="number" class="inl" data-k="ramp_by" step="0.1"> <span class="uu"></span>, up to
-              <input type="number" class="inl" data-k="ramp_to" step="0.5"> <span class="uu"></span></span></label>
-            <p class="caption">For threshold and recruitment labs: start repeating, watch Record, stop when the response stops growing.</p>
             <div class="btns"><button class="primary" data-a="fire">Stimulate</button>
               <button class="rep" data-a="repeat">Start repeating</button><button data-a="stop">Stop</button></div>
             <p class="ssmsg st"></p><p class="ssmsg say"></p>

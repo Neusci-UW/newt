@@ -117,7 +117,7 @@ both front ends (44 modules). A feature with an empty HTML column exists only in
 | Instructor tab and its sections | `instructorpage.py` |
 | Usage; Suggestions | `usage.py`, `usageview.py`, `suggestions.py` |
 | Questions (TAs see only this) | `questions.py` |
-| What Students See; student preview | `visibility.py`, `visibilitypanel.py` |
+| What Students See (rules per rank: student, PF, TA; All sets the three); preview as any rank | `visibility.py`, `visibilitypanel.py`, `roster.rank_of` |
 | To publish | `publishqueue.py` |
 | Edit Trace | `instructors.py` |
 | Users: class list, setup codes, join links, email the class | `roster.py`, `rosterview.py`, `joinlink.py`, `classmail.py` |

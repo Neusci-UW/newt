@@ -1,18 +1,18 @@
 """What Students See: the instructor's list of what every copy of Newt shows (visibility.py).
 
 Opened from the avatar menu, instructors only. Each row is one thing students might see, set to
-Shown, Hidden, or From a date. A row coming to be shown (Hidden now, Shown or a date in the
+Shown, Hidden, or From a date in four columns: Student, PF and TA each set that rank's rule, and All
+sets the three at once (it reads Mixed, grayed, once they differ). A row coming to be shown (Hidden now, Shown or a date in the
 draft, or any date) gets a line for a note that goes with it in students' What's New
 (whatsnew.py). Rows sit under a parent row (a lesson's unit, a lab, a guide's or page's group) that sets
-all of its rows at once and folds them away. Changes are a draft until Publish, which puts visibility.json on
+all of its rows at once, column by column, and folds them away. Changes are a draft until Publish, which puts visibility.json on
 the lessons site (QuizHub.publish_visibility) and records it in the Edit Trace. Preview as a
-student shows this Newt as students would see it, draft included, until it is turned off or the
-panel is closed.
+student (or a PF, a TA) shows this Newt as they would see it, draft included, until it is turned
+off or the panel is closed.
 """
 from __future__ import annotations
 
 import json
-from datetime import date, timedelta
 
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
@@ -21,6 +21,8 @@ from .guidepage import GUIDES
 
 SIM_PAGES = ("board", "bristle", "sim")          # app pages listed with the simulators
 _CHOICES = ("Shown", "Hidden", "From a date")
+_GAP = 8                                         # between a row's columns (and their headings)
+_COLUMNS = (("all", "All"),) + tuple((w, V.RANK_NAMES[w]) for w in V.RANKS)
 _STYLE = """
     #vis { background: #ffffff; }
     #vis QMessageBox, #vis QInputDialog { background: #ffffff; }
@@ -32,6 +34,8 @@ _STYLE = """
     #vis QLabel#count { color: #5c6370; }
     #vis QLabel#off { color: #9aa0a8; }
     #vis QLabel#unit, #vis QLabel#unitOff { font-weight: 600; }
+    #vis QLabel#colHead { color: #5c6370; font-size: 11px; font-weight: 600; }
+    #vis QComboBox#mixed { color: #9aa0a8; font-style: italic; }
     #vis QLabel#unitOff { color: #9aa0a8; }
     #vis QToolButton#fold { border: 0; background: transparent; color: #5c6370; padding: 0; font-size: 13px; }
     #vis QToolButton#fold:disabled { color: #c9ced6; }
@@ -58,82 +62,149 @@ _STYLE = """
 """
 
 
+class _Cell(QtWidgets.QWidget):
+    """One column of a row: Shown, Hidden or From a date (its date under it). One that can read
+    Mixed (the All column, a parent row's) does, grayed, when the rules it covers differ; a pick
+    from it sets them all."""
+    changed = QtCore.Signal(str)             # the rule picked
+    W = 118
+
+    def __init__(self, mixed: bool = False):
+        super().__init__()
+        v = QtWidgets.QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(3)
+        self.choice = QtWidgets.QComboBox()
+        self.choice.setView(QtWidgets.QListView())   # plain list popup, so the stylesheet styles it (no native Mac menu)
+        self.choice.addItems(_CHOICES)
+        if mixed:
+            self.choice.addItem("Mixed")
+            self.choice.view().setRowHidden(len(_CHOICES), True)     # read, never picked
+        self.date = QtWidgets.QDateEdit()
+        self.date.setCalendarPopup(True)
+        self.date.setDisplayFormat("MMM d, yyyy")
+        self.date.setDate(QtCore.QDate.currentDate().addDays(7))
+        v.addWidget(self.choice)
+        v.addWidget(self.date)
+        self.setFixedWidth(self.W)
+        self.choice.currentIndexChanged.connect(self._edited)
+        self.date.dateChanged.connect(self._edited)
+        self._look()
+
+    def set(self, r: str | None) -> None:
+        """Show rule r; None: Mixed."""
+        for w in (self.choice, self.date):
+            w.blockSignals(True)
+        if r is None:
+            self.choice.setCurrentIndex(len(_CHOICES))
+        elif r in (V.SHOWN, V.HIDDEN):
+            self.choice.setCurrentIndex(0 if r == V.SHOWN else 1)
+        else:
+            self.choice.setCurrentIndex(2)
+            self.date.setDate(QtCore.QDate.fromString(r, "yyyy-MM-dd"))
+        for w in (self.choice, self.date):
+            w.blockSignals(False)
+        self._look()
+
+    def rule(self) -> str | None:
+        i = self.choice.currentIndex()
+        return (V.SHOWN if i == 0 else V.HIDDEN if i == 1
+                else self.date.date().toString("yyyy-MM-dd") if i == 2 else None)
+
+    def _look(self) -> None:
+        i = self.choice.currentIndex()
+        self.date.setVisible(i == 2)
+        name = "mixed" if i == len(_CHOICES) else ""
+        if self.choice.objectName() != name:
+            self.choice.setObjectName(name)
+            self.choice.setStyleSheet("")      # restyle for the new object name
+
+    def _edited(self) -> None:
+        self._look()
+        r = self.rule()
+        if r is not None:
+            self.changed.emit(r)
+
+
+def _one(rules) -> str | None:
+    """The rule if they all agree, else None (Mixed)."""
+    rules = set(rules)
+    return next(iter(rules)) if len(rules) == 1 else None
+
+
 class _Row(QtWidgets.QWidget):
-    changed = QtCore.Signal(str, str)        # key, rule ("shown" / "hidden" / a date)
+    changed = QtCore.Signal(str)             # key: a rule changed (rules() has them)
     noted = QtCore.Signal(str, str)          # key, What's New note
 
     def __init__(self, key: str, name: str, kind: str = "", indent: int = 0):
         super().__init__()
-        self.key, self.name, self.live = key, name, ""
+        self.key, self.name = key, name
+        self.live = {w: V.HIDDEN for w in V.RANKS}
         outer = QtWidgets.QVBoxLayout(self)
         outer.setContentsMargins(14 + indent, 3, 14, 3)
         outer.setSpacing(3)
         h = QtWidgets.QHBoxLayout()
         h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(_GAP)
         outer.addLayout(h)
+        top = QtCore.Qt.AlignmentFlag.AlignTop
+        self.all, self.cells = _Cell(mixed=True), {w: _Cell() for w in V.RANKS}
+        tall = self.all.choice.sizeHint().height()
         self.label = QtWidgets.QLabel(name)
-        h.addWidget(self.label, 1)
+        self.label.setMinimumHeight(tall)
+        h.addWidget(self.label, 1, top)
         if kind:
             k = QtWidgets.QLabel(kind, objectName="kind")
-            h.addWidget(k)
-        self.choice = QtWidgets.QComboBox()
-        self.choice.setView(QtWidgets.QListView())   # plain list popup, so the stylesheet styles it (no native Mac menu)
-        self.choice.addItems(_CHOICES)
-        self.choice.setMinimumWidth(118)
-        self.date = QtWidgets.QDateEdit()
-        self.date.setCalendarPopup(True)
-        self.date.setDisplayFormat("MMM d, yyyy")
-        self.date.setMinimumWidth(118)
-        h.addWidget(self.choice)
-        h.addWidget(self.date)
-        self.choice.currentIndexChanged.connect(self._edited)
-        self.date.dateChanged.connect(self._edited)
+            k.setMinimumHeight(tall)
+            h.addWidget(k, 0, top)
+        for c in (self.all, *self.cells.values()):
+            h.addWidget(c, 0, top)
+        self.all.changed.connect(lambda r: self.set_rule("all", r, True))
+        for w, c in self.cells.items():
+            c.changed.connect(lambda _r: self._sync(True))
         self.note = QtWidgets.QLineEdit(objectName="note", placeholderText="Note for students' What's New (optional)")
         self.note.setMaxLength(200)
         self.note.textEdited.connect(lambda t: self.noted.emit(self.key, t))
         outer.addWidget(self.note)
 
-    def set_rule(self, r: str, live: str = V.HIDDEN, note: str = "") -> None:
-        self.live = live
-        self.note.setText(note)
-        for w in (self.choice, self.date):
-            w.blockSignals(True)
-        if r not in (V.HIDDEN, V.SHOWN):
-            self.choice.setCurrentIndex(2)
-            self.date.setDate(QtCore.QDate.fromString(r, "yyyy-MM-dd"))
-        else:
-            self.choice.setCurrentIndex(1 if r == V.HIDDEN else 0)
-            self.date.setDate(QtCore.QDate.fromString((date.today() + timedelta(days=7)).isoformat(), "yyyy-MM-dd"))
-        for w in (self.choice, self.date):
-            w.blockSignals(False)
-        self._look()
+    def set_rules(self, rules: dict[str, str], live: dict[str, str] | None = None, note: str | None = None) -> None:
+        """Each rank's rule ({rank: rule}); the published ones and the note too, if given."""
+        if live is not None:
+            self.live = dict(live)
+        if note is not None:
+            self.note.setText(note)
+        for w, c in self.cells.items():
+            c.set(rules[w])
+        self._sync()
 
-    def rule(self) -> str:
-        i = self.choice.currentIndex()
-        return V.SHOWN if i == 0 else V.HIDDEN if i == 1 else self.date.date().toString("yyyy-MM-dd")
+    def set_rule(self, who: str, r: str, tell: bool = False) -> None:
+        """One rank's rule, or every rank's ("all")."""
+        for w in (V.RANKS if who == "all" else (who,)):
+            self.cells[w].set(r)
+        self._sync(tell)
 
-    def _look(self) -> None:
-        self.date.setVisible(self.choice.currentIndex() == 2)
-        r = self.rule()
-        off = r != V.SHOWN and (r == V.HIDDEN or date.today().isoformat() < r)
+    def rules(self) -> dict[str, str]:
+        return {w: c.rule() for w, c in self.cells.items()}
+
+    def _sync(self, tell: bool = False) -> None:
+        rules = self.rules()
+        self.all.set(_one(rules.values()))
+        off = all(V.is_hidden(r) for r in rules.values())
         self.label.setObjectName("off" if off else "")
         self.label.setStyleSheet("")           # restyle for the new object name
-        today = date.today().isoformat()
-        hidden_live = self.live == V.HIDDEN or (self.live != V.SHOWN and today < self.live)
-        coming = r not in (V.HIDDEN, V.SHOWN) or (hidden_live and not off)
+        coming = any(r not in (V.HIDDEN, V.SHOWN) or (V.is_hidden(self.live[w]) and not V.is_hidden(r))
+                     for w, r in rules.items())
         self.note.setVisible(coming or bool(self.note.text()))
-
-    def _edited(self) -> None:
-        self._look()
-        self.changed.emit(self.key, self.rule())
+        if tell:
+            self.changed.emit(self.key)
 
 
 class _UnitRow(QtWidgets.QWidget):
     """A parent row over its rows (a unit over its lessons, a lab over its parts, a group over
-    its guides or pages): its choice sets every row in it and reads Mixed when they differ, and
-    its arrow folds them away. It has no rule of its own, so the published list stays one rule
-    a row."""
-    picked = QtCore.Signal(str)              # the rule for every lesson in the unit
+    its guides or pages): each of its columns sets that column in every row under it and reads
+    Mixed when they differ, and its arrow folds them away. It has no rule of its own, so the
+    published list stays one rule a row."""
+    picked = QtCore.Signal(str, str)         # who ("all" or a rank), the rule for every row under it
     folded = QtCore.Signal()
     INDENT = 22                              # its lessons start under its name (arrow + gap)
 
@@ -143,7 +214,14 @@ class _UnitRow(QtWidgets.QWidget):
         self.rows: list[_Row] = []
         h = QtWidgets.QHBoxLayout(self)
         h.setContentsMargins(14, 5, 14, 3)
-        lead = QtWidgets.QHBoxLayout()
+        h.setSpacing(_GAP)
+        top = QtCore.Qt.AlignmentFlag.AlignTop
+        self.all, self.cells = _Cell(mixed=True), {w: _Cell(mixed=True) for w in V.RANKS}
+        tall = self.all.choice.sizeHint().height()
+        lead_w = QtWidgets.QWidget()
+        lead_w.setMinimumHeight(tall)
+        lead = QtWidgets.QHBoxLayout(lead_w)
+        lead.setContentsMargins(0, 0, 0, 0)
         lead.setSpacing(6)
         self.arrow = QtWidgets.QToolButton(objectName="fold")
         self.arrow.setFixedSize(16, 20)
@@ -152,44 +230,23 @@ class _UnitRow(QtWidgets.QWidget):
         lead.addWidget(self.arrow)
         self.label = QtWidgets.QLabel(name, objectName="unit")
         lead.addWidget(self.label, 1)
-        h.addLayout(lead, 1)
+        h.addWidget(lead_w, 1, top)
         self.count = QtWidgets.QLabel(objectName="count")
-        h.addWidget(self.count)
-        self.choice = QtWidgets.QComboBox()
-        self.choice.setView(QtWidgets.QListView())   # plain list popup, as the rows'
-        self.choice.addItems(_CHOICES)
-        self.choice.setMinimumWidth(118)
-        self.date = QtWidgets.QDateEdit()
-        self.date.setCalendarPopup(True)
-        self.date.setDisplayFormat("MMM d, yyyy")
-        self.date.setMinimumWidth(118)
-        self.date.setDate(QtCore.QDate.currentDate().addDays(7))
-        h.addWidget(self.choice)
-        h.addWidget(self.date)
-        self.choice.currentIndexChanged.connect(self._edited)
-        self.date.dateChanged.connect(self._edited)
+        self.count.setMinimumHeight(tall)
+        h.addWidget(self.count, 0, top)
+        for c in (self.all, *self.cells.values()):
+            h.addWidget(c, 0, top)
+        self.all.changed.connect(lambda r: self.picked.emit("all", r))
+        for w, c in self.cells.items():
+            c.changed.connect(lambda r, w=w: self.picked.emit(w, r))
         self.set_open(not shut)
 
     def sync(self) -> None:
-        """Show what its lessons are set to: one rule if they agree, else Mixed."""
-        rules = {r.rule() for r in self.rows}
-        mixed = len(rules) != 1
-        for w in (self.choice, self.date):
-            w.blockSignals(True)
-        if mixed and self.choice.count() == len(_CHOICES):
-            self.choice.addItem("Mixed")
-        elif not mixed and self.choice.count() > len(_CHOICES):
-            self.choice.removeItem(len(_CHOICES))
-        if mixed:
-            self.choice.setCurrentIndex(len(_CHOICES))
-        else:
-            r = next(iter(rules))
-            self.choice.setCurrentIndex(0 if r == V.SHOWN else 1 if r == V.HIDDEN else 2)
-            if r not in (V.SHOWN, V.HIDDEN):
-                self.date.setDate(QtCore.QDate.fromString(r, "yyyy-MM-dd"))
-        for w in (self.choice, self.date):
-            w.blockSignals(False)
-        self.date.setVisible(self.choice.currentIndex() == 2)
+        """Show what its rows are set to, column by column: one rule if they agree, else Mixed."""
+        per = {w: [row.rules()[w] for row in self.rows] for w in V.RANKS}
+        for w, c in self.cells.items():
+            c.set(_one(per[w]))
+        self.all.set(_one(r for rs in per.values() for r in rs))
         hid = sum(1 for r in self.rows if VisibilityPanel._hidden(r))
         self.count.setText(f"{len(self.rows) - hid} of {len(self.rows)} shown")
         self.label.setObjectName("unitOff" if hid == len(self.rows) else "unit")
@@ -203,12 +260,6 @@ class _UnitRow(QtWidgets.QWidget):
     def _fold(self) -> None:
         self.shut = not self.shut
         self.folded.emit()
-
-    def _edited(self) -> None:
-        i = self.choice.currentIndex()
-        if i >= len(_CHOICES):                 # Mixed: the lessons stay as they are
-            return
-        self.picked.emit(V.SHOWN if i == 0 else V.HIDDEN if i == 1 else self.date.date().toString("yyyy-MM-dd"))
 
 
 PREVIEW_COLOR = "#f5a623"
@@ -305,7 +356,8 @@ class PreviewFrame(QtCore.QObject):
         h = QtWidgets.QHBoxLayout(self.bar)
         h.setContentsMargins(14, 6, 6, 6)
         h.setSpacing(12)
-        h.addWidget(QtWidgets.QLabel("Previewing as a student"))
+        self.label = QtWidgets.QLabel()
+        h.addWidget(self.label)
         b = QtWidgets.QPushButton("End preview")
         b.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
         b.clicked.connect(end)
@@ -313,8 +365,16 @@ class PreviewFrame(QtCore.QObject):
         self.outline.hide()
         self.bar.hide()
         main.installEventFilter(self)
+        V.signals.changed.connect(self._words)
+        self._words()
+
+    def _words(self) -> None:
+        self.label.setText(f"Previewing as {dict(student='a student', pf='a PF', ta='a TA')[V.preview_rank]}")
+        if self.bar.isVisible():
+            self._place()
 
     def set_on(self, on: bool) -> None:
+        self._words()
         self.outline.setVisible(on)
         self.bar.setVisible(on)
         if on:
@@ -342,8 +402,10 @@ class VisibilityPanel(QtWidgets.QDialog):
         self.setObjectName("vis")
         self.setWindowTitle("What Students See")
         self.setStyleSheet(_STYLE)
-        self.resize(720, 720)
-        self.draft: dict[str, str] = {}
+        self.resize(900, 720)
+        self.draft: dict[str, str] = {}          # students' rules (a key left out: V.default)
+        self.draft_ranks: dict[str, dict[str, str]] = {}   # PF and TA rules where they differ from students'
+        self.row_of: dict[str, _Row] = {}
         self.notes: dict[str, str] = {}          # What's New notes, draft
         self.rows: list[_Row] = []
         self.cards: list[tuple[QtWidgets.QFrame, QtWidgets.QLabel, list[_Row]]] = []
@@ -356,8 +418,9 @@ class VisibilityPanel(QtWidgets.QDialog):
         v.setSpacing(8)
         v.addWidget(QtWidgets.QLabel("What students see", objectName="title"))
         sub = QtWidgets.QLabel("One list for every copy of Newt, read when it starts and every three hours. "
-                               "You always see everything; hidden things are grayed here. Hiding keeps things "
-                               "out of the way, it isn't a lock.", objectName="sub")
+                               "Each row has a rule for students, PFs (Rank PF on the class list) and TAs; "
+                               "All sets the three at once. You always see everything; hidden things are grayed "
+                               "here. Hiding keeps things out of the way, it isn't a lock.", objectName="sub")
         sub.setWordWrap(True)
         v.addWidget(sub)
         bar = QtWidgets.QHBoxLayout()
@@ -375,12 +438,12 @@ class VisibilityPanel(QtWidgets.QDialog):
             bar.addWidget(b)
         self.seg.idToggled.connect(lambda *_: self._filter())
         b_all = QtWidgets.QPushButton("Show all", objectName="bar")
-        b_all.setToolTip("Set every row to Shown in the draft (queue it to publish)")
+        b_all.setToolTip("Set every row to Shown for every rank in the draft (queue it to publish)")
         b_all.clicked.connect(self.show_all)
         b_all.setFixedHeight(b_h)
         bar.addWidget(b_all)
         b_none = QtWidgets.QPushButton("Hide all", objectName="bar")
-        b_none.setToolTip("Set every row to Hidden in the draft (queue it to publish)")
+        b_none.setToolTip("Set every row to Hidden for every rank in the draft (queue it to publish)")
         b_none.clicked.connect(self.hide_all)
         b_none.setFixedHeight(b_h)
         bar.addWidget(b_none)
@@ -403,10 +466,16 @@ class VisibilityPanel(QtWidgets.QDialog):
         foot = QtWidgets.QHBoxLayout()
         self.status = QtWidgets.QLabel(objectName="status")
         foot.addWidget(self.status, 1)
-        self.b_preview = QtWidgets.QPushButton("Preview as a student", checkable=True)
-        self.b_preview.setToolTip("See this Newt as students would, with your unpublished changes")
+        self.b_preview = QtWidgets.QPushButton("Preview as", checkable=True)
+        self.b_preview.setToolTip("See this Newt as a student, PF or TA would, with your unpublished changes")
         self.b_preview.toggled.connect(self._preview)
         foot.addWidget(self.b_preview)
+        self.preview_who = QtWidgets.QComboBox()
+        self.preview_who.setView(QtWidgets.QListView())
+        for w in V.RANKS:
+            self.preview_who.addItem(V.RANK_NAMES[w], w)
+        self.preview_who.currentIndexChanged.connect(lambda _i: self.b_preview.isChecked() and self._preview(True))
+        foot.addWidget(self.preview_who)
         self.b_pub = QtWidgets.QPushButton("Add to publish queue", objectName="publish")
         self.b_pub.clicked.connect(self.publish)
         foot.addWidget(self.b_pub)
@@ -443,10 +512,11 @@ class VisibilityPanel(QtWidgets.QDialog):
             w = self.cols.takeAt(0).widget()
             if w is not None:
                 w.deleteLater()
-        self.rows, self.cards, self.units, self.unit_of = [], [], [], {}
+        self.rows, self.cards, self.units, self.unit_of, self.row_of = [], [], [], {}, {}
         self.draft = dict(V.base_rules())
+        self.draft_ranks = {w: dict(d) for w, d in V.base_ranks().items()}
         self.notes = dict(V.base_notes())
-        live = V.base_rules()
+        live, live_ranks = V.base_rules(), V.base_ranks()
         for title, items in self._items():
             card = QtWidgets.QFrame(objectName="card")
             cv = QtWidgets.QVBoxLayout(card)
@@ -454,10 +524,18 @@ class VisibilityPanel(QtWidgets.QDialog):
             cv.setSpacing(0)
             head = QtWidgets.QHBoxLayout()
             head.setContentsMargins(14, 0, 14, 6)
+            head.setSpacing(_GAP)
             head.addWidget(QtWidgets.QLabel(title.upper(), objectName="cardHead"))
-            head.addStretch(1)
             count = QtWidgets.QLabel(objectName="count")
             head.addWidget(count)
+            head.addStretch(1)
+            for who, words in _COLUMNS:
+                col = QtWidgets.QLabel(words, objectName="colHead")
+                col.setFixedWidth(_Cell.W)
+                col.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+                col.setToolTip("Sets Student, PF and TA at once" if who == "all"
+                               else f"What {dict(student='students', pf='PFs', ta='TAs')[who]} see")
+                head.addWidget(col)
             cv.addLayout(head)
             rows, unit = [], None
             for key, name, kind, indent, *more in items:
@@ -465,7 +543,7 @@ class VisibilityPanel(QtWidgets.QDialog):
                 if u != (unit.name if unit else ""):      # a run of rows with one parent, under its row
                     unit = _UnitRow(u, f"{title}/{u}", f"{title}/{u}" in self.shut) if u else None
                     if unit:
-                        unit.picked.connect(lambda r, unit=unit: self._unit_changed(unit, r))
+                        unit.picked.connect(lambda who, r, unit=unit: self._unit_changed(unit, who, r))
                         unit.folded.connect(self._folded)
                         cv.addWidget(unit)
                         self.units.append(unit)
@@ -473,7 +551,9 @@ class VisibilityPanel(QtWidgets.QDialog):
                 if unit:
                     unit.rows.append(row)
                     self.unit_of[key] = unit
-                row.set_rule(self.draft.get(key, V.HIDDEN), live.get(key, V.HIDDEN), self.notes.get(key, ""))
+                row.set_rules(self._draft_of(key), {w: V.rule_in(live, live_ranks, key, w) for w in V.RANKS},
+                              self.notes.get(key, ""))
+                self.row_of[key] = row
                 row.changed.connect(self._changed)
                 row.noted.connect(self._noted)
                 cv.addWidget(row)
@@ -490,51 +570,63 @@ class VisibilityPanel(QtWidgets.QDialog):
         self._counts()
         self._filter()
 
-    def _changed(self, key: str, r: str) -> None:
-        if r != V.HIDDEN:
-            self.draft[key] = r
+    def _draft_of(self, key: str) -> dict[str, str]:
+        """{rank: rule} in the draft."""
+        return {w: V.rule_in(self.draft, self.draft_ranks, key, w) for w in V.RANKS}
+
+    def _store(self, key: str, rules: dict[str, str]) -> None:
+        """Put one row's rules in the draft: students' (left out when it's the default), and a PF's or
+        TA's only where it differs from students'."""
+        s = rules["student"]
+        if s == V.default(key):
+            self.draft.pop(key, None)
         else:
-            self.draft.pop(key, None)                # left out is hidden
+            self.draft[key] = s
+        for w in V.RANKS[1:]:
+            d = self.draft_ranks.setdefault(w, {})
+            if rules[w] == s:
+                d.pop(key, None)
+            else:
+                d[key] = rules[w]
+
+    def _redo(self) -> None:
         if self.b_preview.isChecked():
-            V.set_preview(True, self.draft)
+            self._preview(True)
         self._counts()
         self._filter()
 
-    def _unit_changed(self, unit: _UnitRow, r: str) -> None:
-        """A parent row's choice: every row under it gets that rule in the draft."""
+    def _changed(self, key: str) -> None:
+        self._store(key, self.row_of[key].rules())
+        self._redo()
+
+    def _unit_changed(self, unit: _UnitRow, who: str, r: str) -> None:
+        """A parent row's choice: every row under it gets that rule, for one rank or all, in the draft."""
         for row in unit.rows:
-            row.set_rule(r, row.live, self.notes.get(row.key, ""))
-            if r != V.HIDDEN:
-                self.draft[row.key] = r
-            else:
-                self.draft.pop(row.key, None)
-        if self.b_preview.isChecked():
-            V.set_preview(True, self.draft)
-        self._counts()
-        self._filter()
+            row.set_rule(who, r)
+            self._store(row.key, row.rules())
+        self._redo()
 
     def _folded(self) -> None:
         self.shut = {u.fold_key for u in self.units if u.shut}
         self._filter()
 
     def show_all(self) -> None:
-        """Every row Shown in the draft; notes kept. Nothing reaches students until it is queued and published."""
+        """Every row Shown for every rank in the draft; notes kept. Nothing reaches students until it is queued and published."""
         self._set_draft({r.key: V.SHOWN for r in self.rows}, self.notes)
 
     def hide_all(self) -> None:
-        """Every row Hidden in the draft; notes kept. Nothing reaches students until it is queued and published."""
-        self._set_draft({}, self.notes)
+        """Every row Hidden for every rank in the draft; notes kept. Nothing reaches students until it is queued and published."""
+        self._set_draft({r.key: V.HIDDEN for r in self.rows}, self.notes)
 
-    def _set_draft(self, rules: dict[str, str], notes: dict[str, str]) -> None:
-        """Make the draft these rules and notes (left out is hidden) and show them in the rows."""
-        self.draft = {k: r for k, r in rules.items() if r != V.HIDDEN}
+    def _set_draft(self, rules: dict[str, str], notes: dict[str, str],
+                   ranks: dict[str, dict[str, str]] | None = None) -> None:
+        """Make the draft these rules, rank rules and notes, and show them in the rows."""
+        self.draft = {k: r for k, r in rules.items() if r != V.default(k)}
+        self.draft_ranks = V.tidy_ranks(self.draft, ranks)
         self.notes = {k: t for k, t in notes.items() if t.strip()}
         for row in self.rows:
-            row.set_rule(self.draft.get(row.key, V.HIDDEN), row.live, self.notes.get(row.key, ""))
-        if self.b_preview.isChecked():
-            V.set_preview(True, self.draft)
-        self._counts()
-        self._filter()
+            row.set_rules(self._draft_of(row.key), note=self.notes.get(row.key, ""))
+        self._redo()
 
     # -- presets (this computer's settings) -------------------------------------------------------
     def _presets(self) -> dict[str, dict]:
@@ -570,14 +662,15 @@ class VisibilityPanel(QtWidgets.QDialog):
         if name in presets and QtWidgets.QMessageBox.question(
                 self, "Save preset", f"Replace the preset \u201c{name}\u201d?") != QtWidgets.QMessageBox.StandardButton.Yes:
             return
-        presets[name] = {"rules": dict(self.draft), "notes": dict(self.notes)}
+        presets[name] = {"rules": dict(self.draft), "ranks": V.tidy_ranks(self.draft, self.draft_ranks),
+                         "notes": dict(self.notes)}
         self._store_presets(presets)
         self.status.setText(f"Saved preset \u201c{name}\u201d")
 
     def _load_preset(self, name: str) -> None:
         p = self._presets().get(name)
         if p:
-            self._set_draft(p.get("rules", {}), p.get("notes", {}))
+            self._set_draft(p.get("rules", {}), p.get("notes", {}), p.get("ranks", {}))
 
     def _delete_preset(self, name: str) -> None:
         presets = self._presets()
@@ -603,8 +696,8 @@ class VisibilityPanel(QtWidgets.QDialog):
 
     @staticmethod
     def _hidden(row: _Row) -> bool:
-        r = row.rule()
-        return r != V.SHOWN and (r == V.HIDDEN or date.today().isoformat() < r)
+        """Hidden today from some rank."""
+        return any(V.is_hidden(r) for r in row.rules().values())
 
     def _filter(self) -> None:
         words = self.find.text().strip().lower()
@@ -627,10 +720,20 @@ class VisibilityPanel(QtWidgets.QDialog):
             u.set_open(sifting or not u.shut, can_fold=not sifting)
 
     def _changes(self) -> list[dict]:
-        live = V.base_rules()
+        live, live_ranks = V.base_rules(), V.base_ranks()
         names = {r.key: (f"{u.name} › {r.name}" if (u := self.unit_of.get(r.key)) else r.name) for r in self.rows}
-        out = [{"what": names.get(k, k), "from": V.when_text(live.get(k, V.HIDDEN)), "to": V.when_text(self.draft.get(k, V.HIDDEN))}
-               for k in sorted(set(live) | set(self.draft)) if live.get(k, V.HIDDEN) != self.draft.get(k, V.HIDDEN)]
+        keys = set(live) | set(self.draft) | {k for d in (*live_ranks.values(), *self.draft_ranks.values()) for k in d}
+        out = []
+        for k in sorted(keys):
+            was = {w: V.rule_in(live, live_ranks, k, w) for w in V.RANKS}
+            now = self._draft_of(k)
+            if was == now:
+                continue
+            if _one(was.values()) is not None and _one(now.values()) is not None:     # every rank alike
+                out.append({"what": names.get(k, k), "from": V.when_text(was["student"]), "to": V.when_text(now["student"])})
+            else:
+                out += [{"what": f"{names.get(k, k)} ({V.RANK_NAMES[w]})", "from": V.when_text(was[w]),
+                         "to": V.when_text(now[w])} for w in V.RANKS if was[w] != now[w]]
         was = V.base_notes()
         now = {k: v.strip() for k, v in self.notes.items() if v.strip()}
         out += [{"what": names.get(k, k), "from": "Note: " + (was.get(k) or "none"), "to": "Note: " + (now.get(k) or "none")}
@@ -639,7 +742,8 @@ class VisibilityPanel(QtWidgets.QDialog):
 
     # -- preview and publish --------------------------------------------------------------------
     def _preview(self, on: bool) -> None:
-        V.set_preview(on, self.draft if on else None)
+        V.set_preview(on, self.draft if on else None, self.draft_ranks if on else None,
+                      self.preview_who.currentData() if on else "student")
 
     def closeEvent(self, e) -> None:
         self.b_preview.setChecked(False)
@@ -656,7 +760,7 @@ class VisibilityPanel(QtWidgets.QDialog):
             return
         from . import publishqueue
         publishqueue.add("visibility", "visibility", "What students see", "",
-                         V.text_of(self.draft, self.notes), {"changes": changes})
+                         V.text_of(self.draft, self.notes, self.draft_ranks), {"changes": changes})
         V.signals.changed.emit()                 # this Newt shows it now
         self._counts()
         self.status.setText("Queued. Publish it from Instructor › To publish.")

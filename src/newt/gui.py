@@ -975,7 +975,9 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
 
     def _setup_visibility(self) -> None:
         from .users import is_admin
+        from .roster import rank_of
         visibility.instructor = is_admin(self.settings)
+        visibility.rank = rank_of(self.settings)
         visibility.signals.changed.connect(self.apply_visibility)
         self._vis_timer = QtCore.QTimer(self)
         self._vis_timer.setInterval(self.VISIBILITY_EVERY)
@@ -1000,7 +1002,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
             hidden.add("instructor")                # as a student sees Newt: no Instructor tab
         hid_lessons = {c["id"] for c in self._course_all() if not visibility.shown(f"lesson:{c['id']}")}
         state = (frozenset(hidden), frozenset(hid_lessons),
-                 tuple(sorted((k, visibility.shown(k), visibility.mark(k)) for k in visibility.rules())))
+                 tuple(sorted((k, visibility.shown(k), visibility.mark(k)) for k in visibility.listed())))
         if state == self._vis_shown:
             return
         self._vis_shown = state

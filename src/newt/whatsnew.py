@@ -45,7 +45,7 @@ def _load(settings, key: str):
 
 
 def _shown_now() -> list[str]:
-    return sorted(k for k in V.live_rules() if not V.hidden_now(k))
+    return sorted(k for k in V.listed(live=True) if not V.hidden_now(k))
 
 
 # -- what each key is, and how to get there ----------------------------------------------------

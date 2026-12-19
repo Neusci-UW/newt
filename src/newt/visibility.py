@@ -2,9 +2,14 @@
 
   visibility.json   on the lessons site (LIVE_SITE, published to LESSONS_REPO like points.json):
                     {"newt": "visibility", "rules": {"<key>": "shown" | "hidden" | "YYYY-MM-DD"},
+                     "ranks": {"pf": {"<key>": rule}, "ta": {"<key>": rule}},
                      "notes": {"<key>": "a line for What's New"}}
-                    A key left out is hidden: everything starts hidden until an instructor shows it. A date: shown from that day on (this computer's date).
+                    "rules" are students'. A key left out is hidden: everything starts hidden until an instructor shows it. A date: shown from that day on (this computer's date).
+                    "ranks" hold a PF's or TA's rule where it differs from students'; a key a rank
+                    leaves out follows students. (Copies of Newt older than ranks read only "rules".)
                     A note goes with the thing in What's New when it comes to be shown (whatsnew.py).
+  ranks             student, pf (a class-list rank typed PF), ta (roster.rank_of); the instructor
+                    is none of them and sees everything.
   keys              page:<tab id>        an app page (Record, DataPad, Breadboard simulator…)
                     lesson:<lesson id>   a lesson and its simulator
                     quest:<level key>    a getting started quest
@@ -35,12 +40,20 @@ _KEY = re.compile(r"(page|lesson|quest|guide|lab|control):[A-Za-z0-9_.\-/]{1,80}
 # Labs, as they're built: (id, title, [(part id, part title)]). The panel lists them under Labs.
 LABS: list[tuple[str, str, list[tuple[str, str]]]] = []
 
+RANKS = ("student", "pf", "ta")                  # whom a rule is for
+RANK_NAMES = {"student": "Student", "pf": "PF", "ta": "TA"}
+_PLURAL = {"student": "Students", "pf": "PFs", "ta": "TAs"}
+
 _rules: dict[str, str] | None = None
+_ranks: dict[str, dict[str, str]] = {}           # the published PF and TA rules (where they differ)
 _notes: dict[str, str] = {}                      # the published notes for What's New
 _draft: dict[str, str] | None = None             # the instructor's unpublished rules, while previewing
+_draft_ranks: dict[str, dict[str, str]] = {}
 _controls: dict[str, tuple[str, list]] = {}      # key: (name, [widgets and actions])
-preview = False                                  # the instructor's Preview as a student
+preview = False                                  # the instructor's Preview as a student (or PF, TA)
+preview_rank = "student"                         # whom the preview shows Newt as
 instructor = False                               # set by the window: the instructor is signed in
+rank = "student"                                 # set by the window: whose rules the person signed in follows
 
 
 class _Signals(QtCore.QObject):
@@ -67,6 +80,24 @@ def parse(text: str) -> dict[str, str] | None:
             if isinstance(k, str) and _KEY.fullmatch(k) and isinstance(v, str) and (v in (HIDDEN, SHOWN) or _DATE.fullmatch(v))}
 
 
+def parse_ranks(text: str) -> dict[str, dict[str, str]]:
+    """The PF and TA rules in a visibility.json: {"pf": {key: rule}, "ta": {key: rule}}."""
+    try:
+        data = json.loads(text)
+    except (ValueError, TypeError):
+        return {}
+    ranks = data.get("ranks") if isinstance(data, dict) else None
+    if not isinstance(ranks, dict):
+        return {}
+    out = {}
+    for w in RANKS[1:]:
+        d = ranks.get(w)
+        if isinstance(d, dict):
+            out[w] = {k: v for k, v in d.items() if isinstance(k, str) and _KEY.fullmatch(k)
+                      and isinstance(v, str) and (v in (HIDDEN, SHOWN) or _DATE.fullmatch(v))}
+    return {w: d for w, d in out.items() if d}
+
+
 def parse_notes(text: str) -> dict[str, str]:
     """The What's New notes in a visibility.json: {key: one line}."""
     try:
@@ -80,9 +111,23 @@ def parse_notes(text: str) -> dict[str, str]:
             if isinstance(k, str) and _KEY.fullmatch(k) and isinstance(v, str) and v.strip()}
 
 
-def text_of(rules: dict[str, str], notes: dict[str, str] | None = None) -> str:
-    """A visibility.json, the same text for the same rules and notes."""
+def tidy_ranks(rules: dict[str, str], ranks: dict[str, dict[str, str]] | None) -> dict[str, dict[str, str]]:
+    """The PF and TA rules that differ from students' (the rest follow students)."""
+    out = {}
+    for w in RANKS[1:]:
+        d = {k: v for k, v in (ranks or {}).get(w, {}).items() if v != rules.get(k, default(k))}
+        if d:
+            out[w] = dict(sorted(d.items()))
+    return out
+
+
+def text_of(rules: dict[str, str], notes: dict[str, str] | None = None,
+            ranks: dict[str, dict[str, str]] | None = None) -> str:
+    """A visibility.json, the same text for the same rules, ranks and notes."""
     data = {"newt": "visibility", "rules": dict(sorted(rules.items()))}
+    ranks = tidy_ranks(rules, ranks)
+    if ranks:
+        data["ranks"] = ranks
     notes = {k: v.strip() for k, v in (notes or {}).items() if v.strip()}
     if notes:
         data["notes"] = dict(sorted(notes.items()))
@@ -97,6 +142,13 @@ def rules() -> dict[str, str]:
     return base_rules()
 
 
+def ranks() -> dict[str, dict[str, str]]:
+    """The PF and TA rules followed now (where they differ from students'), as rules() are."""
+    if preview and _draft is not None:
+        return _draft_ranks
+    return base_ranks()
+
+
 def _queued() -> str | None:
     from . import publishqueue
     return publishqueue.text_of("visibility")
@@ -108,18 +160,27 @@ def base_rules() -> dict[str, str]:
     return (parse(q) or {}) if q is not None else live_rules()
 
 
+def base_ranks() -> dict[str, dict[str, str]]:
+    q = _queued()
+    return parse_ranks(q) if q is not None else live_ranks()
+
+
 def base_notes() -> dict[str, str]:
     q = _queued()
     return parse_notes(q) if q is not None else live_notes()
 
 
 def live_rules() -> dict[str, str]:
-    global _rules
-    global _notes
+    global _rules, _ranks, _notes
     if _rules is None:
         text = str(_machine().value(LIVE, "") or "")
-        _rules, _notes = parse(text) or {}, parse_notes(text)
+        _rules, _ranks, _notes = parse(text) or {}, parse_ranks(text), parse_notes(text)
     return _rules
+
+
+def live_ranks() -> dict[str, dict[str, str]]:
+    live_rules()
+    return _ranks
 
 
 def live_notes() -> dict[str, str]:
@@ -134,16 +195,17 @@ def has_live() -> bool:
 
 def store_live(text: str | None) -> bool:
     """The site's visibility.json, just fetched or published (None: the site has none). True if it changed."""
-    global _rules, _notes
+    global _rules, _ranks, _notes
     new = {} if text is None else parse(text)
     notes = {} if text is None else parse_notes(text)
     if new is None:
         return False
+    rk = tidy_ranks(new, {} if text is None else parse_ranks(text))
     first = not has_live()
-    if new == live_rules() and notes == _notes and not first:
+    if new == live_rules() and rk == _ranks and notes == _notes and not first:
         return False
-    _machine().setValue(LIVE, text_of(new, notes))     # kept even when empty: has_live() says it was read
-    _rules, _notes = new, notes
+    _machine().setValue(LIVE, text_of(new, notes, rk))     # kept even when empty: has_live() says it was read
+    _rules, _ranks, _notes = new, rk, notes
     signals.changed.emit()
     return True
 
@@ -151,20 +213,37 @@ def store_live(text: str | None) -> bool:
 SHOWN_UNLISTED = {"page:lessonhome"}
 
 
-def rule(key: str) -> str:
-    """"shown", "hidden" (also when it isn't listed), or the date it shows from. The Overview,
-    listed only lately, is shown until a rule says otherwise, so students keep it meanwhile."""
-    return rules().get(key, SHOWN if key in SHOWN_UNLISTED else HIDDEN)
+def default(key: str) -> str:
+    """A key's rule when the list leaves it out: hidden. The Overview, listed only lately, is
+    shown until a rule says otherwise, so students keep it meanwhile."""
+    return SHOWN if key in SHOWN_UNLISTED else HIDDEN
 
 
-def hidden_now(key: str) -> bool:
-    """Hidden from students today, whoever is looking."""
-    r = rule(key)
-    if r == SHOWN:
-        return False
-    if r == HIDDEN:
-        return True
-    return date.today().isoformat() < r
+def rule_in(rules_: dict[str, str], ranks_: dict[str, dict[str, str]], key: str, who: str = "student") -> str:
+    """`who`'s rule for `key` in these lists: their rank's own, else students'."""
+    r = ranks_.get(who, {}).get(key) if who != "student" else None
+    return r if r is not None else rules_.get(key, default(key))
+
+
+def viewer() -> str:
+    """Whose rules apply here: the rank previewed, else the rank signed in."""
+    return preview_rank if preview else rank
+
+
+def rule(key: str, who: str | None = None) -> str:
+    """"shown", "hidden" (also when it isn't listed), or the date it shows from, for `who`
+    (student, pf or ta; the one looking if None)."""
+    return rule_in(rules(), ranks(), key, who or viewer())
+
+
+def is_hidden(r: str) -> bool:
+    """A rule that hides today."""
+    return r != SHOWN and (r == HIDDEN or date.today().isoformat() < r)
+
+
+def hidden_now(key: str, who: str | None = None) -> bool:
+    """Hidden today from `who` (the one looking if None; the instructor sees it anyway)."""
+    return is_hidden(rule(key, who))
 
 
 def shown(key: str) -> bool:
@@ -174,18 +253,29 @@ def shown(key: str) -> bool:
     return instructor and not preview
 
 
+def listed(live: bool = False) -> set[str]:
+    """Every key the list (or the live one) names, for any rank."""
+    rs, rk = (live_rules(), live_ranks()) if live else (rules(), ranks())
+    return set(rs) | {k for d in rk.values() for k in d}
+
+
 # -- the instructor's view: what students don't see, outlined --------------------------------
 HIDDEN_MARK = "#d9480f"           # hidden from students
 SOON_MARK = "#1a5fd0"             # students see it from a date
 
 
 def mark(key: str) -> tuple[str, str] | None:
-    """(color, words) for something students don't see today, while the instructor browses
-    (not previewing as a student); None when students see it, or a student is looking."""
-    if not instructor or preview or not hidden_now(key):
+    """(color, words) for something some rank doesn't see today, while the instructor browses
+    (not previewing); None when every rank sees it, or someone else is looking."""
+    if not instructor or preview:
         return None
-    r = rule(key)
-    return (HIDDEN_MARK, "Hidden") if r == HIDDEN else (SOON_MARK, when_text(r))
+    see = [w for w in RANKS if not hidden_now(key, w)]
+    if len(see) == len(RANKS):
+        return None
+    if see:
+        return HIDDEN_MARK, " and ".join(_PLURAL[w] for w in see) + " only"
+    dates = sorted(r for r in (rule(key, w) for w in RANKS) if r not in (SHOWN, HIDDEN))
+    return (SOON_MARK, when_text(dates[0])) if dates else (HIDDEN_MARK, "Hidden")
 
 
 def paint_mark(p: QtGui.QPainter, rect: QtCore.QRect, m: tuple[str, str], tag: bool = True) -> None:
@@ -251,11 +341,15 @@ def outline(widget, key: str) -> None:
     ov.update()
 
 
-def set_preview(on: bool, draft: dict[str, str] | None = None) -> None:
-    """Preview as a student: the instructor sees what students would, with `draft` (unpublished) rules."""
-    global preview, _draft
-    if on != preview or (on and draft != _draft):
-        preview, _draft = on, (dict(draft) if draft is not None else None)
+def set_preview(on: bool, draft: dict[str, str] | None = None,
+                draft_ranks: dict[str, dict[str, str]] | None = None, who: str = "student") -> None:
+    """Preview as a student (or a PF, a TA): the instructor sees what `who` would, with `draft`
+    (unpublished) rules and rank rules."""
+    global preview, _draft, _draft_ranks, preview_rank
+    new = (on, dict(draft) if on and draft is not None else None,
+           {w: dict(d) for w, d in (draft_ranks or {}).items()} if on else {}, who if on else "student")
+    if new != (preview, _draft, _draft_ranks, preview_rank):
+        preview, _draft, _draft_ranks, preview_rank = new
         signals.changed.emit()
 
 

@@ -66,6 +66,9 @@ class ClassList(QtWidgets.QWidget):
         self.table.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.ExtendedSelection)
         self.table.setMinimumHeight(240)
         self.table.itemDoubleClicked.connect(lambda _item: self._edit())
+        self.table.horizontalHeader().setSortIndicator(2, QtCore.Qt.SortOrder.AscendingOrder)
+        self.table.setSortingEnabled(True)
+        self.table.horizontalHeader().setToolTip("Click a heading to sort by it; click again to reverse")
         cv.addWidget(self.table)
         self.status = label("", "dim", True)
         cv.addWidget(self.status)
@@ -149,15 +152,24 @@ class ClassList(QtWidgets.QWidget):
         chosen = set(self._picked())
         everyone = sorted(ppl.items(), key=lambda kp: (roster.ROLES.index(kp[1]["role"]), kp[0]))
         self.table.clearSelection()
+        self.table.setSortingEnabled(False)
         self.table.setRowCount(len(everyone))
         model, sel = self.table.selectionModel(), QtCore.QItemSelectionModel.SelectionFlag
         for i, (netid, p) in enumerate(everyone):
             how = ("" if p["role"] == "student" else "password set" if p.get("pw")
                    else "setup code given" if p.get("code") else "needs a setup code")
-            for j, text in enumerate((netid, str(p.get("name") or ""), roster.rank_name(p),
-                                      " ".join(p["sections"]), how)):
-                self.table.setItem(i, j, QtWidgets.QTableWidgetItem(text))
-            if netid in chosen:
+            name = str(p.get("name") or "")
+            role = roster.ROLES.index(p["role"])
+            for j, (text, key) in enumerate((
+                    (netid, (netid,)),
+                    (name, (name.lower() or "\uffff", netid)),
+                    (roster.rank_name(p), (role, roster.rank_name(p), netid)),
+                    (" ".join(p["sections"]), (" ".join(p["sections"]) or "\uffff", role, netid)),
+                    (how, (how or "\uffff", netid)))):
+                self.table.setItem(i, j, _SortItem(text, key))
+        self.table.setSortingEnabled(True)
+        for i in range(self.table.rowCount()):
+            if self.table.item(i, 0).text() in chosen:
                 model.select(self.table.model().index(i, 0), sel.Select | sel.Rows)
         self.table.resizeColumnsToContents()
         self._filter()
@@ -378,6 +390,17 @@ class ClassList(QtWidgets.QWidget):
             return
         roster.set_password(me, new, lambda r: self._done(r) if "error" in r else (
             self._got(r), QtWidgets.QMessageBox.information(w, "Newt", "Your password is changed.")))
+
+
+class _SortItem(QtWidgets.QTableWidgetItem):
+    """A cell that sorts by its own key (Rank by instructor → TA → student; blanks last), not its text."""
+
+    def __init__(self, text: str, key: tuple):
+        super().__init__(text)
+        self.key = key
+
+    def __lt__(self, other):
+        return self.key < getattr(other, "key", (other.text(),))
 
 
 def _drop(layout) -> None:

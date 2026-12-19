@@ -88,6 +88,15 @@ def role_of(settings) -> str:
     return getattr(settings, "role", "student")
 
 
+def rank_of(settings) -> str:
+    """Whose rules this person follows in What Students See (visibility.py): "ta", "pf" (a rank
+    typed PF or Peer facilitator), or "student"."""
+    if role_of(settings) == "ta":
+        return "ta"
+    typed = "".join(ch for ch in str(entry(getattr(settings, "user", "")).get("rank") or "").lower() if ch.isalpha())
+    return "pf" if typed in ("pf", "pfs", "peerfacilitator") else "student"
+
+
 def is_ta(settings) -> bool:
     from . import visibility
     return role_of(settings) == "ta" and not visibility.preview

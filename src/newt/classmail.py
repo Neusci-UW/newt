@@ -112,7 +112,7 @@ def mark_noticed(keys) -> None:
 
 _KIND = {"lesson": "Lesson", "quest": "Quest", "guide": "Guide", "page": "Page", "control": "Tool", "lab": "Lab"}
 _WHERE = {"lesson": "in Course", "quest": "on the start page", "guide": "under Help and on the start page",
-          "page": "in the tabs along the top", "control": "in Newt", "lab": "in Course"}
+          "page": "in the tabs along the top", "control": "in Newt", "lab": "in the Labs tab"}
 
 
 def notice_text(items: list[tuple[str, str, str]]) -> tuple[str, str]:

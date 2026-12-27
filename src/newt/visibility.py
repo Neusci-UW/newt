@@ -37,8 +37,11 @@ SHOWN = "shown"
 _DATE = re.compile(r"\d{4}-\d\d-\d\d")
 _KEY = re.compile(r"(page|lesson|quest|guide|lab|control):[A-Za-z0-9_.\-/]{1,80}")
 
-# Labs, as they're built: (id, title, [(part id, part title)]). The panel lists them under Labs.
-LABS: list[tuple[str, str, list[tuple[str, str]]]] = []
+# The Labs tab's labs: (id, title, [(part id, part title)]). The id is its page (labpage.py) and its tab's.
+# The panel lists them under Labs.
+LABS: list[tuple[str, str, list[tuple[str, str]]]] = [
+    ("lab0", "Lab 0: Introduction to Lab Equipment", []),
+]
 
 RANKS = ("student", "pf", "ta")                  # whom a rule is for
 RANK_NAMES = {"student": "Student", "pf": "PF", "ta": "TA"}

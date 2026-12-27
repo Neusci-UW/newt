@@ -1,6 +1,6 @@
-"""Tabs across the top (Guide, Acquisition, Analysis, Data Simulation, Lessons, Instructor),
-some with sub-pages under them (Acquisition: Record, Simple Stimulus, Complex Stimulus).
-One page shows at a time. Picking a tab shows the sub-page last used under it.
+"""Tabs across the top (Guide, Acquisition, Analysis, Data Simulation, Labs, Lessons,
+Instructor), some with sub-pages under them (Acquisition: Record, Simple Stimulus, Complex
+Stimulus). One page shows at a time. Picking a tab shows the sub-page last used under it.
 """
 from __future__ import annotations
 

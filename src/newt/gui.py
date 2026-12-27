@@ -65,6 +65,7 @@ from .breadpage import BreadboardPage
 from .quest import Quest
 from .guidepage import GuideDrawer, GuidePage
 from .bristlepage import BristlePage
+from .labpage import lab_tabs
 from .lessonpage import COURSE_PAGE, HOME_PAGE, LESSON_PAGES, LIVE_SITE, LessonPage, course, parse_course   # imports QtWebEngine, which must come before the QApplication
 from .stimeditors import StimEditors
 from .protocolrunner import ProtocolRunner
@@ -539,6 +540,8 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
                              for c in course() if c.get("on")}
         lesson_tabs = [(pid, page.what, page) for pid, page in self.lesson_pages.items()]
         self.course_page = LessonPage(self, page=COURSE_PAGE, what="Choose lessons")
+        labs = lab_tabs(self)                   # the lab handouts
+        self.lab_pages = {pid: page for pid, _, page in labs}
         # The landing page: the neuron map and the lesson list. Its links show the lesson's tab.
         self.home_page = LessonPage(self, page=HOME_PAGE, what="Overview", on_link=self._lesson_link)
         self.chk_live_lessons = QtWidgets.QCheckBox("Lessons from the live site")
@@ -575,6 +578,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
             ("board", "Breadboard simulator", with_banner(self, self.breadboard_page)),
             ("bristle", "Bristle simulator", with_banner(self, self.bristle_page)),
             ("sim", "Neural network simulator", with_banner(self, self.sim_page)),
+            *labs,
             ("lessonhome", "Overview", self.home_page),
             *lesson_tabs,
             ("course", "Choose lessons", self.course_page),
@@ -584,6 +588,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
             ("acquisition", "Acquisition", ["acq", "simple", "stim"]),
             ("analysis", "Analysis", ["analysis", "singleplot", "plotcanvas"]),
             ("datasim", "Data Simulation", ["board", "bristle", "sim"]),   # data sources Acquisition can record
+            ("labs", "Labs", list(self.lab_pages)),
             ("lessons", "Lessons", ["lessonhome", *self.lesson_pages, "course"]),
             ("instructor", "Instructor", ["instructor"]),
         ])
@@ -1010,7 +1015,11 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self._show_live_tick()
         lessons = set(self.tabs.groups and next((k for g, _, k in self.tabs.groups if g == self.LESSON_GROUP), []))
         pages = [p for p in self.tabs.ids if p not in lessons]
-        hidden = {p for p in pages if not visibility.shown(f"page:{p}") and p != "instructor"}
+        def key(p):                                 # the list's name for a tab: a lab, a lesson or a page
+            if p in self.lab_pages:
+                return f"lab:{p}"
+            return f"lesson:{p}" if p in lessons and p != "lessonhome" else f"page:{p}"
+        hidden = {p for p in pages if not visibility.shown(key(p)) and p != "instructor"}
         if not visibility.shown("page:lessonhome"):
             hidden.add("lessonhome")                # the Overview: listed with the lessons, ruled as a page
         if visibility.preview and self.instructor_page is not None:
@@ -1021,8 +1030,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         if state == self._vis_shown:
             return
         self._vis_shown = state
-        self.tabs.set_mark_of(lambda pid: visibility.mark(f"lesson:{pid}" if pid in lessons and pid != "lessonhome" else f"page:{pid}")
-                              if pid != "instructor" else None)
+        self.tabs.set_mark_of(lambda pid: visibility.mark(key(pid)) if pid != "instructor" else None)
         self.tabs.set_hidden(hidden)
         if set(self.lesson_pages) & hid_lessons or any(
                 c["id"] not in self.lesson_pages for c in self._course() if c.get("on")):
@@ -1238,7 +1246,8 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
                 page.apply_theme(mode)
                 if getattr(page, "sim_banner", None) is not None:
                     page.sim_banner.apply_theme(mode)
-        for page in (*getattr(self, "lesson_pages", {}).values(), getattr(self, "course_page", None),
+        for page in (*getattr(self, "lesson_pages", {}).values(), *getattr(self, "lab_pages", {}).values(),
+                     getattr(self, "course_page", None),
                      getattr(self, "home_page", None), getattr(self, "guide_drawer", None),
                      getattr(self, "guide_page", None), getattr(self, "questbook", None),
                      getattr(self, "instructor_page", None)):

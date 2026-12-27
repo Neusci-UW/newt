@@ -1,0 +1,31 @@
+/* The labs' pages (made from their handouts by tools/make_lab_page.py): the guides' look (guide.css), plus a lab's own
+   parts. A part (Lab Activity 1) is a plain title on the ground, over its cards. */
+.gside .toc a{padding:3px 0 3px 12px}
+.gside .toc a.part{padding-left:0;margin-top:10px;font-weight:600;color:var(--ink)}
+.ghead img,.ghead>svg{flex:none;width:200px;height:auto;border-radius:8px}
+.gmain h2.part{font-size:20px;letter-spacing:-.005em;text-transform:none;color:var(--ink);margin:14px 0 -6px}
+.gmain h2[id]{scroll-margin-top:16px}
+.gmain p.gref{font-size:13.5px;color:var(--muted);border-left:2px solid var(--accent);padding-left:10px}
+.gmain p.gref b{font-weight:600}
+ol.steps>li>ul{margin-bottom:10px}
+figure.lab{margin:4px 0 14px;max-width:680px}
+figure.lab svg,figure.lab img{display:block;width:100%;height:auto;border-radius:10px}
+figure.lab figcaption{font-size:13px;color:var(--muted);padding:6px 2px 0}
+.beside{display:grid;grid-template-columns:minmax(0,72ch) minmax(150px,230px);gap:22px;align-items:start;margin-bottom:6px}
+.beside svg{width:100%;height:auto}
+@media (max-width:640px){.beside{grid-template-columns:1fr}.beside svg{max-width:230px}.ghead img,.ghead>svg{display:none}}
+/* the drawings, as the handout's figure.css has them, in the page's colors */
+.gmain svg text{font:13px var(--font-body);fill:var(--ink)}
+.gmain svg text.h{font-size:10.5px;font-weight:600;letter-spacing:.05em;fill:var(--muted)}
+.gmain svg text.s{font-size:11.5px;fill:var(--muted)}
+.gmain svg text.m{font:12px var(--font-mono)}
+.gmain svg .well{fill:var(--well);stroke:var(--line)}
+.gmain svg .box{fill:var(--surface);stroke:var(--field)}
+.gmain svg :is(.c,.o){fill:none;stroke-width:2}
+.gmain svg .c{stroke:var(--accent)}
+.gmain svg .o{stroke:var(--dim)}
+.gmain svg .d{stroke-dasharray:5 4}
+.gmain svg .t{fill:none;stroke:var(--ink);stroke-width:1.6}
+.gmain svg .a{stroke:var(--accent)}
+.gmain svg .f{fill:none;stroke:var(--field);stroke-width:1.4}
+.gmain svg .k{stroke:var(--accent);stroke-width:1;opacity:.5}

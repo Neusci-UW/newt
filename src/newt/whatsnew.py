@@ -94,7 +94,8 @@ def describe(main, key: str):
         for lid, title, parts in V.LABS:
             if lid == lab:
                 t = next((pt for p, pt in parts if p == part), None) if part else title
-                return None if t is None else (kind, t if not part else f"{title} › {t}", None)
+                return None if t is None else (kind, t if not part else f"{title} › {t}",
+                                               lambda lid=lid: main.tabs.show_tab(lid))
     return None
 
 

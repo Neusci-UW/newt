@@ -623,7 +623,7 @@ class VisibilityPanel(QtWidgets.QDialog):
         guides = [(f"guide:{f}", name, "", 0, group) for group, pages in GUIDES for f, name in pages]
         group_name = {p: gname for _, gname, kids in m.tabs.groups for p in kids}
         pages = [(f"page:{p}", names[p], "page", 0, group_name.get(p, "")) for p in m.tabs.ids
-                 if p not in lesson_group and p not in SIM_PAGES and p != "instructor"]
+                 if p not in lesson_group and p not in SIM_PAGES and p not in m.lab_pages and p != "instructor"]
         pages += [(k, name, "control", 0, "Controls") for k, name in V.controls()]
         return [("Lessons", sims), ("Simulators", apps), ("Labs", labs), ("Quests", quests), ("Guides", guides),
                 ("Pages and controls", pages)]

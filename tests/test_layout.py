@@ -22,7 +22,7 @@ def tab_texts(bar):
 def test_starts_on_acquisition_record_with_sub_pages(win):
     assert shown(win) == ["acq"]
     pane = win.tabs.pane
-    assert tab_texts(pane.bar) == ["Guide", "Acquisition", "Analysis", "Data Simulation", "Lessons"]
+    assert tab_texts(pane.bar) == ["Guide", "Acquisition", "Analysis", "Data Simulation", "Labs", "Lessons"]
     assert tab_texts(pane.sub_bar) == ["Record", "Simple Stimulus", "Complex Stimulus"]
     assert pane.sub_bar.currentIndex() == 0 and not pane.sub_head.isHidden()
 

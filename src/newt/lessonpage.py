@@ -406,7 +406,14 @@ if QWebEnginePage is not None:
                 super().__init__(parent)
             self._on_link = on_link
 
+        on_guide = None        # a lab's page: called with a guide's file name (and #section) when its link is clicked
+
         def acceptNavigationRequest(self, url, kind, is_main_frame) -> bool:
+            if (is_main_frame and self.on_guide is not None and url.isLocalFile()
+                    and kind == QWebEnginePage.NavigationType.NavigationTypeLinkClicked
+                    and Path(url.toLocalFile()).parent.name == "guides"):
+                self.on_guide(url.fileName() + (f"#{url.fragment()}" if url.hasFragment() else ""))
+                return False
             if is_main_frame:
                 name = lesson_file(url)
                 # A link within the page itself (#theory) is the page's own to follow
@@ -428,6 +435,7 @@ class LessonPage(QtWidgets.QWidget):
         # Called with a lesson file name, and what follows # in the link, when a link to another
         # lesson page is clicked; True if Newt showed it
         self.on_link = on_link
+        self.on_guide = None     # a lab's page (labpage.py): opens a guide it links to beside it
         self._part = ""          # the landing page: the part of the neuron map to open at (show_part)
         self._tools = []         # widgets at the left of the top row (the Overview's live-site switch)
         self.what = what      # names the page in the messages shown without WebEngine
@@ -530,6 +538,7 @@ class LessonPage(QtWidgets.QWidget):
         self.view = QWebEngineView(self)
         codeview.web_view(self.view)              # Leave a suggestion / Show the Code, not Chromium's Back, Reload
         self.view.setPage(_LinkPage(self.on_link, self.view, _profile(self.main)))
+        self.view.page().on_guide = self.on_guide
         if getattr(self, "_hidden_lessons", []):
             self._inject_hidden()
         s = self.view.settings()

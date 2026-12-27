@@ -22,6 +22,8 @@ from datetime import datetime
 
 from pyqtgraph.Qt import QtCore, QtWidgets
 
+from . import lightdark
+
 KEY = "publish_queue"
 COLORS = {"visibility": "#1a5fd0", "defaults": "#2b8a3e", "quiz": "#e8590c", "points": "#7a4fd0", "page": "#0b7285"}
 
@@ -286,7 +288,7 @@ class QueueSection(QtWidgets.QScrollArea):
         cv.addLayout(self.rows)
         line = QtWidgets.QFrame()
         line.setFrameShape(QtWidgets.QFrame.Shape.HLine)
-        line.setStyleSheet("color: #d6dcd8;")
+        line.setStyleSheet("background: #d6dcd8; border: 0; max-height: 1px;")
         cv.addSpacing(8)
         cv.addWidget(line)
         cv.addSpacing(10)
@@ -407,6 +409,7 @@ class Pill(QtWidgets.QPushButton):
         self.setToolTip("Changes saved in instructor mode, waiting to be published (Instructor › To publish)")
         self.setStyleSheet("QPushButton { background: #fff4e5; border: 1px solid #f0b866; color: #8a5200; "
                            "font-weight: 600; border-radius: 11px; padding: 3px 12px; }")
+        lightdark.follow(self)
         self.clicked.connect(self._open)
         signals.changed.connect(self.refresh)
         from . import visibility

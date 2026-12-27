@@ -25,7 +25,7 @@ import json
 
 from pyqtgraph.Qt import QtCore, QtWidgets
 
-from . import codeview
+from . import lightdark, codeview
 from .quizzes import STAFF, answerer_role, hub
 from .suggestions import _bold, _esc, main_of, where_of
 from .users import is_netid
@@ -209,6 +209,7 @@ class AskDialog(QtWidgets.QDialog):
         self.setWindowTitle("Ask a question")
         self.setObjectName("qa")
         self.setStyleSheet(_STYLE)
+        lightdark.follow(self)
         self.setMinimumWidth(500)
         v = QtWidgets.QVBoxLayout(self)
         v.setContentsMargins(24, 20, 24, 16)
@@ -305,6 +306,7 @@ class BoardDialog(QtWidgets.QDialog):
         self.setWindowTitle(BOARD)
         self.setObjectName("qa")
         self.setStyleSheet(_STYLE)
+        lightdark.follow(self)
         self.resize(660, 640)
         v = QtWidgets.QVBoxLayout(self)
         v.setContentsMargins(22, 18, 22, 14)
@@ -462,6 +464,7 @@ class StudentAnswerDialog(QtWidgets.QDialog):
         self.setWindowTitle("Answer a question")
         self.setObjectName("qa")
         self.setStyleSheet(_STYLE)
+        lightdark.follow(self)
         self.setMinimumWidth(500)
         v = QtWidgets.QVBoxLayout(self)
         v.setContentsMargins(24, 20, 24, 16)
@@ -525,6 +528,7 @@ class QuestionsSection(QtWidgets.QWidget):
         self.setObjectName("qa")
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(_STYLE)
+        lightdark.follow(self)
         h = QtWidgets.QHBoxLayout(self)
         h.setContentsMargins(0, 0, 0, 0)
         h.setSpacing(0)

@@ -19,7 +19,7 @@ from pathlib import Path
 
 from pyqtgraph.Qt import QtCore, QtWidgets
 
-from . import usage
+from . import lightdark, usage
 
 PURPLE = "#7a4fd0"
 GUIDE = Path(__file__).with_name("web") / "static" / "instructor-guide.html"    # Newt's own, not on the guides' public site
@@ -72,7 +72,7 @@ def _row(v: QtWidgets.QVBoxLayout, title: str, sub: str, *widgets) -> None:
     """A setting's row: what it is on the left, its controls on the right."""
     line = QtWidgets.QFrame()
     line.setFrameShape(QtWidgets.QFrame.Shape.HLine)
-    line.setStyleSheet("color: #edf0ee;")
+    line.setStyleSheet("background: #edf0ee; border: 0; max-height: 1px;")
     v.addWidget(line)
     h = QtWidgets.QHBoxLayout()
     txt = QtWidgets.QVBoxLayout()
@@ -165,6 +165,13 @@ class InstructorPage(QtWidgets.QWidget):
             from . import publishqueue
             publishqueue.signals.changed.connect(self._queued)
             self._queued()
+        lightdark.follow(self)
+
+    def apply_theme(self, mode: str) -> None:
+        """The two web pages follow the app's light/dark mode (the rest: lightdark.py)."""
+        for page in (self.usage_view, self.made.get("guide")):
+            if page is not None:
+                page.apply_theme(mode)
 
     def _queued(self) -> None:
         from . import publishqueue
@@ -199,6 +206,7 @@ class InstructorPage(QtWidgets.QWidget):
         if key in ("usage", "suggest"):
             from .usageview import UsageView
             self.usage_view = UsageView(self.main, self)
+            self.usage_view.apply_theme(self.main._app_mode())
             self.usage_view.count.connect(self._count)
             self.usage_view.show_tab(key)
             return self.usage_view
@@ -224,7 +232,9 @@ class InstructorPage(QtWidgets.QWidget):
             return self._users()
         if key == "guide":
             from .lessonpage import LessonPage
-            return LessonPage(self.main, page=GUIDE, what="Instructor guide")
+            page = LessonPage(self.main, page=GUIDE, what="Instructor guide")
+            page.apply_theme(self.main._app_mode())
+            return page
         return self._computer()
 
     def prefetch(self) -> None:

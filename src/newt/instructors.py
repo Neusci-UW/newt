@@ -17,6 +17,8 @@ from datetime import datetime
 
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
+from . import lightdark
+
 from .quizzes import hub
 from .users import APP, ORG, _Avatar, clean_look
 
@@ -279,6 +281,7 @@ class TraceWindow(QtWidgets.QDialog):
         self.setWindowTitle("Edit Trace")
         self.setObjectName("who")
         self.setStyleSheet(_STYLE)
+        lightdark.follow(self)
         self.resize(1040, 680)
         h = QtWidgets.QHBoxLayout(self)
         h.setContentsMargins(0, 0, 0, 0)

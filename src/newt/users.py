@@ -16,7 +16,7 @@ import time
 
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
-from . import ranks
+from . import lightdark, ranks
 
 # A built Newt (the .dmg / installer) keeps the real class's people, roster and settings; running
 # from the repo keeps its own, so developing never touches the student list or instructor setup.
@@ -279,13 +279,13 @@ class _Choice(QtWidgets.QAbstractButton):
             p.setBrush(QtGui.QColor(self.value))
             p.drawEllipse(r)
             if on:
-                p.setPen(QtGui.QPen(QtGui.QColor("#1f2328"), 2.5))
+                p.setPen(QtGui.QPen(lightdark.color("ink", "#1f2328"), 2.5))
                 p.setBrush(QtCore.Qt.BrushStyle.NoBrush)
                 p.drawEllipse(r.adjusted(-3.5, -3.5, 3.5, 3.5))
             return
         if on or self.underMouse():
-            p.setPen(QtGui.QPen(QtGui.QColor("#1a5fd0" if on else "#c9ced6"), 1.5))
-            p.setBrush(QtGui.QColor("#eef3fb" if on else "#ffffff"))
+            p.setPen(QtGui.QPen(lightdark.color("edge", "#1a5fd0" if on else "#c9ced6"), 1.5))
+            p.setBrush(lightdark.color("fill", "#eef3fb" if on else "#ffffff"))
             p.drawRoundedRect(QtCore.QRectF(1, 1, 36, 36), 8, 8)
         if self.kind == "shape":
             p.setPen(QtCore.Qt.PenStyle.NoPen)
@@ -300,7 +300,7 @@ class _Choice(QtWidgets.QAbstractButton):
                 f.setBold(True)
                 f.setPixelSize(18)
             p.setFont(f)
-            p.setPen(QtGui.QColor("#1f2328"))
+            p.setPen(lightdark.color("ink", "#1f2328"))
             p.drawText(QtCore.QRectF(0, 0, 38, 38), QtCore.Qt.AlignmentFlag.AlignCenter,
                        self.value or (self.editor.name[:1] or "?").upper())
 
@@ -319,6 +319,7 @@ class CardEditor(QtWidgets.QDialog):
             #card QLabel#lab { color: #5c6370; font-weight: 600; }
             #card QPushButton { background: #e3e6ea; color: #1f2328; border: 0; border-radius: 8px; padding: 7px 16px; }
             #card QPushButton#ok { background: #1a5fd0; color: #fff; font-weight: 600; }""")
+        lightdark.follow(self)
         v = QtWidgets.QVBoxLayout(self)
         v.setContentsMargins(26, 22, 26, 18)
         v.setSpacing(6)
@@ -531,27 +532,27 @@ class _Tile(QtWidgets.QAbstractButton):
                 p.setPen(QtCore.Qt.PenStyle.NoPen)
                 p.setBrush(QtGui.QColor(0, 0, 0, int(10 * k)))
                 p.drawRoundedRect(card.adjusted(-i, 2 + i, i, 2 + i), 14, 14)
-        p.setBrush(QtGui.QColor("#f7f8fa"))             # a light grey card on the white window
-        p.setPen(QtGui.QPen(QtGui.QColor("#1a5fd0" if self.underMouse() else "#e3e6ea"), 1.2))
+        p.setBrush(lightdark.color("fill", "#f7f8fa"))             # a light grey card on the white window
+        p.setPen(QtGui.QPen(lightdark.color("edge", "#1a5fd0" if self.underMouse() else "#e3e6ea"), 1.2))
         p.drawRoundedRect(card, 14, 14)
         disc = QtCore.QRectF((self.W - 52) / 2, top + 16, 52, 52)
         f = self.font()
         if self.look is None:
-            pen = QtGui.QPen(QtGui.QColor("#c9ced6"), 2, QtCore.Qt.PenStyle.DashLine)
+            pen = QtGui.QPen(lightdark.color("edge", "#c9ced6"), 2, QtCore.Qt.PenStyle.DashLine)
             p.setPen(pen)
-            p.setBrush(QtGui.QColor("#f7f8fa"))
+            p.setBrush(lightdark.color("fill", "#f7f8fa"))
             p.drawEllipse(disc.adjusted(1, 1, -1, -1))
             f.setPointSizeF(17)
             f.setBold(True)
             p.setFont(f)
-            p.setPen(QtGui.QColor("#6b7280"))
+            p.setPen(lightdark.color("ink", "#6b7280"))
             p.drawText(disc, QtCore.Qt.AlignmentFlag.AlignCenter, "+")
         else:
             paint_avatar(p, disc, self.name, self.look)
         f.setBold(True)
         f.setPointSizeF(13)
         p.setFont(f)
-        p.setPen(QtGui.QColor("#1f2328"))
+        p.setPen(lightdark.color("ink", "#1f2328"))
         nm = QtGui.QFontMetrics(f).elidedText(self.name, QtCore.Qt.TextElideMode.ElideRight, self.W - 14)
         p.drawText(QtCore.QRectF(0, top + 76, self.W, 20), QtCore.Qt.AlignmentFlag.AlignCenter, nm)
         f.setPointSizeF(11)
@@ -564,10 +565,10 @@ class _Tile(QtWidgets.QAbstractButton):
             x = (self.W - fm.horizontalAdvance(sub)) / 2
             p.setPen(QtGui.QColor(AMBER))
             p.drawText(QtCore.QPointF(x, top + 98 + fm.ascent() + 1), "◆")
-            p.setPen(QtGui.QColor("#6b7280"))
+            p.setPen(lightdark.color("ink", "#6b7280"))
             p.drawText(QtCore.QPointF(x + fm.horizontalAdvance("◆ "), top + 98 + fm.ascent() + 1), sub[2:])
         else:
-            p.setPen(QtGui.QColor("#6b7280"))
+            p.setPen(lightdark.color("ink", "#6b7280"))
             p.drawText(QtCore.QRectF(0, top + 98, self.W, 18), QtCore.Qt.AlignmentFlag.AlignCenter, sub)
         if self.old:                                   # "needs NetID", top right, in amber
             f.setPointSizeF(9)
@@ -576,9 +577,9 @@ class _Tile(QtWidgets.QAbstractButton):
             w = QtGui.QFontMetrics(f).horizontalAdvance(text) + 10
             tag = QtCore.QRectF(self.W - w - 7, top + 7, w, 15)
             p.setPen(QtCore.Qt.PenStyle.NoPen)
-            p.setBrush(QtGui.QColor("#fff4d6"))
+            p.setBrush(lightdark.color("fill", "#fff4d6"))
             p.drawRoundedRect(tag, 5, 5)
-            p.setPen(QtGui.QColor("#9a6700"))
+            p.setPen(lightdark.color("ink", "#9a6700"))
             p.drawText(tag, QtCore.Qt.AlignmentFlag.AlignCenter, text)
 
 
@@ -850,6 +851,7 @@ class SignInDialog(QtWidgets.QDialog):
         self.role = "student"
         self.setObjectName("signin")
         self.setStyleSheet(_SIGNIN_CSS)
+        lightdark.follow(self)
         v = QtWidgets.QVBoxLayout(self)
         v.setContentsMargins(30, 22, 30, 16)
         v.setSpacing(6)
@@ -978,6 +980,7 @@ class MoveToNetId(QtWidgets.QDialog):
         self.setWindowTitle("Newt")
         self.setObjectName("signin")
         self.setStyleSheet(_SIGNIN_CSS)
+        lightdark.follow(self)
         self.setMinimumWidth(440)
         v = QtWidgets.QVBoxLayout(self)
         v.setContentsMargins(30, 22, 30, 16)
@@ -1051,6 +1054,7 @@ class SessionChoice(QtWidgets.QDialog):
     #signin QPushButton#new { background: #fff; color: #1a5fd0; border: 1px solid #c9ced6;
                               border-radius: 8px; padding: 8px 18px; font-weight: 600; }
     #signin QPushButton#new:hover { border-color: #1a5fd0; }""")
+        lightdark.follow(self)
         self.setMinimumWidth(420)
         v = QtWidgets.QVBoxLayout(self)
         v.setContentsMargins(30, 22, 30, 18)
@@ -1184,6 +1188,7 @@ class AboutCard(QtWidgets.QFrame):
         self.setStyleSheet("#about { background: #ffffff; border: 1px solid #d9dce1; border-radius: 10px; }"
                            "#about QLabel { color: #1f2328; background: transparent; }"
                            "#about QLabel#dim { color: #5c6370; }")
+        lightdark.follow(self)
         v = QtWidgets.QVBoxLayout(self)
         v.setContentsMargins(22, 16, 22, 16)
         v.setSpacing(4)
@@ -1287,6 +1292,7 @@ class ManageUsers(QtWidgets.QDialog):
             #manage QPushButton:disabled { color: #b0b5bc; background: #f5f6f8; }
             #manage QPushButton#danger { color: #b42318; }
             #manage QPushButton#danger:disabled { color: #e0b4b0; }""")
+        lightdark.follow(self)
         v = QtWidgets.QVBoxLayout(self)
         v.setContentsMargins(24, 20, 24, 16)
         title = QtWidgets.QLabel("People on this computer")

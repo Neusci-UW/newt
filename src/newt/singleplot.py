@@ -2071,8 +2071,8 @@ class _AspectBox(QtWidgets.QWidget):
         self.close_btn.setAutoRaise(True)
         self.close_btn.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
         self.close_btn.setFixedSize(22, 22)
-        self.close_btn.setStyleSheet("QToolButton { font-size: 15px; color: #555; border: none; background: transparent; }"
-                                     "QToolButton:hover { color: #c62828; background: #00000014; border-radius: 4px; }")
+        self.close_btn.setStyleSheet("QToolButton { font-size: 15px; color: palette(placeholder-text); border: none; background: transparent; }"
+                                     "QToolButton:hover { color: #c62828; background: rgba(128, 128, 128, 40); border-radius: 4px; }")
         self.close_btn.clicked.connect(lambda: self.on_close is not None and self.on_close())
         self.close_btn.hide()
 

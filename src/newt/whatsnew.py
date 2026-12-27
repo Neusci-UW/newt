@@ -17,7 +17,7 @@ import json
 
 from pyqtgraph.Qt import QtCore, QtWidgets
 
-from . import visibility as V
+from . import lightdark, visibility as V
 
 _SHOWN = "whats_new_shown"          # what was shown at the last read (this person's settings)
 _PENDING = "whats_new_pending"      # new things not yet looked at
@@ -172,6 +172,7 @@ class WhatsNew(QtCore.QObject):
         d = QtWidgets.QDialog(self.main, objectName="wn")
         d.setWindowTitle("What's new")
         d.setStyleSheet(_STYLE)
+        lightdark.follow(d)
         d.setMinimumWidth(440)
         v = QtWidgets.QVBoxLayout(d)
         v.setContentsMargins(22, 18, 22, 16)

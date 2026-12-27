@@ -1234,7 +1234,8 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
                     page.sim_banner.apply_theme(mode)
         for page in (*getattr(self, "lesson_pages", {}).values(), getattr(self, "course_page", None),
                      getattr(self, "home_page", None), getattr(self, "guide_drawer", None),
-                     getattr(self, "guide_page", None), getattr(self, "questbook", None)):
+                     getattr(self, "guide_page", None), getattr(self, "questbook", None),
+                     getattr(self, "instructor_page", None)):
             if page is not None:
                 page.apply_theme(mode)
         if hasattr(self, "analysis_page"):
@@ -1670,6 +1671,8 @@ def run(cfg: Config, config_path: str | Path | None = None, open_path: str | Non
     app.setWindowIcon(app_icon())
     from .users import migrate, sign_in
     migrate()                                          # an installed Newt: once, from the old neusci name
+    saved = QtCore.QSettings(users.ORG, users.APP).value("plot_theme", theme.DARK)
+    style.apply(app, style.DARK if saved == theme.DARK else style.LIGHT)
     settings = sign_in()                               # who's using Newt: their own quests, charts, windows
     if settings is None:
         os._exit(0)
@@ -1680,8 +1683,6 @@ def run(cfg: Config, config_path: str | Path | None = None, open_path: str | Non
     splash.show()
     app.processEvents()                                # the logo, while the window is made
     shown = time.monotonic()
-    saved = QtCore.QSettings(users.ORG, users.APP).value("plot_theme", theme.DARK)
-    style.apply(app, style.DARK if saved == theme.DARK else style.LIGHT)
     w = MainWindow(cfg, settings=settings, config_path=config_path)
     # The size it goes back to if un-maximized: always smaller than the display it opens
     # on (less the menu bar and Dock), and centred on it.

@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
+from . import lightdark
+
 PURPLE = "#7a4fd0"
 _TAGS = {"enroll": ("CLASS LIST", "#0f766e", "#e6f4f1"),
          "reply": ("REPLY", PURPLE, "#f1ebfd"), "suggest": ("SUGGESTION", "#a15c00", "#fff3e0"),
@@ -143,6 +145,7 @@ class Bell(QtWidgets.QToolButton):
         pop.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
         pop.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose, True)
         pop.setStyleSheet(_STYLE)
+        lightdark.follow(pop)
         pop.setFixedWidth(360)
         v = QtWidgets.QVBoxLayout(pop)
         v.setContentsMargins(0, 0, 0, 6)

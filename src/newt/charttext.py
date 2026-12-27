@@ -203,7 +203,7 @@ class TextEditor(QtCore.QObject):
         r = pw.mapFromScene(e.rect()).boundingRect()
         box = self._box = QtWidgets.QLineEdit(_plain(e.text), pw)
         box.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-        box.setStyleSheet("QLineEdit { background: white; color: black; border: 1px solid #1a73e8; border-radius: 3px; padding: 1px 4px; }")
+        box.setStyleSheet("QLineEdit { background: palette(base); color: palette(text); border: 1px solid #1a73e8; border-radius: 3px; padding: 1px 4px; }")
         w = min(pw.width() - 8, max(160, box.fontMetrics().horizontalAdvance(box.text()) + 40))
         h = box.sizeHint().height()
         x = min(max(4, r.center().x() - w // 2), pw.width() - w - 4)

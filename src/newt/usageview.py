@@ -31,6 +31,7 @@ class UsageView(QtWidgets.QWidget):
         super().__init__(parent)
         self.main, self.loaded, self._net, self._reply = main, False, None, None
         self.tab, self.items, self.answered = "usage", [], []
+        self._mode = "light"
         v = QtWidgets.QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
         try:
@@ -50,9 +51,16 @@ class UsageView(QtWidgets.QWidget):
         if ok:
             if self.view is not None:
                 self.view.page().runJavaScript("window.Usage && Usage.embed()")
+                self.apply_theme(self._mode)
             self.show_tab(self.tab)
             self.fetch()
             self.fetch_suggestions()
+
+    def apply_theme(self, mode: str) -> None:
+        """Follow the app's light/dark mode (the page reads data-theme on its root)."""
+        self._mode = mode
+        if self.view is not None and self.loaded:
+            self.view.page().runJavaScript(f"document.documentElement.setAttribute('data-theme', '{mode}');")
 
     def show_tab(self, tab: str) -> None:
         self.tab = tab

@@ -41,6 +41,11 @@ RECORD = "#1a1a1a"
 _applied = {"mode": None}     # set once the style is in use (by run(), not by tests)
 
 
+def current() -> str:
+    """The mode in use."""
+    return _applied["mode"] or LIGHT
+
+
 def tokens(mode: str) -> dict:
     return TOKENS[mode if mode in TOKENS else LIGHT]
 
@@ -258,6 +263,8 @@ def apply(app: QtWidgets.QApplication, mode: str = LIGHT) -> None:
     app.setPalette(palette(mode))
     app.setStyleSheet(stylesheet(mode))
     _applied["mode"] = mode
+    from . import lightdark
+    lightdark.refresh()
 
 
 def restyle(mode: str) -> None:

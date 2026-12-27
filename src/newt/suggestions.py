@@ -17,7 +17,7 @@ from pathlib import Path
 
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
-from . import codeview
+from . import lightdark, codeview
 from .quizzes import NOTE_KINDS, hub
 from .users import is_admin, is_netid
 
@@ -199,6 +199,7 @@ class SuggestDialog(QtWidgets.QDialog):
         self.setWindowTitle("Leave a suggestion")
         self.setObjectName("sugg")
         self.setStyleSheet(_STYLE)
+        lightdark.follow(self)
         v = QtWidgets.QVBoxLayout(self)
         v.setContentsMargins(24, 20, 24, 16)
         v.setSpacing(8)
@@ -292,6 +293,7 @@ class AnswerDialog(QtWidgets.QDialog):
         self.setStyleSheet(_STYLE + """
             #sugg QPushButton#kind:checked { background: #e6f4ea; border-color: #1a7f37; color: #1a7f37; }
             #sugg QLabel#reply { background: #f6f2fe; border-radius: 6px; padding: 7px 10px; }""")
+        lightdark.follow(self)
         v = QtWidgets.QVBoxLayout(self)
         v.setContentsMargins(22, 18, 22, 14)
         v.setSpacing(8)
@@ -360,6 +362,7 @@ class MineDialog(QtWidgets.QDialog):
         self.setStyleSheet(_STYLE + """
             #sugg QLabel#reply { background: #f6f2fe; border-radius: 6px; padding: 7px 10px; }
             #sugg QFrame#item { border-top: 1px solid #eceef1; }""")
+        lightdark.follow(self)
         self.resize(600, 560)
         v = QtWidgets.QVBoxLayout(self)
         v.setContentsMargins(22, 18, 22, 14)

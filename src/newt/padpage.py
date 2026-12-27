@@ -510,7 +510,7 @@ class Preview(QtWidgets.QWidget):
         body.addWidget(side_scroll)
         lay.addLayout(body, 1)
         self._curves = {"stim": [], "resp": []}
-        self._avg_cache: dict = {}      # (source, trials, channel) → (x, mean, traces): a set averaged once
+        self._avg_cache: dict = {}      # (source, trials, channel) → (x, mean): a set averaged once
         self._bands: list = []
         vbs = self.p_stim.getViewBox(), self.p_resp.getViewBox()
         # the baseline, the picked window and the dragged stretch: one band each, over both plots
@@ -711,25 +711,23 @@ class Preview(QtWidgets.QWidget):
 
     def show_average(self, trials: list[int], title: str) -> None:
         """The average of these trials, stimulus and response, sample by sample from each
-        trial's start (bold), over the trials themselves (faint), in trial time."""
+        trial's start, in trial time; the trials themselves aren't drawn."""
         self.show_averages([(trials, title)], title)
 
     def show_averages(self, sets: list[tuple[list[int], str]], title: str) -> None:
         """Each set's average of its trials, sample by sample from each trial's start, in trial
         time: the first bold, the others thinner, all in the trace color (no color per group).
-        One set: its trials faint under it."""
+        Only averages: a trial drawn under its average reads as noise in it."""
         trials = sets[0][0] if sets else []
         self.fit_all()
         src = self.view.src
         t = self.colors
-        faint = QtGui.QColor(t["wave"])
-        faint.setAlpha(45)
         self.xf = ("trial",)
         mid = QtGui.QColor(t["wave"])
         mid.setAlpha(150)
         for key, plot, ch in (("stim", self.p_stim, self.stim_ch.currentText()),
                               ("resp", self.p_resp, self.resp_ch.currentText())):
-            pieces = []                                   # (x, y, True: bold, None: another average, False: faint)
+            pieces = []                                   # (x, y, True: bold, None: another average)
             for n_set, (members, _t) in enumerate(sets):
                 ck = (id(getattr(src, 'page', src)), id(getattr(getattr(src, 'page', None), 'trials', None)), tuple(members), ch)
                 if ck not in self._avg_cache:
@@ -743,15 +741,13 @@ class Preview(QtWidgets.QWidget):
                         for r, (y, _) in enumerate(got):
                             Y[r, :len(y)] = y
                         with np.errstate(all="ignore"):
-                            self._avg_cache[ck] = (np.arange(n) / fs, np.nanmean(Y, axis=0), [y for y, _ in got])
+                            self._avg_cache[ck] = (np.arange(n) / fs, np.nanmean(Y, axis=0))
                         if len(self._avg_cache) > 256:
                             self._avg_cache.pop(next(iter(self._avg_cache)))
                 hit = self._avg_cache[ck]
                 if hit is None:
                     continue
-                x, mean, ys = hit
-                if len(sets) == 1 and len(ys) > 1:
-                    pieces += [(x[:len(y)], y, False) for y in ys]
+                x, mean = hit
                 pieces.append((x, mean, True if n_set == 0 else None))
             curves = self._curves[key]
             while len(curves) < len(pieces):
@@ -767,8 +763,8 @@ class Preview(QtWidgets.QWidget):
                     continue
                 x, y, bold = pieces[k]
                 # whole-pixel pens only: a 1.5 px pen made Qt stroke each dense trace for seconds
-                c.setPen(pg.mkPen(t["wave"], width=2) if bold else pg.mkPen(mid if bold is None else faint, width=1))
-                c.setZValue(10 if bold else 5 if bold is None else 1)
+                c.setPen(pg.mkPen(t["wave"], width=2) if bold else pg.mkPen(mid, width=1))
+                c.setZValue(10 if bold else 5)
                 c.setData(x, y)
                 c.show()
             plot.getAxis("left").setLabel(ch, src.unit(ch))
@@ -3177,7 +3173,7 @@ class PadView(QtWidgets.QWidget):
 
     def _show_comb_rows(self) -> None:
         """The combined rows picked: each one's average in the preview, the one clicked last
-        bold (one row: its trials faint under it, as before)."""
+        bold."""
         t = self.combined
         rows = sorted({i.row() for i in t.selectionModel().selectedRows()})
         rows = [r for r in rows if r < len(self._comb_rows) and self._comb_rows[r][1]]

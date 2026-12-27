@@ -358,7 +358,8 @@ class Quest(QtCore.QObject):
                 return w(m.btn_add_ch)
             if not s.units.isVisible():
                 return w(s)
-            return w(s.units) if s.row.ch.units != "mV" else w(s.per_volt)
+            # mV sets Per volt itself (channels.py): only a Gain that isn't 1, the box in its place, puts it off
+            return w(s.units) if s.row.ch.units != "mV" else w(s.gain if s.gain.isVisible() else s.per_volt)
 
         def mv_title() -> str:
             s = probe_strip()
@@ -368,7 +369,7 @@ class Quest(QtCore.QObject):
                 return "Add a channel"
             if not s.units.isVisible():
                 return "Point at this channel to open it"
-            return "Set its Unit to mV" if s.row.ch.units != "mV" else "Set its Per volt"
+            return "Set its Unit to mV" if s.row.ch.units != "mV" else "Set its Gain to 1"
 
         def mv_text() -> str:
             s = probe_strip()
@@ -376,9 +377,10 @@ class Quest(QtCore.QObject):
             r = has("resistor")
             small = f"about {si(10 / RS * r.value, 'V')}" if r is not None and r.value > 0 else "a fraction of a volt"
             return (f"The probe records on {name}, in volts, and the voltage across your parts will be small: "
-                    f"{small}. Give {name} the Unit mV, and as Per volt "
-                    "how many mV one volt makes. Newt then shows it in mV everywhere: live, in your recordings "
-                    "and in the DataPad.")
+                    f"{small}. Give {name} the Unit mV: Newt then shows it in mV everywhere, live, in your "
+                    "recordings and in the DataPad."
+                    + (" Gain is an amplifier’s: there is none here, so it stays 1."
+                       if s is not None and s.row.ch.units == "mV" and not in_mv() else ""))
 
         def tau() -> float:                     # the circuit's slowest time constant (s); 0 with none
             board = m.cfg.sim_breadboard
@@ -445,7 +447,10 @@ class Quest(QtCore.QObject):
             r = has("resistor")
             times = (f"{RS / r.value:.3g} times your {si(r.value, 'Ω')} resistor" if r is not None and r.value > 0
                      else "far more than your parts")
-            return (f"{si(RS, 'Ω')} is {times}. The current the source sends is its voltage over all the resistance "
+            lead = (f"{si(RS, 'Ω')} is {times}." if bp.r_s.isVisible() else   # not selected yet: what is coming
+                    f"Its settings open under Selected part: there you give it a series resistance of {si(RS, 'Ω')}, "
+                    f"{times}.")
+            return (f"{lead} The current the source sends is its voltage over all the resistance "
                     f"in its way: with {si(RS, 'Ω')} of its own, nearly all of that is the series resistance, so "
                     "I = V / R<sub>s</sub> and your parts barely change it.")
 
@@ -464,6 +469,11 @@ class Quest(QtCore.QObject):
             if bp.r_s.isVisible():
                 return "Set its Series resistance to 1 MΩ"
             return "Pick Select" if view.tool != "select" else "Click your source to select it"
+
+        def not_1s(box) -> str:                 # a time box set to something else: what it reads, and the unit to type
+            v = box.value()                     # (a number typed alone into an emptied box is in ms: 1 is 1 ms)
+            return (f" It reads {box.text()} now: type the unit with the number, 1000 ms or 1 s."
+                    if v > 0 and abs(v - 1000) > 1e-6 else "")
 
         def width_text() -> str:                # 1 s, and how many τ that is (τ is explained where it is fitted)
             t = tau()
@@ -513,7 +523,7 @@ class Quest(QtCore.QObject):
                  lambda: ("Setup is marked ● in the menu bar, above this window. " if m.menuBar().isNativeMenuBar() else "")
                  + "Newt’s stimulator makes volts, but what your circuit gets is a current: those volts over the "
                  "source’s series resistance, I = V / R<sub>s</sub>. Say so before you set the pulse, and Newt shows "
-                 "the stimulus in µA: the pulse’s Level is then typed in µA, and the stimulus you record reads in "
+                 "the stimulus in µA: the pulse’s Amplitude is then typed in µA, and the stimulus you record reads in "
                  "µA too. The window that opens takes you through it a step at a time."),
             "tick": ("Tick Convert the stimulus",
                      "Newt then shows the stimulus in units you choose, not the stimulator’s volts."),
@@ -575,16 +585,17 @@ class Quest(QtCore.QObject):
             S(5, in_mv, "acq", mv_target, mv_title, mv_text),
             S(6, current_from_rs, "simple", setup_target, lambda: units_say(0), lambda: units_say(1), menu=("setup_menu", "act_stim_units")),
             S(7, lambda: abs(volts(m.simple_page.level.value()) - 10) < 1e-6, "simple",
-              lambda: w(m.simple_page.level), lambda: f"Set the pulse’s Level to {in_units(10)}",
+              lambda: w(m.simple_page.level), lambda: f"Set the pulse’s Amplitude to {in_units(10)}",
               level_text, zero=lambda: [m.simple_page.level]),
             # every quest's stimulus: 1 s of baseline, a 1 s pulse, 1 s of baseline (Complex Stimulus copies it)
             S(7, lambda: abs(m.simple_page.width.value() - 1000) < 1e-6, "simple",
               lambda: w(m.simple_page.width), "Set the pulse’s Width to 1000 ms",
-              width_text, zero=lambda: [m.simple_page.width]),
+              lambda: width_text() + not_1s(m.simple_page.width), zero=lambda: [m.simple_page.width]),
             S(7, lambda: abs(m.simple_page.pre.value() - 1000) < 1e-6, "simple",
               lambda: w(m.simple_page.pre), "Set Pre/Post stim to 1000 ms",
-              "1 s of baseline before the pulse, and the same after it: the trace sits at rest before the "
-              "capacitor charges, and has time to discharge after.", zero=lambda: [m.simple_page.pre]),
+              lambda: "1000 ms (1 s) of baseline before the pulse, and the same after it: the trace sits at rest "
+              "before the capacitor charges, and has time to discharge after." + not_1s(m.simple_page.pre),
+              zero=lambda: [m.simple_page.pre]),
             # Start sends the stimulator picked on the run bar; the quest begins with None picked
             S(8, lambda: m.stim_out is None or m.settings.value("record_stim", "none") == "simple", "acq",
               lambda: w(m.stim_mode_buttons["simple"]), "Pick the Simple stimulus",
@@ -956,7 +967,7 @@ class Quest(QtCore.QObject):
             on = f"{rec_stim()}, the channel that recorded the stimulus" if rec_stim() else rec   # said once, named or not
             return (f"+ Column ▸ Measure, on {on}, "
                     "over the same flat top as V<sub>max</sub>: "
-                    "the current sent while the pulse was on, as recorded, not worked out from the Level. Name it "
+                    "the current sent while the pulse was on, as recorded, not worked out from the Amplitude you typed. Name it "
                     "Max Current, with the Variable name <code>I_max</code>. Press Done when it’s set.")
 
         titled = lambda c, title: c is not None and c.title.strip().lower() == title   # its Name (any case)
@@ -1016,7 +1027,7 @@ class Quest(QtCore.QObject):
                 n = len(unticked(since))
                 if not n:
                     return "All of them are ticked. " + why
-                return f"New trials start unticked: {n} of them {'is' if n == 1 else 'are'} not yet. " + why
+                return f"{n} of your trials {'is' if n == 1 else 'are'} still unticked: new trials start that way. " + why
             return S(o, lambda: not unticked(since), "analysis", lambda: tick_target(o, since),
                      lambda: tick_title(o, since), text)
 
@@ -1927,7 +1938,8 @@ class Quest(QtCore.QObject):
                     st = s[self.step]            # a number box about to be ringed is emptied, once
                     if st.zero is not None and self.step not in self._zeroed and not now:
                         self._zeroed.add(self.step)
-                        self._empty(st.zero())
+                        if not st.done():        # one that already passes, and only waits for Next, is right as it stands
+                            self._empty(st.zero())
                     self._keep_blank()
                 if self.step >= len(s):
                     self.state = "done"
@@ -2209,7 +2221,7 @@ class Quest(QtCore.QObject):
             if ask:
                 self.hidden = False             # its button is in the list
             self.log.show_progress(self.lv, live, mode, ask, o if back and o != live else None)
-            self.pill.setText(f"◆  Quest: {live} of {n}")
+            self.pill.setText(f"◆  Quest: {live} of {n} done")
             self.pill.adjustSize()
             held = back or (self._ends_objective(self.step) and st.done())
             self.foot.set(self.lv.help.get(o, ()), held, back,
@@ -2220,7 +2232,7 @@ class Quest(QtCore.QObject):
             mine = target is not None and (target[0] is self.log or self.log.isAncestorOf(target[0]))
             self._place(None if mine else ring)
             self.overlay.show_step(ring, bool(target and target[2]),
-                                   (f"Quest · {o + 1} of {n}", title, text), dim=st.dim and not running and not ask and not own,
+                                   (f"Step {o + 1} of {n}", title, text), dim=st.dim and not running and not ask and not own,
                                    pulse=not running and not held and not own, avoid=(self.pill if self.hidden else self.log).geometry(),
                                    foot=self.foot.key, step=st)
         elif card:

@@ -534,6 +534,7 @@ class LiveMixin:
                                  can_remove=len(self.rows) > 1, on_width=self._channel_width,
                                  is_stim=bool(self.cfg.stim_monitor) and r.ch.physical == self.cfg.stim_monitor,
                                  on_stim=self._channel_stim_ticked)
+            strip.show_units_as(self.monitor_units(r.ch)[0])    # the stimulus's, on the channel recording it
             strip.set_locked(locked)
             self.strips.append(strip)
             if r.ch.enabled:

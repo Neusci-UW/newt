@@ -74,7 +74,7 @@ class _LevelCard(QtWidgets.QFrame):
         v = QtWidgets.QVBoxLayout(self)
         v.setContentsMargins(14, 12, 14, 12)
         v.setSpacing(6)
-        v.addWidget(_label(f"Level {number}", "startDim"))
+        v.addWidget(_label(f"Quest {number}", "startDim"))
         v.addWidget(_label(title, "startTitle", size=1.25, bold=True))
         text = _label(blurb.replace("<br>", " "), "startBlurb", wrap=True)
         text.setTextFormat(QtCore.Qt.TextFormat.RichText)          # V<sub>max</sub>

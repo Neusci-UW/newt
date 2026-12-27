@@ -353,8 +353,15 @@ class Walker:
         pump()
         spg.refresh()
         m.protocol_runner.repeats.setValue(3)
-        spg.name.setText(self.board_name())
-        spg._name_edited()
+        self.name_series()
+
+    def name_series(self) -> None:
+        """Series name, above Trials on the Record page: the circuit on the board (10kOhm 1uF)."""
+        self.m.tabs.pick("acq")
+        pump(0.2)
+        box = self.m.trials_panel.label_box
+        box.setText(self.board_name())
+        box.editingFinished.emit()
         pump(0.2)
 
     o16 = o17 = o18 = o19 = family
@@ -521,11 +528,7 @@ class Walker:
             self.bp.ohms.setValue(r * 2)
             pump(0.3)
         else:
-            spg = self.m.complex_page
-            self.m.tabs.pick("stim")
-            pump(0.2)
-            spg.name.setText(self.board_name())
-            spg._name_edited()
+            self.name_series()
             pump(0.3)
 
     o35 = run_family

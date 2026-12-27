@@ -353,8 +353,8 @@ class ChannelStrip(QtWidgets.QFrame):
         self.name.editingFinished.connect(later(lambda: self.name.text().strip() != row.ch.name
                                                 and on_change(self, "name", self.name.text().strip())))
         self.remove.clicked.connect(later(lambda: on_remove(self)))
-        self.units.editingFinished.connect(later(lambda: self.units.text().strip() != row.ch.units
-                                                 and on_change(self, "units", self.units.text().strip() or "V")))
+        self._shown_unit = ""                   # the stimulus's units, while the Unit box shows those (show_units_as)
+        self.units.editingFinished.connect(later(self._units_typed))
         self.per_volt.editingFinished.connect(later(self._per_volt_typed))
         self.gain.editingFinished.connect(later(self._gain_typed))
         if on_stim is not None:
@@ -407,6 +407,22 @@ class ChannelStrip(QtWidgets.QFrame):
         lo, hi = self._vb.viewRange()[1]
         c, h = (lo + hi) / 2, (hi - lo) / 2 * f
         self.plot_menu_box.set_y(c - h, c + h)
+
+    def _units_typed(self) -> None:
+        typed = self.units.text().strip()
+        if typed == self.row.ch.units or (self._shown_unit and typed == self._shown_unit):
+            return                              # as it was (the stimulus's units shown are not the channel's own)
+        self._on_change(self, "units", typed or "V")
+
+    def show_units_as(self, unit: str) -> None:
+        """The Unit box says what the plot beside it does: the channel that records the stimulus is
+        shown in the stimulus's units (Setup ▸ Stimulus units) while its own are volts."""
+        own = self.row.ch.units
+        self._shown_unit = unit if unit and unit != own else ""
+        self.units.setText(self._shown_unit or own)
+        if self._shown_unit:
+            self.units.setToolTip(f"This channel records the stimulus, shown in {unit}: Setup ▸ Stimulus units "
+                                  f"sets that. The channel itself records in {own}")
 
     def set_locked(self, locked: bool) -> None:
         """While recording, lock everything except the color and line thickness."""

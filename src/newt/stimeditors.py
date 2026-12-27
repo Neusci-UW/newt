@@ -110,7 +110,7 @@ class StimEditors(QtWidgets.QWidget):
         self.sim_note = QtWidgets.QLabel()            # simulated backend: where the stimulus goes
         self.sim_note.setWordWrap(True)
         self.sim_note.setTextFormat(QtCore.Qt.TextFormat.RichText)
-        self.sim_note.linkActivated.connect(lambda *_: self.main.tabs.show_tab("sim"))
+        self.sim_note.linkActivated.connect(lambda href: self.main.tabs.show_tab(href if href == "board" else "sim"))
         self.sim_note.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.NoContextMenu)   # not Copy Link Location
         self.sim_note.setVisible(False)
         ov.addWidget(self.sim_note)
@@ -311,12 +311,19 @@ class StimEditors(QtWidgets.QWidget):
         self.sim_note.setVisible(cfg.backend == "simulated")
         if cfg.backend != "simulated":
             return
+        board = cfg.sim_breadboard
+        on_board = any(p.kind == "vin" for p in board.parts) and any(p.input for p in board.probes())
         driven = [f"cell {i + 1} ({c.stimulus:g} mV)" for i, c in enumerate(cfg.sim_network.cells) if c.stimulus]
-        what = ("⚡ Simulated: the stimulus is injected into " + ", ".join(driven) + "."
-                if driven else "⚡ Simulated: <b>no cell</b> receives the stimulus yet.")
+        if on_board:                             # a probe records the breadboard: that is where it is seen
+            what = "⚡ Simulated: the stimulus drives the Input voltage on your breadboard."
+            link = "<a href='board'>Open the Breadboard simulator</a>"
+        else:
+            what = ("⚡ Simulated: the stimulus is injected into " + ", ".join(driven) + "."
+                    if driven else "⚡ Simulated: <b>no cell</b> receives the stimulus yet.")
+            link = "<a href='sim'>Choose cells on the Neural network simulator page</a>"
         if self.main.stimulus2 is not None:
             what += f" Only {cfg.stim_output}'s: {self.main.second_output} isn't simulated."
-        self.sim_note.setText(f"{what} <a href='sim'>Choose cells on the Neural network simulator page</a>")
+        self.sim_note.setText(f"{what} {link}")
 
     def _monitor_picked(self):
         phys = self.monitor.currentData() or ""

@@ -695,8 +695,14 @@ class ProtocolRunner(QtWidgets.QWidget):
         self.main._lock_channels(self.main.recorder.recording)
         self._save_to_trial()
         found = sum(1 for r in self.results.values() if r.found)
-        missed = len(self.results) - found
-        msg = f"{why}: {found} of {len(self.trials)} stimuli recorded"
+        # a stimulus that is 0 V throughout (a family's step of 0) has nothing to line up on: it is kept,
+        # timed as the ones found were (Capture.lags), and is no sign of a loose wire
+        flat = {tr.n for tr, tw in zip(self.trials, self._tw) if not np.any(tw.first)}
+        timed = sum(1 for r in self.results.values() if not r.found and r.trial.n in flat and r.raw is not None)
+        missed = len(self.results) - found - timed
+        msg = f"{why}: {found + timed} of {len(self.trials)} stimuli recorded"
+        if timed:
+            msg += f" ({timed} at a level of 0, timed from the others)"
         if missed:
             msg += (f"; {missed} couldn't be lined up (the recorded stimulus didn't match what was "
                     "sent: check the wire from the output to the input)")

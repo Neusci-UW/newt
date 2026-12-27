@@ -184,11 +184,16 @@ class UnitSpinBox(QtWidgets.QDoubleSpinBox):
     def textFromValue(self, v: float) -> str:
         if not hasattr(self, "shown"):
             return f"{v:g}"
-        self.shown = self._best_unit(v)
-        shown = v / self._shown_factor()
+        unit = self._best_unit(v)
+        # Qt also asks for the text of the least and the most the box takes, to size it: only the
+        # box's own value changes the unit shown (else a 0 after that read "0 mA" in a µA box)
+        if v == self.value():
+            self.shown = unit
+        factor = self._convert(unit) or 1.0
+        shown = v / factor
         # as many decimals as the box keeps in base units, in the unit shown
-        dec = max(0, self.decimals() + round(np.log10(self._shown_factor())))
-        return f"{round(shown, dec):.10g} {self.shown}".rstrip()
+        dec = max(0, self.decimals() + round(np.log10(factor)))
+        return f"{round(shown, dec):.10g} {unit}".rstrip()
 
     def valueFromText(self, text: str) -> float:
         if not hasattr(self, "_convert"):            # still in __init__

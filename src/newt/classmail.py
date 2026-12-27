@@ -51,7 +51,8 @@ You're invited to use Newt, the program we use in lab to record and analyze data
    check NEWT: click Done, then open System Settings > Privacy & Security, scroll down and
    click Open Anyway.
    Windows: run NEWT-Setup. If Windows says it protected your PC, click More info, then
-   Run anyway.
+   Run anyway. If there is no Run anyway, Smart App Control is blocking it: don't turn that
+   off (it can be hard to turn back on). Use a lab computer or a Mac, or reply to this email.
 
 3. Start Newt and sign in with your NetID (the part of your UW email before @uw.edu).
 

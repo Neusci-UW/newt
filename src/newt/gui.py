@@ -990,9 +990,18 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self.apply_visibility()
         QtCore.QTimer.singleShot(0, self._fetch_visibility)
 
+    def _show_live_tick(self) -> None:
+        """Lessons from the live site is the instructor's. Anyone sees it while it is unticked, so a
+        computer left on its own copy can be put back."""
+        if self.chk_live_lessons.isWindow():
+            return                              # not in the Overview yet, which asks again once built
+        self.chk_live_lessons.setVisible((visibility.instructor and not visibility.preview)
+                                         or not self.chk_live_lessons.isChecked())
+
     def apply_visibility(self) -> None:
         """Show and hide pages, lessons, guides, quests and controls as the list says."""
         self._apply_preview()
+        self._show_live_tick()
         lessons = set(self.tabs.groups and next((k for g, _, k in self.tabs.groups if g == self.LESSON_GROUP), []))
         pages = [p for p in self.tabs.ids if p not in lessons]
         hidden = {p for p in pages if not visibility.shown(f"page:{p}") and p != "instructor"}

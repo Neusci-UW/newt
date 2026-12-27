@@ -572,6 +572,8 @@ class LessonPage(QtWidgets.QWidget):
         row.addWidget(self.lbl_updated)
         row.addWidget(self.btn_refresh)
         self._lay.addLayout(row)
+        if self._tools and hasattr(self.main, "_show_live_tick"):
+            self.main._show_live_tick()         # the instructor's
         self._lay.addWidget(self.view, 1)
 
     def _fallback(self) -> QtWidgets.QWidget:

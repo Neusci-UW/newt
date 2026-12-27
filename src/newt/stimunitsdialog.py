@@ -2,7 +2,7 @@
 output, in volts) and variables (Gain G, Resistance R, and custom ones the student adds) give
 the stimulus in units of the student's choosing: a gain, an isolator's µA per volt, or a current
 by Ohm's law (stimunits.py). R can be imported from the Breadboard simulator's Input voltage (its
-series resistance). OK sets [stimulator] units and scale for the whole app (main.set_stim_units);
+series resistance). Done sets [stimulator] units and scale for the whole app (main.set_stim_units);
 levels are still sent and saved in volts."""
 from __future__ import annotations
 
@@ -211,7 +211,7 @@ class StimUnitsDialog(QtWidgets.QDialog):
                  note=f"<span style='color:{GREEN}'>✓ the breadboard’s, at {p.a}</span>")
         self._build_rows()
 
-    # -- what OK would set ---------------------------------------------------------------
+    # -- what Done would set ---------------------------------------------------------------
     def _values(self, strict: bool) -> list[dict]:
         """The variables as stimunits takes them. Strict: a variable the formula uses must have a
         number (ValueError); otherwise one that hasn't counts as 0."""
@@ -227,7 +227,7 @@ class StimUnitsDialog(QtWidgets.QDialog):
         return out
 
     def result_units(self) -> tuple[str, float]:
-        """(units, units per volt) OK would set. Raises ValueError while the formula is wrong."""
+        """(units, units per volt) Done would set. Raises ValueError while the formula is wrong."""
         if not self.convert.isChecked():
             return "V", 1.0
         unit = self.unit.currentText().strip()
@@ -261,6 +261,16 @@ class StimUnitsDialog(QtWidgets.QDialog):
                     self.btn_missing.setProperty("sym", e.sym)
                     self.btn_missing.show()
         self.buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Ok).setEnabled(ok)
+
+    def event(self, e) -> bool:
+        """Always wide enough for the variables' rows (Import from breadboard and its note), which come
+        and go: measured once the new ones are laid out."""
+        done = super().event(e)
+        if e.type() in (QtCore.QEvent.Type.LayoutRequest, QtCore.QEvent.Type.Show) and self.layout() is not None:
+            need = max(520, self.layout().minimumSize().width())
+            if need != self.minimumWidth():
+                self.setMinimumWidth(need)
+        return done
 
     def accept(self) -> None:
         try:

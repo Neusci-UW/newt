@@ -91,6 +91,7 @@ class Step:
     ask: str = ""                               # nothing to press, a thought: the list's button of this name ends it
     zero: Callable[[], list] | None = None      # its number boxes: emptied when it is ringed, so what goes in is typed
     menu: tuple = ()                            # (menu, action) names on the window: marked ● while it is shown
+    wipes: bool = False                         # its button undoes work: shown again, its row in the list is ringed instead
     dim: bool = True                            # the window dimmed around its ring; False: left bright, for editing around it
 
     def where(self) -> str:
@@ -207,7 +208,8 @@ class Quest(QtCore.QObject):
         self._blank: dict = {}                  # emptied boxes still to show blank: {box: the value under it}
         self._tracking = None                   # (the number box ringed, its own keyboard tracking)
         self._go = -1                           # the step whose Next was just pressed
-        self._review = None                     # an earlier objective clicked in the list, shown again
+        self._review = None                     # an earlier step (its index) shown again: Back, or its objective clicked
+        self._met = set()                       # the steps shown so far: Back skips any that were done already
         self._runs = 0                          # recordings ended since it began
         self._was_running = False
         self.gained: tuple = (0, "")            # (points, a rank just reached or "") from the quest just finished
@@ -488,7 +490,7 @@ class Quest(QtCore.QObject):
             # which looks like the thing to change)
             return m, QtCore.QRect(m.width() // 2 - 110, 0, 220, 3), False
 
-        # Setup ▸ Stimulus units…, one thing at a time while it is open: tick, units, Import, OK
+        # Setup ▸ Stimulus units…, one thing at a time while it is open: tick, units, Import, Done
         def units_at() -> str:
             from .stimunitsdialog import StimUnitsDialog
             d = QtWidgets.QApplication.activeModalWidget()
@@ -521,7 +523,7 @@ class Quest(QtCore.QObject):
             "import": ("Press Import from breadboard",
                        "Beside Resistance (R): it takes your source’s series resistance from the board, so R is "
                        "R<sub>s</sub>."),
-            "ok": ("Press OK", "The stimulus now reads as the current the source sends."),
+            "ok": ("Press Done", "The stimulus now reads as the current the source sends."),
         }
 
         def units_say(i: int) -> str:
@@ -533,7 +535,11 @@ class Quest(QtCore.QObject):
               "Press Switch to Simulated cells", "The breadboard needs no hardware."),
             S(0, lambda: tabs.is_visible("board"), "board"),
             S(0, lambda: not parts(), "board", lambda: w(bp.btn_clear),
-              "Clear the board", "The example goes, so you can build your own."),
+              "Start with an empty board",
+              lambda: ("Press Clear board: the parts on it go, so you can build your own."
+                       if parts() and self._review is None else
+                       "You start from an empty board, to build your own circuit on." if self._review is not None else
+                       "It’s empty now, ready for your own circuit. Press Next."), wipes=True),
             S(1, lambda: picked("vin"), "board", lambda: w(bp.tool_buttons["vin"]),
               "Pick Input voltage", "Your circuit’s source: the pulse you set later enters here."),
             *place(1, "vin", "Click a hole in row a for its + end",
@@ -1843,6 +1849,7 @@ class Quest(QtCore.QObject):
     def begin(self) -> None:
         self._build()
         self.state, self.step, self.hidden, self._key, self._go, self._review = "on", 0, True, None, -1, None
+        self._met = set()
         self._flags.clear()
         self._base.clear()
         self._zeroed.clear()
@@ -1865,6 +1872,7 @@ class Quest(QtCore.QObject):
         self.level = level if 0 <= level < len(self.levels) else 0
         step = max(0, min(int(step), len(self.steps) - 1))
         self.state, self.step, self.hidden, self._key, self._go, self._review = "on", step, True, None, -1, None
+        self._met = set(range(step))
         self._flags.clear()
         self._flags.update(flags)
         self._base.clear()
@@ -1913,6 +1921,8 @@ class Quest(QtCore.QObject):
                         break                    # done: waits for Next, so its callout and help stay up
                     self.step += 1
                 self._go = -1
+                if self._review is not None and self._review >= self.step:
+                    self._review = None          # undone while shown again: it is the one under way now
                 if self.step < len(s):
                     st = s[self.step]            # a number box about to be ringed is emptied, once
                     if st.zero is not None and self.step not in self._zeroed and not now:
@@ -1955,7 +1965,7 @@ class Quest(QtCore.QObject):
             return
         if o != self.steps[self.step].obj and not self.reviewable(o):
             return
-        self._review = None if o == self.steps[self.step].obj else o
+        self._review = None if o == self.steps[self.step].obj else self._last_of(o)
         self._key = None
         self.refresh()
 
@@ -1965,25 +1975,40 @@ class Quest(QtCore.QObject):
         return any(st.obj == o for st in self.steps)
 
     def _shown_step(self) -> Step:
-        """The step the callout is about: the one under way, or an earlier objective's last."""
-        if self._review is None:
-            return self.steps[self.step]
-        k = [i for i, st in enumerate(self.steps) if st.obj == self._review]
-        return self.steps[([i for i in k if self.steps[i].target is not None] or k)[-1]]
+        """The step the callout is about: the one under way, or an earlier one shown again."""
+        return self.steps[self.step if self._review is None else self._review]
+
+    def _stops(self) -> list[int]:
+        """The steps before the one under way that Back and Next stop at: those the student was shown
+        that ring something, or an objective's last where none of its steps do."""
+        s = self.steps
+        rung = {st.obj for st in s if st.target is not None}
+        return [i for i in range(min(self.step, len(s))) if i in self._met and (s[i].target is not None
+                or (s[i].obj not in rung and (i + 1 >= len(s) or s[i + 1].obj != s[i].obj)))]
+
+    def _last_of(self, o: int) -> int:
+        """Where an objective clicked in the list is shown again: its last step that rings something."""
+        k = [i for i, st in enumerate(self.steps) if st.obj == o]
+        return ([i for i in k if self.steps[i].target is not None] or k)[-1]
+
+    def _show_again(self, k: int | None) -> None:
+        self._review, self._key = k, None
+        self.refresh()
 
     def back(self) -> None:
-        """The callout's Back: the objective before the one shown, shown again, one at a time."""
+        """The callout's Back: the step before the one shown, shown again, one at a time."""
         if self.state != "on" or self.step >= len(self.steps):
             return
-        o = (self._review if self._review is not None else self.steps[self.step].obj) - 1
-        if o >= 0:
-            self.review(o)
+        at = self.step if self._review is None else self._review
+        before = [i for i in self._stops() if i < at]
+        if before:
+            self._show_again(before[-1])
 
     def next(self) -> None:
         """The callout's Next: on to the next objective, once this one is done (from an earlier
-        objective shown again: the one after it, until the one under way)."""
+        step shown again: the one after it, until the one under way)."""
         if self._review is not None:
-            self.review(self._review + 1)
+            self._show_again(next((i for i in self._stops() if i > self._review), None))
             return
         if self.state == "on" and self.step < len(self.steps) and self.steps[self.step].done():
             self._go = self.step
@@ -2092,7 +2117,7 @@ class Quest(QtCore.QObject):
         if self._review is None:
             return (st.target(), said(st.title), said(st.text)) if st.target is not None else (None, "", "")
         row = (self.log.rows[st.obj], None, False), said(st.title) or self.lv.objectives[st.obj], said(st.text)
-        if st.target is None:                   # nothing it rang: its row in the list
+        if st.target is None or st.wipes:       # nothing it rang, or nothing to press again: its row in the list
             return row
         try:                                    # an earlier step: what it rang may have gone since
             return st.target(), said(st.title), said(st.text)
@@ -2165,6 +2190,7 @@ class Quest(QtCore.QObject):
         mode = m._app_mode()
         self.overlay.setGeometry(m.rect())
         if on:
+            self._met.add(self.step)
             own = self._by_list(self._shown_step())   # its callout by the list, unfolded
             if own:
                 self.hidden = False
@@ -2182,11 +2208,12 @@ class Quest(QtCore.QObject):
             ask = st.ask if not back and (not st.where() or m.tabs.is_visible(st.where())) else ""
             if ask:
                 self.hidden = False             # its button is in the list
-            self.log.show_progress(self.lv, live, mode, ask, self._review)
+            self.log.show_progress(self.lv, live, mode, ask, o if back and o != live else None)
             self.pill.setText(f"◆  Quest: {live} of {n}")
             self.pill.adjustSize()
             held = back or (self._ends_objective(self.step) and st.done())
-            self.foot.set(self.lv.help.get(o, ()), held, back, can_back=o > 0)
+            self.foot.set(self.lv.help.get(o, ()), held, back,
+                          can_back=any(i < (self._review if back else self.step) for i in self._stops()))
             ring = self._ring(target) if target else None
             # the list first, clear of the ring: the callout keeps clear of both. A ring on the list's
             # own row moves with it, so the list stays put (else it flips sides on every refresh)
@@ -2546,8 +2573,8 @@ class _Foot(QtWidgets.QWidget):
             lab.setFont(f)
 
     def set(self, links: tuple, done: bool, back: bool = False, can_back: bool = False) -> None:
-        """back: an earlier objective shown again, done before; Next goes on to the one after it.
-        can_back: there is an objective before this one to show again."""
+        """back: an earlier step shown again, done before; Next goes on to the one after it.
+        can_back: there is a step before this one to show again."""
         html = "<br>".join(f"<a href='{href}' style='color:#ffd68a; text-decoration:none'>"
                            f"<span style='color:#8c96a8'>{kind}</span>&nbsp;&nbsp;{what} ›</a>"
                            for kind, href, what in links)

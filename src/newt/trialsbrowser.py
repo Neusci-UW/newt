@@ -15,6 +15,7 @@ from pyqtgraph.Qt import QtCore, QtWidgets
 
 from . import theme
 from .owned import own_attributes
+from .unitbox import symbol_field
 
 LIVE = "live"
 ROLE = QtCore.Qt.ItemDataRole.UserRole
@@ -286,12 +287,13 @@ class TrialsBrowser(QtWidgets.QWidget):
             group_top.addWidget(self.btn_reset)
             group_top.addStretch(1)
         else:
-            # Record page: a label for the trials recorded from now on (Reset groups is on Analysis)
-            lay.addWidget(QtWidgets.QLabel("Trial label"))
-            self.label_box = QtWidgets.QLineEdit()
+            # Record page: the Series name of the trials recorded from now on (Reset groups is on Analysis)
+            lay.addWidget(QtWidgets.QLabel("Series name"))
+            self.label_box = symbol_field(QtWidgets.QLineEdit())       # 10kOhm 1uF shows as 10kΩ 1µF
             self.label_box.setPlaceholderText("Optional, e.g. Cell 1")
             self.label_box.setClearButtonEnabled(True)
-            self.label_box.setToolTip("Saved with every trial recorded from now on, and shown after its name. "
+            self.label_box.setToolTip("The cell, circuit or condition you're recording. Saved with every trial from "
+                                      "now on: its trials are a series in the DataPad, with groups of their own. "
                                       "Change it when you move to a new cell; clear it for none")
             self.label_box.editingFinished.connect(lambda: self.label_changed.emit(self.label_box.text().strip()))
             lay.addWidget(self.label_box)

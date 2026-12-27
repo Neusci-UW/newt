@@ -707,9 +707,12 @@ class QuizHub(QtCore.QObject):
                       {"message": f"The picture with a suggestion from {who}",
                        "content": base64.b64encode(png).decode("ascii")}, issue)
 
-    def inbox(self, done) -> None:
+    def inbox(self, done, state: str = "open") -> None:
         """Everything waiting for the instructor, newest first: notes from anywhere in Newt
-        ("note") and the guides' quiz suggestions ("quiz")."""
+        ("note") and the guides' quiz suggestions ("quiz"). state="closed": the ones already answered
+        instead, most recently closed first (the latest 100), each with its state (completed or
+        not_planned), when it was closed, who answered it and how (the trace), and the replies sent."""
+        closed = state == "closed"
         token = app_token(self.main.settings)
         if not self._admin():
             return done({"error": "only the instructor reads suggestions"})
@@ -729,6 +732,10 @@ class QuizHub(QtCore.QObject):
                     continue
                 item = {"number": issue.get("number"), "url": issue.get("html_url") or "",
                         "when": _age(str(issue.get("created_at", ""))), "by": str(rec.get("by") or "someone")}
+                if closed:
+                    item.update(state=issue.get("state_reason") or "completed", closed=_age(str(issue.get("closed_at", ""))),
+                                closed_at=str(issue.get("closed_at") or ""), comments=int(issue.get("comments") or 0),
+                                replies=[], answer=None)
                 if m.group(1) == "newt" and rec.get("note"):
                     item.update(kind="note", type=str(rec.get("type") or ""), text=str(rec.get("text") or ""),
                                 where=str(rec.get("where") or ""), file=str(rec.get("file") or ""),
@@ -744,10 +751,42 @@ class QuizHub(QtCore.QObject):
                 else:
                     continue
                 items.append(item)
-            self.inbox_count = len(items)
-            done({"items": items})
+            if not closed:
+                self.inbox_count = len(items)
+                return done({"items": items})
+            items.sort(key=lambda i: i["closed_at"], reverse=True)
+            self._answers(items, token, done)
 
-        self._request("GET", f"/repos/{SUGGEST_REPO}/issues?state=open&per_page=100&sort=created&direction=desc", token, None, got)
+        self._request("GET", f"/repos/{SUGGEST_REPO}/issues?state={'closed' if closed else 'open'}&per_page=100"
+                      f"&sort={'updated' if closed else 'created'}&direction=desc", token, None, got)
+
+    def _answers(self, items: list, token: str, done) -> None:
+        """Fill in each answered suggestion's replies and its trace (who answered, and how) from its
+        comments, then done({items}); a suggestion whose comments can't be read keeps none."""
+        ask = [i for i in items if i["comments"]]
+        left = [len(ask)]
+        if not ask:
+            return done({"items": items})
+
+        def comments(item):
+            def back(code, data, problem):
+                for c in data if code == 200 and isinstance(data, list) else []:
+                    if not isinstance(c, dict):
+                        continue
+                    body = str(c.get("body") or "")
+                    r = _record(body, _REPLY)
+                    if r and r.get("reply"):
+                        item["replies"].append({"text": str(r["reply"]), "by": str(r.get("by") or "The instructor"),
+                                                "when": _age(str(c.get("created_at", "")))})
+                    t = _record(body, _TRACE)
+                    if t and t.get("trace") == "answer":
+                        item["answer"] = {"by": str(t.get("by") or ""), "how": str(t.get("how") or "")}
+                left[0] -= 1
+                if not left[0]:
+                    done({"items": items})
+            return back
+        for i in ask:
+            self._request("GET", f"/repos/{SUGGEST_REPO}/issues/{int(i['number'])}/comments?per_page=100", token, None, comments(i))
 
     # -- Questions and answers (questions.py) ----------------------------------------------------
     def ask(self, text: str, where: str, named: bool, done) -> None:

@@ -132,19 +132,47 @@ def fit_gives(model: str, degree: int = 1) -> dict[str, str]:
             **{f"p:{p}": f"p of {p}" for p in ps}, "r2": "R²", "r": r}
 
 
-def fit_unit(model: str, degree: int, get: str, u: str) -> str:
-    """The unit of what a Fit column gives, from the trace's unit u (x is in ms)."""
+FIT_WORDS = {"line": {"slope": "slope (m)", "intercept": "intercept (b)"},
+             "exp": {"A": "amplitude (A)", "τ": "time constant (τ)", "C": "final value (C)"},
+             "boltzmann": {"x½": "midpoint (x½)", "k": "slope factor (k)"},
+             "power": {"a": "multiplier (a)", "b": "exponent (b)"},
+             "log": {"a": "multiplier (a)", "b": "offset (b)"}}
+
+
+def fit_choices(model: str, degree: int = 1) -> dict[str, str]:
+    """fit_gives as the menus say it: each number in words, its letter in the model's equation
+    (fitting.MODEL_HTML) in parentheses: slope (m), p of slope (m), time constant (τ)."""
+    words = FIT_WORDS.get(model, {})
+    if model == "poly":
+        words = {f"a{k}": "a" + "₀₁₂₃₄₅₆₇₈₉"[k] for k in range(min(int(degree), 9) + 1)}
+    out = {}
+    for key, text in fit_gives(model, degree).items():
+        what, _, p = key.rpartition(":")
+        w = words.get(p, p)
+        out[key] = f"SE of {w}" if what == "se" else f"p of {w}" if what == "p" else words.get(key, text)
+    return out
+
+
+def fit_unit(model: str, degree: int, get: str, u: str, ux: str = "ms") -> str:
+    """The unit of what a Fit column gives, from y's unit u and x's unit ux (time: ms)."""
+    def per(k: int) -> str:                               # u over ux to the k
+        if not ux:
+            return u
+        if k == 1 and u == ux:
+            return ""                                     # mV per mV: a plain ratio
+        x = f"({ux})" if "/" in ux or "·" in ux else ux
+        return f"{u or '1'}/{x}" + ("" if k == 1 else {2: "²", 3: "³"}.get(k, f"^{k}"))
     if get in ("r2", "r") or get.startswith("p:"):
         return ""
     p = get.split(":", 1)[-1]
     if model == "poly" and p[:1] == "a" and p[1:].isdigit():
         k = int(p[1:])
-        return u if k == 0 else f"{u}/ms" if k == 1 else f"{u}/ms" + {2: "²", 3: "³"}.get(k, f"^{k}")
-    return {"slope": f"{u}/ms", "τ": "ms", "x½": "ms", "k": "ms"}.get(p, "" if model == "power" else u)
+        return u if k == 0 else per(k)
+    return {"slope": per(1), "τ": ux, "x½": ux, "k": ux}.get(p, "" if model == "power" else u)
 
 
 def fit_value(x: np.ndarray, y: np.ndarray, model: str, degree: int, get: str) -> float:
-    """One number of the curve fitted through y(x) (x in ms), as Single Plot fits it (fitting.fit).
+    """One number of the curve fitted through y(x) (x: ms, or another channel or column), as Single Plot fits it (fitting.fit).
     NaN when it can't be fitted."""
     from . import fitting
     try:

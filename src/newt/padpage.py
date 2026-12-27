@@ -13,7 +13,7 @@ column's window changes while its settings are open: click a segment, or drag.
 Fold it to just the letter strip.
 
 Then the table: a row per trial (the trials ticked in the Trials list are measured; one
-unticked there shows struck through): its Trial, its Series (the name typed for its stimulus)
+unticked there shows struck through): its Trial, its Series (the Record page's Series name)
 and its Stimulus (its group in the Trials list, without that name), then a column per recipe;
 click a header to pick its column (its ▾ opens the column's editor), click a cell to preview
 its row. A sentence over it says what its rows are: each trial, each group, or each trial and
@@ -39,9 +39,10 @@ from . import padmodel as P
 from . import padscene as PS
 from . import style
 from . import plotpicker as PK
-from .helpview import guide_button
+from .helpview import guide_button, guide_label
+from .panelkit import Card
 from .simplestimpage import DIM
-from .unitbox import symbol_field
+from .unitbox import WrapEdit, symbol_field
 
 
 
@@ -127,22 +128,18 @@ class PageSource(P.Source):
         return self.page.shown
 
     def series(self, i) -> str:
-        """Trial i's Series: the name typed for its stimulus when it was entered (P.NO_SERIES: none)."""
-        return self.stim_name(i) or P.NO_SERIES
+        """Trial i's Series: the Series name on the Record page when it was recorded (P.NO_SERIES: none)."""
+        return self.series_name(i) or P.NO_SERIES
 
     def stimulus(self, i) -> str:
         """Trial i's Stimulus: its group in the Trials list, said without its series' name (Step 5 V)."""
-        name, lead = self.group(i)[0], self.stim_name(i)
+        name, lead = self.group(i)[0], self.series_name(i)
         return name[len(lead) + 3:] if lead and name.startswith(lead + " · ") else name
 
-    def stim_name(self, i) -> str:
-        """The name you gave trial i's stimulus when you entered it ("" for none)."""
+    def series_name(self, i) -> str:
+        """Trial i's Series name, "" for none (trialfile.series_name)."""
         b = self.page.trials[i] if 0 <= i < len(self.page.trials) else None
-        for sent in (b or {}).get("stimuli") or ():
-            n = str((sent.get("settings") or {}).get("name", "")).strip()
-            if n:
-                return n
-        return ""
+        return (b or {}).get("series", "")
 
     def group(self, i):
         for name, trials in self.groups():
@@ -896,7 +893,7 @@ class Preview(QtWidgets.QWidget):
         self._drag.setRegion(None)
 
 
-PLOT_TEAL, PLOT_TEAL_HOVER, PLOT_TEAL_DOWN = PK.TEAL, "#0b5c6b", "#094d59"   # the Lessons' teal
+PLOT_BLUE, PLOT_BLUE_HOVER, PLOT_BLUE_DOWN = style.START, "#1752b5", "#14469a"   # as the Record page's Start
 
 
 class _SideBtn(QtWidgets.QPushButton):
@@ -1034,7 +1031,7 @@ def fit_menu(parent: QtWidgets.QWidget, pick) -> QtWidgets.QMenu:
         sub = menu.addMenu(label)
         sub.setToolTipsVisible(True)
         last = None
-        for key, text in D.fit_gives(model, degree).items():
+        for key, text in D.fit_choices(model, degree).items():
             part = key.split(":")[0] if ":" in key else "fit" if key in ("r2", "r") else "param"
             if last is not None and part != last:
                 sub.addSeparator()             # the parameters, their SEs, their p-values, then R² and r
@@ -1075,6 +1072,54 @@ def measure_menu(parent: QtWidgets.QWidget, pick, guide=None, fit: bool = True) 
 
 
 # ------------------------------------------------------------------------------- the column editor
+class _Rows:
+    """A white card of settings in the column editor. Every card has the same margins, one width for its
+    names and one height for its boxes, so boxes line up from card to card; a name stays level with the
+    first line of what's beside it. title: one that folds (panelkit.Card), its heading the fold."""
+
+    NAMES, TALL = 96, 28                              # px: the names' column, a box's height
+
+    def __init__(self, title: str = "", open_: bool = True):
+        if title:
+            self.card = Card(title, open_)
+            self.form = self.card.form
+            self.form.setContentsMargins(14, 2, 14, 12)
+        else:
+            self.card = QtWidgets.QFrame(objectName="psCard")
+            self.card.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Maximum)
+            self.form = QtWidgets.QFormLayout(self.card)
+            self.form.setContentsMargins(14, 12, 14, 12)
+        self.form.setFieldGrowthPolicy(QtWidgets.QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        self.form.setLabelAlignment(QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignTop)
+        self.form.setHorizontalSpacing(8)
+        self.form.setVerticalSpacing(8)
+
+    def addRow(self, name, w: QtWidgets.QWidget | None = None) -> None:
+        if w is None:                                 # right across
+            self.form.addRow(name)
+            return
+        lab = name if isinstance(name, QtWidgets.QLabel) else QtWidgets.QLabel(name)
+        lab.setFixedSize(self.NAMES, self.TALL)
+        kinds = (QtWidgets.QLineEdit, QtWidgets.QComboBox, QtWidgets.QAbstractSpinBox, QtWidgets.QPushButton)
+        boxes = [w] if isinstance(w, kinds) else [b for k in kinds for b in w.findChildren(k)
+                                                  if not isinstance(b.parent(), kinds)]
+        for b in boxes:
+            b.setFixedHeight(self.TALL)
+        self.form.addRow(lab, w)
+
+
+def _side_by_side(*widgets, stretch: tuple = ()) -> QtWidgets.QWidget:
+    """Boxes (or words, as labels) in one row of a card."""
+    box = QtWidgets.QWidget()
+    h = QtWidgets.QHBoxLayout(box)
+    h.setContentsMargins(0, 0, 0, 0)
+    h.setSpacing(8)
+    for k, w in enumerate(widgets):
+        w = QtWidgets.QLabel(w) if isinstance(w, str) else w
+        h.addWidget(w, stretch[k] if stretch else 0)
+    return box
+
+
 class ColumnEditor(QtWidgets.QDialog):
     """A column's settings, in a small window of their own beside the table (move it by its
     title bar; it stays on screen and scrolls when long). Changes apply as you make them; Done
@@ -1086,9 +1131,10 @@ class ColumnEditor(QtWidgets.QDialog):
         self.before = copy.deepcopy(view.pad.columns[k])
         self.setObjectName("colEditor")
         self.retitle()
-        self.setMinimumWidth(340)
+        self.setMinimumWidth(440)
         outer = QtWidgets.QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
         self.scroll = QtWidgets.QScrollArea()
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
@@ -1097,7 +1143,8 @@ class ColumnEditor(QtWidgets.QDialog):
         self.scroll.setWidget(inner)
         outer.addWidget(self.scroll)
         self.foot = QtWidgets.QHBoxLayout()               # outside the scroll, so always in view
-        self.foot.setContentsMargins(12, 6, 12, 10)
+        self.foot.setContentsMargins(12, 12, 12, 12)
+        self.foot.setSpacing(8)
         self.foot.addStretch(1)
         cancel = QtWidgets.QPushButton("Cancel")
         cancel.setAutoDefault(False)
@@ -1111,10 +1158,12 @@ class ColumnEditor(QtWidgets.QDialog):
         self.foot.addWidget(done)
         outer.addLayout(self.foot)
         self.lay = QtWidgets.QVBoxLayout(inner)
-        self.lay.setContentsMargins(12, 10, 12, 12)
-        self.lay.setSpacing(6)
+        self.lay.setContentsMargins(12, 12, 12, 0)
+        self.lay.setSpacing(10)
         self._timer = QtCore.QTimer(self, singleShot=True, interval=300)
         self._timer.timeout.connect(self.view.column_edited)
+        self._refit_soon = QtCore.QTimer(self, singleShot=True, interval=0)      # (once, however many boxes grew)
+        self._refit_soon.timeout.connect(lambda: self.isVisible() and self.place(self.pos()))
         self.build()
 
     @property
@@ -1163,8 +1212,15 @@ class ColumnEditor(QtWidgets.QDialog):
         inner = self.scroll.widget()
         inner.adjustSize()
         bar = 30                                          # the title bar, roughly, before it's shown
-        w = max(self.minimumWidth(), inner.sizeHint().width() + 24)
-        h = min(inner.sizeHint().height() + self.foot.sizeHint().height() + 4, int(room.height() * 0.8))
+        w = max(self.minimumWidth(), min(inner.sizeHint().width(), 560))
+        for lay in reversed(inner.findChildren(QtWidgets.QLayout)):     # a box that just grew: counted now, inside out
+            lay.activate()
+        tall = inner.sizeHint().height()                  # (each box has its lines' height already)
+        foot = self.foot.sizeHint().height()
+        most = int(room.height() * 0.8)
+        h = min(tall + foot, most)
+        self.scroll.setVerticalScrollBarPolicy(                # only when it's too tall for the screen
+            QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded if tall + foot > most else QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.resize(w, h)
         at = at if at is not None else self.pos()
         x = max(room.left() + 8, min(at.x(), room.right() - w - 8))
@@ -1176,34 +1232,27 @@ class ColumnEditor(QtWidgets.QDialog):
         c = self.c
         self.view.cue(c)                          # the preview says a click or drag there sets this column
         # the column written out (fx), at the bottom: change it and press Enter; the settings above follow
-        fx_row = QtWidgets.QHBoxLayout()
-        fx = QtWidgets.QLabel("<i><b>fx</b></i>")
-        fx.setStyleSheet(f"color: {style.tokens(self.view.page._mode)['focus']}")
-        self.fx = symbol_field(QtWidgets.QLineEdit())
-        self.fx.setFont(QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.SystemFont.FixedFont))
+        self.fx = symbol_field(WrapEdit())        # (wraps: a recipe can be long)
+        self.fx.grew.connect(self._refit)
         self.fx.setToolTip("This column, written out; change it and press Enter.\n"
                            "mean(Vm, B)  ·  max(Vm, B, first 20 ms)  ·  mean(Vm, row)\n"
                            "by name too: mean(channel=Vm, window=B-D, part=last 50 ms)  ·  spikes(window=B, units=2)\n"
                            "duration(B)  ·  = dV / I_B * 1000")
         self.fx.returnPressed.connect(self._fx_entered)
-        fx_row.addWidget(fx)
-        fx_row.addWidget(self.fx, 1)
-        fx_row.addWidget(guide_button(self, self._guide, "recipes.html#syntax", "Writing a recipe"))
-        self.show_fx()
-        f = QtWidgets.QFormLayout()
-        f.setHorizontalSpacing(8)
+        top = _Rows()                             # what it's called, and its unit
         title = symbol_field(QtWidgets.QLineEdit(c.title))     # tau typed shows as τ, Ohm as Ω
         title.setPlaceholderText(c.name)
         title.setToolTip("The name shown on the table and figures; _ makes a subscript (V_rest)")
         name = symbol_field(QtWidgets.QLineEdit(c.name))
         name.setToolTip("What formulas call it: letters, digits and _")
         name.setFont(QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.SystemFont.FixedFont))
-        unit = symbol_field(QtWidgets.QLineEdit(c.unit), unit=True)
-        unit.setPlaceholderText("automatic")
-        f.addRow("Name", title)
-        f.addRow("Variable name", name)
-        f.addRow("Unit", unit)
-        self.lay.addLayout(f)
+        unit = self.unit = symbol_field(QtWidgets.QLineEdit(c.unit), unit=True)
+        unit.setToolTip("In gray: the unit NEWT works out. Type one to use it instead; clear it to go back")
+        top.addRow("Name", title)
+        top.addRow("Variable name", name)
+        top.addRow("Unit", unit)
+        self.show_fx()
+        body = _Rows()                            # then what it measures
         def titled():
             t = title.text().strip()
             if t != c.title:                      # typed: yours from now on (cleared: automatic again)
@@ -1221,11 +1270,11 @@ class ColumnEditor(QtWidgets.QDialog):
                 return
             self.view.rename(c, new)
         name.editingFinished.connect(renamed)
-        body = QtWidgets.QFormLayout()
         if c.kind in MEASURE_KINDS:                    # what it measures: a menu of groups that open
-            fn = QtWidgets.QPushButton(measure_label(c))
+            fn = QtWidgets.QPushButton("  " + measure_label(c))      # (spaces: Qt drops a menu button's left padding)
             fn.setToolTip("What to measure: open a group to see its measurements")
-            fn.setStyleSheet("text-align: left; padding: 4px 8px")
+            fn.setObjectName("fieldMenu")             # looks like the boxes under it
+            fn.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Fixed)
             fn.setMenu(measure_menu(fn, self._measure_chosen, self._guide))
             body.addRow("Measure", fn)
         if c.kind == "measure":
@@ -1248,15 +1297,15 @@ class ColumnEditor(QtWidgets.QDialog):
                 body.addRow("Units", who)
                 if ev is None:
                     body.addRow("", QtWidgets.QLabel("No spikes found yet: find them in the Spikes panel"))
-            else:
+            elif c.key != "fit":                      # (a Fit's channel is its Y)
                 body.addRow("Channel", ch)
             if c.key == "when":                       # the value it times the trace to
-                val = symbol_field(QtWidgets.QLineEdit(c.expr))
-                val.setFont(QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.SystemFont.FixedFont))
+                val = symbol_field(WrapEdit(c.expr))
+                val.grew.connect(self._refit)
                 val.setPlaceholderText("0.63 * V_max")
                 val.setToolTip("The value to find, in the channel's unit: a number, or a formula of the "
                                "columns to its left. The time is counted from the window's start.")
-                val.textChanged.connect(lambda t: (setattr(c, "expr", t.strip()), self._timer.start()))
+                val.changed.connect(lambda t: (setattr(c, "expr", t.strip()), self._timer.start()))
                 body.addRow("Formula", val)
                 body.addRow("", self._inserts(val))
             if c.key == "fit":                        # the model and what it gives, as Single Plot's Fit has them
@@ -1271,16 +1320,17 @@ class ColumnEditor(QtWidgets.QDialog):
                               "rise of a spike from drowning in it; too much flattens fast changes.")
                 sm.valueChanged.connect(lambda v: self._set(smooth_ms=float(v)))
                 body.addRow("Smoothing", sm)
-            self._window_report(body, whole=True)
+            if not c.fits_columns():                  # (columns: a point per row, no window)
+                self._window_report(body, whole=True)
         elif c.kind == "level":
             self._window_report(body, single=True)
         elif c.kind == "duration":
             self._window_report(body)
         elif c.kind == "formula":
-            e = symbol_field(QtWidgets.QLineEdit(c.expr))
-            e.setFont(QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.SystemFont.FixedFont))
-            e.textChanged.connect(lambda t: (setattr(c, "expr", t.strip()), self._timer.start()))
-            body.addRow("=", e)
+            e = symbol_field(WrapEdit(c.expr))
+            e.grew.connect(self._refit)
+            e.changed.connect(lambda t: (setattr(c, "expr", t.strip()), self._timer.start()))
+            body.addRow("Formula", e)
             body.addRow("", self._inserts(e))
         elif c.kind == "python":
             code = QtWidgets.QPlainTextEdit(c.expr)
@@ -1299,10 +1349,8 @@ class ColumnEditor(QtWidgets.QDialog):
             body.addRow("Runs", scope)
             body.addRow(code)
             body.addRow("", self._inserts(code))
+        more = _Rows("Format and fx", getattr(self.view, "_more_open", False))     # folded until you open it
         if c.kind != "info" or c.key != "group":        # how its numbers show
-            fmt_row = QtWidgets.QWidget()
-            fl = QtWidgets.QHBoxLayout(fmt_row)
-            fl.setContentsMargins(0, 0, 0, 0)
             digits = QtWidgets.QSpinBox(minimum=0 if c.places else 1, maximum=12, value=c.digits)
             digits.setKeyboardTracking(False)
             how = QtWidgets.QComboBox()
@@ -1313,36 +1361,82 @@ class ColumnEditor(QtWidgets.QDialog):
                            "themselves keep every figure, and Export's Copy table and Save as CSV write them in full")
             digits.valueChanged.connect(lambda v: self._set(digits=int(v)))
             how.currentIndexChanged.connect(lambda *_: self._set(places=bool(how.currentData()), rebuild=True))
-            fl.addWidget(digits)
-            fl.addWidget(how, 1)
-            body.addRow("Format", fmt_row)
-        self.lay.addLayout(body)
-        self.lay.addSpacing(6)
-        self.lay.addLayout(fx_row)
-        if self.isVisible():                      # grew or shrank: fit again, where you put it
-            QtCore.QTimer.singleShot(0, lambda: self.place(self.pos()))
+            more.addRow("Format", _side_by_side(digits, how, stretch=(0, 1)))
+        more.addRow(guide_label("<i><b>fx</b></i>", self._guide, "recipes.html#syntax", "Writing a recipe"), self.fx)
+
+        def folded(on: bool) -> None:
+            self.view._more_open = on             # the next column's settings open the same way
+            self._refit()
+        more.card.fold.toggled.connect(folded)
+        self.lay.addWidget(top.card)
+        if body.form.rowCount():
+            self.lay.addWidget(body.card)
+        else:
+            body.card.deleteLater()
+        self.lay.addWidget(more.card)
+        self.lay.addStretch(1)
+        self._refit()
+
+    def _refit(self) -> None:
+        """Something in it grew or shrank: the window fits it again, where you put it."""
+        self._refit_soon.start()
 
     def _fit_rows(self, body: QtWidgets.QFormLayout) -> None:
-        """Model (fitting.MODELS: Single Plot's), Degree for a polynomial, the model's equation, and
-        Gives: which of its numbers the column holds. x is ms from the trial's start."""
+        """Y and X, the two variables fitted; Model (fitting.MODELS: Single Plot's) and its equation, Degree
+        for a polynomial, and Gives: which of its numbers the column holds. Y a channel: its samples in each
+        row's window, against time (ms from the trial's start) or another channel's at the same moments. Y a
+        column: its values against another column's, a point per row, one number for them all."""
         c = self.c
+        chans = self.view.page.names()
+        cols = [n for n in self.view.pad.names()[:self.k] if n not in self.view.tab.text]
+
+        def pick_of(items: list, now, tip: str, chosen) -> QtWidgets.QComboBox:
+            """A box of (label, value) items (None: a line between); chosen(value) gets the one picked."""
+            box = QtWidgets.QComboBox()
+            box.setPlaceholderText("Choose…")
+            for it in items:
+                box.insertSeparator(box.count()) if it is None else box.addItem(it[0])
+            box.setCurrentIndex(next((j for j, it in enumerate(items) if it is not None and it[1] == now), -1))
+            box.setToolTip(tip)
+            box.currentIndexChanged.connect(lambda j: j >= 0 and items[j] is not None and chosen(items[j][1]))
+            return box
+
+        def set_y(v: tuple) -> None:
+            is_col, n = v
+            keep = is_col == bool(c.fit_y)            # channel to column, or back: X is chosen again
+            self._set(rebuild=True, fit_x=c.fit_x if keep else "", **({"fit_y": n} if is_col else {"fit_y": "", "channel": n}))
+        y_items = [(n, (False, n)) for n in chans] + ([None] if cols else []) + [(f"{n} (column)", (True, n)) for n in cols]
+        x_items = [(n, n) for n in cols] if c.fit_y else [("Time", ""), None] + [(n, n) for n in chans]
+        y_box = pick_of(y_items, (True, c.fit_y) if c.fit_y else (False, c.channel),
+                                 "What runs up. A channel: each row's window is fitted, a number for each row.\n"
+                                 "A column to the left of this one: a point per row, one number for the whole table",
+                                 set_y)
+        x_box = pick_of(x_items, c.fit_x or (None if c.fit_y else ""),
+                                 "What runs across: another column" if c.fit_y else
+                                 "What runs across: time (ms, from the trial's start), or another channel at the same moments",
+                                 lambda v: self._set(rebuild=True, fit_x=v))
+        body.addRow("Y", y_box)
+        body.addRow("X", x_box)
         model = QtWidgets.QComboBox()
         for k, lab in FIT.MODELS.items():
             model.addItem(lab, k)
         model.setCurrentIndex(max(0, model.findData(c.fit)))
-        model.setToolTip("The curve fitted through each row's window: y is the channel, x the time (ms, from "
-                         "the trial's start). The same models as Single Plot's Fit")
-        deg = QtWidgets.QSpinBox(minimum=1, maximum=9, value=int(c.fit_degree))
+        model.setToolTip("The curve fitted through Y against X. The same models as Single Plot's Fit")
+        deg = QtWidgets.QSpinBox(minimum=0, maximum=9, value=int(c.fit_degree))
         deg.setKeyboardTracking(False)
-        deg.setEnabled(c.fit == "poly")
         deg.setToolTip("A polynomial's degree: 2, a parabola")
-        eq = QtWidgets.QLabel(f'{FIT.MODEL_HTML.get(c.fit, "")}<br><a href="plots.html#fits">How each model works</a>',
-                              wordWrap=True)          # as Single Plot's Fit has it, right under Model
+        eq = QtWidgets.QLabel(FIT.MODEL_HTML.get(c.fit, ""))      # right under Model
         eq.setTextFormat(QtCore.Qt.TextFormat.RichText)
-        eq.setToolTip("The model's equation; the link opens the Plots guide's Fitting curves")
-        eq.linkActivated.connect(self._guide)
+        eq.setToolTip("The model's equation")
+        model_row = QtWidgets.QWidget()               # the equation close under its model
+        ml = QtWidgets.QVBoxLayout(model_row)
+        ml.setContentsMargins(0, 0, 0, 0)
+        ml.setSpacing(4)
+        ml.addWidget(model)
+        eq.setContentsMargins(9, 0, 0, 0)
+        ml.addWidget(eq)
         gives = QtWidgets.QComboBox()
-        for k, lab in D.fit_gives(c.fit, c.fit_degree).items():
+        for k, lab in D.fit_choices(c.fit, c.fit_degree).items():
             gives.addItem(lab, k)
         gives.setCurrentIndex(max(0, gives.findData(c.fit_get)))
         gives.setToolTip("Which number of each row's fit the column holds: a parameter, its standard error, its "
@@ -1358,24 +1452,25 @@ class ColumnEditor(QtWidgets.QDialog):
         model.currentIndexChanged.connect(lambda *_: refit(fit=model.currentData()))
         deg.valueChanged.connect(lambda v: refit(fit_degree=int(v)))
         gives.currentIndexChanged.connect(lambda *_: self._set(fit_get=gives.currentData()))
-        body.addRow("Model", model)
-        body.addRow("", eq)
-        body.addRow("Degree", deg)
+        body.addRow(guide_label("Model", self._guide, "plots.html#fits", "How each model works"), model_row)
+        if c.fit == "poly":
+            body.addRow("Degree", deg)
         body.addRow("Gives", gives)
 
     def _inserts(self, target) -> QtWidgets.QWidget:
         w = QtWidgets.QWidget()
         g = QtWidgets.QGridLayout(w)
         g.setContentsMargins(0, 0, 0, 0)
-        g.setSpacing(3)
-        put = (lambda s: target.insert(s)) if isinstance(target, QtWidgets.QLineEdit) else \
+        g.setSpacing(6)
+        put = (lambda s: target.insert(s)) if isinstance(target, WrapEdit) else \
             (lambda s: target.insertPlainText(s))
         for j, n in enumerate(self.view.pad.names()[:self.k]):
-            b = QtWidgets.QToolButton(text=n)
+            b = QtWidgets.QToolButton(text=n, objectName="chip")
             b.setToolTip(f"Put {n} in")
             b.clicked.connect(lambda _=False, n=n: (put(n), target.setFocus()))
             g.addWidget(b, j // 4, j % 4)
-        fn = QtWidgets.QToolButton(text="Functions ▾")
+        g.setColumnStretch(4, 1)                  # kept together at the left, under their box
+        fn = QtWidgets.QToolButton(text="Functions ▾", objectName="chip")
         fn.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup)
         m = QtWidgets.QMenu(fn)
         for key, tip in P.FUNC_HELP.items():
@@ -1383,12 +1478,12 @@ class ColumnEditor(QtWidgets.QDialog):
                 continue
             m.addAction(tip, lambda key=key: (put(key + "("), target.setFocus()))
         m.addSeparator()
-        if isinstance(target, QtWidgets.QLineEdit):
+        if isinstance(target, WrapEdit):
             m.addAction("Guide: Formulas", lambda: self._guide("recipes.html#formulas"))
         else:
             m.addAction("Guide: Python columns", lambda: self._guide("recipes.html#python"))
         fn.setMenu(m)
-        g.addWidget(fn, 99, 0, 1, 4)
+        g.addWidget(fn, 99, 0, 1, 4, QtCore.Qt.AlignmentFlag.AlignLeft)
         return w
 
     def _window_report(self, body: QtWidgets.QFormLayout, single: bool = False, whole: bool = False) -> None:
@@ -1406,10 +1501,10 @@ class ColumnEditor(QtWidgets.QDialog):
             say = f"<b>{sel.label()}</b> of each trial"
         else:
             say = f"<b>Segment{'s' if sel.first != sel.last else ''} {sel.label()}</b>"
-        how = ("Click a segment under the preview to change it." if single else
-               "Click a segment under the preview (shift-click for a run), or drag across the trace, to change it.")
+        how = "Click a segment under the preview" if single else "Click a segment, or drag across the preview"
         lab = QtWidgets.QLabel(f"{say}<br><span style='color: gray'>{how}</span>")
-        lab.setWordWrap(True)
+        lab.setContentsMargins(9, 5, 0, 0)            # level with its name, and with the boxes' text
+        lab.setToolTip("" if single else "Shift-click a second segment for a run of them (B–D)")
         body.addRow("Segment" if single else "Window", lab)
 
     def _measure_chosen(self, kind: str, key: str) -> None:
@@ -1449,10 +1544,12 @@ class ColumnEditor(QtWidgets.QDialog):
         self.build()
 
     def show_fx(self) -> None:
-        """The fx line: the column as it is now (not while you're typing in it)."""
+        """The fx line: the column as it is now (not while you're typing in it); and its unit."""
         c = self.c
+        self.unit.setPlaceholderText(self.view.tab.units.get(c.name) or "none")
         if not self.fx.hasFocus():
             self.fx.setText(c.recipe())
+            self.fx.setCursorPosition(0)              # a long one shows from its start
         self.fx.setReadOnly(c.kind == "python")       # Python: its code, below
 
     def _guide(self, page: str) -> None:
@@ -1578,12 +1675,18 @@ class _Header(QtWidgets.QHeaderView):
 
 class _HtmlHeader(QtWidgets.QHeaderView):
     """The combined view's column titles, with true subscripts: html(idx) gives each; mark(idx)
-    "X" or "Y" for the columns clicked for Plot (in room kept at the left)."""
+    "X" or "Y" for the columns clicked for Plot (in room kept at the left); drops(idx) True
+    for those with a ▾, which opens the column's editor."""
 
-    def __init__(self, html, mark=lambda idx: ""):
+    menu_clicked = QtCore.Signal(int)
+
+    def __init__(self, html, mark=lambda idx: "", drops=lambda idx: False,
+                 arrow_color=lambda: "#888888"):
         super().__init__(QtCore.Qt.Orientation.Horizontal)
         self.html = html
         self.mark = mark
+        self.drops = drops
+        self.arrow_color = arrow_color
         self.setMinimumHeight(28)
 
     def _doc(self, idx) -> QtGui.QTextDocument:
@@ -1594,7 +1697,15 @@ class _HtmlHeader(QtWidgets.QHeaderView):
         return doc
 
     def sectionSizeFromContents(self, idx):
-        return QtCore.QSize(int(self._doc(idx).idealWidth()) + 30, 28)
+        return QtCore.QSize(int(self._doc(idx).idealWidth()) + (44 if self.drops(idx) else 30), 28)
+
+    def mousePressEvent(self, ev):
+        idx = self.logicalIndexAt(ev.position().toPoint())
+        right = self.sectionViewportPosition(idx) + self.sectionSize(idx)
+        if idx >= 0 and self.drops(idx) and ev.position().x() > right - 20:
+            self.menu_clicked.emit(idx)
+            return
+        super().mousePressEvent(ev)
 
     def paintSection(self, painter, rect, idx):
         painter.save()
@@ -1602,10 +1713,17 @@ class _HtmlHeader(QtWidgets.QHeaderView):
         painter.restore()
         painter.save()
         doc = self._doc(idx)
-        x = rect.right() - doc.idealWidth() - 6 if idx >= 2 else rect.left() + 20
+        drops = self.drops(idx)
+        x = rect.right() - doc.idealWidth() - (22 if drops else 6) if drops or idx >= 2 else rect.left() + 20
         painter.translate(x, rect.top() + (rect.height() - doc.size().height()) / 2)
         doc.drawContents(painter)
         painter.restore()
+        if drops:
+            painter.save()
+            painter.setPen(QtGui.QColor(self.arrow_color()))
+            painter.drawText(QtCore.QRectF(rect.right() - 18, rect.top(), 14, rect.height()),
+                             QtCore.Qt.AlignmentFlag.AlignCenter, "▾")
+            painter.restore()
         m = self.mark(idx)
         if m:
             painter.save()
@@ -1766,7 +1884,7 @@ class PadView(QtWidgets.QWidget):
                 w.setObjectName("padBtn")
                 w.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Fixed)
                 side.addWidget(w, r, j, 1, 2 // len(ws))
-        self.btn_plot.setObjectName("padPlot")             # the panel's main action: big, solid teal, its own look
+        self.btn_plot.setObjectName("padPlot")             # the panel's main action: big, solid blue as Start is
         self.btn_plot.setIcon(QtGui.QIcon(str(style.ICON_DIR / "plot.svg")))
         self.btn_plot.setIconSize(QtCore.QSize(22, 22))
         side.addWidget(self.preview.chips, len(grid), 0, 1, 2)
@@ -1783,7 +1901,9 @@ class PadView(QtWidgets.QWidget):
         self.table.setWordWrap(False)
         # Combine by's view: a row for each value, each column's center and spread, trials in each
         self.combined = QtWidgets.QTableWidget()
-        self.combined.setHorizontalHeader(_HtmlHeader(self._combined_html, self._combined_mark))
+        self.combined.setHorizontalHeader(_HtmlHeader(
+            self._combined_html, self._combined_mark, self._comb_drops,
+            lambda: style.tokens(self.page._mode)["subtle"]))
         self.combined.verticalHeader().hide()
         self.combined.verticalHeader().setDefaultSectionSize(22)
         self.combined.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -1794,6 +1914,7 @@ class PadView(QtWidgets.QWidget):
         self.combined.cellClicked.connect(self._combined_clicked)
         self.combined.horizontalHeader().setSectionsClickable(True)
         self.combined.horizontalHeader().sectionClicked.connect(self._comb_header_clicked)
+        self.combined.horizontalHeader().menu_clicked.connect(self._comb_edit)
         # a Shift-drag or Shift ↑ ↓ fires many changes: draw once they settle
         self._comb_sel_timer = QtCore.QTimer(self, singleShot=True, interval=30)
         self._comb_sel_timer.timeout.connect(self._show_comb_rows)
@@ -1864,10 +1985,10 @@ class PadView(QtWidgets.QWidget):
                            f"QPushButton#padBtn[on=\"true\"] {{ border-color: {t['focus']}; color: {t['focus']}; }}"
                            f"QPushButton#padBtn[drops=\"true\"] {{ padding-right: 22px; }}"   # room for its ▾
                            f"QPushButton#padPlot {{ min-height: 64px; max-height: 64px; font-size: 17px;"
-                           f" font-weight: 600; border: 0; border-radius: 8px; background: {PLOT_TEAL};"
+                           f" font-weight: 600; border: 0; border-radius: 8px; background: {PLOT_BLUE};"
                            f" color: #ffffff; text-align: center; }}"
-                           f"QPushButton#padPlot:hover {{ background: {PLOT_TEAL_HOVER}; }}"
-                           f"QPushButton#padPlot:pressed {{ background: {PLOT_TEAL_DOWN}; }}"
+                           f"QPushButton#padPlot:hover {{ background: {PLOT_BLUE_HOVER}; }}"
+                           f"QPushButton#padPlot:pressed {{ background: {PLOT_BLUE_DOWN}; }}"
                            f"QPushButton#padBtn::menu-indicator {{ image: none; width: 0; }}"
                            f"QComboBox#padBtn::drop-down {{ border: 0; width: 0; }}"
                            f"QComboBox#padBtn::down-arrow {{ image: none; }}"
@@ -2237,7 +2358,8 @@ class PadView(QtWidgets.QWidget):
         letters, w, value = set(), None, ""
         quick = self._quick_on and self.quick_sel is not None     # just clicked or dragged: that shows, not the column's
         if c is not None and not quick:
-            if c.kind in ("measure", "level", "duration") and not (c.kind == "measure" and c.over == "row"):
+            if c.kind in ("measure", "level", "duration") and not (c.kind == "measure" and c.over == "row") \
+                    and not c.fits_columns():
                 letters = {L if send == 1 or P.send_of(L)[0] > 1 else f"{send}{L}"
                            for L in c.sel.letters(seen_order)}
             wins = self.tab.windows.get(c.name)
@@ -2255,7 +2377,7 @@ class PadView(QtWidgets.QWidget):
             label += f" · {P.html_name(c.shown())}: {c.recipe()}"
         self.preview.info.setText(label)
         if self.quick_sel is None and c is not None and c.kind in ("measure", "duration") and \
-                not (c.kind == "measure" and c.over == "row") and not c.sel.is_unset():
+                not (c.kind == "measure" and c.over == "row") and not c.fits_columns() and not c.sel.is_unset():
             self.quick_sel = P.Selection.from_dict(c.sel.to_dict())
         if c is None or not letters:                  # nothing of a column's: show the quick row's own
             q = self.quick_sel
@@ -2353,7 +2475,7 @@ class PadView(QtWidgets.QWidget):
         trace can't change what it measures."""
         ed = getattr(self, "_editor", None)
         c = ed.c if ed is not None and ed.isVisible() and 0 <= ed.k < len(self.pad.columns) else None
-        return c if c is not None and c.kind in ("measure", "level", "duration") else None if c is not None and c.kind in ("measure", "level", "duration") else None
+        return c if c is not None and c.kind in ("measure", "level", "duration") and not c.fits_columns() else None      # (a fit through columns: no window)
 
     def _segment_clicked(self, letter: str, shift: bool) -> None:
         """Click a segment: the preview shades it, and the next column added measures over it
@@ -2408,7 +2530,7 @@ class PadView(QtWidgets.QWidget):
 
     def cue(self, c: P.Column | None) -> None:
         """Over the preview, while column c's settings are open: a click or drag there sets its window."""
-        if c is None or c.kind not in ("measure", "level", "duration"):
+        if c is None or c.kind not in ("measure", "level", "duration") or c.fits_columns():
             self.preview.setting.hide()
             return
         point = ", or click the trace for its value at one moment" if c.kind == "measure" else ""
@@ -2503,6 +2625,23 @@ class PadView(QtWidgets.QWidget):
         self._recompute()
         QtCore.QTimer.singleShot(0, lambda: self.edit_column(self.picked, new=True))
 
+    def add_fit(self, fit: str, fit_degree: int, channel: str = "", fit_x: str = "", fit_y: str = "",
+                span: tuple[float, float] | None = None) -> None:
+        """A Fit column pushed from Single Plot's Fit: the same model through the same X and Y. span: its
+        X range as a window (s from each trial's start); without one, the whole trial. Its settings open."""
+        ok = D.fit_gives(fit, fit_degree)
+        gives = {"exp": "τ", "line": "slope", "boltzmann": "x½"}.get(fit, next(iter(ok)))
+        c = P.Column(P.free_name(fit_name(gives), self.pad.names()), "measure", "fit",
+                     channel or self.resp_channel(), P.Selection.time(*span) if span else P.Selection(),
+                     over="window" if span or fit_y else "row", digits=P.MEASURE_DIGITS,
+                     fit=fit, fit_degree=fit_degree, fit_get=gives, fit_x=fit_x, fit_y=fit_y)
+        self.pad.columns.append(c)
+        self.picked = len(self.pad.columns) - 1
+        self._quick_on = False
+        self.columns_changed.emit()
+        self._recompute()
+        QtCore.QTimer.singleShot(0, lambda: self.edit_column(self.picked, new=True))
+
     def edit_column(self, k: int, new: bool = False) -> None:
         if not 0 <= k < len(self.pad.columns):
             return
@@ -2514,9 +2653,12 @@ class PadView(QtWidgets.QWidget):
             old.close()
             old.deleteLater()
         ed = self._editor = ColumnEditor(self, k, new)
-        idx = k + self.first_col
-        x = self.header.sectionViewportPosition(idx)
-        at = self.header.mapToGlobal(QtCore.QPoint(max(0, x), self.header.height()))
+        head, idx = self.header, k + self.first_col
+        if self.tables.currentWidget() is self.combined:      # grouped: under its name there
+            head, name = self.combined.horizontalHeader(), self.pad.columns[k].name
+            idx = self._comb_lead + 2 * self._comb_cols.index(name) if name in self._comb_cols else 0
+        x = head.sectionViewportPosition(idx)
+        at = head.mapToGlobal(QtCore.QPoint(max(0, x), head.height()))
         top = self.window().geometry().top() + 40        # high in the program window, not under the table's header
         ed.place(QtCore.QPoint(at.x(), min(at.y(), top)))
         ed.show()
@@ -2987,7 +3129,7 @@ class PadView(QtWidgets.QWidget):
                           f"{name}, trial {k} of the group" if name else "")
             t.setItem(r, 0, ti)
             si = Item(self.src.series(row.trial))
-            si.setToolTip("The name typed for its stimulus when it was sent")
+            si.setToolTip("The Series name on the Record page when it was recorded")
             t.setItem(r, 1, si)
             gi = Item(self.src.stimulus(row.trial))
             gi.setToolTip(f"Its group in the Trials list: {name}" if name else "")
@@ -3250,6 +3392,17 @@ class PadView(QtWidgets.QWidget):
         """The DataPad column under a grouped column ("" for Trials, Series and Stimulus)."""
         k = col - self._comb_lead
         return self._comb_cols[k // 2] if 0 <= k and k // 2 < len(self._comb_cols) else ""
+
+    def _comb_drops(self, col: int) -> bool:
+        """Whether a grouped column has a ▾: once per DataPad column, on its center (not its spread)."""
+        return bool(self._comb_name(col)) and not (col - self._comb_lead) % 2
+
+    def _comb_edit(self, col: int) -> None:
+        """A grouped column's ▾: the editor of the DataPad column under it."""
+        name = self._comb_name(col)
+        k = next((i for i, c in enumerate(self.pad.columns) if c.name == name), -1)
+        if k >= 0:
+            self.edit_column(k)
 
     def _comb_header_clicked(self, col: int) -> None:
         """A combined column's name: the fx bar tells it, and its column fills Plot's X, then Y."""
@@ -3626,8 +3779,7 @@ class PadView(QtWidgets.QWidget):
         v.addWidget(kind)
         show = PK.Tiles([PK.ShowTile(k, n, t) for k, n in PS.SHOWS.items()])
         v.addWidget(show)
-        f = QtWidgets.QFormLayout()
-        f.setLabelAlignment(QtCore.Qt.AlignmentFlag.AlignRight)
+        f = style.settings_form()
         v.addLayout(f)
         x = QtWidgets.QComboBox()
         x.addItem("Row order", "")

@@ -276,6 +276,12 @@ class Column:
     fit: str = "exp"           # measure "fit": the model (fitting.MODELS), as Single Plot's Fit
     fit_degree: int = 1        # … a polynomial's degree
     fit_get: str = "τ"         # … what it gives: a number of the fit ("τ"), its SE ("se:τ"), p ("p:τ"), "r2", "r"
+    fit_x: str = ""            # … against: "" = time (ms), else another channel; with fit_y, a column
+    fit_y: str = ""            # … "" = the channel's samples in each row; else a column's values, all rows at once
+
+    def fits_columns(self) -> bool:
+        """A Fit through the table's own columns (a point per row): one number for them all, and no window."""
+        return self.kind == "measure" and self.key == "fit" and bool(self.fit_y)
 
     def fmt(self, v: float) -> str:
         if self.kind == "measure" and self.key == "spikes" and not self.places \
@@ -298,7 +304,9 @@ class Column:
                 return f"when({self.channel}, {where}, value={self.expr})"
             if self.key == "fit":
                 deg = f", degree={self.fit_degree}" if self.fit == "poly" else ""
-                return f"fit({self.channel}, {where}, model={self.fit}{deg}, gives={self.fit_get})"
+                against = f", x={self.fit_x}" if self.fit_x else ""
+                what = f"y={self.fit_y}{against}" if self.fit_y else f"{self.channel}, {where}{against}"
+                return f"fit({what}, model={self.fit}{deg}, gives={self.fit_get})"
             return f"{self.key}({self.channel}, {where})"
         if self.kind == "level":
             return f"level({self.sel.first or '?'})"
@@ -362,7 +370,7 @@ def parse_selection(text: str) -> Selection:
 _ARG = {"channel": "channel", "ch": "channel", "of": "channel",
         "window": "window", "over": "window", "where": "window", "in": "window", "segment": "window",
         "seg": "window", "part": "part", "units": "units", "unit": "units", "which": "which", "value": "value",
-        "model": "model", "gives": "gives", "degree": "degree"}
+        "model": "model", "gives": "gives", "degree": "degree", "x": "x", "y": "y"}
 
 
 def _args(body: str) -> tuple[list[str], dict[str, str]]:
@@ -393,7 +401,7 @@ def _args(body: str) -> tuple[list[str], dict[str, str]]:
             key = _ARG.get(m[1].lower())
             if key is None:
                 raise ValueError(f"Unknown argument {m[1]}=: use channel=, window=, part=, units=, value=, "
-                             "model=, degree= or gives=")
+                             "model=, degree=, gives=, x= or y=")
             if key in named:
                 raise ValueError(f"{m[1]}= is given twice")
             named[key] = m[2].strip().strip("\"'")
@@ -474,13 +482,20 @@ def parse_recipe(text: str, c: Column, channels: list[str]) -> Column:
         return out
     if fn in D.MEASUREMENTS:
         got = _bind(fn, pos, named, ("channel", "window", "value") if fn == "when" else
-                    ("channel", "window", "model", "gives", "degree", "part") if fn == "fit" else ("channel", "window", "part"))
-        if "channel" not in got or "window" not in got:
+                    ("channel", "window", "model", "gives", "degree", "part", "x", "y") if fn == "fit" else ("channel", "window", "part"))
+        columns = fn == "fit" and bool(got.get("y"))   # fit(y=dV, x=I_B): through the table's columns
+        if columns and not got.get("x"):
+            raise ValueError("A fit through columns needs both: fit(y=dV, x=I_B, model=line, gives=slope)")
+        if columns and ("channel" in got or "window" in got or "part" in got):
+            raise ValueError("A fit through columns takes no channel or window: fit(y=dV, x=I_B)")
+        if not columns and ("channel" not in got or "window" not in got):
             ex = channels[0] if channels else "Vm"
             raise ValueError(f"{fn} needs a channel and where: {fn}({ex}, B) or {fn}(channel={ex}, window=B)")
-        if got["channel"] not in channels:
-            raise ValueError(f"No channel called {got['channel']}; the channels are {', '.join(channels)}")
-        out.kind, out.key, out.channel = "measure", fn, got["channel"]
+        x = "" if got.get("x", "").lower() == "time" and "time" not in channels else got.get("x", "")
+        for ch in () if columns else (got["channel"], x) if x else (got["channel"],):
+            if ch not in channels:
+                raise ValueError(f"No channel called {ch}; the channels are {', '.join(channels)}")
+        out.kind, out.key, out.channel = "measure", fn, got.get("channel", out.channel)
         if fn == "when":
             out.expr = got.get("value", "").strip()
         if fn == "fit":
@@ -495,6 +510,9 @@ def parse_recipe(text: str, c: Column, channels: list[str]) -> Column:
             if gives not in D.fit_gives(model, degree):
                 raise ValueError(f"fit({model}) gives one of {', '.join(D.fit_gives(model, degree))}")
             out.fit, out.fit_degree, out.fit_get = model, degree, gives
+            out.fit_x, out.fit_y = x, got.get("y", "")
+            if columns:
+                return out
         _where(out, got["window"], got.get("part"))
         return out
     if fn == "level":
@@ -578,6 +596,8 @@ def auto_title(c: Column, unit: str) -> str:
         if c.key == "value":
             return q
         if c.key == "fit":
+            if c.fit_y or c.fit_x:                        # two variables: both named
+                q = f"{c.fit_y or c.channel} against {c.fit_x or '…'}"
             return f"{D.fit_gives(c.fit, c.fit_degree).get(c.fit_get, c.fit_get)} of {q} " \
                    f"({fitting.MODELS.get(c.fit, c.fit).lower()} fit)"
         return f"{WORDS.get(c.key, D.MEASUREMENTS[c.key][0])} {q}".strip()
@@ -612,7 +632,7 @@ def retitle(columns: list[Column], src: "Source") -> None:
         ch = src.spike_channel() if c.kind == "measure" and c.key in D.SPIKE_KEYS else c.channel
         t = auto_title(c, src.unit(ch) if ch else "")
         if t and c.kind in ("measure", "duration", "level") and not (c.kind == "measure" and c.over == "row") \
-                and not c.sel.is_point():
+                and not c.sel.is_point() and not c.fits_columns():
             same = [o for o in columns if o is not c and o.title_auto and o.kind == c.kind
                     and auto_title(o, src.unit(o.channel) if o.channel else "") == t]
             if same:
@@ -1109,8 +1129,8 @@ class Pad:
         self.rows_span: list[float] | None = None    # time-bin rows over a dragged stretch (rows_seg SPAN): [t0, t1], s
         self.rows_note = ""                      # why the rows are missing or cut short (set by rows())
         self.manual: list[dict] = []             # by-hand rows: {"trial", "t0", "t1"}
-        # How the table's rows show (the sentence over it). Every trial has a Series (the name typed for its
-        # stimulus) and a Stimulus (its group in the Trials list); show: "trials" (a row each), "means" (a row
+        # How the table's rows show (the sentence over it). Every trial has a Series (the Record page's
+        # Series name) and a Stimulus (its group in the Trials list); show: "trials" (a row each), "means" (a row
         # for each group: its center ± spread) or "both" (each group's trials, then its mean). by (GROUP_BY):
         # "group" (each Stimulus in each Series), "series" (a series' stimuli pooled) or ALL_ROWS (every row at once)
         self.combine: dict = {"show": "trials", "by": "group", "center": "mean", "spread": "sd"}
@@ -1145,6 +1165,8 @@ class Pad:
         for other in self.columns:
             if other.kind in ("formula", "python") or (other.kind == "measure" and other.key == "when"):
                 other.expr = rename_in(other.expr, old, new)
+            if other.fits_columns():
+                other.fit_x, other.fit_y = (new if n == old else n for n in (other.fit_x, other.fit_y))
         self._cache.pop(old, None)
 
     # -- the recipe -----------------------------------------------------------------------
@@ -1262,7 +1284,7 @@ class Pad:
             live.add(c.name)
             try:
                 if c.kind in ("measure", "level", "duration", "info") and cached and cached[0] == key \
-                        and c.key != "when":                # its value can follow other columns: always worked out
+                        and c.key != "when" and not c.fits_columns():   # these can follow other columns: always worked out
                     _, values, text, unit, wins = cached
                     tab.values[c.name] = values
                     if text is not None:
@@ -1292,6 +1314,12 @@ class Pad:
 
     def _compute(self, c: Column, src: Source, tab: Table, segs: dict) -> None:
         rows, out = tab.rows, np.full(len(tab.rows), np.nan)
+        if c.fits_columns():
+            out[:] = self._fit_columns(c, tab)
+            if self._skip:
+                out[[r.trial in self._skip for r in rows]] = np.nan
+            tab.values[c.name] = out
+            return
         if c.kind == "measure" and c.deriv and c.key not in D.SPIKE_KEYS:
             src = DerivSource(src, c.deriv, c.smooth_ms)     # the same measures, of the derivative
         if c.kind == "measure":
@@ -1303,7 +1331,7 @@ class Pad:
             sts: dict = {}                           # each trial's spikes, asked for once
             vals = self._when_values(c, tab) if c.key == "when" else np.full(len(rows), np.nan)
             when = c.key == "when"
-            fit = (c.fit, c.fit_degree, c.fit_get) if c.key == "fit" else None
+            fit = (c.fit, c.fit_degree, c.fit_get, c.fit_x) if c.key == "fit" else None
             for k, r in enumerate(rows):
                 w = self._window(c, r, row_segments(segs[r.trial], r))
                 wins.append(w)
@@ -1335,10 +1363,14 @@ class Pad:
                     src.trace(r.trial, channel) is not None for r in rows if r.trial not in self._skip):
                 raise ValueError(f"These trials have no channel named {channel}. Pick the channel again in "
                                  "this column's ▾." if channel else "No channel is picked: pick one in this column's ▾.")
+            if fit and c.fit_x and used and not any(
+                    src.trace(r.trial, c.fit_x) is not None for r in rows if r.trial not in self._skip):
+                raise ValueError(f"These trials have no channel named {c.fit_x}. Pick X again in this column's ▾.")
             if missing:
                 tab.errors[c.name] = f"{missing} row(s) have no {c.sel.label()}: " + _no_window(c)
             tab.windows[c.name] = wins
-            tab.units[c.name] = (D.fit_unit(c.fit, c.fit_degree, c.fit_get, src.unit(channel)) if c.key == "fit"
+            tab.units[c.name] = (D.fit_unit(c.fit, c.fit_degree, c.fit_get, src.unit(channel),
+                                            src.unit(c.fit_x) if c.fit_x else "ms") if c.key == "fit"
                                  else deriv_unit(D.unit_of(c.key, src.unit(channel)), c)) if channel else ""
         elif c.kind in ("level", "duration"):
             units, per_v = src.stim_units()
@@ -1385,6 +1417,23 @@ class Pad:
         if self._skip:                             # unticked trials aren't analyzed
             out[[r.trial in self._skip for r in rows]] = np.nan
         tab.values[c.name] = out
+
+    def _fit_columns(self, c: Column, tab: Table) -> float:
+        """One number of the curve through two columns' values, a point per row (unticked trials left out)."""
+        for n in (c.fit_y, c.fit_x):
+            if not n:
+                raise ValueError("Pick X, the column to fit against, in this column's ▾")
+            if n not in tab.values or n in tab.text:
+                raise ValueError(f"No column of numbers called {n} to the left of this one: a fit uses the "
+                                 "columns to its left")
+        tab.units[c.name] = D.fit_unit(c.fit, c.fit_degree, c.fit_get, tab.units.get(c.fit_y, ""),
+                                       tab.units.get(c.fit_x, ""))
+        x, y = np.asarray(tab.values[c.fit_x], float), np.asarray(tab.values[c.fit_y], float)
+        try:
+            fitting.fit(c.fit, x, y, int(c.fit_degree))          # (why it can't be fitted, said on the column)
+        except (RuntimeError, TypeError, np.linalg.LinAlgError):
+            raise ValueError("This curve doesn't fit these points") from None
+        return D.fit_value(x, y, c.fit, c.fit_degree, c.fit_get)
 
     def _when_values(self, c: Column, tab: Table) -> np.ndarray:
         """Time to reach value's value in each row: a number, or a formula of the columns to its left."""
@@ -1571,6 +1620,18 @@ def measure_window(src: Source, i: int, channel: str, key: str, w, spike_times=N
     i1 = max(i0, _sample(min(w[1], (n - 1) / fs + 1 / fs) - 0.5 / fs, fs, n, "right"))
     if i1 - i0 < 1:
         return float("nan")
+    if key == "fit" and value and len(value) > 3:
+        *how, against = value
+        if against:                                # y against another channel's samples at the same times
+            other = src.trace(i, against)
+            if other is None:
+                return float("nan")
+            x, fx = np.asarray(other[0], float), other[1]
+            t = np.arange(i0, i1) / fs
+            x = x[i0:i1] if fx == fs and len(x) == n else \
+                np.interp(t, np.arange(len(x)) / fx, x, left=np.nan, right=np.nan) if len(x) else np.full(len(t), np.nan)
+            return D.fit_value(x, y[i0:i1], *how)
+        value = tuple(how)
     return D.measure(key, np.arange(i0, i1) / fs, y[i0:i1], fs, spike_times, value)
 
 
@@ -1629,7 +1690,7 @@ def _why(e: Exception) -> str:
 
 ALL_ROWS = "(all)"               # every row at once: one combined row (never a column's name)
 ALL_ROWS_NAME = "All rows"
-NO_SERIES = "(no name)"          # the Series of a trial whose stimulus was sent with no name
+NO_SERIES = "(no name)"          # the Series of a trial recorded with no Series name
 # the sentence over the table: what its rows are, and what a group is
 # ("Rows: each group · a group is each Stimulus in each Series · shown as mean ± SD")
 SHOWS = {"trials": "each trial", "means": "each group", "both": "each trial and its group"}

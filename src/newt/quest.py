@@ -532,7 +532,7 @@ class Quest(QtCore.QObject):
 
         first = [
             S(0, lambda: m.cfg.backend == "simulated", "acq", lambda: w(m.btn_input_mode),
-              "Press Switch to Simulated cells", "The breadboard needs no hardware."),
+              "Press Switch to simulated cells", "The breadboard needs no hardware."),
             S(0, lambda: tabs.is_visible("board"), "board"),
             S(0, lambda: not parts(), "board", lambda: w(bp.btn_clear),
               "Start with an empty board",
@@ -775,7 +775,7 @@ class Quest(QtCore.QObject):
                                 next((c for c in reversed(pv.pad.columns) if c.kind == "measure" and not is_when(c)), None))
         # τ: a Fit column, an exponential giving τ, fitted over segment B (the pulse: where the capacitor charges)
         is_fit = lambda c: c.kind == "measure" and c.key == "fit"
-        is_tau_fit = lambda c: is_fit(c) and c.fit == "exp" and c.fit_get == "τ"
+        is_tau_fit = lambda c: is_fit(c) and c.fit == "exp" and c.fit_get == "τ" and not c.fit_x and not c.fit_y
         tau_cols = lambda: [c for c in pv.pad.columns if is_tau_fit(c) and c.channel not in stim_chs() and nums(c)]
         on_b = lambda c: (c.over != "row" and c.sel.first == "B" and c.sel.last == "B" and c.sel.mode == "all")
         off_b = lambda: next((c for c in reversed(tau_cols()) if not on_b(c)), None) \
@@ -836,12 +836,12 @@ class Quest(QtCore.QObject):
                 c = wrong_fit()
                 return ((("" if editing() else "Double-click its header to open its settings. ")
                          + f"Your <code>{c.name}</code> column fits another curve. The capacitor charges "
-                         "exponentially: set its Model to Exponential decay/rise and Gives to τ. "
+                         "exponentially: set Y to the probe’s channel, X to Time, Model to Exponential decay/rise and Gives to time constant (τ). "
                          "Press Done when it’s set."))
             c = off_b()
             if c is None:
                 return ("τ, the time constant: how long the capacitor takes to charge 63% of the way (95% by 3 τ, "
-                        "99% by 5 τ). Fit it: + Column ▸ Fit ▸ Exponential decay/rise ▸ τ, "
+                        "99% by 5 τ). Fit it: + Column ▸ Fit ▸ Exponential decay/rise ▸ time constant (τ), "
                         "on the probe’s channel. With its settings open, click B on the strip under the preview: "
                         "the strip cuts each trial into A (before the pulse), B (the pulse, where the capacitor "
                         "charges) and C (after it). Press Done when it’s set.")
@@ -1467,11 +1467,11 @@ class Quest(QtCore.QObject):
               f"From–to beside Level, then put {in_units(-5)} in First trial and {in_units(5)} in Last trial."),
             S(19, lambda: tr.repeats.value() == 3, "stim", lambda: w(tr.repeats), "Repeat each 3 times",
               "Three recordings of each size, 33 in all, so each size has a spread to see."),
-            S(19, lambda: names_board(m.stimulus.name), "stim", lambda: w(spg.name),
-              lambda: f"Name it {board_name()}",
-              lambda: f"Type <code>{board_name()}</code> in Name, for the circuit these trials go through (Ohm "
-                      "becomes Ω, u becomes µ). Every trial of the family takes the name, and the DataPad makes each "
-                      "name a series: a second circuit, named for its parts, is then a series of its own."),
+            R(19, lambda: names_board(m.trial_label), "acq", lambda: w(m.trials_panel.label_box),
+              lambda: f"Name the series {board_name()}",
+              lambda: f"Type <code>{board_name()}</code> in Series name, above Trials, for the circuit these trials "
+                      "go through (Ohm becomes Ω, u becomes µ). Every trial recorded from now on takes the name, and the "
+                      "DataPad makes each name a series: a second circuit, named for its parts, is then a series of its own."),
             R(20, lambda: fam() >= 0 and (m.stim_out is None or m.settings.value("record_stim", "none") == "complex"),
               "acq", lambda: w(m.stim_mode_buttons["complex"]), "Pick the Complex stimulus",
               "Start then runs Complex Stimulus’s trials."),
@@ -1555,8 +1555,8 @@ class Quest(QtCore.QObject):
                        "source its series resistance."
                        + (f" It is {si(res().value, 'Ω')} now." if res() is not None and abs(r_ratio() - 1) > 0.02
                           else ""))),
-            S(34, lambda: names_board(m.stimulus.name),
-              "", None, "On your own: name the stimulus for the new circuit",
+            S(34, lambda: names_board(m.trial_label),
+              "", None, "On your own: name the series for the new circuit",
               "As you named the first family, for the parts on the board now, before you record: each trial keeps "
               "the name it was recorded under. You named the first family in Sweep the current."),
             R(35, lambda: n_trials() - fam2() >= 33 and not tr.running and not m.btn_run.isChecked(), "", None,
@@ -1573,8 +1573,8 @@ class Quest(QtCore.QObject):
                        "everything else as it is, as you changed the resistor."
                        + (f" It is {si(cap().value, 'F')} now." if cap() is not None and abs(c_ratio() - 1) > 0.02
                           else ""))),
-            S(37, lambda: names_board(m.stimulus.name),
-              "", None, "On your own: name the stimulus for the third circuit",
+            S(37, lambda: names_board(m.trial_label),
+              "", None, "On your own: name the series for the third circuit",
               "For the parts on the board now, before you record: a third series."),
             R(38, lambda: n_trials() - fam3() >= 33 and not tr.running and not m.btn_run.isChecked(), "", None,
               "On your own: record the family a third time",
@@ -1587,11 +1587,11 @@ class Quest(QtCore.QObject):
               "Over the table, Rows: each trial."),
             S(40, lambda: bool(pv.sort_by) and pv.sort_by[0][0] == pv.SORT_SERIES, "analysis", series_head,
               "A series for each circuit, a group for each step",
-              "The table’s Series is the name you typed for each circuit, Stimulus its step size: each circuit is a "
+              "The table’s Series is the Series name you typed for each circuit, Stimulus its step size: each circuit is a "
               "series, its steps the groups in it. Right-click Series ▸ Sort ascending, so each circuit’s trials sit "
               "together."),
             S(40, lambda: not unnamed(), "analysis", lambda: w(pv.btn_filter), "Leave out the trials with no name",
-              f"Your first pulses were sent before you named a stimulus: their Series is {P.NO_SERIES}. Filter ▸ "
+              f"Your first pulses were recorded before you typed a Series name: their Series is {P.NO_SERIES}. Filter ▸ "
               f"Series ≠ {P.NO_SERIES} (add it to the filter you have), so each series is one circuit."),
             S(41, lambda: grouped("group"), "analysis", lambda: w(pv.rows_show) if cb()["show"] == "trials"
               else w(pv.rows_by), "A point per group again",

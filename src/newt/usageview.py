@@ -1,11 +1,13 @@
 """The Instructor tab's Usage and Suggestions sections (instructorpage.py): the usage Sheet
-(usage.py, tools/usage_sheet.gs) and the suggestions waiting (quizzes.QuizHub.inbox, suggestions.py).
+(usage.py, tools/usage_sheet.gs), the suggestions waiting (quizzes.QuizHub.inbox, suggestions.py),
+and those already answered (Done or Dismissed, with the replies sent), fetched when the page asks.
 
 Newt asks the Apps Script for every row of All usage, with this computer's key, and hands them
 to web/static/usage.html, which draws the students, the Newt map, time by day and who's doing
 what. Nothing is downloaded or kept: the rows live only in the view while Newt is open.
-The page asks for things by setting its title to "newt:" and JSON ({"what": "reload"}, "suggestions",
-"picture", "answer", "guide", "github"); the view answers through window.Usage.
+The page asks for things by setting its title to "newt:" and JSON ({"what": "reload"}, "suggestions"
+(with "state": "closed" for the answered ones), "picture", "answer", "guide", "github"); the view
+answers through window.Usage.
 """
 from __future__ import annotations
 
@@ -28,7 +30,7 @@ class UsageView(QtWidgets.QWidget):
     def __init__(self, main, parent=None):
         super().__init__(parent)
         self.main, self.loaded, self._net, self._reply = main, False, None, None
-        self.tab, self.items = "usage", []
+        self.tab, self.items, self.answered = "usage", [], []
         v = QtWidgets.QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
         try:
@@ -66,20 +68,21 @@ class UsageView(QtWidgets.QWidget):
             return
         what = ask.get("what")
         item = next((i for i in self.items if i.get("number") == ask.get("number")), None)
+        seen = item or next((i for i in self.answered if i.get("number") == ask.get("number")), None)
         if what == "reload":
             self.fetch()
         elif what == "suggestions":
-            self.fetch_suggestions()
+            self.fetch_answered() if ask.get("state") == "closed" else self.fetch_suggestions()
         elif what == "picture":
             path = str(ask.get("path", ""))
             hub(self.main).picture(path, lambda data: self._js2(
                 "picture", path, "data:image/png;base64," + base64.b64encode(data).decode("ascii") if data else ""))
         elif what == "answer" and item is not None:
             self._answer(item, "completed" if ask.get("reason") == "completed" else "not_planned", str(ask.get("reply") or ""))
-        elif what == "github" and item is not None and item.get("url"):
-            QtGui.QDesktopServices.openUrl(QtCore.QUrl(item["url"]))
-        elif what == "guide" and item is not None and item.get("kind") == "quiz":
-            self.main.open_guide(f"{item['guide']}.html")
+        elif what == "github" and seen is not None and seen.get("url"):
+            QtGui.QDesktopServices.openUrl(QtCore.QUrl(seen["url"]))
+        elif what == "guide" and seen is not None and seen.get("kind") == "quiz":
+            self.main.open_guide(f"{seen['guide']}.html")
             drawer = getattr(self.main, "guide_drawer", None)
             if drawer is not None:
                 QtCore.QTimer.singleShot(400, lambda: drawer.set_mode("edit"))
@@ -93,6 +96,12 @@ class UsageView(QtWidgets.QWidget):
         self._js("suggestions", {"items": self.items, "error": answer.get("error", "")})
         if "error" not in answer:
             self.count.emit(len(self.items))
+
+    def fetch_answered(self) -> None:
+        def got(answer: dict) -> None:
+            self.answered = answer.get("items", [])
+            self._js("answeredList", {"items": self.answered, "error": answer.get("error", "")})
+        hub(self.main).inbox(got, state="closed")
 
     def _answer(self, item: dict, reason: str, reply: str = "") -> None:
         """Done or Dismiss (with the reply typed on the suggestion): how it was addressed (suggestions.AnswerDialog), then closed on GitHub."""

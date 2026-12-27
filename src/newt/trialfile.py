@@ -212,6 +212,16 @@ def _colors(attrs, n: int) -> list[str]:
     return out
 
 
+def series_name(a, stimuli=None) -> str:
+    """A trial's series, from its file's attributes `a`: the Series name typed on the Record page
+    ("Cell 1"). Trials from before that existed have no label: the name typed for their stimulus was it."""
+    if "label" in a:
+        return str(a["label"]).strip()
+    if stimuli is None:
+        stimuli = json.loads(a.get("stimuli", "[]"))
+    return next((n for s in stimuli if (n := str((s.get("settings") or {}).get("name", "")).strip())), "")
+
+
 def file_info(path: str | Path) -> dict:
     """What the file says of itself, without loading its data (no edits)."""
     with h5py.File(path, "r") as f:
@@ -233,7 +243,8 @@ def file_info(path: str | Path) -> dict:
             "device": str(a["device"]),
             "backend": str(a["backend"]),
             "terminal_config": str(a["terminal_config"]) if "terminal_config" in a else None,
-            "label": str(a["label"]) if "label" in a else "",     # e.g. "Cell 1", from the Record page
+            "label": str(a["label"]) if "label" in a else "",     # the Series name, e.g. "Cell 1" (Record page)
+            "series": series_name(a),
             "board": json.loads(a["board"]) if "board" in a else [],   # the breadboard's parts (recorder.board_parts)
         }
 
@@ -269,6 +280,8 @@ def read_file(path: str | Path) -> dict:
             "terminal_config": str(a["terminal_config"]) if "terminal_config" in a else None,
             "duration_s": float(t[-1]) if t.size else 0.0,
             "stimuli": json.loads(a.get("stimuli", "[]")),      # what was sent (Recorder.add_stimulus)
+            "series": series_name(a),
+            "old_names": "label" not in a,      # an older trial: its stimulus's name was its series (series_name)
             "board": json.loads(a.get("board", "[]")),          # the breadboard's parts (recorder.board_parts)
             # channels that reach their input limit, [(name, (lowest, highest) V)]: see limit_note
             "at_limit": [(str(a["channel_names"][k]), (float(lim[k, 0]), float(lim[k, 1]))) for k in hits],

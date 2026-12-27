@@ -37,6 +37,7 @@ def _trial_attrs(f: h5py.File, backend: Backend) -> None:
     a["device"], a["backend"] = cfg.device, cfg.backend
     a["terminal_config"] = cfg.terminal_config
     a["start_time"] = datetime.now().isoformat()
+    a["label"] = ""        # the Series name, put over this when one is typed (no label at all: an older trial)
     board = board_parts(cfg)
     if board:                                     # the breadboard it was recorded from: its parts' values
         a["board"] = json.dumps(board)

@@ -84,7 +84,7 @@ def to_netcdf(paths: list[str | Path], out_path: str | Path,
         v.attrs["long_name"] = "amplifier gain the channel was divided by"
         f.create_variable("trial", ("trial",), STR, data=np.array([p.stem for p in paths], dtype=object))
         for key, vals in (("group", [groups.get(p.stem, "") for p in paths]),
-                          ("series", [i.get("label", "") for i in infos]),
+                          ("series", [i.get("series", "") for i in infos]),
                           ("start_time", [i["start_time"] for i in infos])):
             f.create_variable(key, ("trial",), STR, data=np.array(vals, dtype=object))
         f.create_variable("n_samples", ("trial",), "i8", data=np.array([i["n_samples"] for i in infos]))

@@ -56,13 +56,13 @@ class ComplexStimPage(QtWidgets.QWidget):
         self.summary_label = QtWidgets.QLabel()
         top.addWidget(self.summary_label)
         top.addStretch(1)
-        top.addWidget(QtWidgets.QLabel("Name"))
+        top.addWidget(QtWidgets.QLabel("Custom stimulus name"))
         self.name = symbol_field(QtWidgets.QLineEdit())       # 10kOhm 1uF shows as 10kΩ 1µF
         self.name.setPlaceholderText("Optional")
         self.name.setMinimumWidth(140)
-        self.name.setToolTip("Your name for this stimulus: its trials are grouped under it, and the DataPad "
-                             "makes each name a series (Stimulus shape)")
-        self.name.setAccessibleName("Stimulus name")
+        self.name.setToolTip("Replaces the kind of stimulus in its groups' names: Step 5 V named Big is Big 5 V. "
+                             "Empty: Newt names it")
+        self.name.setAccessibleName("Custom stimulus name")
         top.addWidget(self.name)
         top.addWidget(QtWidgets.QLabel("Offset"))
         self.offset = level_spin(stim_editors._unit_label, stim_editors._scale,

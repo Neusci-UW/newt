@@ -640,7 +640,8 @@ class PadChart(Chart):
         """A small dialog: these rows, OK once every number box holds a number."""
         dlg = QtWidgets.QDialog(self)
         dlg.setWindowTitle(title)
-        f = QtWidgets.QFormLayout(dlg)
+        f = style.settings_form(dlg)
+        f.setContentsMargins(18, 16, 18, 14)
         for label, w in rows:
             f.addRow(label, w)
         bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Ok
@@ -961,7 +962,7 @@ class HistogramChart(PadChart):
         self.field("x", "Column", self.xs, then=lambda: (self._show_bin_box(), self.refresh()))
         self.split = QtWidgets.QComboBox()
         self.split.setToolTip("The DataPad column whose words split the rows into series, each with its own bars: "
-                              "Series (the name typed in Complex Stimulus), Stimulus, or a text column of yours. "
+                              "Series (the Series name on the Record page), Stimulus, or a text column of yours. "
                               "Nothing: every row in one set of bars")
         self.field("split", "Split by", self.split)
         self.bins = QtWidgets.QComboBox()

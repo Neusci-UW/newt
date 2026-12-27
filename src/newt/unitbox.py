@@ -4,7 +4,7 @@ Every settings panel uses it (the arithmetic of units is in units.py, without Qt
 from __future__ import annotations
 
 import numpy as np
-from pyqtgraph.Qt import QtGui, QtWidgets
+from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 from .units import _PREFIX, _converter, _tidy_unit, parse_quantity, symbols, unit_factor
 
@@ -27,6 +27,90 @@ def symbol_field(edit: QtWidgets.QLineEdit, unit: bool = False) -> QtWidgets.QLi
     edit.textEdited.connect(typed)
     edit.editingFinished.connect(left)
     return edit
+
+
+class WrapEdit(QtWidgets.QPlainTextEdit):
+    """A one-line field for something long (a formula, a recipe): it wraps, and grows to show all of
+    it, but holds one line of text, so Return means done, as in a QLineEdit. It has the parts of
+    QLineEdit that symbol_field and its users need; changed(text) is its textChanged."""
+
+    textEdited = QtCore.Signal(str)                   # by you, not by setText
+    changed = QtCore.Signal(str)
+    returnPressed = QtCore.Signal()
+    editingFinished = QtCore.Signal()
+    grew = QtCore.Signal()                            # taller or shorter: what holds it may need to fit again
+
+    def __init__(self, text: str = ""):
+        super().__init__()
+        self._setting = False
+        self.setObjectName("wrapEdit")
+        self.setFont(QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.SystemFont.FixedFont))
+        self.setWordWrapMode(QtGui.QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        self.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Fixed)
+        self.setTabChangesFocus(True)
+        self.document().setDocumentMargin(0)
+        self.setFixedHeight(28)
+        super().textChanged.connect(self._changed)
+        self.setText(text)
+
+    def text(self) -> str:
+        return self.toPlainText()
+
+    def setText(self, text: str) -> None:
+        if text == self.toPlainText():
+            return
+        self._setting = True
+        self.setPlainText(" ".join(text.splitlines()))
+        self._setting = False
+
+    def insert(self, text: str) -> None:
+        self.insertPlainText(text)
+
+    def cursorPosition(self) -> int:
+        return self.textCursor().position()
+
+    def setCursorPosition(self, at: int) -> None:
+        cur = self.textCursor()
+        cur.setPosition(max(0, min(at, len(self.toPlainText()))))
+        self.setTextCursor(cur)
+
+    def insertFromMimeData(self, source) -> None:     # pasted lines join up
+        self.insertPlainText(" ".join(source.text().split("\n")).replace("\r", ""))
+
+    def keyPressEvent(self, e) -> None:
+        if e.key() in (QtCore.Qt.Key.Key_Return, QtCore.Qt.Key.Key_Enter):
+            self.editingFinished.emit()               # (as QLineEdit: finished, then Return)
+            self.returnPressed.emit()
+            return
+        super().keyPressEvent(e)
+
+    def focusOutEvent(self, e) -> None:
+        super().focusOutEvent(e)
+        if e.reason() != QtCore.Qt.FocusReason.PopupFocusReason:
+            self.editingFinished.emit()
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        self._fit()
+
+    def _changed(self) -> None:
+        self._fit()
+        text = self.toPlainText()
+        if not self._setting:
+            self.textEdited.emit(text)
+            text = self.toPlainText()                 # (a symbol may have been put in: tau, τ)
+        self.changed.emit(text)
+
+    def _fit(self) -> None:
+        """As tall as its lines, as wrapped at its width."""
+        lines = max(1, round(self.document().size().height()))
+        h = max(28, lines * self.fontMetrics().lineSpacing() + 12)
+        if h != self.height():
+            self.setFixedHeight(h)
+            self.verticalScrollBar().setValue(0)
+            self.grew.emit()
 
 
 # Prefixes a field may show, by base unit, smallest first. Others get µ, m and none.

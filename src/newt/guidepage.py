@@ -25,7 +25,6 @@ from .users import is_admin
 
 # The guides: tutorials and background, as pages (shared with the HTML front end)
 GUIDE_PAGES = Path(__file__).with_name("web") / "static" / "guides"
-INSTRUCTOR_GUIDE = GUIDE_PAGES.parent / "instructor-guide.html"    # Newt's own, listed for the instructor only
 GUIDES = (                          # the same steps as guides/index.html and guide.js
     ("Build", (("electricity.html", "Electricity basics"), ("breadboard.html", "The Breadboard simulator"), ("circuits.html", "Circuits on the breadboard"))),
     ("Record", (("amplifiers.html", "A-M Systems 1600 and 1700"), ("experiment.html", "The experiment, end to end"), ("recording.html", "Recording"), ("sampling.html", "Choosing a sampling rate"),
@@ -250,18 +249,6 @@ class GuidePage(QtWidgets.QWidget):
                 guides.addWidget(card, row + i // 3, 1 + i % 3)
                 self.guide_cards.append(card)
             row += max(1, -(-len(pages) // 3))
-        self.instructor_card = None
-        if is_admin(main.settings):                     # the instructor's own guide: not on the guides' public site
-            head = QtWidgets.QVBoxLayout()
-            head.setContentsMargins(0, 8, 0, 0)
-            head.addWidget(_label("Instructors", "startGroup", bold=True))
-            head.addStretch(1)
-            guides.addLayout(head, row, 0)
-            self.instructor_card = _GuideCard(INSTRUCTOR_GUIDE.name, "Instructor guide")
-            self.instructor_card.setToolTip("Only the instructor sees this guide")
-            self.instructor_card.clicked.connect(lambda: self.main.open_guide(INSTRUCTOR_GUIDE.name))
-            guides.addWidget(self.instructor_card, row, 1)
-            row += 1
         for c in (1, 2, 3):
             guides.setColumnStretch(c, 1)
         v.addLayout(guides)
@@ -285,8 +272,6 @@ class GuidePage(QtWidgets.QWidget):
         for card in self.guide_cards:
             card.setVisible(visibility.shown(f"guide:{card.file}"))
             visibility.outline(card, f"guide:{card.file}")
-        if self.instructor_card is not None:
-            self.instructor_card.setVisible(not visibility.preview)     # Preview as a student hides it too
         self.refresh()
 
     def press(self, level: int) -> None:
@@ -330,7 +315,7 @@ class GuidePage(QtWidgets.QWidget):
     def apply_theme(self, mode: str) -> None:
         t = style.tokens(mode)
         self._mode = mode
-        for card in self.guide_cards + [c for c in (self.instructor_card,) if c is not None]:
+        for card in self.guide_cards:
             card.thumb.set_dark(mode == style.DARK)
         self.setStyleSheet(f"""
 QScrollArea#startScroll, QWidget#startInner {{ background: transparent; }}
@@ -469,12 +454,7 @@ class GuideDrawer(QtWidgets.QWidget):
     def open(self, file: str) -> None:
         """A guide; "circuits.html#tau" opens it at that section."""
         file, _, part = file.partition("#")
-        if file == INSTRUCTOR_GUIDE.name:
-            if not is_admin(self.main.settings):
-                return
-            path = INSTRUCTOR_GUIDE
-        else:
-            path = GUIDE_PAGES / file
+        path = GUIDE_PAGES / file
         if self.page is None:
             self.page = LessonPage(self.main, page=path, what="Newt guides")
             self.page.apply_theme(self._mode)

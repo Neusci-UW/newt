@@ -335,7 +335,7 @@ class ReviewMixin:
         return ch if ch in names else None
 
     def set_trial_label(self, text: str) -> None:
-        """The label saved with trials from now on (Record page), e.g. "Cell 1"; "" for none.
+        """The Series name saved with trials from now on (Record page), e.g. "Cell 1"; "" for none.
         A trial being recorded gets it too."""
         if text == self.trial_label:
             return

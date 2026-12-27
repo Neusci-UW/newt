@@ -1121,7 +1121,7 @@ class AnalysisPage(QtWidgets.QWidget):
 
 
     def _label_note(self, i: int) -> tuple:
-        """("Cell 1",) for a trial recorded with a label (Record page's Trial label)."""
+        """("Cell 1",) for a trial recorded with a label (Record page's Series name)."""
         try:
             label = self.main.store.info(self._paths[i]).get("label", "")
         except Exception:
@@ -1156,15 +1156,14 @@ class AnalysisPage(QtWidgets.QWidget):
 
         same = list(paths) == list(self._paths)
 
-        def stim_name(i: int) -> str:
+        def series(i: int) -> str:
             b = self.trials[i] if same and 0 <= i < len(self.trials) else None
-            return next((n for s in (b or {}).get("stimuli") or ()
-                         if (n := str((s.get("settings") or {}).get("name", "")).strip())), "")
-        named = list(dict.fromkeys(n for i in range(len(paths)) if (n := stim_name(i))))   # in the order first sent
+            return (b or {}).get("series", "")
+        named = list(dict.fromkeys(n for i in range(len(paths)) if (n := series(i))))   # in the order first recorded
 
         def measure(trials: list[int]) -> dict:
             m = dict(self._mean_measures(trials, paths, how) or {})
-            ns = [stim_name(i) for i in trials if stim_name(i)]
+            ns = [series(i) for i in trials if series(i)]
             if ns:
                 m["named"] = float(named.index(ns[0]))
             m["trials"] = float(len(trials))

@@ -7,7 +7,7 @@ import json
 import numpy as np
 
 from . import analysis as A
-from .stim import PER_TRIAL, Stimulus, stimulus_name, to_segments
+from .stim import PER_TRIAL, Stimulus, custom_name, stimulus_name, to_segments
 
 
 def group(trials: list[dict | None], how: str, sig=None, units: str = "V",
@@ -16,7 +16,8 @@ def group(trials: list[dict | None], how: str, sig=None, units: str = "V",
     stimulus channel's name, "notes", "sent" (only what each saved it sent), or "" (no
     groups). sig(i, trace, fs) reads a trial's stimulus (default:
     analysis.stimulus_signature, every time). Trials that saved what they sent are
-    named for it, in the stimulator's `units` (volts × `scale`)."""
+    named for it, in the stimulator's `units` (volts × `scale`). Each series' trials (the Series
+    name typed on the Record page) are groups of their own, its name first: "Cell 1 · Step 5 V"."""
     sig = sig or (lambda i, y, fs: A.stimulus_signature(y, fs))
     if not how:
         return []
@@ -50,7 +51,11 @@ def group(trials: list[dict | None], how: str, sig=None, units: str = "V",
         labels = A.unique_names({k: A.describe_signature(k, unit) for k in dict.fromkeys(keys.values())
                                  if k is not None and not (isinstance(k, tuple) and k[0] == "sent")})
         labels.update(sent_names(keys, units, scale))
-    out = A.group_trials(keys, labels)
+    # the same stimulus in two series is two groups (older trials have their series in the stimulus's name)
+    split = {i: None if k is None else (series_of(trials[i]), k) for i, k in keys.items()}
+    labels = A.unique_names({sk: f"{sk[0]} · {labels[sk[1]]}" if sk[0] else labels[sk[1]]
+                             for sk in dict.fromkeys(split.values()) if sk is not None})
+    out = A.group_trials(split, labels)
     # one stimulus sent at several sizes (a Complex Stimulus family): its groups smallest first,
     # where the first of them was (the other groups keep their places)
     fam = family_values(out, lambda i: keys.get(i) if _is_sent(keys.get(i)) else None)
@@ -58,6 +63,12 @@ def group(trials: list[dict | None], how: str, sig=None, units: str = "V",
         members = iter(sorted((g for g in out if g[0] in fam), key=lambda g: fam[g[0]]))
         out = [next(members) if g[0] in fam else g for g in out]
     return out
+
+
+def series_of(b: dict) -> str:
+    """The series that splits a trial's group from another's; "" for an older trial, whose
+    stimulus's name already does."""
+    return "" if b.get("old_names") else b.get("series", "")
 
 
 def _is_sent(k) -> bool:
@@ -121,7 +132,9 @@ def sent_key(b: dict | None):
         item = json.dumps([st, (sent.get("second") or {}).get("settings")], sort_keys=True)
         if item not in what:
             what.append(item)
-    return ("sent", json.dumps(what)) if what else None
+    # (an older trial's stimulus name is its series, not what to call the stimulus: see sent_names)
+    old = ("old",) if b.get("old_names") and b.get("series") else ()
+    return ("sent", json.dumps(what), *old) if what else None
 
 def sent_stimuli(k: tuple) -> list[tuple[Stimulus, Stimulus | None]]:
     """The stimuli (and what went to the other output) a ("sent", ...) key stands for."""
@@ -134,12 +147,15 @@ def sent_stimuli(k: tuple) -> list[tuple[Stimulus, Stimulus | None]]:
 def sent_names(keys: dict, units: str, scale: float) -> dict:
     """Groups of trials that saved what they sent, named for it: "Pulse 5 V". Two
     different stimuli with the same short name get the long one (with widths and
-    durations), then (2), (3)..."""
+    durations), then (2), (3)... A custom name replaces the kind: "Big 5 V"."""
+    def own_names(k) -> list[str]:                  # (only an older trial's: a name is now a custom_name)
+        return [s.name.strip() for s, _ in sent_stimuli(k) if s.name.strip()] if k[2:] == ("old",) else []
+
     def name(k, long: bool) -> str:
-        own = [s.name.strip() for s, _ in sent_stimuli(k) if s.name.strip()]
-        if own:                                     # named when entered: the trials take that name
+        own = own_names(k)
+        if own:                                     # an older trial's, named when entered: it takes that name
             return own[0] if len(set(own)) == 1 else f"{own[0]} to {own[-1]}"
-        ns = [stimulus_name(s, units, scale, long) + (f" & {stimulus_name(s2, units, scale, long)}" if s2 else "")
+        ns = [custom_name(s, units, scale, long) + (f" & {stimulus_name(s2, units, scale, long)}" if s2 else "")
               for s, s2 in sent_stimuli(k)]
         return ns[0] if len(ns) == 1 else f"{ns[0]} to {ns[-1]}"     # several: a run not split
     sent = [k for k in dict.fromkeys(keys.values()) if isinstance(k, tuple) and k[0] == "sent"]
@@ -150,7 +166,7 @@ def sent_names(keys: dict, units: str, scale: float) -> dict:
         ns = [stimulus_name(s, units, scale) for s, _ in sent_stimuli(k)]
         return ns[0] if len(ns) == 1 else f"{ns[0]} to {ns[-1]}"
     # one name on several stimuli (a family sent at several sizes): the name, then what each is
-    return A.unique_names({k: (f"{short[k]} · {auto(k)}" if any(s.name.strip() for s, _ in sent_stimuli(k))
+    return A.unique_names({k: (f"{short[k]} · {auto(k)}" if own_names(k)
                                else name(k, True)) if taken.count(short[k]) > 1 else short[k] for k in sent})
 
 def stimuli_note(b: dict | None) -> tuple:

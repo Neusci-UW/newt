@@ -325,12 +325,12 @@ class MediaMixin:
         """The button above Trials: to Simulated cells, or back to the real input device."""
         b = self.btn_input_mode
         if self.cfg.backend != "simulated":
-            b.setText("Switch to Simulated cells")
+            b.setText("Switch to simulated cells")
             b.setToolTip("Record the Neural network and Breadboard simulators instead of the input device "
                          "(Acquisition carries on if it's running). Your channel setup is remembered.")
         else:
             b.setText("Switch to live recording mode")
-            b.setToolTip("Record the real input device used before Simulated cells again, with its channel "
+            b.setToolTip("Record the real input device used before simulated cells again, with its channel "
                          "setup (Acquisition carries on if it's running)")
 
     def _input_mode_clicked(self) -> None:

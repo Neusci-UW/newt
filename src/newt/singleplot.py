@@ -1428,6 +1428,11 @@ class SinglePlotPage(QtWidgets.QWidget):
         copy.clicked.connect(lambda: QtWidgets.QApplication.clipboard().setText(
             QtGui.QTextDocumentFragment.fromHtml(self.fit_result.text()).toPlainText()))
         v.addWidget(copy, 0, QtCore.Qt.AlignmentFlag.AlignRight)
+        self.fit_push = QtWidgets.QPushButton("Push fit to DataPad column")
+        self.fit_push.clicked.connect(self._push_fit)
+        v.addWidget(self.fit_push)
+        self.fit_push_why = QtWidgets.QLabel(wordWrap=True)      # why this fit can't be a column, if it can't
+        v.addWidget(self.fit_push_why)
         # how the fitted curve looks, and what's written beside it
         f = card("On the plot", open_=False)
         self.fit_color = QtWidgets.QPushButton("Color…")
@@ -1556,6 +1561,81 @@ class SinglePlotPage(QtWidgets.QWidget):
         self.fit_vs.blockSignals(False)
         self.fit_result.setText(F.fit_report(self.spec, self.data) if self.spec.get("fit") else
                                 "Pick a model to fit: the fitted curve shows on the figure as a red dashed line.")
+        got = self._pad_fit() if self.spec.get("fit") else "Pick a model first"
+        ok = isinstance(got, dict)
+        self.fit_push.setEnabled(ok)
+        self.fit_push.setToolTip(("Add a DataPad column with this fit: " + (
+            "through the same two columns" if got.get("fit_y") else "worked out again in each row (trial)")
+            + ". Its settings open, to choose which number it gives") if ok else "")
+        self.fit_push_why.setText("" if ok or not self.spec.get("fit") else got)
+        self.fit_push_why.setVisible(bool(self.fit_push_why.text()))
+
+    def _pad_fit(self) -> dict | str:
+        """This fit as a DataPad Fit column's settings (padmodel.Column's), or why it can't be one.
+        A Scatter's is through the same two columns; a chart of traces' is fitted in each trial."""
+        chart, s = self.focus_chart, self.spec
+        if not self._live() or chart is None:
+            return "Only a chart's fit can go to the DataPad: open the chart itself here"
+        out = {"fit": s["fit"], "fit_degree": int(s.get("fit_degree", 1))}
+        lo, hi = (list(s.get("fit_x") or []) + [None, None])[:2]
+        if chart.kind == "Scatter":
+            x, tab = chart.xs.currentData(), self.page.pad_view.tab
+            if chart.group:
+                return "This plot's points are groups: a DataPad fit goes through the rows themselves"
+            if x not in tab.values or x in tab.text:
+                return "X isn't a DataPad column of numbers here, so a column can't fit against it"
+            got = F.do_fit(s, self.data)
+            if got is None:
+                return "Nothing is fitted yet"
+            _, f, xs = got
+            for y in chart.columns.ticked():             # the column whose every row gives this same fit
+                if y not in tab.values or y in tab.text:
+                    continue
+                try:
+                    same = FIT.fit(s["fit"], tab.values[x], tab.values[y], out["fit_degree"])
+                except (ValueError, RuntimeError, TypeError, np.linalg.LinAlgError):
+                    continue
+                if same.n == len(xs) and np.allclose(same.params, f.params, rtol=1e-4, atol=1e-12, equal_nan=True):
+                    return {**out, "fit_x": x, "fit_y": y}
+            return ("This fit leaves out some rows (one group, an X range, or points taken off the plot): "
+                    "a DataPad fit goes through every row")
+        if chart.kind in ("Response", "Stimulus"):
+            k = int(self.data.get("plot", 0) or 0)
+            if chart.kind == "Response":
+                keys = getattr(chart, "_plot_keys", [])
+                if not 0 <= k < len(keys):
+                    return "These traces are each scaled to fit: stack them (Layout) to push a fit"
+                channel, series = keys[k]
+                if series:
+                    return "Only a fit of the trace itself can go to the DataPad, not of what's worked out from it"
+            else:
+                channel = self.page.how()
+            if channel not in self.page.names():
+                return "The DataPad has no channel for this trace"
+            out["channel"] = channel
+            if lo is not None or hi is not None:         # the X range, in s from the trial's start, as its window
+                kx = float(self.data.get("kx", 1.0) or 1.0)
+                src = self.page.pad_view.src
+                end = hi / kx if hi is not None else max((src.duration(i) for i in src.trials()), default=0.0)
+                start = max(0.0, lo / kx) if lo is not None else 0.0
+                if end <= start:
+                    return "The X range is empty"
+                out["span"] = (start, end)
+            return out
+        if chart.kind == "Response against stimulus":
+            if lo is not None or hi is not None:
+                return "A DataPad fit of one channel against another has no X range: clear it to push this fit"
+            y, x = chart.cycle_resp.currentText(), self.page.repeats.channel()
+            if x in self.page.names() and y in self.page.names():
+                return {**out, "channel": y, "fit_x": x}
+            return "The DataPad has no channel for one of these axes"
+        return "A DataPad column can't fit this kind of chart: its points aren't channels or columns"
+
+    def _push_fit(self) -> None:
+        got = self._pad_fit() if self.spec is not None and self.spec.get("fit") else None
+        if isinstance(got, dict):
+            self.page.show_sub("analysis")
+            self.page.pad_view.add_fit(**got)
 
     # -- a live chart's own settings, as a card of Data ------------------------------------------
     def _borrow_settings(self, chart) -> None:

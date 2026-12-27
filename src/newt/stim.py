@@ -702,6 +702,26 @@ def _short_part(p: dict, units: str, scale: float) -> str:
     return SEG_KINDS.get(kind, "?")
 
 
+def _without_kind(name: str) -> str:
+    """A segment's name less its kind: "Step 5 V" is "5 V"."""
+    for kind in ("Biphasic pulse", "File", *SEG_KINDS.values()):
+        if name == kind or name.startswith(kind + " "):
+            return name[len(kind):].strip()
+    return name
+
+
+def custom_name(s: Stimulus, units: str = "V", scale: float = 1.0, long: bool = False) -> str:
+    """As stimulus_name, with the custom name typed for it in place of the kinds of its
+    segments: "Step 5 V" named Big is "Big 5 V". With no custom name, stimulus_name's."""
+    own = s.name.strip()
+    if not own:
+        return stimulus_name(s, units, scale, long)
+    if all(p.get("kind") == "base" for p in to_segments(s).parts):
+        return own
+    sizes = [x for n in stimulus_name(s, units, scale, long).split(" + ") if (x := _without_kind(n))]
+    return f"{own} {' + '.join(sizes)}".strip()
+
+
 def stimulus_name(s: Stimulus, units: str = "V", scale: float = 1.0, long: bool = False) -> str:
     """What a stimulus is, to name the group of its trials: "Pulse 5 V", "5 pulses 2 V",
     "Sine 10 Hz 1 V"; its segments after each other with " + " (baselines left out).

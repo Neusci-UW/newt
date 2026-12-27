@@ -520,7 +520,7 @@ class SimOffBanner(QtWidgets.QFrame):
         h.setContentsMargins(12, 8, 12, 8)
         text = QtWidgets.QLabel(
             "Acquisition is recording from a real input device, so changes here are saved but not recorded. "
-            "To record this, press Switch to Simulated cells on the Record page, above Trials. "
+            "To record this, press Switch to simulated cells on the Record page, above Trials. "
             "Your channel setup is remembered.")
         text.setWordWrap(True)
         h.addWidget(text, 1)

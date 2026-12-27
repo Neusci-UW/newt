@@ -29,8 +29,10 @@ KINDS = {
     "rms": ("RMS (moving)", "Smoothing & shape", [("ms", ("Window", 10.0, "ms", ""))], "{u}"),
     "envelope": ("Rectify and smooth (envelope)", "Smoothing & shape", [("ms", ("Window", 10.0, "ms", ""))], "{u}"),
     "abs": ("Absolute value (rectify)", "Smoothing & shape", [], "{u}"),
-    "derivative": ("Derivative", "Calculus", [], "{u}/s"),
-    "integral": ("Integral", "Calculus", [], "{u}·s"),
+    # worked out from the samples: differences between neighbours, and a running sum
+    "derivative": ("First derivative", "Numerical calculus", [], "{u}/s"),
+    "derivative2": ("Second derivative", "Numerical calculus", [], "{u}/s²"),
+    "integral": ("Integral", "Numerical calculus", [], "{u}·s"),
     "scale": ("Scale and offset", "Arithmetic", [("a", ("Multiply by", 1.0, "", "")),
                                                 ("b", ("Then add", 0.0, "", ""))], "{u}"),
     "combine": ("With another channel (+ − × ÷)", "Arithmetic", [("op", ("Operation", "−", "", "")),
@@ -45,7 +47,7 @@ KINDS = {
 }
 _NAMES = {"lowpass": "low-pass", "highpass": "high-pass", "bandpass": "band-pass", "bandstop": "band-stop",
           "notch": "no hum", "smooth": "smoothed", "rms": "RMS", "envelope": "envelope", "abs": "rectified",
-          "derivative": "derivative", "integral": "integral", "scale": "scaled", "combine": "",
+          "derivative": "derivative", "derivative2": "2nd derivative", "integral": "integral", "scale": "scaled", "combine": "",
           "rate": "rate", "period": "period", "height": "cyclic height", "count": "count", "custom": "calc"}
 FORMULA_HELP = ("Formulas use the channel names, numbers, + − × ÷ (+ - * /), ** and brackets, and:<br>"
          "<b>lowpass</b>(x, Hz) · <b>highpass</b>(x, Hz) · <b>bandpass</b>(x, low, high) · "
@@ -79,6 +81,8 @@ def formula_of(kind: str, src: str, v: dict) -> str:
         return f"{kind}({q}, {_g(v['ms'])})"
     if kind in ("abs", "derivative", "integral"):
         return f"{kind}({q})"
+    if kind == "derivative2":
+        return f"derivative(derivative({q}))"
     if kind == "scale":
         a, b = float(v["a"]), float(v["b"])
         out = q if a == 1 else f"{_g(a)} * {q}"
@@ -113,6 +117,9 @@ def spec_of(formula: str) -> tuple[str, str, dict] | None:
     m = re.fullmatch(rf"(smooth|rms|envelope)\({_SRC}, {_NUM}\)", f)
     if m:
         return m[1], unq(m[2]), {"ms": float(m[3])}
+    m = re.fullmatch(rf"derivative\(derivative\({_SRC}\)\)", f)
+    if m:
+        return "derivative2", unq(m[1]), {}
     m = re.fullmatch(rf"(abs|derivative|integral)\({_SRC}\)", f)
     if m:
         return m[1], unq(m[2]), {}

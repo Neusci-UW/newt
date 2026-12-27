@@ -301,11 +301,12 @@ class SimpleStimPage(QtWidgets.QWidget):
             self.mode_buttons[key] = b
             mode_row.addWidget(b)
         mode_row.addStretch(1)
-        mode_row.addWidget(QtWidgets.QLabel("Name"))
+        mode_row.addWidget(QtWidgets.QLabel("Custom stimulus name"))
         self.name = symbol_field(QtWidgets.QLineEdit())       # 10kOhm 1uF shows as 10kΩ 1µF
         self.name.setPlaceholderText("Optional")
         self.name.setMinimumWidth(160)
-        self.name.setToolTip("Your name for this stimulus: the trials it's sent in are grouped under it")
+        self.name.setToolTip("Replaces the kind of stimulus in its groups' names: Step 5 V named Big is Big 5 V. "
+                             "Empty: Newt names it")
         mode_row.addWidget(self.name)
         lv.addLayout(mode_row)
 

@@ -8,20 +8,25 @@ A sidebar picks a section:
                Edit Trace                (instructors.TraceWindow, in place)
     Setup      Users                     (users.ManageUsers in place, the class list: rosterview.py)
                This computer             (recording student use, quest testing)
+    Guide      (no heading)              (web/static/instructor-guide.html, in place)
 
 The dialogs are put in their sections as they are (made plain widgets); restyling them to the
 Lessons' look can follow. The avatar menu keeps only the person's own things.
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 from pyqtgraph.Qt import QtCore, QtWidgets
 
 from . import usage
 
 PURPLE = "#7a4fd0"
+GUIDE = Path(__file__).with_name("web") / "static" / "instructor-guide.html"    # Newt's own, not on the guides' public site
 SECTIONS = (("Students", (("usage", "Usage"), ("suggest", "Suggestions"), ("questions", "Questions"))),
             ("Course", (("vis", "What Students See"), ("queue", "To publish"), ("trace", "Edit Trace"))),
-            ("Setup", (("users", "Users"), ("computer", "This computer"))))
+            ("Setup", (("users", "Users"), ("computer", "This computer"))),
+            ("", (("guide", "Guide"),)))
 TA_SECTIONS = {"questions"}     # what a TA sees here (roster.py): answering students' questions
 
 _STYLE = f"""
@@ -133,7 +138,10 @@ class InstructorPage(QtWidgets.QWidget):
             items = [(k, t) for k, t in items if not self.ta or k in TA_SECTIONS]
             if not items:
                 continue
-            nv.addWidget(_label(head.upper(), "head"))
+            if head:
+                nv.addWidget(_label(head.upper(), "head"))
+            else:
+                nv.addSpacing(14)           # an entry on its own, apart from the group above
             for key, text in items:
                 b = QtWidgets.QPushButton(text)
                 b.setCheckable(True)
@@ -214,6 +222,9 @@ class InstructorPage(QtWidgets.QWidget):
             return _in_place(TraceWindow(self.main))
         if key == "users":
             return self._users()
+        if key == "guide":
+            from .lessonpage import LessonPage
+            return LessonPage(self.main, page=GUIDE, what="Instructor guide")
         return self._computer()
 
     def prefetch(self) -> None:

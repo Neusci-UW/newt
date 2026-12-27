@@ -13,11 +13,43 @@ import numpy as np
 import pyqtgraph as pg
 from pyqtgraph.Qt import QtCore, QtWidgets
 
-from . import dsp
+from . import colors, dsp, theme
 from .channelcalc import FORMULA_HELP, KINDS, _LEVEL, _NAMES, _OPS, formula_of, spec_of, unit_for
 from .plotzoom import TraceCurve, plot_widget
 from .unitbox import UnitSpinBox, symbol_field
 from .units import unit_factor
+
+
+class CalculationPicker(QtWidgets.QComboBox):
+    """The calculations of KINDS. It opens as a menu with a submenu per group; a group of one
+    is a plain item."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._menu = None
+        for key, (label, grp, _, _) in KINDS.items():
+            self.addItem(f"{grp} › {label}", key)
+
+    def showPopup(self) -> None:
+        if self._menu is not None:
+            self._menu.deleteLater()
+        self._menu = menu = QtWidgets.QMenu(self)
+        groups: dict[str, list[tuple[str, str]]] = {}
+        for key, (label, grp, _, _) in KINDS.items():
+            groups.setdefault(grp, []).append((key, label))
+        for grp, items in groups.items():
+            sub = menu.addMenu(grp.replace("&", "&&")) if len(items) > 1 else menu
+            for key, label in items:
+                act = sub.addAction(label.replace("&", "&&"))
+                if key == self.currentData():
+                    act.setCheckable(True)
+                    act.setChecked(True)
+                    if sub is not menu:                   # its group is highlighted on opening
+                        menu.setActiveAction(sub.menuAction())
+                act.triggered.connect(lambda *_, k=key: self.setCurrentIndex(self.findData(k)))
+        menu.setMinimumWidth(self.width())
+        menu.popup(self.mapToGlobal(QtCore.QPoint(0, self.height())))
+
 
 class AnalysisChannelDialog(QtWidgets.QDialog):
     """Make or change one analysis channel. `sources`: names usable as the source (the
@@ -43,14 +75,7 @@ class AnalysisChannelDialog(QtWidgets.QDialog):
         form = QtWidgets.QFormLayout()
         self.source = QtWidgets.QComboBox()
         self.source.addItems(sources)
-        self.kind = QtWidgets.QComboBox()
-        group = None
-        for key, (label, grp, _, _) in KINDS.items():
-            if grp != group:
-                if group is not None:
-                    self.kind.insertSeparator(self.kind.count())
-                group = grp
-            self.kind.addItem(f"{grp} › {label}", key)
+        self.kind = CalculationPicker()
         form.addRow("Source channel", self.source)
         form.addRow("Calculation", self.kind)
         lay.addLayout(form)
@@ -73,7 +98,13 @@ class AnalysisChannelDialog(QtWidgets.QDialog):
         self.plot.getPlotItem().showGrid(x=True, y=True, alpha=0.2)
         self.curve = TraceCurve()
         self.curve.mode = "peak"
-        self.curve.setPen(pg.mkPen("#E69F00", width=1))
+        mode = getattr(parent, "plot_mode", theme.LIGHT)        # as the app's plots are now
+        th = theme.THEMES[mode]
+        self.plot.setBackground(th.background)
+        for side in ("left", "bottom"):
+            self.plot.getPlotItem().getAxis(side).setPen(th.foreground)
+            self.plot.getPlotItem().getAxis(side).setTextPen(th.foreground)
+        self.curve.setPen(pg.mkPen(colors.display_color("#E69F00", mode), width=1))
         self.plot.addItem(self.curve)
         self.plot.setVisible(preview is not None)
         lay.addWidget(self.plot, 1)

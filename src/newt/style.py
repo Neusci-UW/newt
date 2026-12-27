@@ -45,6 +45,18 @@ def tokens(mode: str) -> dict:
     return TOKENS[mode if mode in TOKENS else LIGHT]
 
 
+def settings_form(parent: QtWidgets.QWidget | None = None) -> QtWidgets.QFormLayout:
+    """A dialog's settings, the same in every DataPad dialog: names in one column at the left, boxes in
+    one column that all start and end at the same edges, evenly spaced."""
+    f = QtWidgets.QFormLayout(parent) if parent is not None else QtWidgets.QFormLayout()
+    f.setFieldGrowthPolicy(QtWidgets.QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+    f.setLabelAlignment(QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignVCenter)
+    f.setFormAlignment(QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignTop)
+    f.setHorizontalSpacing(16)
+    f.setVerticalSpacing(8)
+    return f
+
+
 def _url(name: str) -> str:
     return (ICON_DIR / name).as_posix()
 
@@ -86,6 +98,18 @@ QPushButton {{
 }}
 QPushButton:hover {{ background: {t['button_hover']}; }}
 QPushButton:pressed, QPushButton:checked {{ background: {t['button_down']}; }}
+QPushButton#fieldMenu {{
+    background: {t['field']}; border: 1px solid {t['field_border']}; border-radius: 6px;
+    padding: 4px 24px 4px 8px; text-align: left;
+}}
+QPushButton#fieldMenu:focus {{ border-color: {t['focus']}; }}
+QPushButton#fieldMenu::menu-indicator {{
+    image: url({down}); width: 10px; height: 6px; right: 12px;
+    subcontrol-origin: padding; subcontrol-position: center right;
+}}
+QToolButton#chip {{ background: {t['button']}; border: none; border-radius: 9px; padding: 3px 9px; }}
+QToolButton#chip:hover {{ background: {t['button_hover']}; }}
+QToolButton#chip::menu-indicator {{ image: none; }}
 QPushButton:disabled {{ background: {t['disabled']}; color: {t['disabled_ink']}; }}
 QPushButton#start, QPushButton#record {{ font-weight: 600; color: #ffffff; }}
 QPushButton#start {{ background: {START}; }}
@@ -105,20 +129,20 @@ QToolButton#remove {{ background: {t['button']}; color: {t['muted']}; }}
 QToolButton#remove:hover {{ background: {t['button_hover']}; }}
 QToolButton#remove:disabled {{ background: {t['disabled']}; color: {t['disabled_ink']}; }}
 
-QLineEdit, QComboBox, QAbstractSpinBox {{
+QLineEdit, QComboBox, QAbstractSpinBox, QPlainTextEdit#wrapEdit {{
     background: {t['field']}; color: {t['ink']}; border: 1px solid {t['field_border']}; border-radius: 6px;
     padding: 4px 8px; min-height: 18px;
     selection-background-color: {t['focus']}; selection-color: #ffffff;
 }}
-QLineEdit:focus, QComboBox:focus, QAbstractSpinBox:focus {{ border-color: {t['focus']}; }}
+QLineEdit:focus, QComboBox:focus, QAbstractSpinBox:focus, QPlainTextEdit#wrapEdit:focus {{ border-color: {t['focus']}; }}
 QLineEdit:disabled, QComboBox:disabled, QAbstractSpinBox:disabled {{
     background: {t['disabled']}; border-color: {t['line']}; color: {t['subtle']};
 }}
-QComboBox {{ padding-right: 24px; }}
+QComboBox {{ padding-right: 28px; }}
 QComboBox QLineEdit {{ border: none; padding: 0; background: transparent; }}
 QComboBox::drop-down {{
     subcontrol-origin: padding; subcontrol-position: center right;
-    width: 22px; border: none; background: transparent;
+    width: 34px; border: none; background: transparent;
 }}
 QComboBox::down-arrow {{ image: url({down}); width: 10px; height: 6px; }}
 QComboBox::down-arrow:disabled {{ image: url({down_off}); }}
@@ -126,9 +150,9 @@ QComboBox QAbstractItemView {{
     background: {t['panel']}; color: {t['ink']}; border: 1px solid {t['field_border']};
     selection-background-color: {t['button']}; selection-color: {t['ink']}; outline: none;
 }}
-QAbstractSpinBox {{ padding-right: 22px; }}
+QAbstractSpinBox {{ padding-right: 28px; }}
 QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{
-    subcontrol-origin: border; width: 20px; border: none; background: transparent;
+    subcontrol-origin: border; width: 33px; border: none; background: transparent;
 }}
 QAbstractSpinBox::up-button {{ subcontrol-position: top right; margin-top: 3px; }}
 QAbstractSpinBox::down-button {{ subcontrol-position: bottom right; margin-bottom: 3px; }}

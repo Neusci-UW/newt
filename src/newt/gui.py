@@ -1054,13 +1054,10 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         # the Instructor tab (What Students See in it) goes while previewing; End preview brings it back
 
     def end_preview(self) -> None:
-        panel = getattr(self, "_vis_panel", None)
-        if panel is not None:
-            panel.b_preview.setChecked(False)       # (ends the preview)
         visibility.set_preview(False)
-        if not getattr(self, "_preview_from_corner", False):
-            self.open_visibility()              # (Student view, by the bell, just ends)
-        self._preview_from_corner = False
+        if getattr(self, "_preview_from_instructor", False):
+            self.tabs.show_tab("instructor")        # (hidden while previewing)
+        self._preview_from_instructor = False
 
     def _fetch_visibility(self) -> None:
         """Ask the lessons site for visibility.json; the answer comes back on the event loop."""

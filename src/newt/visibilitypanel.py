@@ -9,9 +9,9 @@ all of its rows at once, column by column, and folds them away. The boxes on the
 or a section's checks its rows listed now), and Set checked, on the top bar, sets them all at once. A row dragged onto another makes a group
 the instructor names, a parent row like the rest (_put): how this computer's list is arranged, never what
 students see. Changes are a draft until Publish, which puts visibility.json on
-the lessons site (QuizHub.publish_visibility) and records it in the Edit Trace. Preview as a
-student (or a PF, a TA) shows this Newt as they would see it, draft included, until it is turned
-off or the panel is closed.
+the lessons site (QuizHub.publish_visibility) and records it in the Edit Trace. The eye
+on the top bar (StudentViewButton) shows this Newt as a student, PF or TA would see it, draft included,
+until it is turned off.
 """
 from __future__ import annotations
 
@@ -141,12 +141,11 @@ class _Cell(QtWidgets.QWidget):
     from it sets them all."""
     changed = QtCore.Signal(str)             # the rule picked
     W = 128
-    INSET = 20                               # a row under a parent: its boxes start this far in, and end with its parent's
 
-    def __init__(self, mixed: bool = False, inset: bool = False):
+    def __init__(self, mixed: bool = False):
         super().__init__()
         v = QtWidgets.QVBoxLayout(self)
-        v.setContentsMargins(self.INSET if inset else 0, 0, 0, 0)
+        v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(3)
         self.choice = QtWidgets.QComboBox()
         self.choice.setView(QtWidgets.QListView())   # plain list popup, so the stylesheet styles it (no native Mac menu)
@@ -210,7 +209,7 @@ class _Row(_Drop, QtWidgets.QWidget):
     changed = QtCore.Signal(str)             # key: a rule changed (rules() has them)
     noted = QtCore.Signal(str, str)          # key, What's New note
 
-    def __init__(self, key: str, name: str, kind: str = "", indent: int = 0, under: bool = False):
+    def __init__(self, key: str, name: str, kind: str = "", indent: int = 0):
         super().__init__()
         self.key, self.name = key, name
         self.live = {w: V.HIDDEN for w in V.RANKS}
@@ -224,7 +223,7 @@ class _Row(_Drop, QtWidgets.QWidget):
         h.setSpacing(_GAP)
         outer.addLayout(h)
         top = QtCore.Qt.AlignmentFlag.AlignTop
-        self.all, self.cells = _Cell(mixed=True, inset=under), {w: _Cell(inset=under) for w in V.RANKS}
+        self.all, self.cells = _Cell(mixed=True), {w: _Cell() for w in V.RANKS}
         tall = self.all.choice.sizeHint().height()
         self.tick = _Tick("Check this row, for Set checked on the top bar", tall)
         h.addWidget(self.tick, 0, top)
@@ -414,7 +413,10 @@ def _eye_icon(ink: str, size: int = 32) -> QtGui.QIcon:
 
 
 class StudentViewButton(QtWidgets.QToolButton):
-    """Next to the bell, instructors only: Newt as students see it now (the published rules), click again to end."""
+    """Next to the bell, instructors only: Newt as students see it, unpublished changes included; click again
+    to end. The arrow beside the eye picks whose view: Student, PF or TA."""
+    ARROW = 16                               # the arrow's width, right of the eye
+
     def __init__(self, main):
         super().__init__()
         self.main = main
@@ -422,9 +424,20 @@ class StudentViewButton(QtWidgets.QToolButton):
         self.setCheckable(True)
         self.setAutoRaise(True)
         self.setIconSize(QtCore.QSize(26, 26))
-        self.setFixedSize(40, 40)
+        self.setFixedSize(40 + self.ARROW, 40)
         self.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+        self.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.MenuButtonPopup)
+        menu = QtWidgets.QMenu(self)
+        menu.addAction("Preview as").setEnabled(False)
+        self.whose = {}
+        for w in V.RANKS:
+            a = self.whose[w] = menu.addAction(V.RANK_NAMES[w])
+            a.setCheckable(True)
+            a.triggered.connect(lambda _on=False, w=w: self.preview_as(w))
+        self.setMenu(menu)
         self.setStyleSheet("QToolButton { border: 0; background: transparent; padding: 0; border-radius: 9px; }"
+                           f"QToolButton::menu-button {{ border: 0; background: transparent; width: {self.ARROW}px; }}"
+                           "QToolButton::menu-arrow { image: none; }"       # (drawn in paintEvent, in the eye's ink)
                            f"QToolButton:checked {{ background: {PREVIEW_COLOR}; }}")
         self.clicked.connect(self._clicked)
         V.signals.changed.connect(self.refresh)
@@ -439,15 +452,37 @@ class StudentViewButton(QtWidgets.QToolButton):
         self.setVisible(bool(getattr(self.main.settings, "admin", False)))
         self.setChecked(on)
         self.setIcon(_eye_icon("#1d2330" if on else self.ink))
-        self.setToolTip("Student view on: click to end it" if on
-                        else "Student view: see Newt as students see it now")
+        for w, a in self.whose.items():
+            a.setChecked(on and w == V.preview_rank)
+        self.setToolTip("Preview on: click to end it" if on
+                        else "See Newt as students see it, with your unpublished changes. The arrow picks Student, PF or TA")
+        self.update()
+
+    def paintEvent(self, e) -> None:
+        super().paintEvent(e)
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        p.setPen(QtGui.QPen(QtGui.QColor("#1d2330" if V.preview else self.ink), 1.8, QtCore.Qt.PenStyle.SolidLine,
+                            QtCore.Qt.PenCapStyle.RoundCap, QtCore.Qt.PenJoinStyle.RoundJoin))
+        x, y = self.width() - self.ARROW / 2 - 2, self.height() / 2
+        p.drawPolyline(QtGui.QPolygonF([QtCore.QPointF(x - 4, y - 2), QtCore.QPointF(x, y + 2),
+                                        QtCore.QPointF(x + 4, y - 2)]))
+        p.end()
 
     def _clicked(self, on: bool) -> None:
+        if on:
+            self.preview_as("student")
+        else:
+            self.main.end_preview()
+
+    def preview_as(self, who: str) -> None:
+        """This Newt as `who` would see it, with What Students See's draft when it has changes."""
+        if not V.preview:                        # ending it goes back to the Instructor tab if it began there
+            self.main._preview_from_instructor = self.main.tabs.is_visible("instructor")
         panel = getattr(self.main, "_vis_panel", None)
-        if not on and panel is not None:
-            panel.b_preview.setChecked(False)
-        self.main._preview_from_corner = on
-        V.set_preview(on)
+        draft = panel is not None and bool(panel._changes())
+        V.set_preview(True, panel.draft if draft else None, panel.draft_ranks if draft else None, who)
+        self.refresh()                           # (picking the same one again would untick it)
 
 
 class PreviewFrame(QtCore.QObject):
@@ -588,16 +623,6 @@ class VisibilityPanel(QtWidgets.QDialog):
         foot = QtWidgets.QHBoxLayout()
         self.status = QtWidgets.QLabel(objectName="status")
         foot.addWidget(self.status, 1)
-        self.b_preview = QtWidgets.QPushButton("Preview as", checkable=True)
-        self.b_preview.setToolTip("See this Newt as a student, PF or TA would, with your unpublished changes")
-        self.b_preview.toggled.connect(self._preview)
-        foot.addWidget(self.b_preview)
-        self.preview_who = QtWidgets.QComboBox()
-        self.preview_who.setView(QtWidgets.QListView())
-        for w in V.RANKS:
-            self.preview_who.addItem(V.RANK_NAMES[w], w)
-        self.preview_who.currentIndexChanged.connect(lambda _i: self.b_preview.isChecked() and self._preview(True))
-        foot.addWidget(self.preview_who)
         self.b_pub = QtWidgets.QPushButton("Add to publish queue", objectName="publish")
         self.b_pub.clicked.connect(self.publish)
         foot.addWidget(self.b_pub)
@@ -680,7 +705,7 @@ class VisibilityPanel(QtWidgets.QDialog):
                         unit.tick.clicked.connect(lambda on, unit=unit: self._check(unit.rows, on))
                         cv.addWidget(unit)
                         self.units.append(unit)
-                row = _Row(key, name, kind, indent + (_UnitRow.INDENT if unit else 0), under=unit is not None)
+                row = _Row(key, name, kind, indent + (_UnitRow.INDENT if unit else 0))
                 row.panel, row.section = self, title
                 if unit:
                     unit.rows.append(row)
@@ -727,8 +752,6 @@ class VisibilityPanel(QtWidgets.QDialog):
                 d[key] = rules[w]
 
     def _redo(self) -> None:
-        if self.b_preview.isChecked():
-            self._preview(True)
         self._counts()
         self._filter()
 
@@ -1099,19 +1122,7 @@ class VisibilityPanel(QtWidgets.QDialog):
                 for k in sorted(set(was) | set(now)) if was.get(k, "") != now.get(k, "")]
         return out
 
-    # -- preview and publish --------------------------------------------------------------------
-    def _preview(self, on: bool) -> None:
-        V.set_preview(on, self.draft if on else None, self.draft_ranks if on else None,
-                      self.preview_who.currentData() if on else "student")
-
-    def closeEvent(self, e) -> None:
-        self.b_preview.setChecked(False)
-        super().closeEvent(e)
-
-    def reject(self) -> None:
-        self.b_preview.setChecked(False)
-        super().reject()
-
+    # -- publish --------------------------------------------------------------------------------
     def publish(self) -> None:
         """Queue the list (publishqueue.py): it goes to every copy with the instructor's other changes."""
         changes = self._changes()

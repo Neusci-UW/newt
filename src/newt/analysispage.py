@@ -361,14 +361,30 @@ class AnalysisPage(QtWidgets.QWidget):
         if entry[0] == "avg":
             self._avg_shown = entry[1]
             self.update_preview()
+            self.pad_view.highlight_changed()
             return
         self._avg_shown = None
         if self.index() == entry[1]:
             self.update_preview()
+            self.pad_view.highlight_changed()
         else:
             self.current.setValue(entry[1] + 1)
 
+    def average_shown(self) -> tuple[str, list[int]] | None:
+        """The group whose Average is highlighted and the trials in it: those still ticked (all
+        unticked: all of them). None when no Average is."""
+        idx = [i for i in dict(self.shown).get(self._avg_shown, [])
+               if 0 <= i < len(self.trials) and self.trials[i] is not None] if self._avg_shown else []
+        hidden = self.hidden_trials()
+        idx = [i for i in idx if i not in hidden] or idx
+        return (self._avg_shown, idx) if idx else None
+
+    def leave_average(self) -> None:
+        """Something else was picked to look at (a DataPad row): no longer the group's Average."""
+        self._avg_shown = None
+
     def _current_changed(self, v: int) -> None:
+        self._avg_shown = None                         # on to a trial: no longer a group's Average
         self.spikes.current_changed()
         self.chart_list.current_changed()
         self.pad_view.current_changed()
@@ -1534,6 +1550,8 @@ class AnalysisPage(QtWidgets.QWidget):
         self._highlighted = (picked, self.trials_panel.selected_groups())
         if picked and self.index() not in picked:
             self.current.setValue(picked[0] + 1)
+        groups = self._highlighted[1]                  # (a group highlighted itself gives its trials too)
+        self._avg_shown = groups[0] if len(groups) == 1 and not picked else None
         self.pad_view.highlight_changed()
         if self.trials_panel.chk_show_hl.isChecked() and self._highlighted != before:
             self.groups_changed()

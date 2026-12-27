@@ -2245,8 +2245,9 @@ class PadView(QtWidgets.QWidget):
         self.preview.set_empty(not any(b is not None for b in self.page.trials))
         k = self.cur_row - len(self.tab.rows)
         rows = getattr(self, "_sum_rows", [])
-        if 0 <= k < len(rows) and rows[k][1]:         # a summary row picked: its average
-            title, trials = rows[k]
+        avg = self.page.average_shown()               # a group's Average highlighted in the Trials list
+        if avg is not None or (0 <= k < len(rows) and rows[k][1]):    # or a summary row picked: its average
+            title, trials = (f"{avg[0]} · average of {len(avg[1])}", avg[1]) if avg is not None else rows[k]
             key = ("avg", tuple(trials), self.preview.stim_ch.currentText(), self.preview.resp_ch.currentText())
             if force or key != self._shown:
                 self._shown = key
@@ -2307,7 +2308,7 @@ class PadView(QtWidgets.QWidget):
 
     def spikes_restyled(self) -> None:
         """Unit colors or opacity changed: just the points again."""
-        if self.isVisible():
+        if self.isVisible() and self.page.average_shown() is None:     # (an average marks no spikes)
             self._preview_spikes(self.preview_trial())
 
     def _preview_spikes(self, i: int) -> None:
@@ -3455,6 +3456,7 @@ class PadView(QtWidgets.QWidget):
             k = r - len(self.tab.rows)
             rows = getattr(self, "_sum_rows", [])
             if k < len(rows) and rows[k][1]:
+                self.page.leave_average()
                 self.cur_row = r
                 self.sel_rows, self._anchor = set(), -1
                 self._shown = None
@@ -3501,6 +3503,7 @@ class PadView(QtWidgets.QWidget):
         if not 0 <= r < len(rows):
             return
         trial = rows[r].trial
+        self.page.leave_average()
         if len(self.sel_rows) > 1 or many_before:
             self.page.highlight_trials(sorted({rows[k].trial for k in self.sel_rows if k < len(rows)}), trial)
         elif trial != self.page.index():

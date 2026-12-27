@@ -326,9 +326,15 @@ def _load_font(app: QtWidgets.QApplication) -> None:
         app.setFont(font)
 
 
+def _no_wheel(self, ev) -> None:
+    """A drop-down changes only by opening it and picking: scrolling over it scrolls the page behind."""
+    ev.ignore()
+
+
 def apply(app: QtWidgets.QApplication, mode: str = LIGHT) -> None:
     """Use the flat style (called at start-up, and again when the mode changes)."""
     _load_font(app)
+    QtWidgets.QComboBox.wheelEvent = _no_wheel      # every drop-down, without an app-wide event filter
     app.setStyle("Fusion")
     app.setPalette(palette(mode))
     app.setStyleSheet(stylesheet(mode))

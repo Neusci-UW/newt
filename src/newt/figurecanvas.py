@@ -34,6 +34,7 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
+import numpy as np
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 from . import chartstyle as CS
@@ -59,6 +60,19 @@ ALIGN = (("left", "Align left edges"), ("center", "Align horizontal centers"), (
 
 def render(spec: dict, data: dict, dpi: float) -> QtGui.QImage:
     return QtGui.QImage.fromData(figpage.png(spec, data, dpi))
+
+
+def flipped(rgb: np.ndarray, page: str, ink: str) -> np.ndarray:
+    """Paper colors (… × 3, 0–255) as they show on a dark page: light and dark trade places and each
+    keeps its hue, so white is `page`, black is `ink` and a red line is still red. On the screen only."""
+    c = rgb.astype(np.int16)
+    up = 255 - np.maximum(np.maximum(c[..., 0], c[..., 1]), c[..., 2]) - np.minimum(np.minimum(c[..., 0], c[..., 1]), c[..., 2])
+    out = np.empty(c.shape, np.uint8)
+    for k in range(3):
+        lo, hi = (int(x[1 + 2 * k:3 + 2 * k], 16) for x in (page, ink))
+        table = np.round(lo + np.arange(256) * (hi - lo) / 255).astype(np.uint8)
+        out[..., k] = table[c[..., k] + up]
+    return out
 
 
 def constrained(kind: str, p0: QtCore.QPointF, p1: QtCore.QPointF) -> QtCore.QPointF:
@@ -127,6 +141,10 @@ class Panel(QtWidgets.QGraphicsObject):
         else:                                           # matplotlib's pixels as they are, in the format quickest to paint
             dpi = self.dpi_wanted()
             buf, w, h, self.axes = figpage.pixels(self.spec, self.data, dpi)
+            if self.canvas.dark is not None:
+                px = np.frombuffer(buf, np.uint8).reshape(h, w, 4).copy()
+                px[..., :3] = flipped(px[..., :3], *self.canvas.dark)
+                buf = px.tobytes()
             self._img = QtGui.QImage(buf, w, h, 4 * w, QtGui.QImage.Format.Format_RGBA8888).convertToFormat(
                 QtGui.QImage.Format.Format_RGB32)
             self._img_dpi = dpi
@@ -151,15 +169,15 @@ class Panel(QtWidgets.QGraphicsObject):
         if self._img is not None:
             p.drawImage(r, self._img)
         else:                                           # not drawn yet: they're drawn one at a time
-            p.fillRect(r, QtGui.QColor("white"))
-            p.setPen(QtGui.QPen(QtGui.QColor("#d0d3d8"), 0))
+            p.fillRect(r, self.canvas.shown("#ffffff"))
+            p.setPen(QtGui.QPen(self.canvas.shown("#d0d3d8"), 0))
             p.drawRect(r)
         if self.letter and self.canvas.letters.isChecked():
             f = QtGui.QFont()
             f.setBold(True)
             f.setPixelSize(int(F.paper_font(self.spec) * 1.4 / 72 * 25.4 * PX))
             p.setFont(f)
-            p.setPen(QtGui.QColor("black"))
+            p.setPen(self.canvas.shown("#000000"))
             p.drawText(QtCore.QPointF(2, f.pixelSize()), self.letter)
         if self.isSelected():
             p.setPen(QtGui.QPen(QtGui.QColor(BLUE), 1.5, QtCore.Qt.PenStyle.DashLine))
@@ -288,7 +306,7 @@ TOOLS = (("select", "Select", "Pick, move and resize things (Delete removes what
                                   "it's picked): the figures in it move with it, and Export with it picked saves it "
                                   "alone. Its background is white; Color recolors the picked one. Its outline isn't printed"))
 # The desk round the page, the page's edge and the hint, by theme (style.LIGHT / DARK). The page
-# itself stays white in both: it is the paper, as exported.
+# and what's on it turn dark too (flipped), on the screen only: it's exported on white paper.
 LIGHT, DARK = "light", "dark"
 DESK = {LIGHT: "#d9dce1", DARK: "#131519"}
 SHEET_EDGE = {LIGHT: "#b0b4ba", DARK: "#000000"}
@@ -357,7 +375,7 @@ class AnnText(QtWidgets.QGraphicsTextItem):
         f.setPixelSize(max(1, int(round(pt_px(self.size)))))
         f.setBold(self.bold)
         self.setFont(f)
-        self.setDefaultTextColor(QtGui.QColor(self.color))
+        self.setDefaultTextColor(self.canvas.shown(self.color))
         self.prepareGeometryChange()
         self.update()
 
@@ -368,7 +386,7 @@ class AnnText(QtWidgets.QGraphicsTextItem):
     def paint(self, p, opt, w=None):
         super().paint(p, opt, w)
         if self.width > 0:                                # the box, in its text's color
-            p.setPen(QtGui.QPen(QtGui.QColor(self.color), pt_px(self.width)))
+            p.setPen(QtGui.QPen(self.canvas.shown(self.color), pt_px(self.width)))
             p.setBrush(QtCore.Qt.BrushStyle.NoBrush)
             p.drawRect(super().boundingRect())
         if self.on is not None:                           # the corner it's caught on (not printed)
@@ -532,7 +550,7 @@ class AnnShape(QtWidgets.QGraphicsObject):
         if self.kind == "artboard":                      # a dashed frame, its size at its top left
             r = QtCore.QRectF(self.p0, self.p1).normalized()
             p.setPen(QtGui.QPen(QtGui.QColor(ARTBOARD), 0, QtCore.Qt.PenStyle.DashLine))
-            p.setBrush(QtGui.QColor(self.fill))
+            p.setBrush(self.canvas.shown(self.fill))
             p.drawRect(r)
             f = QtGui.QFont()
             f.setPixelSize(11)
@@ -546,7 +564,7 @@ class AnnShape(QtWidgets.QGraphicsObject):
                 for at, _ in self.handles():
                     p.drawRect(QtCore.QRectF(at.x() - h / 2, at.y() - h / 2, h, h))
             return
-        pen = QtGui.QPen(QtGui.QColor(self.color), pt_px(self.width))
+        pen = QtGui.QPen(self.canvas.shown(self.color), pt_px(self.width))
         pen.setCapStyle(QtCore.Qt.PenCapStyle.RoundCap)
         p.setPen(pen)
         p.setBrush(QtCore.Qt.BrushStyle.NoBrush)
@@ -560,7 +578,7 @@ class AnnShape(QtWidgets.QGraphicsObject):
                 head = pt_px(4 + 2 * self.width)
                 a = QtCore.QPointF(self.p1.x() - head * (ux - 0.5 * uy), self.p1.y() - head * (uy + 0.5 * ux))
                 b = QtCore.QPointF(self.p1.x() - head * (ux + 0.5 * uy), self.p1.y() - head * (uy - 0.5 * ux))
-                p.setBrush(QtGui.QColor(self.color))
+                p.setBrush(self.canvas.shown(self.color))
                 p.drawPolygon(QtGui.QPolygonF([self.p1, a, b]))
         elif self.kind == "rect":
             p.drawRect(r)
@@ -732,7 +750,8 @@ class FigureCanvasPage(QtWidgets.QWidget):
         self.btn_in.setToolTip("Zoom in (⌘/Ctrl and scroll, or pinch)")
         self.btn_fit = QtWidgets.QPushButton("Fit page")
         self.btn_export = QtWidgets.QToolButton(text="Export")
-        self.btn_export.setToolTip("Save the page, the artboard picked or the figure picked as PDF, SVG or PNG")
+        self.btn_export.setToolTip("Save the page, the artboard picked or the figure picked as PDF, SVG or PNG, "
+                                   "in its light-mode colors")
         self.btn_export.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup)
         exp = QtWidgets.QMenu(self.btn_export)
         self._export_acts = {what: exp.addAction(text, lambda _=False, what=what: self.export(what))
@@ -813,6 +832,7 @@ class FigureCanvasPage(QtWidgets.QWidget):
             tools_grid.addWidget(b, i // 2, i % 2)        # two to a row
         self._tool_btn["select"].setChecked(True)
         self.ann_color = "#000000"
+        self.dark: tuple[str, str] | None = None          # a dark page's color and its ink's (None: white paper)
         self.btn_color = QtWidgets.QToolButton()
         self.btn_color.setToolTip("The color of new drawings, and of the ones picked")
         self.btn_color.clicked.connect(self._pick_color)
@@ -1603,7 +1623,7 @@ class FigureCanvasPage(QtWidgets.QWidget):
 
     def _show_color(self) -> None:
         pix = QtGui.QPixmap(16, 16)
-        pix.fill(QtGui.QColor(self.ann_color))
+        pix.fill(self.shown(self.ann_color))            # as it looks on the page
         self.btn_color.setIcon(QtGui.QIcon(pix))
 
     def _pick_color(self) -> None:
@@ -1941,9 +1961,28 @@ class FigureCanvasPage(QtWidgets.QWidget):
         figpage.save_page(path, (r.width(), r.height()), panels, anns, self.letters.isChecked(), dpi)
 
     # -- looks ---------------------------------------------------------------------------------
+    def shown(self, color: str) -> QtGui.QColor:
+        """One of the page's colors as it shows on the screen, on a white or a dark page."""
+        c = QtGui.QColor(color)
+        if self.dark is None:
+            return c
+        rgb = flipped(np.array([[c.red(), c.green(), c.blue()]]), *self.dark)[0]
+        return QtGui.QColor(*(int(x) for x in rgb), c.alpha())
+
     def apply_theme(self, mode: str) -> None:
-        """The desk, the page's edge and the hint follow the theme; the page stays white paper."""
+        """The desk, the page and what's on it follow the theme (on the screen: exports stay on white)."""
         mode = mode if mode in DESK else LIGHT
+        t = style.tokens(mode)
+        dark = (t["panel"], t["ink"]) if mode == DARK else None
+        if dark != self.dark:
+            self.dark = dark
+            self.sheet.setBrush(QtGui.QBrush(self.shown("#ffffff")))
+            for p in self.panels:
+                if p.spec.get("kind") != "image":         # (a picture put on the page keeps its colors)
+                    p.rerender()
+            for a in self.annotations:
+                a.restyle() if isinstance(a, AnnText) else a.update()
+            self._show_color()
         self.view.setBackgroundBrush(QtGui.QColor(style.tint(DESK[mode], mode)))
         self.sheet.setPen(QtGui.QPen(QtGui.QColor(SHEET_EDGE[mode])))
         self.hint.setDefaultTextColor(QtGui.QColor(HINT[mode]))

@@ -67,6 +67,7 @@ class LiveMixin:
     def _new_plot(self, name: str, unit: str, color: str, width: float = 1.0) -> pg.PlotWidget:
         pw = pg.PlotWidget(viewBox=_TraceViewBox(self._zoom_time, self._pan_time, self._zoom_to,
                                                       autoscale=self._autoscale_view))
+        self._set_repaint(pw, self.btn_run.isChecked())
         vb = pw.getPlotItem().vb
         vb.clamp_to_data = not self.btn_run.isChecked()
         vb.x_floor = 0.0                         # nothing before 0 s
@@ -100,6 +101,15 @@ class LiveMixin:
         self._set_curve_color(len(self.curves) - 1, color)
         self._style_plot(pw)
         return pw
+
+    @staticmethod
+    def _set_repaint(pw: pg.PlotWidget, acquiring: bool) -> None:
+        """While acquiring, the whole plot is repainted, never just the part that changed: a trace
+        could be left cut off at the edges of that part (a scrolling plot repaints whole anyway: the
+        grid moves). Stopped, only what changed is, so a cursor or highlight stays quick to drag."""
+        modes = QtWidgets.QGraphicsView.ViewportUpdateMode
+        pw.setViewportUpdateMode(modes.FullViewportUpdate if acquiring else modes.MinimalViewportUpdate)
+        pw.viewport().update()                   # whole once more, whichever comes next
 
     def _fit_strips(self) -> None:
         """Fold the channels' settings to their small form (they open on hover) when the
@@ -873,6 +883,8 @@ class LiveMixin:
         for p in self.plots:
             p.vb.clamp_to_data = not on and self.mode != LIVE   # stopped live: once _release_hold
         if on:
+            for pw in self.plot_widgets:
+                self._set_repaint(pw, True)
             self._stim_sent, self._stim_idle_since = False, None
             self._trials_at_start = len(self.trials)     # the trials this run saves are counted from here
             windows = self._simple_windows()
@@ -924,6 +936,8 @@ class LiveMixin:
                 self._fit_window()
             if self.mode == LIVE:
                 self._redraw_live()              # all of the trace held, not just the last Window drawn while running
+            for pw in self.plot_widgets:         # (last: the final frame is painted whole)
+                self._set_repaint(pw, False)
 
     def _hold_view(self) -> None:
         """Stop leaves the live plots as they were: the same times and y ranges, and Window,

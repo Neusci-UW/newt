@@ -17,7 +17,7 @@ from pathlib import Path
 
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
-from . import usage
+from . import style, usage
 from .quizzes import hub
 
 PAGE = Path(__file__).with_name("web") / "static" / "usage.html"
@@ -60,7 +60,7 @@ class UsageView(QtWidgets.QWidget):
         """Follow the app's light/dark mode (the page reads data-theme on its root)."""
         self._mode = mode
         if self.view is not None and self.loaded:
-            self.view.page().runJavaScript(f"document.documentElement.setAttribute('data-theme', '{mode}');")
+            self.view.page().runJavaScript(style.web_theme(mode))
 
     def show_tab(self, tab: str) -> None:
         self.tab = tab

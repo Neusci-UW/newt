@@ -848,7 +848,7 @@ class SimpleStimPage(QtWidgets.QWidget):
         mon = next((c for c in cfg.channels if c.physical == cfg.stim_monitor), None) if cfg.stim_monitor else None
         where = f"recorded on {mon.name}" if mon is not None else "not recorded"
         self.output_note.setText(f"Output {cfg.stim_output}, {where}, limit ±{cfg.stim_max_v:g} V · "
-                                 f"<a href='#' style='color:{t['focus']}'>change on Complex Stimulus</a>")
+                                 f"<a href='#' style='color: {t['picked']}'>change on Complex Stimulus</a>")
 
     def showEvent(self, ev):
         super().showEvent(ev)
@@ -871,6 +871,6 @@ class SimpleStimPage(QtWidgets.QWidget):
                            f"QPushButton#stimShape:checked {{ background: {t['selection']};"
                            f" border-color: {t['focus']}; }}")
         for b in self.mode_buttons.values():
-            b.set_colors(t["ink"], t["focus"])
+            b.set_colors(t["ink"], t["picked"])
         self._draw()
         self._refresh()

@@ -187,7 +187,7 @@ class DockedStimulator(QtWidgets.QFrame):
         t = style.tokens(mode)
         self.setStyleSheet(f"QFrame#dockStim {{ background: {t['ground']}; border-top: 1px solid {t['line']}; }}"
                            f"QPushButton {{ padding: 3px 10px; }}")
-        self.btn_edit.setStyleSheet(f"QPushButton {{ color: {t['focus']}; background: transparent; border: none;"
+        self.btn_edit.setStyleSheet(f"QPushButton {{ color: {t['picked']}; background: transparent; border: none;"
                                     f" padding: 0 2px; }}")
         self.plan.setStyleSheet(f"color: {t['subtle']}")
         self.sync()
@@ -324,7 +324,7 @@ class DockedDesign(QtWidgets.QFrame):
         t = style.tokens(mode)
         self.setStyleSheet(f"QFrame#dockStim {{ background: {t['ground']}; border-top: 1px solid {t['line']}; }}"
                            f"QPushButton {{ padding: 3px 6px; }}")
-        self.btn_edit.setStyleSheet(f"QPushButton {{ color: {t['focus']}; background: transparent; border: none;"
+        self.btn_edit.setStyleSheet(f"QPushButton {{ color: {t['picked']}; background: transparent; border: none;"
                                     f" padding: 0 2px; }}")
         self.what.setStyleSheet(f"color: {t['muted']}")
         self.plan.setStyleSheet(f"color: {t['subtle']}")

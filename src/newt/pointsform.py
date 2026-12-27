@@ -18,7 +18,7 @@ from .questbook import own_rewards
 from .quizzes import LESSONS_REPO
 from .guidepage import GUIDES
 
-KINDS = {"logo": "Logo", "frame": "Frame", "title": "Title"}
+KINDS = {"logo": "Logo", "frame": "Frame", "title": "Title", "theme": "Theme"}
 
 
 def _rid(r) -> str:
@@ -178,6 +178,9 @@ class PointsForm(QtWidgets.QWidget):
         out += [(f"Every {shelf} guide", f"shelf:{shelf}") for shelf, _ in GUIDES]
         out += [(f"Reach {self.rank_names[i].text().strip() or f'rank {i + 1}'}", f"rank:{i}")
                 for i in range(1, len(self.rank_names))]
+        out += [(f"{n} lesson pages", f"lessons:{n}") for n in (2, 4, 6, 8)]
+        own = {r.won for r in self.own if "+" in r.won}         # the themes' own: several things at once
+        out += [(ranks.won_short(w), w) for w in sorted(own)]
         return out
 
     def _fill_won(self, combo: QtWidgets.QComboBox, code: str) -> None:

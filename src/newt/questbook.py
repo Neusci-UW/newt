@@ -8,9 +8,10 @@ yet gives no points) and the guides (a guide counts once its end quiz is all rig
 experiments are to join as side quests, done when Newt finds the recording and the measure
 with its error in the student's file.
 
-Rewards: the ranks along a line, then logos (the newt at the top right), card frames and
-titles. Logos come from quests and guides, frames from rank. Nothing here locks a tool a lab
-needs. What is worn: the logo and title in the person's own settings, the frame on their card.
+Rewards: the ranks along a line, then logos (the newt at the top right), card frames, titles
+and color themes (style.SKINS). Logos come from quests and guides, frames from rank; a theme needs
+every quest and more besides. Nothing here locks a tool a lab
+needs. What is worn: the logo, title and theme in the person's own settings, the frame on their card.
 """
 from __future__ import annotations
 
@@ -23,7 +24,7 @@ from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 from . import visibility
 from . import style
 from .ranks import (DEFAULT_RANKS, QUESTS, SERIES_LOGO, done_levels, fraction, guides_read, lesson_done, lesson_progress,
-                    points, rank_name, rank_of, title_shown, to_next, won_text, xp_of)
+                    points, rank_name, rank_of, title_shown, to_next, won_short, won_text, xp_of)
 from .guidepage import GUIDES
 from .users import is_admin, look_of, paint_avatar, set_look
 
@@ -53,9 +54,38 @@ class Got:
         self.lessons = lesson_progress(settings)              # {page file: {lesson id: [title, answered, questions]}}
         self.xp = xp_of(settings, self.done)
         self.rank = rank_of(self.xp)
+        self.pages = sum(1 for rows in self.lessons.values() if isinstance(rows, dict) and lesson_done(rows))
+        self.admin = is_admin(settings)
 
     def shelf(self, i: int) -> bool:
         return all(f in self.read for f, _ in GUIDES[i][1])
+
+    def meets(self, w: str) -> bool:
+        """One thing that wins a reward (ranks._WON)."""
+        if w == "quests":
+            return {k for k, _ in QUESTS} <= self.done
+        if w == "guides":
+            return self.every_guide
+        if w.startswith("shelf:"):
+            return any(shelf == w[6:] and self.shelf(i) for i, (shelf, _) in enumerate(GUIDES))
+        if w.startswith("rank:"):
+            return self.rank >= int(w[5:])
+        if w.startswith("lessons:"):
+            return self.pages >= int(w[8:])
+        return True
+
+    def count(self, w: str) -> str:
+        """How far along it is, in numbers."""
+        if w == "quests":
+            return f"{len({k for k, _ in QUESTS} & self.done)} of {len(QUESTS)}"
+        if w == "guides":
+            every = [f for _, fs in GUIDES for f, _ in fs]
+            return f"{sum(f in self.read for f in every)} of {len(every)}"
+        if w.startswith("rank:"):
+            return f"{self.xp} of {points().ranks[int(w[5:])][1]} XP"
+        if w.startswith("lessons:"):
+            return f"{min(self.pages, int(w[8:]))} of {w[8:]}"
+        return ""
 
     @property
     def every_guide(self) -> bool:
@@ -64,7 +94,7 @@ class Got:
 
 @dataclass
 class Reward:
-    kind: str                       # "logo" | "frame" | "title"
+    kind: str                       # "logo" | "frame" | "title" | "theme"
     key: str                        # "" is the plain one (no frame, no title)
     name: str
     won: str                        # what wins it (ranks.won_text): "" for the ones everyone has
@@ -76,16 +106,9 @@ class Reward:
         return won_text(self.won)
 
     def has(self, g: "Got") -> bool:
-        w = self.won
-        if w == "quests":
-            return {k for k, _ in QUESTS} <= g.done
-        if w == "guides":
-            return g.every_guide
-        if w.startswith("shelf:"):
-            return any(shelf == w[6:] and g.shelf(i) for i, (shelf, _) in enumerate(GUIDES))
-        if w.startswith("rank:"):
-            return g.rank >= int(w[5:])
-        return True
+        if self.kind == "theme" and g.admin:
+            return True                     # an instructor can see each one worn
+        return all(g.meets(w) for w in self.won.split("+"))
 
     @property
     def editable(self) -> bool:
@@ -123,6 +146,17 @@ def own_rewards() -> list[Reward]:
     R += [Reward("title", "Ohm’s apprentice", "Ohm’s apprentice", "quests", "For the getting started quests.")]
     R += [Reward("title", t, t, f"shelf:{shelf}", f"For reading every {shelf} guide.")
           for shelf, _ in GUIDES for t in (SHELF_TITLES.get(shelf, shelf),)]
+    R += [Reward("theme", "", "Newt’s own", "", "The plain light and dark."),
+          Reward("theme", "scope", "Oscilloscope", "quests+rank:3",
+                 "The green glow of the phosphor screens spikes were first watched on."),
+          Reward("theme", "sea", "Squid blue", f"quests+rank:{last}",
+                 "The sea the squid giant axon came from."),
+          Reward("theme", "golgi", "Golgi stain", "quests+guides",
+                 "Golgi’s silver stain fills a few neurons completely, dark against amber."),
+          Reward("theme", "nissl", "Nissl violet", "quests+lessons:4",
+                 "Cresyl violet stains the Nissl substance, so every cell body shows."),
+          Reward("theme", "confocal", "Confocal", "quests+guides+lessons:8",
+                 "Magenta, as a fluorescent dye looks under the confocal microscope. The hardest to win.")]
     return R
 
 
@@ -320,6 +354,29 @@ def _dot(state: str) -> QtGui.QIcon:
     return QtGui.QIcon(pm)
 
 
+def _paint_theme(p: QtGui.QPainter, r: QtCore.QRectF, key: str) -> None:
+    """A small window in a color theme: dark on the left half, light on the right."""
+    whole = QtGui.QPainterPath()
+    whole.addRoundedRect(r, 7, 7)
+    p.save()
+    p.setPen(QtCore.Qt.PenStyle.NoPen)
+    for mode, x in ((style.DARK, r.left()), (style.LIGHT, r.center().x())):
+        t = style.tokens(mode, key)
+        half = QtCore.QRectF(x, r.top(), r.width() / 2, r.height())
+        p.setClipPath(whole)
+        p.fillRect(half, QtGui.QColor(t["ground"]))
+        p.fillRect(QtCore.QRectF(x, r.top(), half.width(), 10), QtGui.QColor(t["button"]))
+        p.setBrush(QtGui.QColor(t["focus"]))
+        p.drawRoundedRect(QtCore.QRectF(x + 6, r.top() + 16, half.width() - 12, 8), 3, 3)
+        for k, name in enumerate(("ink", "link")):
+            p.setBrush(QtGui.QColor(t[name]))
+            p.drawRoundedRect(QtCore.QRectF(x + 6, r.top() + 29 + 8 * k, half.width() - 12 - 8 * k, 3), 1.5, 1.5)
+    p.restore()
+    p.setPen(QtGui.QPen(QtGui.QColor(128, 128, 128, 110), 1))
+    p.setBrush(QtCore.Qt.BrushStyle.NoBrush)
+    p.drawPath(whole)
+
+
 class _Tile(QtWidgets.QAbstractButton):
     """One reward: its picture, its name, and whether it is on, yours, or how to win it."""
     W, H = 150, 128
@@ -355,6 +412,9 @@ class _Tile(QtWidgets.QAbstractButton):
             p.drawPixmap(icon.toRect(), logo_pixmap(r.key, 48))
         elif r.kind == "frame":
             paint_avatar(p, icon.adjusted(2, 2, -2, -2), b.name or "?", {**b.look, "frame": r.key})
+        elif r.kind == "theme":
+            p.setOpacity(1.0 if owned else 0.55)
+            _paint_theme(p, icon.adjusted(-14, 0, 14, 0), r.key)
         else:
             f = QtGui.QFont(self.font())
             f.setItalic(True)
@@ -376,8 +436,8 @@ class _Tile(QtWidgets.QAbstractButton):
         if f.pointSizeF() > 0:
             f.setPointSizeF(f.pointSizeF() * 0.86)
         p.setFont(f)
-        state = "Wearing" if on else "Click to put on" if owned else f"🔒 {r.how}"
-        p.setPen(QtGui.QColor(t["focus"] if on else t["subtle"]))
+        state = "Wearing" if on else "Click to put on" if owned else f"🔒 {won_short(r.won) if '+' in r.won else r.how}"
+        p.setPen(QtGui.QColor(t["picked"] if on else t["subtle"]))
         p.drawText(QtCore.QRectF(8, 84, self.W - 16, 40),
                    QtCore.Qt.AlignmentFlag.AlignHCenter | QtCore.Qt.AlignmentFlag.AlignTop | QtCore.Qt.TextFlag.TextWordWrap, state)
         if owned and _rid(r) in b.fresh:
@@ -776,7 +836,7 @@ class QuestBook(QtWidgets.QDialog):
         cats = QtWidgets.QHBoxLayout()
         cats.setSpacing(6)
         self.cat_group = QtWidgets.QButtonGroup(self)
-        for i, (k, text) in enumerate((("logo", "Logos"), ("frame", "Card frames"), ("title", "Titles"))):
+        for i, (k, text) in enumerate((("logo", "Logos"), ("frame", "Card frames"), ("title", "Titles"), ("theme", "Themes"))):
             btn = QtWidgets.QPushButton(text, objectName="qbCat")
             btn.setCheckable(True)
             btn.setChecked(i == 0)
@@ -797,6 +857,7 @@ class QuestBook(QtWidgets.QDialog):
         scroll.setWidget(self.grid_host)
         r.addWidget(scroll, 1)
         r.addWidget(_label("Logos come from quests and guides, frames from rank, so points from any mix of quests count. "
+                           "A theme takes every quest and more. "
                            "Nothing here locks a tool a lab needs.", "qbDim", wrap=True, scale=0.9))
         h.addWidget(right, 1)
         return w
@@ -822,7 +883,9 @@ class QuestBook(QtWidgets.QDialog):
 
     def _tile(self, r: Reward) -> None:
         owned = r.has(self.got)
-        self.fact.setText(f"<b>{r.name}.</b> {r.fact}" + ("" if owned else f"<br><br>🔒 {r.how}."))
+        self.fact.setText(f"<b>{r.name}.</b> {r.fact}" + ("" if owned else f"<br><br>🔒 {r.how}."
+                          + "".join(f"<br>{'✓' if self.got.meets(w) else '○'} {won_short(w)[:1].upper() + won_short(w)[1:]}: {self.got.count(w)}"
+                                    for w in r.won.split("+") if "+" in r.won and self.got.count(w))))
         if not owned:
             return
         if r.kind == "frame":
@@ -833,6 +896,8 @@ class QuestBook(QtWidgets.QDialog):
             self.settings.setValue(f"wear_{r.kind}", r.key)
         if r.kind == "logo":
             self.main.wear_logo(r.key)
+        elif r.kind == "theme":
+            self.main.wear_theme(r.key)
         self.main.user_badge.update()
         self._who()
         for t in self.grid_host.findChildren(_Tile):

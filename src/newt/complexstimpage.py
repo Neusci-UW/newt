@@ -609,7 +609,7 @@ class ComplexStimPage(QtWidgets.QWidget):
         mon = next((c for c in cfg.channels if c.physical == cfg.stim_monitor), None) if cfg.stim_monitor else None
         where = f"recorded on {mon.name}" if mon is not None else "not recorded"
         self.output_note.setText(f"Output {cfg.stim_output}, {where}, limit ±{cfg.stim_max_v:g} V · "
-                                 f"<a href='#' style='color:{t['focus']}'>change…</a>")
+                                 f"<a href='#' style='color: {t['picked']}'>change…</a>")
 
     def apply_theme(self, mode: str) -> None:
         self._mode = mode
@@ -617,7 +617,7 @@ class ComplexStimPage(QtWidgets.QWidget):
         self.runner.apply_theme(mode)
         t = style.tokens(mode)
         self.setStyleSheet(f"QWidget#designSide {{ background: {t['ground']}; border-left: 1px solid {t['line']}; }}"
-                           f"QPushButton#addSegment {{ color: {t['focus']}; font-weight: 600;"
+                           f"QPushButton#addSegment {{ color: {t['picked']}; font-weight: 600;"
                            f" border: 1px solid {t['focus']}; background: {t['selection']}; padding: 5px 14px; }}")
         self._output_title()
         for lab in (self.pic_hint, self.summary_label):

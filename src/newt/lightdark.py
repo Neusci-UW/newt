@@ -17,15 +17,13 @@ _FILLS = {"#f3f4f1": "#1b1d22", "#ffffff": "#202328", "#fafbfa": "#1f2126"}    #
 _DECL = re.compile(r"(?<![-\w])((?:selection-)?background(?:-color)?|border(?:-[a-z]+)*|(?:selection-)?color)"
                    r"(\s*:\s*)([^;}\"']*)")
 _HEX = re.compile(r"#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b")
-_back: dict[tuple[str, str], str] = {}      # (kind, dark color) -> the light one it came from
+_back: dict[tuple[str, str], str] = {}      # (kind, color shown) -> the light one it came from
 
 
-def _dark(kind: str, color: str) -> str:
+def _darker(kind: str, color: str) -> str:
     c = color.lower()
     if len(c) == 4:
         c = "#" + "".join(ch * 2 for ch in c[1:])
-    if (kind, c) in _back:
-        return color                        # already dark
     rgb = [int(c[i:i + 2], 16) / 255 for i in (1, 3, 5)]
     hue, lum, sat = colorsys.rgb_to_hls(*rgb)
     grey = max(rgb) - min(rgb) < 0.07
@@ -46,7 +44,21 @@ def _dark(kind: str, color: str) -> str:
     out = _FILLS.get(c) if kind == "fill" else None
     if out is None:
         out = "#" + "".join(f"{round(x * 255):02x}" for x in colorsys.hls_to_rgb(hue, lum, sat))
-    _back[(kind, out)] = color
+    return out
+
+
+def _shown(kind: str, color: str, mode: str) -> str:
+    """A color in the mode and the theme worn (style.SKINS), whatever it was turned to before."""
+    light = _back.get((kind, color.lower()), color)
+    out = _darker(kind, light) if mode == style.DARK else light
+    if style.skin():
+        c = light.lower() if len(light) == 7 else "#" + "".join(ch * 2 for ch in light[1:].lower())
+        rgb = [int(c[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        lum = (max(rgb) + min(rgb)) / 2
+        if max(rgb) - min(rgb) < 0.07 and (lum < 0.62 if kind == "ink" else lum >= (0.8 if kind == "fill" else 0.7)):
+            out = style.tint(c if out == light else out, mode)      # a grey of the app's: not white on a button
+    if out != light:
+        _back[(kind, out)] = light
     return out
 
 
@@ -55,17 +67,14 @@ def convert(css: str, mode: str) -> str:
     def decl(m):
         prop = m[1]
         kind = "fill" if "background" in prop else "edge" if prop.startswith("border") else "ink"
-        if mode == style.DARK:
-            value = _HEX.sub(lambda h: _dark(kind, h[0]), m[3])
-        else:
-            value = _HEX.sub(lambda h: _back.get((kind, h[0].lower()), h[0]), m[3])
+        value = _HEX.sub(lambda h: _shown(kind, h[0], mode), m[3])
         return prop + m[2] + value
     return _DECL.sub(decl, css)
 
 
 def color(kind: str, light: str) -> QtGui.QColor:
     """A painted color for the mode in use: kind is "fill", "edge" or "ink"."""
-    return QtGui.QColor(_dark(kind, light) if style.current() == style.DARK else light)
+    return QtGui.QColor(_shown(kind, light, style.current()))
 
 
 _followers: weakref.WeakSet = weakref.WeakSet()
@@ -77,6 +86,7 @@ class _Follower(QtCore.QObject):
     def __init__(self, root: QtWidgets.QWidget):
         super().__init__(root)
         self.root = root
+        self.stale: set = set()             # sheets changed while hidden: Qt would draw the old ones
         self.soon = QtCore.QTimer(self)
         self.soon.setSingleShot(True)
         self.soon.setInterval(0)
@@ -94,6 +104,8 @@ class _Follower(QtCore.QObject):
                 new = convert(css, mode)
                 if new != css:
                     w.setStyleSheet(new)
+                    if not w.isVisible():
+                        self.stale.add(w)
             if isinstance(w, QtWidgets.QLabel) and "color:" in w.text():
                 new = convert(w.text(), mode)
                 if new != w.text():
@@ -101,8 +113,14 @@ class _Follower(QtCore.QObject):
 
     def eventFilter(self, obj, event) -> bool:
         kind = event.type()
-        if kind == QtCore.QEvent.Type.Show and obj is self.root:
-            self.run()                      # before it's first drawn
+        if kind == QtCore.QEvent.Type.Show and (obj is self.root or obj in self.stale):
+            if obj is self.root:
+                self.run()                  # before it's first drawn
+            if obj in self.stale:
+                self.stale.discard(obj)
+                css = obj.styleSheet()
+                obj.setStyleSheet("")
+                obj.setStyleSheet(css)
         elif kind in (QtCore.QEvent.Type.ChildAdded, QtCore.QEvent.Type.LayoutRequest) \
                 and not self.soon.isActive():
             self.soon.start()

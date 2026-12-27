@@ -29,7 +29,7 @@ from .users import is_admin
 
 # settings that are the person's own, not how the app stood: never kept or put back
 _OWN = {"guides_read", "guides_passed", "quests_done", "recent_sessions", "rewards_seen", "last_live_session", "figure_styles",
-        "wear_logo", "wear_title", "quest_test_note"}
+        "wear_logo", "wear_title", "wear_theme", "quest_test_note"}
 
 
 def _plain(text) -> str:

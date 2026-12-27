@@ -7,6 +7,8 @@ the plot colors).
 """
 from __future__ import annotations
 
+import colorsys
+import json
 import math
 from pathlib import Path
 
@@ -21,14 +23,14 @@ TOKENS = {
         ink="#1f2328", muted="#4a5058", subtle="#5c6370", ground="#f3f4f6", panel="#ffffff",
         tabbar="#eceef1", tab_on="#ffffff", button="#e3e6ea", button_hover="#d9dde3",
         button_down="#c9ced6", field="#ffffff", field_border="#c9ced6", line="#d9dce1",
-        disabled="#eceef1", disabled_ink="#6b7280", focus="#1a5fd0", link="#1a5fb4",
+        disabled="#eceef1", disabled_ink="#6b7280", focus="#1a5fd0", picked="#1a5fd0", link="#1a5fb4",
         selection="#eef3fb", arrows="", error="#b42318",
     ),
     DARK: dict(
         ink="#e6e8eb", muted="#a9b0b9", subtle="#8b929c", ground="#1b1d22", panel="#202328",
         tabbar="#1f2126", tab_on="#2b2e34", button="#2f333a", button_hover="#3a3f47",
         button_down="#474c55", field="#24272d", field_border="#3f444c", line="#3a3f47",
-        disabled="#222529", disabled_ink="#7d848e", focus="#4d8dff", link="#8ab4ff",
+        disabled="#222529", disabled_ink="#7d848e", focus="#4d8dff", picked="#4d8dff", link="#8ab4ff",
         selection="#2c3a52", arrows="-dark", error="#ff8a80",
     ),
 }
@@ -46,8 +48,76 @@ def current() -> str:
     return _applied["mode"] or LIGHT
 
 
-def tokens(mode: str) -> dict:
-    return TOKENS[mode if mode in TOKENS else LIGHT]
+# The color themes won in Quests & Rewards (questbook.py). Each tints both modes: the greys take its hue
+# (dark: and light: how strongly), and what is picked or in focus takes its accent. White words sit on
+# `focus`; `link` is words on a panel. Lightness hardly moves, so everything stays as readable. Plots keep
+# their plain black or white, so a trace looks the same whatever is worn.
+SKINS = {
+    "scope": dict(hue=140, dark=0.42, light=0.40, focus="#15803d", links=("#15703a", "#5ee08a")),
+    "sea": dict(hue=205, dark=0.62, light=0.62, focus="#0b7fab", links=("#086a90", "#5fd0f5")),
+    "golgi": dict(hue=32, dark=0.40, light=0.62, focus="#b45309", links=("#96450a", "#f6b45a")),
+    "nissl": dict(hue=265, dark=0.45, light=0.62, focus="#7c3aed", links=("#6527c9", "#c0a2ff")),
+    "confocal": dict(hue=318, dark=0.58, light=0.60, focus="#c0267e", links=("#a51b6a", "#ff8fd0")),
+}
+_skin = {"key": ""}
+_skinned: dict[tuple[str, str], dict] = {}
+
+
+def skin() -> str:
+    """The color theme worn ("" for none)."""
+    return _skin["key"]
+
+
+def set_skin(key: str) -> None:
+    """Wear a color theme; the caller restyles the app after (gui.wear_theme)."""
+    _skin["key"] = key if key in SKINS else ""
+
+
+def tint(color: str, mode: str, key: str | None = None) -> str:
+    """A grey of the app's in the theme's hue (as it is when none is worn)."""
+    s = SKINS.get(skin() if key is None else key)
+    if s is None:
+        return color
+    lum = colorsys.rgb_to_hls(*(int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)))[1]
+    if mode == DARK:
+        sat = s["dark"] if lum < 0.5 else s["dark"] * 0.6
+    elif lum > 0.5:
+        lum, sat = lum * 0.965, s["light"]          # (white has no hue to give)
+    else:
+        sat = s["light"] * 0.5
+    return "#" + "".join(f"{round(x * 255):02x}" for x in colorsys.hls_to_rgb(s["hue"] / 360, lum, sat))
+
+
+def _mix(a: str, b: str, k: float) -> str:
+    return "#" + "".join(f"{round(int(a[i:i + 2], 16) * k + int(b[i:i + 2], 16) * (1 - k)):02x}" for i in (1, 3, 5))
+
+
+def tokens(mode: str, key: str | None = None) -> dict:
+    """The mode's colors, in the theme worn (or in `key`'s, for its picture)."""
+    mode = mode if mode in TOKENS else LIGHT
+    key = skin() if key is None else key
+    s = SKINS.get(key)
+    if s is None:
+        return TOKENS[mode]
+    if (key, mode) not in _skinned:
+        t = {k: tint(v, mode, key) if v.startswith("#") and k not in ("error", "focus", "picked", "link", "selection") else v
+             for k, v in TOKENS[mode].items()}
+        t["focus"] = s["focus"]
+        t["picked"] = t["link"] = s["links"][mode == DARK]        # words
+        t["selection"] = _mix(s["focus"], t["panel"], 0.35 if mode == DARK else 0.14)
+        _skinned[(key, mode)] = t
+    return _skinned[(key, mode)]
+
+
+def web_theme(mode: str) -> str:
+    """JavaScript that puts a lesson, guide or usage page in the mode and the theme worn. Its accent is
+    left alone: the lessons' figures and math use it to mean something."""
+    t = tokens(mode)
+    names = {"bg": "ground", "surface": "panel", "ink": "ink", "muted": "muted", "line": "line"}
+    css = {f"--{k}": t[v] if skin() else "" for k, v in names.items()}
+    return (f"(() => {{ const r = document.documentElement, c = {json.dumps(css)};"
+            " for (const k in c) c[k] ? r.style.setProperty(k, c[k]) : r.style.removeProperty(k);"
+            f" r.setAttribute('data-theme', '{'dark' if mode == DARK else 'light'}'); }})()")
 
 
 def settings_form(parent: QtWidgets.QWidget | None = None) -> QtWidgets.QFormLayout:
@@ -214,7 +284,7 @@ QPushButton#psSeg[pos="mid"] {{ border-right: none; }}
 QPushButton#psSeg[pos="last"] {{ border-top-right-radius: 6px; border-bottom-right-radius: 6px; }}
 QPushButton#psSeg[pos="only"] {{ border-radius: 6px; }}
 QPushButton#psSeg:hover {{ background: {t['button']}; }}
-QPushButton#psSeg:checked {{ background: {t['selection']}; color: {t['focus']}; font-weight: 600; }}
+QPushButton#psSeg:checked {{ background: {t['selection']}; color: {t['picked']}; font-weight: 600; }}
 QLineEdit#psFind {{ background: {t['button']}; border: 1px solid {t['line']}; border-radius: 8px; padding: 4px 8px; }}
 QLabel#psResult {{ background: {t['panel']}; border: 1px solid {t['line']}; border-left: 3px solid #c62828;
     border-radius: 9px; padding: 8px 10px; }}

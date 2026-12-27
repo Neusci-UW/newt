@@ -729,5 +729,4 @@ class LessonPage(QtWidgets.QWidget):
     def _push_theme(self) -> None:
         if self.view is None or not self._loaded:
             return
-        name = "dark" if self._mode == style.DARK else "light"
-        self.view.page().runJavaScript(f"document.documentElement.setAttribute('data-theme', '{name}');")
+        self.view.page().runJavaScript(style.web_theme(self._mode))

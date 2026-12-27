@@ -34,8 +34,10 @@ DEFAULT_LESSON_XP = 100             # a lesson page with every checkpoint questi
 MOST = 10_000                       # the most points any one thing may give, or a rank may need
 POINTS_FILE = Path(__file__).with_name("lessons") / "points.json"
 HERE, LIVE = "points_here", "points_live"       # the computer's settings (users.MACHINE)
-# What wins a reward: everyone, every getting started quest, every guide, every guide on one shelf, a rank
-_WON = re.compile(r"|quests|guides|shelf:.{1,60}|rank:[1-9]")
+# What wins a reward: everyone, every getting started quest, every guide, every guide on one shelf, a rank, so
+# many lesson pages; or several of these joined by "+" (the color themes)
+_ONE = r"(?:quests|guides|shelf:[^+]{1,60}|rank:[1-9]|lessons:[1-9][0-9]?)"
+_WON = re.compile(rf"|{_ONE}(?:\+{_ONE})*")
 
 
 @dataclass
@@ -97,7 +99,8 @@ def check(data) -> tuple[Points | None, str]:
             keep["fact"] = fact
         if "won" in v:
             if not (isinstance(v["won"], str) and _WON.fullmatch(v["won"])
-                    and not (v["won"].startswith("rank:") and int(v["won"][5:]) >= len(DEFAULT_RANKS))):
+                    and not any(w.startswith("rank:") and int(w[5:]) >= len(DEFAULT_RANKS)
+                                for w in v["won"].split("+"))):
                 return None, "that isn't a way to win a reward"
             keep["won"] = v["won"]
         if keep:
@@ -182,6 +185,13 @@ def title_shown(key: str) -> str:
 
 def won_text(won: str) -> str:
     """How a reward is won, in words ("" for one everyone has)."""
+    if "+" in won:
+        first, *rest = [won_text(w) for w in won.split("+")]
+        rest = [r[:1].lower() + r[1:] for r in rest]
+        return ", ".join([first, *rest[:-1]]) + f" and {rest[-1]}"
+    if won.startswith("lessons:"):
+        n = int(won[8:])
+        return f"Finish {n} lesson page{'s' * (n != 1)}"
     if won == "quests":
         return "Finish every getting started quest"
     if won == "guides":
@@ -191,6 +201,13 @@ def won_text(won: str) -> str:
     if won.startswith("rank:") and int(won[5:]) > 0:
         return f"Reach {rank_name(int(won[5:]))}"
     return ""
+
+
+def won_short(won: str) -> str:
+    """The same in a few words, for a reward won by several things at once."""
+    return " + ".join("Every quest" if w == "quests" else "every guide" if w == "guides" else
+                      f"{w[8:]} lessons" if w.startswith("lessons:") else
+                      rank_name(int(w[5:])) if w.startswith("rank:") else f"{w[6:]} guides" for w in won.split("+"))
 
 
 def rank_of(xp: int) -> int:

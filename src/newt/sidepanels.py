@@ -61,7 +61,7 @@ class Rail(QtWidgets.QWidget):
         t = style.tokens(mode)
         self.setStyleSheet(f"#rail {{ background: {t['panel']}; border-bottom: 1px solid {t['line']}; }}"
                            f"#rail QToolButton {{ padding: 5px 6px; color: {t['ink']}; }}"
-                           f"#rail QToolButton:checked {{ background: {t['selection']}; color: {t['focus']}; "
+                           f"#rail QToolButton:checked {{ background: {t['selection']}; color: {t['picked']}; "
                            f"border-radius: 6px; }}")
 
 

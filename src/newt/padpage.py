@@ -541,7 +541,7 @@ class Preview(QtWidgets.QWidget):
         self.btn_all.setStyleSheet(
             f"QToolButton#fitAll {{ background: {t['panel']}; color: {t['subtle']}; border: 1px solid {t['line']};"
             f" border-radius: 4px; padding: 0; }}"
-            f" QToolButton#fitAll:hover {{ color: {t['focus']}; border-color: {t['focus']}; }}")
+            f" QToolButton#fitAll:hover {{ color: {t['picked']}; border-color: {t['focus']}; }}")
         sel = QtGui.QColor(t["focus"])
         sel.setAlpha(26)
         self.colors = dict(wave=t["focus"], dim=DIM[mode], text=t["subtle"], ink=t["ink"], line=t["line"], sel=sel,
@@ -553,7 +553,7 @@ class Preview(QtWidgets.QWidget):
                 a.setPen(pg.mkPen(t["line"]))
                 a.setTextPen(pg.mkPen(t["subtle"]))
         self.value.setColor(QtGui.QColor(DIM[mode]))
-        self.setting.setStyleSheet(f"QLabel#setting {{ background: {t['selection']}; color: {t['focus']};"
+        self.setting.setStyleSheet(f"QLabel#setting {{ background: {t['selection']}; color: {t['picked']};"
                                    f" border: 1px solid {t['focus']}; border-radius: 4px; padding: 2px 8px; }}")
         self.info.setStyleSheet(f"color: {t['subtle']}")
         self.chips.setStyleSheet(f"QLabel#selChip {{ background: {t['selection']}; color: {t['ink']};"
@@ -1982,7 +1982,7 @@ class PadView(QtWidgets.QWidget):
                            f" padding: 1px 8px; border: 1px solid {t['field_border']}; border-radius: 6px;"
                            f" background: {t['field']}; color: {t['ink']}; text-align: left; }}"
                            f"QPushButton#padBtn:hover, QComboBox#padBtn:hover {{ border-color: {t['focus']}; }}"
-                           f"QPushButton#padBtn[on=\"true\"] {{ border-color: {t['focus']}; color: {t['focus']}; }}"
+                           f"QPushButton#padBtn[on=\"true\"] {{ border-color: {t['focus']}; color: {t['picked']}; }}"
                            f"QPushButton#padBtn[drops=\"true\"] {{ padding-right: 22px; }}"   # room for its ▾
                            f"QPushButton#padPlot {{ min-height: 64px; max-height: 64px; font-size: 17px;"
                            f" font-weight: 600; border: 0; border-radius: 8px; background: {PLOT_BLUE};"

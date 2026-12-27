@@ -37,6 +37,7 @@ from pathlib import Path
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 from . import chartstyle as CS
+from . import style
 from . import figpage
 from .owned import own
 from . import figspec as F
@@ -1943,7 +1944,7 @@ class FigureCanvasPage(QtWidgets.QWidget):
     def apply_theme(self, mode: str) -> None:
         """The desk, the page's edge and the hint follow the theme; the page stays white paper."""
         mode = mode if mode in DESK else LIGHT
-        self.view.setBackgroundBrush(QtGui.QColor(DESK[mode]))
+        self.view.setBackgroundBrush(QtGui.QColor(style.tint(DESK[mode], mode)))
         self.sheet.setPen(QtGui.QPen(QtGui.QColor(SHEET_EDGE[mode])))
         self.hint.setDefaultTextColor(QtGui.QColor(HINT[mode]))
         self.view.viewport().update()

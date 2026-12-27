@@ -172,6 +172,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         mode = self.settings.value("trace_mode", "peak")
         TraceCurve.mode = mode if mode in ("mean", "peak") else "peak"
         self._unfitted: set = set()      # plots still waiting for that first fit
+        style.set_skin(str(self.settings.value("wear_theme", "") or ""))    # won in Quests & Rewards
         self._build_ui()
         self._build_menu()
         self._build_live_plots()
@@ -852,6 +853,11 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         from .questbook import logo_icon
         icon = logo_icon(key)
         self.logo.setIcon(icon if icon is not None else app_icon())
+
+    def wear_theme(self, key: str) -> None:
+        """The app's colors: plain, or a color theme won in Quests & Rewards (style.SKINS)."""
+        style.set_skin(key)
+        self._apply_app_theme()
 
     def open_guide(self, file: str) -> None:
         """A guide (the Guide tab lists them), in the drawer on the right of the window. The

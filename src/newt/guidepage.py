@@ -27,7 +27,7 @@ from .users import is_admin
 GUIDE_PAGES = Path(__file__).with_name("web") / "static" / "guides"
 GUIDES = (                          # the same steps as guides/index.html and guide.js
     ("Build", (("electricity.html", "Electricity basics"), ("breadboard.html", "The Breadboard simulator"), ("circuits.html", "Circuits on the breadboard"))),
-    ("Record", (("amplifiers.html", "A-M Systems 1600 and 1700"), ("experiment.html", "The experiment, end to end"), ("recording.html", "Recording"), ("sampling.html", "Choosing a sampling rate"),
+    ("Record", (("amplifiers.html", "A-M Systems 1600 and 1700"), ("humbug.html", "The Humbug"), ("experiment.html", "The experiment, end to end"), ("recording.html", "Recording"), ("sampling.html", "Choosing a sampling rate"),
                 ("signal-size.html", "Signal size and the USB-6003"))),
     ("Analyze", (("filtering.html", "Low-pass and high-pass filters"), ("spikes.html", "Finding and sorting spikes"),
                  ("responses.html", "Responses to a stimulus"))),

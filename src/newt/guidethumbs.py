@@ -131,6 +131,17 @@ def _amplifiers() -> str:
     return s
 
 
+def _humbug() -> str:
+    """Hum and a spike go into the box; the spike alone comes out."""
+    spike = lambda x, at: 22 * math.exp(-((x - at) / 1.8) ** 2)
+    s = f'<path d="{_P([(x, 45 - 7 * math.sin(2 * math.pi * (x - 6) / 12) - spike(x, 33)) for x in _range(6, 54, 97)])}" class="o thin"/>'
+    s += '<rect x="58" y="28" width="44" height="34" rx="4" class="board"/>'
+    for x in (68, 80):
+        s += f'<rect x="{x - 4}" y="38" width="8" height="12" rx="1.5" class="k"/>'
+    s += '<circle cx="92" cy="44" r="2.8" class="dot-a"/>'
+    return s + f'<path d="{_P([(x, 45 - spike(x, 133)) for x in _range(106, 154, 97)])}" class="a thin"/>'
+
+
 def _recording() -> str:
     rnd, pts = _Rnd(7), []
     for x in range(12, 151):
@@ -308,7 +319,7 @@ def _experiment() -> str:
 
 
 DRAW = {                                    # by guide file, without .html
-    "electricity": _electricity, "breadboard": _breadboard, "circuits": _circuits, "amplifiers": _amplifiers,
+    "electricity": _electricity, "breadboard": _breadboard, "circuits": _circuits, "amplifiers": _amplifiers, "humbug": _humbug,
     "experiment": _experiment, "recording": _recording, "sampling": _sampling, "signal-size": _signal_size,
     "filtering": _filtering, "spikes": _spikes, "responses": _responses,
     "recipes": _recipes, "windows": _windows, "plots": _plots,

@@ -138,12 +138,12 @@ class Bell(QtWidgets.QToolButton):
 
     # -- the list ------------------------------------------------------------------------------
     def open(self) -> None:
-        if self.pop is not None:
+        if self.pop is not None:                 # (kept when it closes, so self.pop is never a deleted widget)
             self.pop.close()
+            self.pop.deleteLater()
         self.pop = pop = QtWidgets.QFrame(self, QtCore.Qt.WindowType.Popup)
         pop.setObjectName("bellPop")
         pop.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
-        pop.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose, True)
         pop.setStyleSheet(_STYLE)
         lightdark.follow(pop)
         pop.setFixedWidth(360)

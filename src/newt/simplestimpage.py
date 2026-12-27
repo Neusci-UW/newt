@@ -140,7 +140,8 @@ class PulseDiagram(QtWidgets.QWidget):
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
         w, h = self.width(), self.height()
-        base, top = h - 42, 34
+        base, top = h - max(42, round(0.16 * h)), max(34, round(0.16 * h))   # room around a tall picture
+        squarish = h > 200 and w < 2.4 * h         # wider pulses, so they aren't tall slivers
         lab = self.labels
         if self.mode in WAVES:
             self._paint_wave(p, w, top, base, wave, dim, axis)
@@ -151,9 +152,10 @@ class PulseDiagram(QtWidgets.QWidget):
         # where the pulses are, as (x0, x1) in pixels
         X = lambda f: self.pad + f * (w - self.pad)
         if self.mode == "single":
-            xs = [(X(0.42), X(0.55))]
+            xs = [(X(0.34), X(0.66))] if squarish else [(X(0.42), X(0.55))]
         elif self.mode == "pair":
-            xs = [(X(0.28), X(0.36)), (X(0.62), X(0.70))]
+            xs = ([(X(0.24), X(0.40)), (X(0.62), X(0.78))] if squarish
+                  else [(X(0.28), X(0.36)), (X(0.62), X(0.70))])
         else:
             xs = [(X(0.2 + i * 0.13), X(0.2 + i * 0.13 + 0.03)) for i in range(5)]
         path = QtGui.QPainterPath(QtCore.QPointF(16, base))
@@ -269,6 +271,68 @@ def _paint_wave(self, p, w, top, base, wave, dim, axis):
 PulseDiagram._paint_wave = _paint_wave
 
 
+class ShapeButton(QtWidgets.QPushButton):
+    """A kind of stimulus in the gallery: a small drawing of its shape over its name."""
+
+    W, H = 60, 24                    # the drawing, px
+    PULSES = {"single": ((20, 40),), "pair": ((12, 22), (38, 48)),
+              "train": ((8, 14), (20, 26), (32, 38), (44, 50))}
+
+    def __init__(self, key: str, name: str):
+        super().__init__(name, checkable=True)
+        self.setObjectName("stimShape")
+        self.key = key
+        self.colors = ("#5c6370", "#1a5fd0")       # not picked, picked
+        self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Fixed, QtWidgets.QSizePolicy.Policy.Expanding)
+        self.setFixedWidth(124)
+        self.setMinimumHeight(58)
+
+    def set_colors(self, plain: str, picked: str) -> None:
+        self.colors = (plain, picked)
+        self.update()
+
+    def _path(self) -> QtGui.QPainterPath:
+        w, h = self.W, self.H
+        path = QtGui.QPainterPath()
+        if self.key in WAVES:
+            for i in range(61):
+                ph = i / 60 * 2                    # cycles
+                y = math.sin(2 * math.pi * ph)
+                if self.key == "triangle":
+                    y = 2 / math.pi * math.asin(max(-1.0, min(1.0, y)))
+                pt = QtCore.QPointF(i / 60 * w, h / 2 - y * (h / 2 - 2))
+                path.lineTo(pt) if i else path.moveTo(pt)
+            return path
+        path.moveTo(0, h - 2)
+        for a, b in self.PULSES[self.key]:
+            for x, y in ((a, h - 2), (a, 2), (b, 2), (b, h - 2)):
+                path.lineTo(x, y)
+        path.lineTo(w, h - 2)
+        return path
+
+    def paintEvent(self, ev):
+        opt = QtWidgets.QStyleOptionButton()
+        self.initStyleOption(opt)
+        opt.text = ""
+        p = QtWidgets.QStylePainter(self)
+        p.drawControl(QtWidgets.QStyle.ControlElement.CE_PushButton, opt)
+        p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        color = QtGui.QColor(self.colors[1 if self.isChecked() else 0])
+        font = QtGui.QFont(self.font())
+        font.setBold(self.isChecked())
+        p.setFont(font)
+        line = QtGui.QFontMetrics(font).height()
+        y = (self.height() - self.H - 6 - line) / 2
+        p.setPen(color)
+        p.drawText(QtCore.QRectF(0, y + self.H + 6, self.width(), line),
+                   QtCore.Qt.AlignmentFlag.AlignCenter, self.text())
+        p.translate((self.width() - self.W) / 2, y)
+        p.setPen(QtGui.QPen(color, 2))
+        p.setBrush(QtCore.Qt.BrushStyle.NoBrush)
+        p.drawPath(self._path())
+        p.end()
+
+
 class SimpleStimPage(QtWidgets.QWidget):
     changed = QtCore.Signal()        # a setting changed (the Record page's docked stimulator follows)
     state_changed = QtCore.Signal()  # sent one, or started or stopped repeating
@@ -285,38 +349,38 @@ class SimpleStimPage(QtWidgets.QWidget):
         self.state_timer = QtCore.QTimer(self, interval=300, timeout=self._refresh)
         saved = self._load_settings()
 
-        # ---- left: type, picture, numbers, sending ----------------------------------
+        # ---- left: the gallery of shapes, then the picture over its settings -------------
         left = QtWidgets.QWidget()
-        lv = QtWidgets.QVBoxLayout(left)
-        lv.setContentsMargins(20, 16, 20, 16)
-        lv.setSpacing(14)
-        mode_row = QtWidgets.QHBoxLayout()
-        mode_row.setSpacing(2)
+        lh = QtWidgets.QHBoxLayout(left)
+        lh.setContentsMargins(20, 16, 20, 16)
+        lh.setSpacing(14)
+        gallery = QtWidgets.QVBoxLayout()
+        gallery.setSpacing(8)
         self.mode_group = QtWidgets.QButtonGroup(self)
         self.mode_buttons = {}
         for key, name in MODES:
-            b = QtWidgets.QPushButton(name, checkable=True)
-            b.setMinimumWidth(110)
+            b = ShapeButton(key, name)
             self.mode_group.addButton(b)
             self.mode_buttons[key] = b
-            mode_row.addWidget(b)
-        mode_row.addStretch(1)
-        mode_row.addWidget(QtWidgets.QLabel("Custom stimulus name"))
+            gallery.addWidget(b, 1)
+        lh.addLayout(gallery)
+        lv = QtWidgets.QVBoxLayout()
+        lv.setSpacing(14)
+        lh.addLayout(lv, 1)
         self.name = symbol_field(QtWidgets.QLineEdit())       # 10kOhm 1uF shows as 10kΩ 1µF
         self.name.setPlaceholderText("Optional")
-        self.name.setMinimumWidth(160)
+        self.name.setFixedWidth(160)
         self.name.setToolTip("Replaces the kind of stimulus in its groups' names: Step 5 V named Big is Big 5 V. "
                              "Empty: Newt names it")
-        mode_row.addWidget(self.name)
-        lv.addLayout(mode_row)
 
         self.diagram = PulseDiagram()
+        self.diagram.pad = 40            # room for the amplitude label in a narrower window
         self.diagram_box = QtWidgets.QFrame()
         self.diagram_box.setObjectName("simpleDiagram")
         db = QtWidgets.QVBoxLayout(self.diagram_box)
         db.setContentsMargins(8, 8, 8, 4)
         db.addWidget(self.diagram)
-        lv.addWidget(self.diagram_box)
+        lv.addWidget(self.diagram_box, 1)          # the picture takes all the height there is
 
         units, k = main.cfg.stim_units or "V", main.cfg.stim_scale or 1.0
         self.level = level_spin(units, k, "How strong each pulse is")
@@ -336,7 +400,7 @@ class SimpleStimPage(QtWidgets.QWidget):
         self.count.setFont(self.level.font())
         self.count.setToolTip("How many pulses in the train")
         grid = QtWidgets.QGridLayout()
-        grid.setHorizontalSpacing(18)
+        grid.setHorizontalSpacing(16)
         grid.setVerticalSpacing(4)
         self.field_labels = {}
         for col, (key, name, w) in enumerate((("pre", "Pre/Post stim", self.pre), ("level", "Amplitude", self.level), ("width", "Width", self.width),
@@ -346,6 +410,7 @@ class SimpleStimPage(QtWidgets.QWidget):
                                                ("post", "Post-stim", self.post))):
             lab = QtWidgets.QLabel(name)
             self.field_labels[key] = lab
+            w.setMinimumWidth(102)                  # a train's six fit without widening the window
             grid.addWidget(lab, 0, col)
             grid.addWidget(w, 1, col)
         grid.setColumnStretch(10, 1)
@@ -367,7 +432,16 @@ class SimpleStimPage(QtWidgets.QWidget):
         self.repeats.setFont(self.level.font())
         send.addWidget(self.repeats)
         send.addStretch(1)
-        lv.addWidget(self.send_row)
+        keep = self.send_row.sizePolicy()          # its place is kept, so the picture stays the same size
+        keep.setRetainSizeWhenHidden(True)
+        self.send_row.setSizePolicy(keep)
+        last = QtWidgets.QHBoxLayout()             # the name, and a Pulse pair's repeating
+        last.setSpacing(10)
+        last.addWidget(QtWidgets.QLabel("Custom stimulus name"))
+        last.addWidget(self.name)
+        last.addSpacing(14)
+        last.addWidget(self.send_row, 1)
+        lv.addLayout(last)
         # The buffer saved before and after each stimulus, outside it: always 0 now. Pre/Post stim
         # is the one setting (part of what's sent, so an offset holds through it). These stay for
         # what reads them and for saved settings. `windows` is no longer read here (Simple
@@ -383,7 +457,6 @@ class SimpleStimPage(QtWidgets.QWidget):
         self.message = QtWidgets.QLabel()
         self.message.setWordWrap(True)
         lv.addWidget(self.message)
-        lv.addStretch(1)
 
         # ---- right: buttons, state, what was sent, presets -----------------------------
         right = QtWidgets.QWidget()
@@ -791,6 +864,13 @@ class SimpleStimPage(QtWidgets.QWidget):
         t = style.tokens(mode)
         self.setStyleSheet(f"QWidget#simpleSide {{ background: {t['ground']}; border-left: 1px solid {t['line']}; }}"
                            f"QFrame#simpleDiagram {{ background: {t['panel']}; border: 1px solid {t['line']};"
-                           f" border-radius: 8px; }}")
+                           f" border-radius: 8px; }}"
+                           f"QPushButton#stimShape {{ background: {t['panel']}; border: 1px solid {t['line']};"
+                           f" border-radius: 8px; }}"
+                           f"QPushButton#stimShape:hover {{ background: {t['button_hover']}; }}"
+                           f"QPushButton#stimShape:checked {{ background: {t['selection']};"
+                           f" border-color: {t['focus']}; }}")
+        for b in self.mode_buttons.values():
+            b.set_colors(t["ink"], t["focus"])
         self._draw()
         self._refresh()

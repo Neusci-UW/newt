@@ -5,7 +5,10 @@ Shown, Hidden, or From a date in four columns: Student, PF and TA each set that 
 sets the three at once (it reads Mixed, grayed, once they differ). A row coming to be shown (Hidden now, Shown or a date in the
 draft, or any date) gets a line for a note that goes with it in students' What's New
 (whatsnew.py). Rows sit under a parent row (a lesson's unit, a lab, a guide's or page's group) that sets
-all of its rows at once, column by column, and folds them away. Changes are a draft until Publish, which puts visibility.json on
+all of its rows at once, column by column, and folds them away. The boxes on the left check rows (a parent's
+or a section's checks its rows listed now), and Set checked, on the top bar, sets them all at once. A row dragged onto another makes a group
+the instructor names, a parent row like the rest (_put): how this computer's list is arranged, never what
+students see. Changes are a draft until Publish, which puts visibility.json on
 the lessons site (QuizHub.publish_visibility) and records it in the Edit Trace. Preview as a
 student (or a PF, a TA) shows this Newt as they would see it, draft included, until it is turned
 off or the panel is closed.
@@ -16,7 +19,7 @@ import json
 
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
-from . import visibility as V
+from . import style, visibility as V
 from .guidepage import GUIDES
 
 SIM_PAGES = ("board", "bristle", "sim")          # app pages listed with the simulators
@@ -37,6 +40,12 @@ _STYLE = """
     #vis QLabel#colHead { color: #5c6370; font-size: 11px; font-weight: 600; }
     #vis QComboBox#mixed { color: #9aa0a8; font-style: italic; }
     #vis QLabel#unitOff { color: #9aa0a8; }
+    #vis QCheckBox { background: transparent; spacing: 0; }
+    #vis QCheckBox::indicator { width: 14px; height: 14px; border: 1px solid #8c96a3; border-radius: 4px; background: #fff; }
+    #vis QCheckBox::indicator:hover { border-color: #0f766e; }
+    #vis QCheckBox::indicator:checked { background: #0f766e; border-color: #0f766e; image: url(CHECK); }
+    #vis QCheckBox::indicator:indeterminate { background: #9cc9c3; border-color: #0f766e; }
+    #vis QCheckBox::indicator:disabled { border-color: #dfe3e8; }
     #vis QToolButton#fold { border: 0; background: transparent; color: #5c6370; padding: 0; font-size: 13px; }
     #vis QToolButton#fold:disabled { color: #c9ced6; }
     #vis QFrame#card { border: 1px solid #e3e6ea; border-radius: 10px; background: #ffffff; }
@@ -62,17 +71,82 @@ _STYLE = """
 """
 
 
+class _Tick(QtWidgets.QCheckBox):
+    """The box at the left of a row; over several rows (a parent's, a section's) half-filled when
+    only some are checked, and a click then checks the rest."""
+    W = 18
+
+    def __init__(self, tip: str, tall: int = 0):
+        super().__init__()
+        self.setFixedWidth(self.W)
+        self.setMinimumHeight(tall)
+        self.setToolTip(tip)
+
+    def nextCheckState(self) -> None:
+        self.setChecked(self.checkState() != QtCore.Qt.CheckState.Checked)
+
+    def show_of(self, rows: list) -> None:
+        n, S = sum(r.tick.isChecked() for r in rows), QtCore.Qt.CheckState
+        self.setCheckState(S.Unchecked if not n else S.Checked if n == len(rows) else S.PartiallyChecked)
+        self.setEnabled(bool(rows))
+
+
+_MIME = "application/x-newt-visibility-row"
+
+
+class _Drop:
+    """Somewhere rows can be dropped (a row, a parent row, a section's heading): outlined while they
+    are over it, and named to the panel, which moves them once the drag is over."""
+    panel: "VisibilityPanel | None" = None
+    _over = False
+
+    def _light(self, on: bool) -> None:
+        self._over = on
+        self.update()
+
+    def dragEnterEvent(self, e) -> None:
+        if e.mimeData().hasFormat(_MIME) and self.panel is not None and self.panel._may_drop(self):
+            e.acceptProposedAction()
+            self._light(True)
+
+    def dragLeaveEvent(self, e) -> None:
+        self._light(False)
+
+    def dropEvent(self, e) -> None:
+        self._light(False)
+        self.panel._dropped = self
+        e.acceptProposedAction()
+
+    def paintEvent(self, e) -> None:
+        super().paintEvent(e)
+        if self._over:
+            p = QtGui.QPainter(self)
+            p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+            p.setPen(QtGui.QPen(QtGui.QColor("#0f766e"), 2))
+            p.setBrush(QtGui.QColor(15, 118, 110, 26))
+            p.drawRoundedRect(self.rect().adjusted(5, 1, -5, -1), 7, 7)
+
+
+class _Head(_Drop, QtWidgets.QWidget):
+    """A section's heading: a row dropped on it leaves its group."""
+    def __init__(self, section: str):
+        super().__init__()
+        self.section = section
+        self.setAcceptDrops(True)
+
+
 class _Cell(QtWidgets.QWidget):
     """One column of a row: Shown, Hidden or From a date (its date under it). One that can read
     Mixed (the All column, a parent row's) does, grayed, when the rules it covers differ; a pick
     from it sets them all."""
     changed = QtCore.Signal(str)             # the rule picked
-    W = 118
+    W = 128
+    INSET = 20                               # a row under a parent: its boxes start this far in, and end with its parent's
 
-    def __init__(self, mixed: bool = False):
+    def __init__(self, mixed: bool = False, inset: bool = False):
         super().__init__()
         v = QtWidgets.QVBoxLayout(self)
-        v.setContentsMargins(0, 0, 0, 0)
+        v.setContentsMargins(self.INSET if inset else 0, 0, 0, 0)
         v.setSpacing(3)
         self.choice = QtWidgets.QComboBox()
         self.choice.setView(QtWidgets.QListView())   # plain list popup, so the stylesheet styles it (no native Mac menu)
@@ -132,14 +206,16 @@ def _one(rules) -> str | None:
     return next(iter(rules)) if len(rules) == 1 else None
 
 
-class _Row(QtWidgets.QWidget):
+class _Row(_Drop, QtWidgets.QWidget):
     changed = QtCore.Signal(str)             # key: a rule changed (rules() has them)
     noted = QtCore.Signal(str, str)          # key, What's New note
 
-    def __init__(self, key: str, name: str, kind: str = "", indent: int = 0):
+    def __init__(self, key: str, name: str, kind: str = "", indent: int = 0, under: bool = False):
         super().__init__()
         self.key, self.name = key, name
         self.live = {w: V.HIDDEN for w in V.RANKS}
+        self.setAcceptDrops(True)
+        self._from = None                        # where a press that may become a drag began
         outer = QtWidgets.QVBoxLayout(self)
         outer.setContentsMargins(14 + indent, 3, 14, 3)
         outer.setSpacing(3)
@@ -148,10 +224,15 @@ class _Row(QtWidgets.QWidget):
         h.setSpacing(_GAP)
         outer.addLayout(h)
         top = QtCore.Qt.AlignmentFlag.AlignTop
-        self.all, self.cells = _Cell(mixed=True), {w: _Cell() for w in V.RANKS}
+        self.all, self.cells = _Cell(mixed=True, inset=under), {w: _Cell(inset=under) for w in V.RANKS}
         tall = self.all.choice.sizeHint().height()
+        self.tick = _Tick("Check this row, for Set checked on the top bar", tall)
+        h.addWidget(self.tick, 0, top)
         self.label = QtWidgets.QLabel(name)
         self.label.setMinimumHeight(tall)
+        self.label.setCursor(QtCore.Qt.CursorShape.OpenHandCursor)
+        self.label.setToolTip("Drag it onto another row to group them, onto a group to join it, "
+                              "or onto the section's heading to leave its group")
         h.addWidget(self.label, 1, top)
         if kind:
             k = QtWidgets.QLabel(kind, objectName="kind")
@@ -166,6 +247,22 @@ class _Row(QtWidgets.QWidget):
         self.note.setMaxLength(200)
         self.note.textEdited.connect(lambda t: self.noted.emit(self.key, t))
         outer.addWidget(self.note)
+
+    def mousePressEvent(self, e) -> None:
+        self._from = e.position().toPoint() if e.button() == QtCore.Qt.MouseButton.LeftButton else None
+
+    def mouseMoveEvent(self, e) -> None:
+        if self._from is not None and self.panel is not None and (
+                e.position().toPoint() - self._from).manhattanLength() >= QtWidgets.QApplication.startDragDistance():
+            self._from = None
+            self.panel._drag(self)
+
+    def mouseReleaseEvent(self, e) -> None:
+        self._from = None
+
+    def contextMenuEvent(self, e) -> None:
+        if self.panel is not None:
+            self.panel._row_menu(self, e.globalPos())
 
     def set_rules(self, rules: dict[str, str], live: dict[str, str] | None = None, note: str | None = None) -> None:
         """Each rank's rule ({rank: rule}); the published ones and the note too, if given."""
@@ -199,7 +296,7 @@ class _Row(QtWidgets.QWidget):
             self.changed.emit(self.key)
 
 
-class _UnitRow(QtWidgets.QWidget):
+class _UnitRow(_Drop, QtWidgets.QWidget):
     """A parent row over its rows (a unit over its lessons, a lab over its parts, a group over
     its guides or pages): each of its columns sets that column in every row under it and reads
     Mixed when they differ, and its arrow folds them away. It has no rule of its own, so the
@@ -211,6 +308,8 @@ class _UnitRow(QtWidgets.QWidget):
     def __init__(self, name: str, fold_key: str, shut: bool = False):
         super().__init__()
         self.name, self.fold_key, self.shut = name, fold_key, shut
+        self.section = fold_key.split("/", 1)[0]
+        self.setAcceptDrops(True)
         self.rows: list[_Row] = []
         h = QtWidgets.QHBoxLayout(self)
         h.setContentsMargins(14, 5, 14, 3)
@@ -223,12 +322,15 @@ class _UnitRow(QtWidgets.QWidget):
         lead = QtWidgets.QHBoxLayout(lead_w)
         lead.setContentsMargins(0, 0, 0, 0)
         lead.setSpacing(6)
+        self.tick = _Tick("Check the rows under it that are listed now, for Set checked on the top bar", tall)
+        h.addWidget(self.tick, 0, top)
         self.arrow = QtWidgets.QToolButton(objectName="fold")
         self.arrow.setFixedSize(16, 20)
         self.arrow.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
         self.arrow.clicked.connect(self._fold)
         lead.addWidget(self.arrow)
         self.label = QtWidgets.QLabel(name, objectName="unit")
+        self.label.setToolTip("Double-click to rename; right-click to ungroup")
         lead.addWidget(self.label, 1)
         h.addWidget(lead_w, 1, top)
         self.count = QtWidgets.QLabel(objectName="count")
@@ -240,6 +342,14 @@ class _UnitRow(QtWidgets.QWidget):
         for w, c in self.cells.items():
             c.changed.connect(lambda r, w=w: self.picked.emit(w, r))
         self.set_open(not shut)
+
+    def mouseDoubleClickEvent(self, e) -> None:
+        if self.panel is not None and self.label.rect().contains(self.label.mapFrom(self, e.position().toPoint())):
+            self.panel._rename(self)
+
+    def contextMenuEvent(self, e) -> None:
+        if self.panel is not None:
+            self.panel._unit_menu(self, e.globalPos())
 
     def sync(self) -> None:
         """Show what its rows are set to, column by column: one rule if they agree, else Mixed."""
@@ -401,8 +511,8 @@ class VisibilityPanel(QtWidgets.QDialog):
         self.main = main
         self.setObjectName("vis")
         self.setWindowTitle("What Students See")
-        self.setStyleSheet(_STYLE)
-        self.resize(900, 720)
+        self.setStyleSheet(_STYLE.replace("CHECK", style._url("check.svg")))
+        self.resize(1060, 720)
         self.draft: dict[str, str] = {}          # students' rules (a key left out: V.default)
         self.draft_ranks: dict[str, dict[str, str]] = {}   # PF and TA rules where they differ from students'
         self.row_of: dict[str, _Row] = {}
@@ -412,6 +522,9 @@ class VisibilityPanel(QtWidgets.QDialog):
         self.units: list[_UnitRow] = []
         self.unit_of: dict[str, _UnitRow] = {}   # row key -> its parent row
         self.shut: set[str] = set()              # parent rows folded away (fold_key), kept across fill()
+        self.listed: set[str] = set()            # the rows the search and Hidden / Shown leave in
+        self._dragged: list[str] = []            # the rows being dragged (keys)
+        self._dropped: _Drop | None = None       # and what they were dropped on
         self._busy = False
         v = QtWidgets.QVBoxLayout(self)
         v.setContentsMargins(22, 18, 22, 14)
@@ -420,7 +533,7 @@ class VisibilityPanel(QtWidgets.QDialog):
         sub = QtWidgets.QLabel("One list for every copy of Newt, read when it starts and every three hours. "
                                "Each row has a rule for students, PFs (Rank PF on the class list) and TAs; "
                                "All sets the three at once. You always see everything; hidden things are grayed "
-                               "here. Hiding keeps things out of the way, it isn't a lock.", objectName="sub")
+                               "here. Drag a row onto another to group them in this list. Hiding keeps things out of the way, it isn't a lock.", objectName="sub")
         sub.setWordWrap(True)
         v.addWidget(sub)
         bar = QtWidgets.QHBoxLayout()
@@ -447,6 +560,15 @@ class VisibilityPanel(QtWidgets.QDialog):
         b_none.clicked.connect(self.hide_all)
         b_none.setFixedHeight(b_h)
         bar.addWidget(b_none)
+        self.b_checked = QtWidgets.QPushButton("Set checked", objectName="bar")
+        self.b_checked.setToolTip("Set every checked row at once, for every rank or just one, in the draft. "
+                                  "Checked rows count even while the search or Hidden / Shown leaves them out")
+        self.b_checked.setFixedHeight(b_h)
+        self.b_checked.setMenu(self._checked_menu())
+        bar.addWidget(self.b_checked)
+        self.b_checked.setText("Set checked (88)")       # room for its count, so the bar never moves
+        self.b_checked.ensurePolished()
+        self.b_checked.setFixedWidth(self.b_checked.sizeHint().width())
         self.b_presets = QtWidgets.QPushButton("Presets", objectName="bar")
         self.b_presets.setToolTip("Save this list under a name, or load a saved one into the draft")
         self.b_presets.setMenu(QtWidgets.QMenu(self.b_presets))
@@ -454,7 +576,7 @@ class VisibilityPanel(QtWidgets.QDialog):
         self.b_presets.setFixedHeight(b_h)
         bar.addWidget(self.b_presets)
         v.addLayout(bar)
-        scroll = QtWidgets.QScrollArea()
+        scroll = self.scroll = QtWidgets.QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
         self.body = QtWidgets.QWidget(objectName="body")
@@ -508,23 +630,32 @@ class VisibilityPanel(QtWidgets.QDialog):
 
     def fill(self) -> None:
         """Build the list afresh from what this Newt has, and the published rules."""
+        self.draft = dict(V.base_rules())
+        self.draft_ranks = {w: dict(d) for w, d in V.base_ranks().items()}
+        self.notes = dict(V.base_notes())
+        self._build()
+
+    def _build(self) -> None:
+        """The rows, arranged as the instructor has them, showing the draft."""
         while self.cols.count():
             w = self.cols.takeAt(0).widget()
             if w is not None:
                 w.deleteLater()
         self.rows, self.cards, self.units, self.unit_of, self.row_of = [], [], [], {}, {}
-        self.draft = dict(V.base_rules())
-        self.draft_ranks = {w: dict(d) for w, d in V.base_ranks().items()}
-        self.notes = dict(V.base_notes())
+        self.heads = []                          # (a section's box, its rows)
         live, live_ranks = V.base_rules(), V.base_ranks()
-        for title, items in self._items():
+        for title, items in self._arranged():
             card = QtWidgets.QFrame(objectName="card")
             cv = QtWidgets.QVBoxLayout(card)
             cv.setContentsMargins(0, 8, 0, 8)
             cv.setSpacing(0)
-            head = QtWidgets.QHBoxLayout()
+            head_w = _Head(title)
+            head_w.panel = self
+            head = QtWidgets.QHBoxLayout(head_w)
             head.setContentsMargins(14, 0, 14, 6)
             head.setSpacing(_GAP)
+            tick = _Tick(f"Check every row in {title} that is listed now, for Set checked on the top bar")
+            head.addWidget(tick)
             head.addWidget(QtWidgets.QLabel(title.upper(), objectName="cardHead"))
             count = QtWidgets.QLabel(objectName="count")
             head.addWidget(count)
@@ -536,18 +667,21 @@ class VisibilityPanel(QtWidgets.QDialog):
                 col.setToolTip("Sets Student, PF and TA at once" if who == "all"
                                else f"What {dict(student='students', pf='PFs', ta='TAs')[who]} see")
                 head.addWidget(col)
-            cv.addLayout(head)
+            cv.addWidget(head_w)
             rows, unit = [], None
             for key, name, kind, indent, *more in items:
                 u = more[0] if more else ""
                 if u != (unit.name if unit else ""):      # a run of rows with one parent, under its row
                     unit = _UnitRow(u, f"{title}/{u}", f"{title}/{u}" in self.shut) if u else None
                     if unit:
+                        unit.panel = self
                         unit.picked.connect(lambda who, r, unit=unit: self._unit_changed(unit, who, r))
                         unit.folded.connect(self._folded)
+                        unit.tick.clicked.connect(lambda on, unit=unit: self._check(unit.rows, on))
                         cv.addWidget(unit)
                         self.units.append(unit)
-                row = _Row(key, name, kind, indent + (_UnitRow.INDENT if unit else 0))
+                row = _Row(key, name, kind, indent + (_UnitRow.INDENT if unit else 0), under=unit is not None)
+                row.panel, row.section = self, title
                 if unit:
                     unit.rows.append(row)
                     self.unit_of[key] = unit
@@ -556,6 +690,7 @@ class VisibilityPanel(QtWidgets.QDialog):
                 self.row_of[key] = row
                 row.changed.connect(self._changed)
                 row.noted.connect(self._noted)
+                row.tick.clicked.connect(lambda _on: self._ticks())
                 cv.addWidget(row)
                 rows.append(row)
             if not items:
@@ -566,6 +701,8 @@ class VisibilityPanel(QtWidgets.QDialog):
             self.cols.addWidget(card)
             self.rows += rows
             self.cards.append((card, count, rows))
+            self.heads.append((tick, rows))
+            tick.clicked.connect(lambda on, rows=rows: self._check(rows, on))
         self.cols.addStretch(1)
         self._counts()
         self._filter()
@@ -609,6 +746,226 @@ class VisibilityPanel(QtWidgets.QDialog):
     def _folded(self) -> None:
         self.shut = {u.fold_key for u in self.units if u.shut}
         self._filter()
+
+    # -- groups: how the instructor arranges the list (this computer's settings) -------------------
+    def _groups(self) -> dict[str, list[str]]:
+        """{row key: [section, group ("" for none), the row the group sits at ("" for its first)]}: only
+        rows moved from where Newt puts them."""
+        try:
+            d = json.loads(self.main.settings.value("visibility/groups", "{}"))
+            return {k: v for k, v in d.items() if isinstance(v, list) and len(v) == 3 and all(isinstance(x, str) for x in v)}
+        except (TypeError, ValueError, AttributeError):
+            return {}
+
+    def _arranged(self) -> list[tuple[str, list[tuple]]]:
+        """_items(), its rows in the instructor's groups. A group sits at the row it was made on; a
+        row from another section comes after that section's own."""
+        items, moved = self._items(), self._groups()
+        if not moved:
+            return items
+        sections: dict[str, list[tuple]] = {title: [] for title, _ in items}
+        came: list[tuple[str, tuple]] = []
+        at: dict[tuple[str, str], str] = {}      # (section, group) -> the row it sits at
+        for title, rows in items:
+            for key, name, kind, indent, *more in rows:
+                was = more[0] if more else ""
+                to, group, spot = moved.get(key, (title, was, ""))
+                if to not in sections:
+                    to, group, spot = title, was, ""
+                if name == "The lab" and group != was:
+                    name = was                   # away from its lab's row, it says which lab
+                if group and spot:
+                    at[to, group] = spot
+                row = (key, name, kind, indent, group)
+                if to == title:
+                    sections[to].append(row)
+                else:
+                    came.append((to, row))
+        for to, row in came:
+            sections[to].append(row)
+        out = []
+        for title, rows in sections.items():
+            under: dict[str, list[tuple]] = {}
+            for r in rows:
+                if r[4]:
+                    under.setdefault(r[4], []).append(r)
+            spots = {}
+            for g, rs in under.items():          # one whose row has left it sits at its first
+                keys = [r[0] for r in rs]
+                spots[at[title, g] if at.get((title, g)) in keys else keys[0]] = g
+            done = []
+            for r in rows:
+                done += [r] if not r[4] else under[spots[r[0]]] if r[0] in spots else []
+            out.append((title, done))
+        return out
+
+    def _arrange(self, keys: list[str], section: str, group: str, spot: str = "") -> None:
+        """Put these rows in a section's group ("": none), and show the list again, the draft and the
+        checked boxes as they were."""
+        moved = self._groups()
+        home = {k: (title, more[0] if more else "") for title, rows in self._items() for k, _, _, _, *more in rows}
+        for k in keys:
+            if home.get(k) == (section, group) and not spot:
+                moved.pop(k, None)
+            else:
+                moved[k] = [section, group, spot]
+        self._keep_groups(moved)
+
+    def _keep_groups(self, moved: dict[str, list[str]]) -> None:
+        self.main.settings.setValue("visibility/groups", json.dumps(moved))
+        checked, y = {r.key for r in self._checked()}, self.scroll.verticalScrollBar().value()
+        self._build()
+        for r in self.rows:
+            r.tick.setChecked(r.key in checked)
+        self._ticks()
+        QtCore.QTimer.singleShot(0, lambda: self.scroll.verticalScrollBar().setValue(y))
+
+    def _drag(self, row: _Row) -> None:
+        """Drag a row, or, from a checked one, every checked row listed now."""
+        keys = [r.key for r in self._checked() if r.key in self.listed] if row.tick.isChecked() else [row.key]
+        self._dragged, self._dropped = keys, None
+        drag, data = QtGui.QDrag(self), QtCore.QMimeData()
+        data.setData(_MIME, b"rows")
+        drag.setMimeData(data)
+        tag = QtWidgets.QLabel(row.name if len(keys) == 1 else f"{len(keys)} rows")
+        tag.setStyleSheet("background: #0f766e; color: #ffffff; padding: 5px 10px; font-weight: 600;")
+        tag.adjustSize()
+        drag.setPixmap(tag.grab())
+        drag.setHotSpot(QtCore.QPoint(-12, -6))
+        edge = QtCore.QTimer(self, interval=30)  # near the list's top or bottom, it scrolls
+        edge.timeout.connect(self._edge_scroll)
+        edge.start()
+        drag.exec(QtCore.Qt.DropAction.CopyAction)
+        edge.stop()
+        edge.deleteLater()
+        if self._dropped is not None:            # after the mouse event that began it: the rows are built again
+            QtCore.QTimer.singleShot(0, self._put)
+
+    def _edge_scroll(self) -> None:
+        port, bar = self.scroll.viewport(), self.scroll.verticalScrollBar()
+        y = port.mapFromGlobal(QtGui.QCursor.pos()).y()
+        if y < 36:
+            bar.setValue(bar.value() - 12)
+        elif y > port.height() - 36:
+            bar.setValue(bar.value() + 12)
+
+    def _may_drop(self, on: _Drop) -> bool:
+        return not (isinstance(on, _Row) and on.key in self._dragged)
+
+    def _put(self) -> None:
+        """Move the dragged rows to what they were dropped on: a parent row or a row in a group (they
+        join it), a section's heading (out of any group), or a row on its own (a new group, named now)."""
+        on, keys = self._dropped, self._dragged
+        self._dropped, self._dragged = None, []
+        if on is None or not keys:
+            return
+        if isinstance(on, _Head):
+            return self._arrange(keys, on.section, "")
+        unit = on if isinstance(on, _UnitRow) else self.unit_of.get(on.key)
+        if unit is not None:
+            return self._arrange(keys, unit.section, unit.name)
+        key, section = on.key, on.section
+        name = self._ask_name("Name this group", "")
+        if name:
+            self._arrange([key, *keys], section, name, key)
+
+    def _ask_name(self, title: str, now: str) -> str:
+        name, ok = QtWidgets.QInputDialog.getText(self, title, "Group name:", text=now)
+        return " ".join(name.split())[:60] if ok else ""
+
+    def _rename(self, unit: _UnitRow) -> None:
+        old, section, keys = unit.name, unit.section, [r.key for r in unit.rows]
+        name = self._ask_name("Rename group", old)
+        if name and name != old:
+            if f"{section}/{old}" in self.shut:
+                self.shut.add(f"{section}/{name}")
+            self._arrange(keys, section, name, keys[0])
+
+    def _row_menu(self, row: _Row, at: QtCore.QPoint) -> None:
+        menu = QtWidgets.QMenu(self)
+        if row.key in self.unit_of:
+            menu.addAction("Take out of group", lambda: self._arrange([row.key], row.section, ""))
+        self._undo_groups_item(menu)
+        self._pop(menu, at)
+
+    def _unit_menu(self, unit: _UnitRow, at: QtCore.QPoint) -> None:
+        menu = QtWidgets.QMenu(self)
+        menu.addAction("Rename group…", lambda: self._rename(unit))
+        menu.addAction("Ungroup", lambda: self._arrange([r.key for r in unit.rows], unit.section, ""))
+        self._undo_groups_item(menu)
+        self._pop(menu, at)
+
+    def _undo_groups_item(self, menu: QtWidgets.QMenu) -> None:
+        a = menu.addAction("Put every row back where Newt had it", lambda: self._keep_groups({}))
+        a.setEnabled(bool(self._groups()))
+
+    @staticmethod
+    def _pop(menu: QtWidgets.QMenu, at: QtCore.QPoint) -> None:
+        menu.aboutToHide.connect(lambda: QtCore.QTimer.singleShot(0, menu.deleteLater))
+        menu.popup(at)
+
+    # -- the checked rows -------------------------------------------------------------------------
+    def _checked(self) -> list[_Row]:
+        return [r for r in self.rows if r.tick.isChecked()]
+
+    def _check(self, rows: list[_Row], on: bool) -> None:
+        """Check or uncheck those of `rows` listed now (folded ones too, not ones a search leaves out)."""
+        for r in rows:
+            if r.key in self.listed:
+                r.tick.setChecked(on)
+        self._ticks()
+
+    def _ticks(self) -> None:
+        """The boxes over several rows, and how many Set checked would set."""
+        for tick, rows in [*((u.tick, u.rows) for u in self.units), *self.heads]:
+            tick.show_of([r for r in rows if r.key in self.listed])
+        n = len(self._checked())
+        self.b_checked.setText(f"Set checked ({n})" if n else "Set checked")
+        self.b_checked.setEnabled(bool(n))
+
+    def _checked_menu(self) -> QtWidgets.QMenu:
+        """Shown, Hidden or From a date: for every rank, or one."""
+        menu = QtWidgets.QMenu(self)
+
+        def choices(to: QtWidgets.QMenu, who: str) -> None:
+            to.addAction("Shown", lambda: self.set_checked(who, V.SHOWN))
+            to.addAction("Hidden", lambda: self.set_checked(who, V.HIDDEN))
+            to.addAction("From a date…", lambda: self._checked_date(who))
+        choices(menu, "all")
+        menu.addSeparator()
+        for w in V.RANKS:
+            choices(menu.addMenu(f"{V.RANK_NAMES[w]} only"), w)
+        menu.addSeparator()
+        menu.addAction("Uncheck all", self.uncheck_all)
+        return menu
+
+    def set_checked(self, who: str, r: str) -> None:
+        """Every checked row gets rule r, for one rank or all, in the draft; they stay checked."""
+        for row in self._checked():
+            row.set_rule(who, r)
+            self._store(row.key, row.rules())
+        self._redo()
+
+    def _checked_date(self, who: str) -> None:
+        d = QtWidgets.QDialog(self)
+        d.setWindowTitle("Shown from")
+        v = QtWidgets.QVBoxLayout(d)
+        cal = QtWidgets.QCalendarWidget()
+        cal.setSelectedDate(QtCore.QDate.currentDate().addDays(7))
+        v.addWidget(cal)
+        B = QtWidgets.QDialogButtonBox.StandardButton
+        box = QtWidgets.QDialogButtonBox(B.Ok | B.Cancel)
+        box.accepted.connect(d.accept)
+        box.rejected.connect(d.reject)
+        v.addWidget(box)
+        if d.exec():
+            self.set_checked(who, cal.selectedDate().toString("yyyy-MM-dd"))
+        d.deleteLater()
+
+    def uncheck_all(self) -> None:
+        for r in self.rows:
+            r.tick.setChecked(False)
+        self._ticks()
 
     def show_all(self) -> None:
         """Every row Shown for every rank in the draft; notes kept. Nothing reaches students until it is queued and published."""
@@ -718,6 +1075,8 @@ class VisibilityPanel(QtWidgets.QDialog):
         for u in self.units:
             u.setVisible(any(r.key in ok for r in u.rows))
             u.set_open(sifting or not u.shut, can_fold=not sifting)
+        self.listed = ok
+        self._ticks()
 
     def _changes(self) -> list[dict]:
         live, live_ranks = V.base_rules(), V.base_ranks()

@@ -33,6 +33,7 @@ import json
 import keyword
 import math
 import re
+import unicodedata
 from dataclasses import asdict, dataclass, field
 from types import SimpleNamespace
 
@@ -43,6 +44,7 @@ from . import datapad as D
 from . import fitting
 from . import stim as stimmod
 from . import stimmeasures as SM
+from .units import symbols
 
 KINDS = {"measure": "Measure a channel", "level": "Stimulus level", "duration": "Segment duration",
          "info": "Trial info", "formula": "Formula", "python": "Python"}
@@ -124,6 +126,23 @@ def formula_code(expr: str, name: str = "formula"):
         if isinstance(node, ast.Call) and not isinstance(node.func, (ast.Name, ast.Attribute)):   # (a dot says so itself)
             raise ValueError("A formula calls a function by its name, like mean(x).")
     return compile(tree, f"<{name}>", "eval")
+
+
+def spellings(name: str) -> set[str]:
+    """The other ways a formula's box may write `name`: it turns tau into τ (units.symbols), and a u
+    after a bracket or slash into µ. As Python reads them, which folds look-alike letters (µ, μ)."""
+    return {unicodedata.normalize("NFKC", s) for s in (symbols(name), symbols("(" + name)[1:])} - {name}
+
+
+def formula_names(names: dict) -> dict:
+    """What a formula can name: `names`, by each one's other spellings too (τ for a column tau, π for
+    pi). A name as it is comes first; a spelling two of them share is left out, not guessed."""
+    own = {unicodedata.normalize("NFKC", n): v for n, v in names.items()}
+    more: dict[str, list] = {}
+    for n in own:
+        for s in spellings(n):
+            more.setdefault(s, []).append(n)
+    return {**{s: own[ns[0]] for s, ns in more.items() if len(ns) == 1}, **own}
 
 
 # A Python column is a program with the run of the computer. One that came with a file isn't
@@ -1165,6 +1184,9 @@ class Pad:
         for other in self.columns:
             if other.kind in ("formula", "python") or (other.kind == "measure" and other.key == "when"):
                 other.expr = rename_in(other.expr, old, new)
+                if other.kind != "python":           # a formula may have it as τ, its name being tau
+                    for s in spellings(old) - {new, *self.names()}:
+                        other.expr = rename_in(other.expr, s, new)
             if other.fits_columns():
                 other.fit_x, other.fit_y = (new if n == old else n for n in (other.fit_x, other.fit_y))
         self._cache.pop(old, None)
@@ -1408,7 +1430,7 @@ class Pad:
             env = dict(FUNCS)
             env["prev"] = lambda x: prev_in_trial(x, rows)
             env.update(tab.values)
-            v = eval(formula_code(c.expr, c.name), {"__builtins__": {}, "nan": np.nan}, env)
+            v = eval(formula_code(c.expr, c.name), {"__builtins__": {}, "nan": np.nan}, formula_names(env))
             out = np.broadcast_to(np.asarray(v, float), (len(rows),)).copy()
         elif c.kind == "python":
             if self.code_held:
@@ -1444,7 +1466,7 @@ class Pad:
         env = dict(FUNCS)
         env["prev"] = lambda x: prev_in_trial(x, rows)
         env.update(tab.values)
-        v = eval(formula_code(c.expr, c.name), {"__builtins__": {}, "nan": np.nan}, env)
+        v = eval(formula_code(c.expr, c.name), {"__builtins__": {}, "nan": np.nan}, formula_names(env))
         return np.broadcast_to(np.asarray(v, float), (len(rows),)).copy()
 
     def _python(self, c: Column, src: Source, tab: Table, segs: dict) -> np.ndarray:

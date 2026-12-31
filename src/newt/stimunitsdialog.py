@@ -155,7 +155,7 @@ class StimUnitsDialog(QtWidgets.QDialog):
             h.setSpacing(3)
             name = QtWidgets.QLineEdit(x["name"], placeholderText="Name")
             name.setFixedWidth(70)
-            sym = QtWidgets.QLineEdit(x["sym"], maxLength=3)
+            sym = symbol_field(QtWidgets.QLineEdit(x["sym"], maxLength=3))   # tau as τ, as in the formula
             sym.setFixedWidth(34)
             sym.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
             sym.setToolTip("Its symbol in the formula")
@@ -263,13 +263,17 @@ class StimUnitsDialog(QtWidgets.QDialog):
         self.buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Ok).setEnabled(ok)
 
     def event(self, e) -> bool:
-        """Always wide enough for the variables' rows (Import from breadboard and its note), which come
-        and go: measured once the new ones are laid out."""
+        """Always wide and tall enough for the variables' rows (Import from breadboard and its note), which
+        come and go: measured once the new ones are laid out. The height is worked out here because Qt
+        doesn't hold a window to it when its text wraps: the rows would overlap instead."""
         done = super().event(e)
         if e.type() in (QtCore.QEvent.Type.LayoutRequest, QtCore.QEvent.Type.Show) and self.layout() is not None:
             need = max(520, self.layout().minimumSize().width())
             if need != self.minimumWidth():
                 self.setMinimumWidth(need)
+            tall = self.layout().minimumHeightForWidth(max(need, self.width()))
+            if tall != self.minimumHeight():
+                self.setMinimumHeight(tall)
         return done
 
     def accept(self) -> None:

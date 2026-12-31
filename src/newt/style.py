@@ -198,6 +198,11 @@ QPushButton#start:disabled, QPushButton#record:disabled {{ background: {t['disab
 QToolButton {{ background: transparent; border: none; border-radius: 6px; padding: 4px; color: {t['ink']}; }}
 QToolButton:hover {{ background: {t['button']}; }}
 QToolButton:checked {{ background: {t['button_down']}; }}
+QToolButton#menuTool {{ padding-right: 20px; }}
+QToolButton#menuTool::menu-indicator {{
+    image: url({down}); width: 10px; height: 6px; right: 6px;
+    subcontrol-origin: padding; subcontrol-position: center right;
+}}
 QToolButton#tool:checked {{ background: {t['focus']}; }}
 QToolButton#tool:checked:hover {{ background: {t['focus']}; }}
 QToolButton#remove {{ background: {t['button']}; color: {t['muted']}; }}

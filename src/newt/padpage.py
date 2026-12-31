@@ -1251,6 +1251,10 @@ class ColumnEditor(QtWidgets.QDialog):
         top.addRow("Name", title)
         top.addRow("Variable name", name)
         top.addRow("Unit", unit)
+        self.why = QtWidgets.QLabel(objectName="fxError")   # what the header's ⚠ is about, while there is one
+        self.why.setTextFormat(QtCore.Qt.TextFormat.PlainText)
+        self.why.setWordWrap(True)
+        self.why.hide()
         self.show_fx()
         body = _Rows()                            # then what it measures
         def titled():
@@ -1373,6 +1377,7 @@ class ColumnEditor(QtWidgets.QDialog):
             self.lay.addWidget(body.card)
         else:
             body.card.deleteLater()
+        self.lay.addWidget(self.why)
         self.lay.addWidget(more.card)
         self.lay.addStretch(1)
         self._refit()
@@ -1547,6 +1552,12 @@ class ColumnEditor(QtWidgets.QDialog):
         """The fx line: the column as it is now (not while you're typing in it); and its unit."""
         c = self.c
         self.unit.setPlaceholderText(self.view.tab.units.get(c.name) or "none")
+        why = self.view.tab.errors.get(c.name, "")
+        if why != self.why.property("why"):
+            self.why.setProperty("why", why)
+            self.why.setText(f"⚠ {why}" if why else "")
+            self.why.setVisible(bool(why))
+            self._refit()
         if not self.fx.hasFocus():
             self.fx.setText(c.recipe())
             self.fx.setCursorPosition(0)              # a long one shows from its start
@@ -1624,6 +1635,16 @@ class _Header(QtWidgets.QHeaderView):
 
     def sectionSizeFromContents(self, idx):
         return QtCore.QSize(int(self._doc(idx).idealWidth()) + (44 if idx >= self.view.first_col else 12), 28)
+
+    def viewportEvent(self, ev) -> bool:
+        """Hovering a column's title with a ⚠ says what is wrong with it."""
+        if ev.type() == QtCore.QEvent.Type.ToolTip:
+            k = self.logicalIndexAt(ev.pos()) - self.view.first_col
+            cols = self.view.pad.columns
+            QtWidgets.QToolTip.showText(
+                ev.globalPos(), self.view.tab.errors.get(cols[k].name, "") if 0 <= k < len(cols) else "", self)
+            return True
+        return super().viewportEvent(ev)
 
     def mousePressEvent(self, ev):
         idx = self.logicalIndexAt(ev.position().toPoint())

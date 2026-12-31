@@ -665,7 +665,7 @@ class BreadboardPage(QtWidgets.QWidget):
             b.clicked.connect(lambda _=False, k=key: self.view.set_tool(k))
             if key != "select":                          # Select sits with Delete part, below
                 tools.addWidget(b)
-        self.more = QtWidgets.QToolButton()
+        self.more = QtWidgets.QToolButton(objectName="menuTool")     # (style.py: room for its arrow)
         self.more.setText("More parts")
         self.more.setCheckable(True)
         self.more.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup)

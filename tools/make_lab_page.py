@@ -1,9 +1,9 @@
-"""Make a lab's page for the Labs tab from its Word handout, so the two say the same thing.
+"""Start a new lab's page for the Labs tab from its Word handout.
 
     python tools/make_lab_page.py "data/Lab 0 - Introduction to Equipment (Newt).docx" lab0
 
-writes src/newt/web/static/labs/lab0.html. Run it again whenever the handout changes; don't edit the
-page by hand. The handout must be in the lab style (its paragraph styles say what each part is). Its
+writes src/newt/lessons/lab0.html, a page of the lessons site. From then on the page is the lab: its words are
+changed in Newt (Labs, Edit text) and published, so this won't write over a page that is there. The handout must be in the lab style (its paragraph styles say what each part is). Its
 figures go in as the drawings they were made from (~/.claude/skills/newt-lab-style/figures), so they
 follow light and dark; a picture with no drawing goes in as it is. A new lab also needs a line in
 visibility.LABS.
@@ -17,7 +17,8 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
-LABS = ROOT / "src/newt/web/static/labs"
+LABS = ROOT / "src/newt/lessons"
+GUIDE_SITE = "https://neusci-uw.github.io/guides/"      # in Newt these links open beside the lab (labpage.py)
 FIGURES = Path.home() / ".claude/skills/newt-lab-style/figures"
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
@@ -35,7 +36,7 @@ class Page:
     def __init__(self, docx: Path):
         z = self.z = zipfile.ZipFile(docx)
         self.rel = {r.get("Id"): r.get("Target") for r in ET.fromstring(z.read("word/_rels/document.xml.rels"))}
-        self.out, self.toc = [], []
+        self.out = []
         self.title = self.lede = self.thumb = ""
         self.li = self.ul = self.ol = self.card = False
         self.ids = set()
@@ -104,15 +105,14 @@ class Page:
             self.out.append("</section>")
             self.card = False
 
-    def head(self, text: str, part: bool) -> str:
-        """An id for a heading, and its line in the list on the left."""
+    def head(self, text: str) -> str:
+        """An id for a heading (lab.js lists them on the left)."""
         base = re.sub(r"[^a-z]+", "", re.sub(r"<.*?>|&\w+;", "", text).lower())[:14] or "part"
         i, n = base, 0
         while i in self.ids:                       # letters only (LessonPage.show_part)
             n += 1
             i = base + "abcdefgh"[n]
         self.ids.add(i)
-        self.toc.append((i, text, part))
         return i
 
     def para(self, p):
@@ -130,10 +130,10 @@ class Page:
             return
         if st == "Heading1":
             self.close_card()
-            self.out.append(f'<h2 class="part" id="{self.head(t, True)}">{t}</h2>')
+            self.out.append(f'<h2 class="part" id="{self.head(t)}">{t}</h2>')
         elif st == "Heading2":
             self.close_card()
-            self.out.append(f'<section class="gsec"><h2 id="{self.head(t, False)}">{t}</h2>')
+            self.out.append(f'<section class="gsec"><h2 id="{self.head(t)}">{t}</h2>')
             self.card = True
         elif st == "Heading3":
             self.close_steps()
@@ -143,7 +143,7 @@ class Page:
             if not self.ol:
                 self.out.append('<ol class="steps">')
                 self.ol = True
-            self.out.append(f"<li><b>{t}</b>")
+            self.out.append(f"<li><h4>{t}</h4>")
             self.li = True
         elif st == "Bullet":
             lvl = p.find(f".//{W}ilvl")
@@ -179,7 +179,7 @@ class Page:
             name = re.sub(r"^Newt guide: ", "", m[1]).rstrip(".")
             if name not in GUIDES:
                 raise SystemExit(f"no guide called {name!r}")
-            return f'<b><a href="../guides/{GUIDES[name]}">{m[1].rstrip(".")}</a></b>' + ("." if m[1].endswith(".") else "")
+            return f'<b><a href="{GUIDE_SITE}{GUIDES[name]}">{m[1].rstrip(".")}</a></b>' + ("." if m[1].endswith(".") else "")
         return re.sub(r"<b>(.*?)</b>", link, t, count=1)
 
     def table(self, t):
@@ -206,29 +206,29 @@ class Page:
                             + f"</div>{self.picture(rows[0][1])}</div>")
 
     def html(self, source: str) -> str:
-        toc = "\n".join(f'<a href="#{i}"{" class=part" if part else ""}>{t}</a>' for i, t, part in self.toc)
         body = "\n".join(self.out)
         return f"""<!doctype html>
-<!-- Made by tools/make_lab_page.py from "{source}". Change the handout and run it again. -->
+<!-- Started from the handout "{source}" (Newt's tools/make_lab_page.py). This page is the lab now: change its words in
+     Newt (Labs, Edit text) or here. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{self.title}</title>
-<link rel="stylesheet" href="../guides/newt.css">
-<link rel="stylesheet" href="../guides/guide.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="lab.css">
 </head>
 <body>
 <div class="gwrap">
-<aside class="gside"><nav class="toc">
-{toc}
-</nav></aside>
+<aside class="gside"></aside>
 <main class="gmain">
 <header class="ghead"><div><h1>{self.title}</h1><p class="lede">{self.lede}</p></div>{self.thumb}</header>
 {body}
 </main>
 </div>
+<script src="lab.js"></script>
 </body>
 </html>
 """
@@ -239,5 +239,7 @@ if __name__ == "__main__":
         raise SystemExit(__doc__)
     src = Path(sys.argv[1])
     out = LABS / f"{sys.argv[2]}.html"
+    if out.exists():
+        raise SystemExit(f"{out} is there already, with the changes made to it in Newt. Move it away first to start over.")
     out.write_text(Page(src).html(src.name), encoding="utf-8")
     print(out, f"{out.stat().st_size // 1024} KB")

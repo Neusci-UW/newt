@@ -1119,7 +1119,8 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
             except ValueError:
                 pass
             self._fetch_live_course()
-        for page in (self.home_page, *self.lesson_pages.values(), *getattr(self, "_lesson_windows", {}).values()):
+        for page in (self.home_page, *self.lesson_pages.values(), *self.lab_pages.values(),
+                      *getattr(self, "_lesson_windows", {}).values()):
             page.set_live(on)
         self.reload_lessons()
 

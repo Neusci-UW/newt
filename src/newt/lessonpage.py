@@ -67,6 +67,7 @@ HOME_PAGE = LESSON_PAGES / "index.html"
 # The same pages on the web (GitHub Pages). Newt shows these when it can reach them, so a
 # lesson switched on there reaches every student at once; offline it shows its own copy.
 LIVE_SITE = "https://neusci-uw.github.io/lessons/"
+GUIDE_SITE = "https://neusci-uw.github.io/guides/"
 
 
 def lesson_file(url) -> str:
@@ -409,9 +410,10 @@ if QWebEnginePage is not None:
         on_guide = None        # a lab's page: called with a guide's file name (and #section) when its link is clicked
 
         def acceptNavigationRequest(self, url, kind, is_main_frame) -> bool:
-            if (is_main_frame and self.on_guide is not None and url.isLocalFile()
+            if (is_main_frame and self.on_guide is not None
                     and kind == QWebEnginePage.NavigationType.NavigationTypeLinkClicked
-                    and Path(url.toLocalFile()).parent.name == "guides"):
+                    and (url.toString().startswith(GUIDE_SITE)
+                         or url.isLocalFile() and Path(url.toLocalFile()).parent.name == "guides")):
                 self.on_guide(url.fileName() + (f"#{url.fragment()}" if url.hasFragment() else ""))
                 return False
             if is_main_frame:

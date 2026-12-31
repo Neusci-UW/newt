@@ -548,7 +548,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self.chk_live_lessons.setChecked(self.settings.value("lessons_live", True, type=bool))
         self.chk_live_lessons.setToolTip("Show the lessons as they are on the lessons website, so newly unlocked lessons "
                                          "appear without updating Newt (offline, Newt shows its own copy). Untick to "
-                                         "use and edit this computer's copy: Choose lessons and Edit lesson.")
+                                         "use and edit this computer's copy: Choose lessons and Edit lesson. (Edit text works either way.)")
         self.chk_live_lessons.toggled.connect(self.set_live_lessons)
         self.home_page.add_tool(self.chk_live_lessons)
         own(self, self.chk_live_lessons)

@@ -348,8 +348,10 @@ class QuizHub(QtCore.QObject):
             self.trace(rec, f"**{rec['by']}** published the class defaults for **{page}**.", None, lambda _r: None)
         self._publish_file(f"defaults/{page}.json", text, f"Class defaults for {page}", traced, done)
 
-    def publish_page(self, file: str, text: str, edits: int, done) -> None:
-        """Put a lesson page, its words changed with Edit text, on the live site as <file>.html."""
+    def publish_page(self, file: str, text: str, edits: int, done, base: str | None = None,
+                     note: str = "") -> None:
+        """Put a lesson page, its words changed with Edit text, on the live site as <file>.html. With `base`
+        (the page as it was before the edits), only if the live page still reads so."""
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}\.html", file or ""):
             return done({"error": "that isn't a lesson page"})
 
@@ -357,9 +359,26 @@ class QuizHub(QtCore.QObject):
             rec = {"trace": "page", "by": self.editor(), "page": file, "edits": edits}
             self.trace(rec, f"**{rec['by']}** published the text of **{file}**"
                        + (f": {edits} edit{'s' * (edits != 1)}." if edits else "."), None, lambda _r: None)
-        self._publish_file(file, text, f"Text of {file}", traced, done)
+        self._publish_file(file, text, note or f"Text of {file}", traced, done, base)
 
-    def _publish_file(self, name: str, text: str, what: str, traced, done) -> None:
+    def page_history(self, file: str, done) -> None:
+        """The versions of a page of the live site, newest first: {"versions": [{sha, when, what}]}."""
+        def got(code, data, problem):
+            if code != 200 or not isinstance(data, list):
+                return done({"error": problem or self._say(code, data, LESSONS_REPO)})
+            done({"versions": [{"sha": c["sha"], "when": c["commit"]["committer"]["date"], "what": c["commit"]["message"]}
+                               for c in data]})
+        self._request("GET", f"/repos/{LESSONS_REPO}/commits?path={file}&per_page=100", "", None, got)
+
+    def page_version(self, file: str, sha: str, done) -> None:
+        """A page of the live site as it was at one of its versions: {"text"}."""
+        def got(code, data, problem):
+            if code != 200 or not isinstance(data, bytes):
+                return done({"error": problem or self._say(code, data, LESSONS_REPO)})
+            done({"text": data.decode("utf-8", "replace")})
+        self._request("GET", f"/repos/{LESSONS_REPO}/contents/{file}?ref={sha}", "", None, got, raw=True)
+
+    def _publish_file(self, name: str, text: str, what: str, traced, done, base: str | None = None) -> None:
         """Put one file at the top of the live site (LESSONS_REPO) with the instructor's key."""
         if not self._admin():
             return done({"error": "only the instructor publishes"})
@@ -371,6 +390,14 @@ class QuizHub(QtCore.QObject):
         def put(code, data, problem):
             if code not in (200, 404):
                 return done({"error": "token" if code == 401 else problem or self._say(code, data, LESSONS_REPO)})
+            if code == 200 and base is not None:
+                try:
+                    there = base64.b64decode(data["content"]).decode("utf-8")
+                except (KeyError, TypeError, ValueError):
+                    there = None
+                same = lambda t: t.replace("\r\n", "\n")
+                if there is None or same(there) not in (same(base), same(text)):
+                    return done({"error": "the live page has changed since this edit began. Publish all replaces it with yours"})
             who = self.editor()
             body = {"message": f"{what}, from Newt" + (f" ({who})" if who != "Instructor" else ""),
                     "content": base64.b64encode(text.encode("utf-8")).decode("ascii")}
@@ -1054,7 +1081,8 @@ class QuizHub(QtCore.QObject):
         req.setRawHeader(b"Accept", b"application/vnd.github.raw" if raw else b"application/vnd.github+json")
         req.setRawHeader(b"X-GitHub-Api-Version", b"2022-11-28")
         req.setRawHeader(b"User-Agent", b"Newt")
-        req.setRawHeader(b"Authorization", b"Bearer " + token.encode("ascii", "ignore"))
+        if token:                               # (the lessons can be read without one)
+            req.setRawHeader(b"Authorization", b"Bearer " + token.encode("ascii", "ignore"))
         req.setAttribute(QtNetwork.QNetworkRequest.Attribute.CacheLoadControlAttribute,
                          QtNetwork.QNetworkRequest.CacheLoadControl.AlwaysNetwork)
         req.setTransferTimeout(15000)

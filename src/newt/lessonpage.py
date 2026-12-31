@@ -251,8 +251,12 @@ class LessonBridge(QtCore.QObject):
                 fh.write(changed)
         except OSError as e:
             return str(e)
-        from . import publishqueue               # queued for the live site
+        from . import publishqueue               # sent to the live site at once (queued if it can't go)
         publishqueue.add_page(f.name, text, changed)
+        page = self.parent()
+        if publishqueue.get(f"page:{f.name}") is not None and hasattr(page, "page_sending"):
+            page.page_sending()
+            publishqueue.send_page(self.main, f.name)
         return ""
 
     # -- a guide's quiz (web/static/guides/quiz.js; quizzes.QuizHub does the work) ----------------
@@ -446,6 +450,14 @@ class LessonPage(QtWidgets.QWidget):
         self._fell_back = False  # the live page didn't load, so Newt's copy is showing
         self._mode = style.LIGHT
         self._loaded = False
+        self._then_edit = False  # Newt's copy is loading to have its words edited (Edit text)
+        self._getting = False    # asking the live site for its page, to edit it
+        self._said = False       # beside Refresh: how the last save went, not the site's date
+        self._changed = False    # its words were changed since Newt opened
+        from . import publishqueue
+        publishqueue.signals.changed.connect(self._queue_changed)
+        publishqueue.signals.discarded.connect(self._discarded)
+        publishqueue.signals.page_sent.connect(self._page_sent)
         self._lay = QtWidgets.QVBoxLayout(self)
         self._lay.setContentsMargins(0, 0, 0, 0)
         self.view = None
@@ -466,7 +478,11 @@ class LessonPage(QtWidgets.QWidget):
 
     def set_live(self, on: bool) -> None:
         """Show the page from the live site (falling back to Newt's copy if it can't be
-        reached), or from Newt's copy."""
+        reached), or from Newt's copy. While a change to its words waits to be published, the
+        instructor stays on Newt's copy, which has it."""
+        self._set_live(on and not self._queued())
+
+    def _set_live(self, on: bool) -> None:
         if on != self.live:
             self.live = on
             if self.view is not None:
@@ -599,14 +615,19 @@ class LessonPage(QtWidgets.QWidget):
         self.btn_text = QtWidgets.QPushButton("Edit text")
         self.btn_text.setCheckable(True)
         self.btn_text.setToolTip("Change this page's words in place: click a paragraph, list item, heading or "
-                                 "caption to edit its HTML, and Save writes it into the page's file")
+                                 "caption to edit its HTML. Save publishes it: students see it in a few minutes")
         self.btn_text.toggled.connect(self._edit_text)
         self.btn_text.hide()
+        self.btn_history = QtWidgets.QPushButton("History")
+        self.btn_history.setToolTip("Every published version of this page: see one, or put it back")
+        self.btn_history.clicked.connect(self._open_history)
+        self.btn_history.hide()
         row = QtWidgets.QHBoxLayout()
         row.setContentsMargins(8, 6, 8, 0)
         for w in self._tools:
             row.addWidget(w)
         row.addStretch(1)
+        row.addWidget(self.btn_history)
         row.addWidget(self.btn_text)
         row.addWidget(self.btn_lesson)
         row.addWidget(self.lbl_updated)
@@ -673,7 +694,73 @@ class LessonPage(QtWidgets.QWidget):
         if self.view is not None and self._loaded:
             self.view.page().runJavaScript(f"window.ArgusLesson && ArgusLesson.setEdit({'true' if on else 'false'});")
 
+    # -- Edit text: from the live view as well. It first brings Newt's copy up to the live page, so
+    # publishing can't put an old copy over a newer one, then edits that copy (LessonBridge.savePageText).
+    def _own_page(self) -> bool:
+        """A page of the lessons site (a lesson, a lab, the Overview), not a guide or the instructor's help."""
+        return self.page.parent == LESSON_PAGES
+
+    def _queued(self) -> bool:
+        """A change to this page's words waits to be published, and the instructor is looking."""
+        from . import publishqueue
+        from .users import is_admin
+        s = getattr(self.main, "settings", None)
+        return (self._own_page() and s is not None and is_admin(s)
+                and publishqueue.get(f"page:{self.page.name}") is not None)
+
+    def _queue_changed(self) -> None:
+        self._changed = self._changed or self._queued()
+
+    def _open_history(self) -> None:
+        from .pagehistory import HistoryDialog
+        HistoryDialog(self).show()
+
+    def restore(self, live: str, text: str, when: str) -> str:
+        """History: make `text`, an earlier version, Newt's copy, and publish it over `live`. Returns ""
+        or what went wrong."""
+        from . import publishqueue
+        try:
+            with open(self.page, "w", encoding="utf-8", newline="") as fh:
+                fh.write(text)
+        except OSError as e:
+            return str(e)
+        publishqueue.add_page(self.page.name, live, text, note=f"{self.what} put back to the version of {when}")
+        if self.live:
+            self._set_live(False)
+        elif self.view is not None:
+            self.view.reload()
+        self.page_sending()
+        publishqueue.send_page(self.main, self.page.name)
+        return ""
+
+    def _discarded(self, key: str) -> None:
+        if key == f"page:{self.page.name}" and self._own_page() and self.view is not None and not self.live:
+            self.view.reload()                  # Newt's copy is as it was
+
+    def page_sending(self) -> None:
+        self._say_sent("Publishing…")
+
+    def _page_sent(self, file: str, problem: str) -> None:
+        """An edit to a page's words went to the live site, or didn't (publishqueue.send_page)."""
+        if file == self.page.name and self._own_page() and self.view is not None:
+            why = "no GitHub key" if problem == "token" else problem
+            self._say_sent("Published. Students see it in a few minutes." if not problem else
+                           f"Not published: {why}. It waits in Instructor › To publish.", bool(problem))
+
+    def _say_sent(self, text: str, bad: bool = False) -> None:
+        self.lbl_updated.setText(text)
+        self._said = True
+        self.lbl_updated.setStyleSheet("color: #c92a2a;" if bad else "")
+        self.lbl_updated.show()
+
     def _edit_text(self, on: bool) -> None:
+        if on and self.live:
+            self.btn_text.blockSignals(True)    # on once Newt's copy is showing
+            self.btn_text.setChecked(False)
+            self.btn_text.blockSignals(False)
+            if not self._getting:
+                self._get_live()
+            return
         if self.view is None or not self._loaded:
             return
         if on:
@@ -685,6 +772,62 @@ class LessonPage(QtWidgets.QWidget):
             self.view.page().runJavaScript(source + "\nNewtTextEdit.set(true);")
         else:
             self.view.page().runJavaScript("window.NewtTextEdit && NewtTextEdit.set(false);")
+            if getattr(self.main, "lessons_live", False) and not self._changed:
+                self.set_live(True)             # nothing was changed: back to the live page
+
+    def _get_live(self) -> None:
+        """Ask the live site for the page as it is now; the answer comes back on the event loop."""
+        from PyQt6 import QtNetwork
+        if self._net is None:
+            self._net = QtNetwork.QNetworkAccessManager(self)
+        req = QtNetwork.QNetworkRequest(QtCore.QUrl(LIVE_SITE + self.page.name))
+        req.setAttribute(QtNetwork.QNetworkRequest.Attribute.CacheLoadControlAttribute,
+                         QtNetwork.QNetworkRequest.CacheLoadControl.AlwaysNetwork)
+        req.setTransferTimeout(8000)
+        self._getting = True
+        reply = self._net.get(req)
+        reply.finished.connect(lambda: self._live_arrived(reply))
+
+    def _live_arrived(self, reply) -> None:
+        reply.deleteLater()
+        self._getting = False
+        err = reply.error()
+        if err == reply.NetworkError.NoError:
+            if not self._take(bytes(reply.readAll())):
+                return
+        elif err != reply.NetworkError.ContentNotFoundError:      # (not on the site yet: this copy is the lab)
+            QtWidgets.QMessageBox.information(
+                self, "Edit text", f"Newt couldn't reach the live site to get the latest {self.what}, so it can't be "
+                "edited now. Try again when this computer is online.")
+            return
+        self._then_edit = True
+        self._set_live(False)
+
+    def _take(self, live: bytes) -> bool:
+        """Make this computer's copy the live page. If the two differ, ask which to edit: the copy may
+        have changes that were never published. False: neither."""
+        try:
+            here = self.page.read_bytes()
+            if here.replace(b"\r\n", b"\n") == live.replace(b"\r\n", b"\n"):
+                return True
+            box = QtWidgets.QMessageBox(self)
+            box.setWindowTitle("Edit text")
+            box.setText(f"{self.what} on this computer isn't the same as on the live site.")
+            box.setInformativeText("Start from the live version, unless you have changes here that aren't on the site. "
+                                   "The live version replaces this computer's copy. If you keep this copy, publishing "
+                                   "it replaces the live version.")
+            b_live = box.addButton("Start from live", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
+            b_here = box.addButton("Keep this copy", QtWidgets.QMessageBox.ButtonRole.DestructiveRole)
+            box.addButton(QtWidgets.QMessageBox.StandardButton.Cancel)
+            box.setDefaultButton(b_live)
+            box.exec()
+            if box.clickedButton() is b_live:
+                self.page.write_bytes(live)
+                return True
+            return box.clickedButton() is b_here
+        except OSError as e:
+            QtWidgets.QMessageBox.warning(self, "Edit text", f"Newt couldn't update its copy of {self.what}: {e}")
+            return False
 
     def _check_site_date(self) -> None:
         """Ask the live site when it was last published (a HEAD request, nothing waits for it) and show it
@@ -693,7 +836,7 @@ class LessonPage(QtWidgets.QWidget):
         from .users import is_admin
         s = getattr(self.main, "settings", None)
         if not (self.live and not self._fell_back and s is not None and is_admin(s) and not visibility.preview):
-            self.lbl_updated.hide()
+            self.lbl_updated.setVisible(self._said)      # (how the last save went stays up)
             return
         try:
             from PyQt6 import QtNetwork
@@ -717,6 +860,8 @@ class LessonPage(QtWidgets.QWidget):
         except (TypeError, ValueError):
             self.lbl_updated.hide()
             return
+        self._said = False
+        self.lbl_updated.setStyleSheet("")
         self.lbl_updated.setText(f"Live site updated {when:%b} {when.day}, "
                                  f"{when.hour % 12 or 12}:{when:%M} {when:%p}")
         self.lbl_updated.setVisible(self.live and not self._fell_back)
@@ -743,6 +888,10 @@ class LessonPage(QtWidgets.QWidget):
         self.btn_text.setChecked(False)
         self.btn_text.blockSignals(False)
         self._offer_text()
+        if self._then_edit and not self.live:
+            self._then_edit = False
+            if ok:
+                self.btn_text.setChecked(True)
         if ok:
             # ... and only on Newt's own copy: the editor saves into it
             self.view.page().runJavaScript("!!window.ArgusLesson",
@@ -751,15 +900,15 @@ class LessonPage(QtWidgets.QWidget):
             self.btn_lesson.hide()
 
     def _offer_text(self) -> None:
-        """Edit text: for the instructor (not previewing as a student) on Newt's own copy of a lesson page.
+        """Edit text: for the instructor (not previewing as a student) on a page of the lessons site.
         Students suggest a change instead (suggestions.py)."""
-        url = self.view.url()
-        show = (self._loaded and not self.live and url.isLocalFile() and bool(lesson_file(url))
+        show = (self._loaded and self._own_page() and self.page.exists() and bool(lesson_file(self.view.url()))
                 and TEXT_EDITOR.exists() and getattr(self, "_bridge", None) is not None
                 and self._bridge.isInstructor())
         if not show and self.btn_text.isChecked():
             self.btn_text.setChecked(False)
         self.btn_text.setVisible(show)
+        self.btn_history.setVisible(show)
 
     def apply_theme(self, mode: str) -> None:
         """Follow the app's light/dark mode (the page reads data-theme on its root)."""

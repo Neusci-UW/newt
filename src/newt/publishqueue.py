@@ -6,6 +6,8 @@ What every copy reads from the lessons site (LESSONS_REPO) is queued, not sent w
     quiz:<name>  a guide's quiz               quizzes/<name>.json  (the guide's quiz.js, via LessonBridge)
     defaults:<page>  a lesson's class defaults defaults/<page>.json (lessons/floatbar.js, via LessonBridge)
     page:<file>  a lesson page's text        <file>.html          (Edit text, lessons/textedit.js)
+A page's text is the exception to waiting: each save is sent at once (send_page), and stays here only
+if it couldn't go (offline, no GitHub key, or the live page has changed since).
 
 One row per file: saving the same thing again replaces its row, its changes merged with the
 earlier ones (so the trace still says what changed from what is live). The queue is kept in this
@@ -30,6 +32,8 @@ COLORS = {"visibility": "#1a5fd0", "defaults": "#2b8a3e", "quiz": "#e8590c", "po
 
 class _Signals(QtCore.QObject):
     changed = QtCore.Signal()          # a row added, replaced, discarded or published
+    discarded = QtCore.Signal(str)     # a row's key, once its change has been undone here
+    page_sent = QtCore.Signal(str, str)    # a page's file, and "" when its text is live or what went wrong
 
 
 signals = _Signals()
@@ -105,32 +109,37 @@ def add(key: str, kind: str, title: str, summary: str, text: str, extra: dict | 
     _store(rows)
 
 
-def add_page(file: str, before: str, after: str) -> None:
+def add_page(file: str, before: str, after: str, note: str = "") -> None:
     """Queue a lesson page's text, changed with Edit text: the whole file, and what it was before the
-    first queued edit (so Discard can put it back)."""
+    first queued edit (so Discard can put it back). `note` says what it is, if not an edit, in the history."""
     old = get(f"page:{file}")
     oe = (old or {}).get("extra") or {}
     orig = oe.get("orig") if isinstance(oe.get("orig"), str) else before
     if after == orig:                            # edited back to what it was: nothing to publish
-        return discard(f"page:{file}") if old else None
+        return _store([d for d in items() if d["key"] != f"page:{file}"]) if old else None
     n = int(oe.get("edits", 0) or 0) + 1
-    name = file.rsplit(".", 1)[0].replace("_", " ").capitalize()
+    name = "Overview" if file == "index.html" else file.rsplit(".", 1)[0].replace("_", " ").capitalize()
     add(f"page:{file}", "page", f"Page text · {name}", f"{n} edit{'s' * (n != 1)} to {file}", after,
-        {"orig": orig, "edits": n})
+        {"orig": orig, "edits": n, "note": note})
 
 
 def discard(key: str) -> None:
     rows = items()
-    for d in rows:
-        if d["key"] == key:
-            _after_discard(d)
+    gone = [d for d in rows if d["key"] == key]
+    for d in gone:
+        _after_discard(d)
     _store([d for d in rows if d["key"] != key])
+    for d in gone:
+        signals.discarded.emit(key)
 
 
 def discard_all() -> None:
-    for d in items():
+    rows = items()
+    for d in rows:
         _after_discard(d)
     _store([])
+    for d in rows:
+        signals.discarded.emit(d["key"])
 
 
 def _after_discard(row: dict) -> None:
@@ -226,7 +235,12 @@ class Publisher(QtCore.QObject):
         else:
             self._sent += 1
             self._landed(row)
-            _store([d for d in items() if not (d["key"] == row["key"] and d["when"] == row["when"])])
+            rows = [d for d in items() if not (d["key"] == row["key"] and d["when"] == row["when"]
+                                               and d["text"] == row["text"])]
+            for d in rows:                       # saved again meanwhile: that waits, and starts from what is live now
+                if d["key"] == row["key"] and d["kind"] == "page":
+                    d["extra"] = {**(d.get("extra") or {}), "orig": row["text"]}
+            _store(rows)
             self.step.emit(row["key"], "")
         self._next()
 
@@ -258,6 +272,48 @@ class Publisher(QtCore.QObject):
             except OSError:
                 pass
             ranks.reload()
+
+
+class _PageSender(Publisher):
+    """Sends one page's text as soon as it is saved. Not over a live page that has changed since the
+    edit began: that row stays in the queue, for Publish all."""
+
+    def __init__(self, main):
+        super().__init__(main, main)
+        self._asked = False                      # the GitHub key: asked for once, not at every save
+        self._due: list[str] = []
+        self.step.connect(self._sent_one)
+
+    def send(self, file: str) -> None:
+        if file not in self._due:
+            self._due.append(file)
+        self._more()
+
+    def _more(self) -> None:
+        while self._due and not self.busy:
+            row = get(f"page:{self._due.pop(0)}")
+            if row is not None:
+                self.busy = True
+                self._rows, self._sent, self._failed = [row], 0, 0
+                self._next()
+
+    def _send(self, row: dict, done) -> None:
+        from .quizzes import hub
+        extra = row.get("extra") or {}
+        hub(self.main).publish_page(row["key"].split(":", 1)[1], row["text"], int(extra.get("edits", 0) or 0), done,
+                                    base=extra.get("orig"), note=extra.get("note", ""))
+
+    def _sent_one(self, key: str, problem: str) -> None:
+        signals.page_sent.emit(key.split(":", 1)[1], problem)
+        QtCore.QTimer.singleShot(0, self._more)  # saved again while this was on its way
+
+
+def send_page(main, file: str) -> None:
+    """Send a page's queued text to the live site now. Nothing waits: signals.page_sent says how it went."""
+    sender = getattr(main, "_page_sender", None)
+    if sender is None:
+        sender = main._page_sender = _PageSender(main)
+    sender.send(file)
 
 
 # -- the Instructor tab's To publish section -----------------------------------------------------

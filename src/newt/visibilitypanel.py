@@ -6,7 +6,8 @@ sets the three at once (it reads Mixed, grayed, once they differ). A row coming 
 draft, or any date) gets a line for a note that goes with it in students' What's New
 (whatsnew.py). Rows sit under a parent row (a lesson's unit, a lab, a guide's or page's group) that sets
 all of its rows at once, column by column, and folds them away. The boxes on the left check rows (a parent's
-or a section's checks its rows listed now), and Set checked, on the top bar, sets them all at once. A row dragged onto another makes a group
+or a section's checks its rows listed now), and Set checked, on the top bar, sets them all at once. A lesson's Parts button lists its parts under it (lessonparts.py), each with its own
+rules; they follow the lesson until changed, and Show all, Hide all and Set checked leave them alone. A row dragged onto another makes a group
 the instructor names, a parent row like the rest (_put): how this computer's list is arranged, never what
 students see. Changes are a draft until Publish, which puts visibility.json on
 the lessons site (QuizHub.publish_visibility) and records it in the Edit Trace. The eye
@@ -47,6 +48,8 @@ _STYLE = """
     #vis QCheckBox::indicator:indeterminate { background: #9cc9c3; border-color: #0f766e; }
     #vis QCheckBox::indicator:disabled { border-color: #dfe3e8; }
     #vis QToolButton#fold { border: 0; background: transparent; color: #5c6370; padding: 0; font-size: 13px; }
+    #vis QToolButton#parts { border: 0; background: transparent; color: #0f766e; font-size: 12px; padding: 0 4px; }
+    #vis QToolButton#parts:hover { text-decoration: underline; }
     #vis QToolButton#fold:disabled { color: #c9ced6; }
     #vis QFrame#card { border: 1px solid #e3e6ea; border-radius: 10px; background: #ffffff; }
     #vis QWidget#body, #vis QScrollArea { background: #ffffff; }
@@ -246,6 +249,25 @@ class _Row(_Drop, QtWidgets.QWidget):
         self.note.setMaxLength(200)
         self.note.textEdited.connect(lambda t: self.noted.emit(self.key, t))
         outer.addWidget(self.note)
+
+    def add_parts(self, clicked) -> None:
+        """A lesson's button to list its parts under it, and the box they go in."""
+        self.b_parts = QtWidgets.QToolButton(objectName="parts")
+        self.b_parts.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+        self.b_parts.setToolTip("Show or hide this lesson's simulations, theory tabs, calculator and quiz one by one")
+        self.b_parts.setFixedHeight(self.label.minimumHeight())
+        self.b_parts.clicked.connect(clicked)
+        self.label.setWordWrap(True)             # a long title beside the button wraps, so the list never scrolls sideways
+        h = self.layout().itemAt(0).layout()
+        h.insertWidget(h.indexOf(self.all), self.b_parts, 0, QtCore.Qt.AlignmentFlag.AlignTop)
+
+    def as_part(self) -> None:
+        """Make this the row of a lesson's part: nothing to check or drag."""
+        self.setAcceptDrops(False)
+        self.tick.hide()
+        self.label.unsetCursor()
+        self.label.setToolTip("")
+        self.label.setWordWrap(True)
 
     def mousePressEvent(self, e) -> None:
         self._from = e.position().toPoint() if e.button() == QtCore.Qt.MouseButton.LeftButton else None
@@ -557,6 +579,9 @@ class VisibilityPanel(QtWidgets.QDialog):
         self.units: list[_UnitRow] = []
         self.unit_of: dict[str, _UnitRow] = {}   # row key -> its parent row
         self.shut: set[str] = set()              # parent rows folded away (fold_key), kept across fill()
+        self.open_parts: set[str] = set()        # lessons whose parts are listed under them, kept across fill()
+        self.part_rows: dict[str, _Row] = {}
+        self.part_box: dict[str, QtWidgets.QWidget] = {}
         self.listed: set[str] = set()            # the rows the search and Hidden / Shown leave in
         self._dragged: list[str] = []            # the rows being dragged (keys)
         self._dropped: _Drop | None = None       # and what they were dropped on
@@ -586,12 +611,12 @@ class VisibilityPanel(QtWidgets.QDialog):
             bar.addWidget(b)
         self.seg.idToggled.connect(lambda *_: self._filter())
         b_all = QtWidgets.QPushButton("Show all", objectName="bar")
-        b_all.setToolTip("Set every row to Shown for every rank in the draft (queue it to publish)")
+        b_all.setToolTip("Set every row to Shown for every rank in the draft (queue it to publish). Lessons' parts keep their own rules")
         b_all.clicked.connect(self.show_all)
         b_all.setFixedHeight(b_h)
         bar.addWidget(b_all)
         b_none = QtWidgets.QPushButton("Hide all", objectName="bar")
-        b_none.setToolTip("Set every row to Hidden for every rank in the draft (queue it to publish)")
+        b_none.setToolTip("Set every row to Hidden for every rank in the draft (queue it to publish). Lessons' parts keep their own rules")
         b_none.clicked.connect(self.hide_all)
         b_none.setFixedHeight(b_h)
         bar.addWidget(b_none)
@@ -667,6 +692,7 @@ class VisibilityPanel(QtWidgets.QDialog):
             if w is not None:
                 w.deleteLater()
         self.rows, self.cards, self.units, self.unit_of, self.row_of = [], [], [], {}, {}
+        self.part_rows, self.part_box = {}, {}   # part key -> its row; lesson key -> the box they are in, once opened
         self.heads = []                          # (a section's box, its rows)
         live, live_ranks = V.base_rules(), V.base_ranks()
         for title, items in self._arranged():
@@ -718,6 +744,15 @@ class VisibilityPanel(QtWidgets.QDialog):
                 row.tick.clicked.connect(lambda _on: self._ticks())
                 cv.addWidget(row)
                 rows.append(row)
+                if key in self._files():
+                    box = self.part_box[key] = QtWidgets.QWidget()
+                    QtWidgets.QVBoxLayout(box).setContentsMargins(row.layout().contentsMargins().left() + 28, 0, 0, 4)
+                    box.layout().setSpacing(0)
+                    box.hide()
+                    cv.addWidget(box)
+                    row.add_parts(lambda _=False, key=key: self._open_parts(key))
+                    if key in self.open_parts:
+                        self._fill_parts(key)
             if not items:
                 e = QtWidgets.QLabel("None yet. Each lab gets a row here when it's built." if title == "Labs"
                                      else "Nothing here.", objectName="empty")
@@ -732,6 +767,67 @@ class VisibilityPanel(QtWidgets.QDialog):
         self._counts()
         self._filter()
 
+    # -- a lesson's parts -------------------------------------------------------------------------
+    def _files(self) -> dict[str, str]:
+        """{lesson key: its page's file}."""
+        return {f"lesson:{c['id']}": c["file"] for c in self.main._course_all()}
+
+    def _open_parts(self, key: str) -> None:
+        self.open_parts ^= {key}
+        if key in self.open_parts:
+            self._fill_parts(key)
+        self._redo()
+
+    def _fill_parts(self, key: str) -> None:
+        """Make a lesson's part rows, the first time they are opened."""
+        box = self.part_box[key].layout()
+        if box.count():
+            return
+        from .lessonpage import LESSON_PAGES
+        from .lessonparts import parts
+        live, live_ranks = V.base_rules(), V.base_ranks()
+        for part, name, kind in parts(LESSON_PAGES / self._files()[key]):
+            k = f"{key}/{part}"
+            row = self.part_rows[k] = _Row(k, name, kind)
+            row.as_part()
+            row.set_rules(self._draft_of(k), {w: V.rule_in(live, live_ranks, k, w) for w in V.RANKS},
+                          self.notes.get(k, ""))
+            row.changed.connect(self._part_changed)
+            row.noted.connect(self._noted)
+            box.addWidget(row)
+        if not box.count():
+            box.addWidget(QtWidgets.QLabel("This lesson has no parts to set.", objectName="empty"))
+
+    def _part_changed(self, key: str) -> None:
+        self._store(key, self.part_rows[key].rules())
+        self._redo()
+
+    def _part_counts(self) -> None:
+        """Each lesson's Parts button: how many of its parts some rank doesn't see."""
+        named = {k for d in (self.draft, *self.draft_ranks.values()) for k in d if V.is_part(k)}
+        hid: dict[str, int] = {}
+        for k in named:
+            if any(V.is_hidden(r) for r in self._draft_of(k).values()):
+                lesson = k.partition("/")[0]
+                hid[lesson] = hid.get(lesson, 0) + 1
+        for key in self.part_box:
+            n = hid.get(key, 0)
+            self.row_of[key].b_parts.setText(("Parts" + (f" \u00b7 {n} hidden" if n else ""))
+                                             + (" \u25be" if key in self.open_parts else " \u25b8"))
+
+    def _names(self) -> dict[str, str]:
+        """{key: its name with its parent's}, parts too, for the list of changes."""
+        names = {r.key: (f"{u.name} › {r.name}" if (u := self.unit_of.get(r.key)) else r.name) for r in self.rows}
+        from .lessonpage import LESSON_PAGES
+        from .lessonparts import parts
+        files = self._files()
+        keys = {*self.draft, *self.notes, *V.base_rules(), *V.base_notes(),
+                *(k for d in (*self.draft_ranks.values(), *V.base_ranks().values()) for k in d)}
+        for key in {k.partition("/")[0] for k in keys if V.is_part(k)}:
+            if key in files:
+                names.update({f"{key}/{p}": f"{names.get(key, key)} › {t}" for p, t, _ in parts(LESSON_PAGES / files[key])})
+        return names
+
     def _draft_of(self, key: str) -> dict[str, str]:
         """{rank: rule} in the draft."""
         return {w: V.rule_in(self.draft, self.draft_ranks, key, w) for w in V.RANKS}
@@ -740,7 +836,8 @@ class VisibilityPanel(QtWidgets.QDialog):
         """Put one row's rules in the draft: students' (left out when it's the default), and a PF's or
         TA's only where it differs from students'."""
         s = rules["student"]
-        if s == V.default(key):
+        if s == V.default(key) and not (V.is_part(key) and key in V.base_rules()):    # (a part hidden before stays
+            # listed once shown, so What's New can tell students)
             self.draft.pop(key, None)
         else:
             self.draft[key] = s
@@ -992,11 +1089,18 @@ class VisibilityPanel(QtWidgets.QDialog):
 
     def show_all(self) -> None:
         """Every row Shown for every rank in the draft; notes kept. Nothing reaches students until it is queued and published."""
-        self._set_draft({r.key: V.SHOWN for r in self.rows}, self.notes)
+        rules, ranks = self._kept(V.SHOWN)
+        self._set_draft(rules, self.notes, ranks)
 
     def hide_all(self) -> None:
         """Every row Hidden for every rank in the draft; notes kept. Nothing reaches students until it is queued and published."""
-        self._set_draft({r.key: V.HIDDEN for r in self.rows}, self.notes)
+        rules, ranks = self._kept(V.HIDDEN)
+        self._set_draft(rules, self.notes, ranks)
+
+    def _kept(self, rule: str) -> tuple[dict[str, str], dict[str, dict[str, str]]]:
+        """Every row at `rule`, and the lessons' parts as the draft has them."""
+        rules = {r.key: rule for r in self.rows} | {k: r for k, r in self.draft.items() if V.is_part(k)}
+        return rules, {w: {k: r for k, r in d.items() if V.is_part(k)} for w, d in self.draft_ranks.items()}
 
     def _set_draft(self, rules: dict[str, str], notes: dict[str, str],
                    ranks: dict[str, dict[str, str]] | None = None) -> None:
@@ -1004,7 +1108,7 @@ class VisibilityPanel(QtWidgets.QDialog):
         self.draft = {k: r for k, r in rules.items() if r != V.default(k)}
         self.draft_ranks = V.tidy_ranks(self.draft, ranks)
         self.notes = {k: t for k, t in notes.items() if t.strip()}
-        for row in self.rows:
+        for row in (*self.rows, *self.part_rows.values()):
             row.set_rules(self._draft_of(row.key), note=self.notes.get(row.key, ""))
         self._redo()
 
@@ -1070,6 +1174,7 @@ class VisibilityPanel(QtWidgets.QDialog):
             count.setText(f"{len(rows) - hid} shown · {hid} hidden" if rows else "")
         for u in self.units:
             u.sync()
+        self._part_counts()
         n = len(self._changes())
         self.status.setText(f"{n} change{'s' * (n != 1)} not yet queued" if n else "Nothing new here")
         self.b_pub.setEnabled(bool(n) and not self._busy)
@@ -1090,7 +1195,10 @@ class VisibilityPanel(QtWidgets.QDialog):
                 u = self.unit_of.get(r.key)
                 on = (not words or words in r.name.lower() or (u is not None and words in u.name.lower())) and (
                     want == 0 or (want == 1) == self._hidden(r))
-                r.setVisible(on and (u is None or sifting or not u.shut))
+                see = on and (u is None or sifting or not u.shut)
+                r.setVisible(see)
+                if r.key in self.part_box:
+                    self.part_box[r.key].setVisible(see and r.key in self.open_parts)
                 if on:
                     ok.add(r.key)
                 any_on |= on
@@ -1103,7 +1211,7 @@ class VisibilityPanel(QtWidgets.QDialog):
 
     def _changes(self) -> list[dict]:
         live, live_ranks = V.base_rules(), V.base_ranks()
-        names = {r.key: (f"{u.name} › {r.name}" if (u := self.unit_of.get(r.key)) else r.name) for r in self.rows}
+        names = self._names()
         keys = set(live) | set(self.draft) | {k for d in (*live_ranks.values(), *self.draft_ranks.values()) for k in d}
         out = []
         for k in sorted(keys):

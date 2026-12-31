@@ -12,6 +12,9 @@
                     is none of them and sees everything.
   keys              page:<tab id>        an app page (Record, DataPad, Breadboard simulator…)
                     lesson:<lesson id>   a lesson and its simulator
+                    lesson:<id>/<part>   one part of it: a simulation, theory tab, calculator, quiz…
+                                         (lessonparts.py). Unlike the rest, a part left out is
+                                         shown: it follows its lesson.
                     quest:<level key>    a getting started quest
                     guide:<file>         a guide
                     lab:<id>, lab:<id>/<part>   a lab, or one part of it (LABS lists them)
@@ -216,10 +219,16 @@ def store_live(text: str | None) -> bool:
 SHOWN_UNLISTED = {"page:lessonhome"}
 
 
+def is_part(key: str) -> bool:
+    """A part of a lesson (lesson:<id>/<part>)."""
+    return key.startswith("lesson:") and "/" in key
+
+
 def default(key: str) -> str:
     """A key's rule when the list leaves it out: hidden. The Overview, listed only lately, is
-    shown until a rule says otherwise, so students keep it meanwhile."""
-    return SHOWN if key in SHOWN_UNLISTED else HIDDEN
+    shown until a rule says otherwise, so students keep it meanwhile. A lesson's part is shown
+    whenever its lesson is."""
+    return SHOWN if key in SHOWN_UNLISTED or is_part(key) else HIDDEN
 
 
 def rule_in(rules_: dict[str, str], ranks_: dict[str, dict[str, str]], key: str, who: str = "student") -> str:
@@ -245,8 +254,9 @@ def is_hidden(r: str) -> bool:
 
 
 def hidden_now(key: str, who: str | None = None) -> bool:
-    """Hidden today from `who` (the one looking if None; the instructor sees it anyway)."""
-    return is_hidden(rule(key, who))
+    """Hidden today from `who` (the one looking if None; the instructor sees it anyway). A lesson's
+    part is hidden while its lesson is."""
+    return is_hidden(rule(key, who)) or (is_part(key) and hidden_now(key.partition("/")[0], who))
 
 
 def shown(key: str) -> bool:
@@ -260,6 +270,14 @@ def listed(live: bool = False) -> set[str]:
     """Every key the list (or the live one) names, for any rank."""
     rs, rk = (live_rules(), live_ranks()) if live else (rules(), ranks())
     return set(rs) | {k for d in rk.values() for k in d}
+
+
+def lesson_parts(lesson: str) -> tuple[list[str], dict[str, tuple[str, str]]]:
+    """(the parts of a lesson to hide from the one looking, {part: mark} to outline for the instructor)."""
+    pre = f"lesson:{lesson}/"
+    keys = sorted(k for k in listed() if k.startswith(pre))
+    marks = {k[len(pre):]: m for k in keys if (m := mark(k))}
+    return [k[len(pre):] for k in keys if not shown(k)], marks
 
 
 # -- the instructor's view: what students don't see, outlined --------------------------------

@@ -1036,6 +1036,8 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
                 c["id"] not in self.lesson_pages for c in self._course() if c.get("on")):
             self.reload_lessons()
         self.home_page.hide_lessons(hid_lessons)
+        for page in (*self.lesson_pages.values(), *getattr(self, "_lesson_windows", {}).values()):
+            page.apply_parts()
         self.guide_page.apply_visibility()
         visibility.apply_controls()
         if getattr(self, "questbook", None) is not None and self.questbook.isVisible():

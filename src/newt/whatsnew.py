@@ -53,16 +53,25 @@ def describe(main, key: str):
     """(kind, title, go or None) for a key this Newt has; None if it has no such thing."""
     kind, _, name = key.partition(":")
     if kind == "lesson":
+        name, _, part = name.partition("/")
         c = next((c for c in main._course_all() if c["id"] == name and c.get("on")), None)
         if c is None:
             return None
+        title = c.get("title") or c.get("tab") or c["id"]
+        if part:
+            from .lessonpage import LESSON_PAGES
+            from .lessonparts import parts
+            words = next((t for i, t, _ in parts(LESSON_PAGES / c["file"]) if i == part), None)
+            if words is None:
+                return None
+            title = f"{title} \u203a {words}"
 
         def go(c=c):
             if c["id"] in main.lesson_pages:
                 main.tabs.show_tab(c["id"])
             else:
                 main.open_lesson(c["file"])
-        return kind, c.get("title") or c.get("tab") or c["id"], go
+        return kind, title, go
     if kind == "quest":
         levels = main.quest.levels
         i = next((i for i, lv in enumerate(levels) if lv.key == name), None)

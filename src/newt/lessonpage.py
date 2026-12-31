@@ -436,6 +436,7 @@ class LessonPage(QtWidgets.QWidget):
         # lesson page is clicked; True if Newt showed it
         self.on_link = on_link
         self.on_guide = None     # a lab's page (labpage.py): opens a guide it links to beside it
+        self._parts = ([], {})   # the lesson's parts hidden, and outlined for the instructor (apply_parts)
         self._part = ""          # the landing page: the part of the neuron map to open at (show_part)
         self._tools = []         # widgets at the left of the top row (the Overview's live-site switch)
         self.what = what      # names the page in the messages shown without WebEngine
@@ -486,6 +487,7 @@ class LessonPage(QtWidgets.QWidget):
             self.page, self._part = page, part
             if self.view is not None:
                 self._loaded = False
+                self.apply_parts()
                 self._load()
         elif part:
             self.show_part(part)
@@ -513,6 +515,32 @@ class LessonPage(QtWidgets.QWidget):
         if self.view is not None:
             self._inject_hidden()
             self.reload_fresh()
+
+    def apply_parts(self) -> None:
+        """Hide the parts of this lesson students don't see (visibility.py), on the page as it is now and
+        each time it loads; the instructor sees them outlined instead. Nothing is reloaded."""
+        if self.view is None:
+            return
+        from . import lessonparts, visibility
+        course = getattr(self.main, "_course_all", None)
+        lesson = next((c["id"] for c in course() if c["file"] == self.page.name), None) if course else None
+        now = visibility.lesson_parts(lesson) if lesson else ([], {})
+        if now == self._parts:
+            return
+        self._parts = now
+        scripts = self.view.page().scripts()
+        for old in scripts.find("newt-parts"):
+            scripts.remove(old)
+        code = lessonparts.script(*now)
+        if now[0] or now[1]:
+            sc = QWebEngineScript()
+            sc.setName("newt-parts")
+            sc.setSourceCode(code)
+            sc.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentReady)   # the page's own scripts have run
+            sc.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
+            scripts.insert(sc)
+        if self._loaded:
+            self.view.page().runJavaScript(code)
 
     def _inject_hidden(self) -> None:
         ids = getattr(self, "_hidden_lessons", [])
@@ -547,6 +575,7 @@ class LessonPage(QtWidgets.QWidget):
         s.setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls, True)
         self.view.loadFinished.connect(self._on_loaded)
         self._connect_lessons()
+        self.apply_parts()
         self._load()
         # For an instructor on the live site: when the site was last published (its Last-Modified, the same on every
         # file), so a push to the lessons repo can be seen to have arrived before pressing Refresh

@@ -37,23 +37,23 @@ Guide names are the files in `src/newt/web/static/guides/`. "Instructor guide" i
 | Input device; input wiring (RSE, DIFF) | Yes | recording, signal-size |
 | Switch between simulated cells and live recording | Partly | breadboard has one direction |
 | Add, name and wire a channel; the ⚡ Stimulus tick | Yes | recording |
-| Channel units and units per volt | Partly | signal-size and amplifiers describe the config file, not the channel's own boxes |
-| Channel color, line thickness, typed axis limits | No | |
+| Channel units, gain and units per volt | Yes | recording |
+| Channel color, line thickness, typed axis limits | Yes | recording |
 | Save channel setup | Yes | recording |
 | Sampling rate | Yes | recording, sampling |
 | Window, jump to newest, zoom box, Back | Yes | recording |
-| Overlay channels | Partly | recording; separate axes not covered |
-| Display menu: auto-scale voltage, zoomed-out traces | No | Min/max or average changes whether spikes stay visible |
+| Overlay channels; separate axes | Yes | recording |
+| Display menu: auto-scale voltage, zoomed-out traces | Yes | recording |
 | Analysis channels: filters, formulas | Yes | recording, filtering |
-| Analysis channels: envelope, integral, period, cyclic height, event count | No | rate meter is named only |
+| Analysis channels: envelope, integral, rate, period, cyclic height, event count | Partly | recording says what each shows, not its settings |
 | Comments while recording | Yes | recording |
-| Edit or delete a comment; comment after recording | No | |
+| Edit or delete a comment; comment after recording | Yes | recording |
 | Trials list: show, step through and overlay trials | Yes | recording |
 | Series name | Yes | recipes |
-| Groups: merge, unmerge, rename, move a trial, reset, colors | Partly | recipes names merge, split and rename, with no steps |
-| Cut a trial into one per stimulus | No | |
-| Camera and AmScope microscope | No | README only |
-| Listen to a channel; play back a trial | No | README only |
+| Groups: merge, unmerge, rename, move a trial, reset, colors | Yes | recording |
+| Cut a trial into one per stimulus | Yes | recording |
+| Camera and AmScope microscope | Yes | recording |
+| Listen to a channel; play back a trial | Yes | recording |
 
 ## 3. Simple and Complex Stimulus
 
@@ -198,7 +198,7 @@ Still open: `help.html` (keys, files, stimulator safety) belongs to the HTML fro
 
 ## Suggested order for writing
 
-1. Recording gaps: trial groups, cutting trials, Display menu, channel look, camera and sound.
+1. Done December 31: recording gaps (trial groups, cutting trials, Display menu, channel look, camera and sound).
 2. The two simulators with nothing written: Bristle and Neural network.
 3. Complex Stimulus in full: every segment type, grids, second output, waveform files.
 4. Analysis side panels: colors, alike stimuli, baseline correction, repeats.

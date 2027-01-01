@@ -1,6 +1,7 @@
 # Newt manual: outline and coverage
 
-Drafted 2026-12-31 from the working tree on `development`. An outline only: nothing here is manual text yet.
+Drafted 2026-12-31 from the working tree on `development`. The manual itself is `guides/manual.html`;
+`tools/make_manual.py` prints it with every guide as `guides/newt-manual.pdf`.
 
 **How it was made.** Features come from `docs/function-map.md` (December 13), the commits since, and the
 buttons, menus and tooltips in the Qt code. Coverage comes from searching the text of the guides, the
@@ -18,16 +19,16 @@ Guide names are the files in `src/newt/web/static/guides/`. "Instructor guide" i
 
 | Feature | Covered? | Where, or what's missing |
 |---|---|---|
-| Sign in with a NetID; Switch User; Log Out | Partly | Instructor guide, for instructors only |
-| Load previous session or start a new one at sign-in | No | |
-| Your card; Join a Class | Partly | Instructor guide says the link exists, not how a student uses it |
-| The tab groups, and what each is for | Partly | README only |
+| Sign in with a NetID; Switch User; Log Out | Yes | manual |
+| Load previous session or start a new one at sign-in | Yes | manual |
+| Your card; Join a Class | Yes | manual |
+| The tab groups, and what each is for | Yes | manual |
 | Undo and Redo, one history per tab group | Yes | plots |
-| Light and dark mode; color themes | Partly | Instructor guide, themes as rewards only |
-| Keyboard shortcuts in one list | Partly | Esc, C and Save are in recording; no full list in the Qt app |
-| The bell; What's New | No | |
-| Right-click: Leave a suggestion, Ask a question | Partly | Instructor guide, from the instructor's side |
-| Right-click: Show the Code | No | |
+| Light and dark mode; color themes | Yes | manual |
+| Keyboard shortcuts in one list | Yes | manual |
+| The bell; What's New | Yes | manual |
+| Right-click: Leave a suggestion, Ask a question | Yes | manual |
+| Right-click: Show the Code | Yes | manual |
 
 ## 2. Record
 
@@ -35,7 +36,7 @@ Guide names are the files in `src/newt/web/static/guides/`. "Instructor guide" i
 |---|---|---|
 | Start, Stop and Record; what a trial is | Yes | recording |
 | Input device; input wiring (RSE, DIFF) | Yes | recording, signal-size |
-| Switch between simulated cells and live recording | Partly | breadboard has one direction |
+| Switch between simulated cells and live recording | Yes | manual |
 | Add, name and wire a channel; the ⚡ Stimulus tick | Yes | recording |
 | Channel units, gain and units per volt | Yes | recording |
 | Channel color, line thickness, typed axis limits | Yes | recording |
@@ -45,7 +46,7 @@ Guide names are the files in `src/newt/web/static/guides/`. "Instructor guide" i
 | Overlay channels; separate axes | Yes | recording |
 | Display menu: auto-scale voltage, zoomed-out traces | Yes | recording |
 | Analysis channels: filters, formulas | Yes | recording, filtering |
-| Analysis channels: envelope, integral, rate, period, cyclic height, event count | Partly | recording says what each shows, not its settings |
+| Analysis channels: envelope, integral, rate, period, cyclic height, event count | Yes | manual |
 | Comments while recording | Yes | recording |
 | Edit or delete a comment; comment after recording | Yes | recording |
 | Trials list: show, step through and overlay trials | Yes | recording |
@@ -65,42 +66,41 @@ Guide names are the files in `src/newt/web/static/guides/`. "Instructor guide" i
 | The stimulator docked under Trials; None for timed runs | Yes | recording |
 | Stop, Esc and the Stimulating chip | Yes | recording |
 | Complex Stimulus: segments and values that change by trial | Yes | recording |
-| What each segment type's settings mean (Chirp, Noise, Alpha…) | Partly | recording lists the names |
-| Typed points, or a waveform from a file | No | |
-| Biphasic pulses | No | spikes uses the word for spike shape only |
-| Repeats, order, time between trials, Send one trial | Partly | recording, one sentence |
-| Also step a setting (a grid of trials) | No | |
-| A second stimulus on the other output | No | experiment says ao1 exists |
-| Stimulus units and custom variables | Partly | experiment; import from breadboard not covered |
-| The output safety limit | Partly | Instructor guide |
+| What each segment type's settings mean (Chirp, Noise, Alpha…) | Yes | manual |
+| Typed points, or a waveform from a file | Yes | manual |
+| Biphasic pulses | Yes | manual |
+| Repeats, order, time between trials, Send one trial | Yes | manual |
+| Also step a setting (a grid of trials) | Yes | manual |
+| A second stimulus on the other output | Yes | manual |
+| Stimulus units and custom variables | Yes | manual |
+| The output safety limit | Yes | manual |
 
 ## 4. Files
 
 | Feature | Covered? | Where, or what's missing |
 |---|---|---|
 | Save, and what a `.newt` file holds | Yes | recording |
-| Open, Recent Sessions, Save As, Save Session Folder As | Partly | README only |
-| Append a session | No | |
-| Open a LabChart `.mat`, or an old `.argus` file | Partly | README only |
-| Export `.mat` or NetCDF | Partly | README names `.mat` only |
-| Recovering after a crash | Partly | recording says little is lost, not how to get it back |
+| Open, Recent Sessions, Save As, Save Session Folder As | Yes | manual |
+| Append a session | Yes | manual |
+| Open a LabChart `.mat`, or an old `.argus` file | Yes | manual |
+| Export `.mat` or NetCDF | Yes | manual |
+| Recovering after a crash | Yes | manual |
 
 ## 5. Analysis: side panels
 
 | Feature | Covered? | Where, or what's missing |
 |---|---|---|
 | Tick and untick trials | Yes | recipes, plots |
-| Tick highlighted, Only highlighted, Charts show highlighted | No | |
-| Group alike stimuli (the map) | No | |
-| Group colors, trial shading and opacity; what color stands for | No | |
+| Tick highlighted, Only highlighted, Charts show highlighted | Yes | manual |
+| Group alike stimuli (the map) | Yes | manual |
+| Group colors, trial shading and opacity; what color stands for (set in Single Plot, Colors tab) | Yes | manual |
 | Spread shown on averages | Yes | responses, sample-size |
 | Amplifier gain | Yes | amplifiers, signal-size |
-| Baseline correction (the Analysis setting) | No | windows covers baselines as an idea |
-| Cleaning the stimulus channel | No | |
+| Baseline correction (the Analysis setting) | Yes | manual |
+| Cleaning the stimulus channel | Yes | manual |
 | Find action potentials; threshold; sort into units | Yes | spikes, and the `?` help |
 | Export events | Yes | spikes |
-| Export averages | No | |
-| Repeats: cycle length, skipped cycles, Mark one | No | |
+| Export averages | Yes | manual |
 
 ## 6. DataPad
 
@@ -109,7 +109,7 @@ Guide names are the files in `src/newt/web/static/guides/`. "Instructor guide" i
 | Choosing where to measure on the preview | Yes | recipes, windows |
 | Measurement columns and the recipe line | Yes | recipes |
 | Formula, Python and Fit columns | Yes | recipes, plots |
-| Column name, symbol, unit and number format | Partly | recipes |
+| Column name, symbol, unit and number format | Yes | manual |
 | Rows per trial, per group or pooled; center and spread | Yes | recipes |
 | Sort and Filter | Yes | recipes |
 | Save, open, export and delete recipes | Yes | recipes |
@@ -122,17 +122,17 @@ Guide names are the files in `src/newt/web/static/guides/`. "Instructor guide" i
 |---|---|---|
 | Making a Scatter, Groups or Histogram | Yes | plots |
 | Quick charts: Response | Yes | responses, and the `?` help |
-| Quick charts: Stimulus | Partly | plots names it |
+| Quick charts: Stimulus | Yes | manual |
 | Quick charts: Waveforms, PCA map | Yes | spikes |
 | Active charts | Yes | plots |
-| Close, Clear charts, Refresh | No | |
+| Close, Clear charts, Refresh | Yes | manual |
 | Series, averages, labels, ranges, log axes | Yes | plots |
-| Smoothing a line | No | |
+| Smoothing a line | Yes | manual |
 | Style presets; Copy and Paste style | Yes | plots |
-| Saving your own style | No | |
-| Each Style section: text, lines, markers, ticks, legend, color bar | Partly | plots lists the sections |
-| Scale bars; aspect ratio | No | |
-| Double-click a title to edit it; restore edited text | No | |
+| Saving your own style | Yes | manual |
+| Each Style section: text, lines, markers, ticks, legend, color bar | Yes | manual |
+| Scale bars; aspect ratio | Yes | manual |
+| Double-click a title to edit it; restore edited text | Yes | manual |
 | Exclude or add points | Yes | plots |
 | Fit, its results, comparing two lines | Yes | plots, stats-relationships |
 
@@ -145,10 +145,10 @@ Guide names are the files in `src/newt/web/static/guides/`. "Instructor guide" i
 | Same on every figure | Yes | plots |
 | Drawings, labels and pictures | Yes | plots |
 | Export PDF, SVG or PNG | Yes | plots |
-| Artboards | Partly | plots mentions exporting one |
-| Arrange: grid, plots the same size, line up by plot area | No | |
-| Journal column widths | No | |
-| A figure stays as it was sent until you send its chart again | Partly | plots covers sending it back, not that it stays as sent |
+| Artboards | Yes | manual |
+| Arrange: grid, plots the same size, line up by plot area | Yes | manual |
+| Journal column widths | Yes | manual |
+| A figure stays as it was sent until you send its chart again | Yes | manual |
 | Invert the page | No | In the working tree, not committed yet |
 
 ## 9. Data Simulation
@@ -156,22 +156,22 @@ Guide names are the files in `src/newt/web/static/guides/`. "Instructor guide" i
 | Feature | Covered? | Where, or what's missing |
 |---|---|---|
 | Breadboard: placing parts, settings, probes, recording | Yes | breadboard, circuits |
-| Breadboard: More parts (LED, diode, switches, potentiometer, inductor, battery) | No | |
-| Breadboard: save and open a board | No | |
-| Bristle simulator | No | recording says it exists |
-| Neural network simulator: cells, synapses, stimulus, recordings | No | recording says it exists |
+| Breadboard: More parts (LED, diode, switches, potentiometer, inductor, battery) | Yes | manual |
+| Breadboard: save and open a board | Yes | manual |
+| Bristle simulator | Yes | manual |
+| Neural network simulator: cells, synapses, stimulus, recordings | Yes | manual |
 
 ## 10. Learning
 
 | Feature | Covered? | Where, or what's missing |
 |---|---|---|
-| Lessons: simulation, theory tabs, calculator, quiz, flashcards | Partly | README only |
-| Labs | No | |
-| Guides, the drawer and their quizzes | Partly | Instructor guide, for editing quizzes |
-| Getting started quests | Partly | The quests explain themselves; nothing says how to pause or resume |
-| Quests & Rewards, points and ranks | Partly | Instructor guide, for setting them |
-| Newt Dictionary | Partly | README only |
-| Questions and answers | Partly | Instructor guide |
+| Lessons: simulation, theory tabs, calculator, quiz, flashcards | Yes | manual |
+| Labs | Yes | manual |
+| Guides, the drawer and their quizzes | Yes | manual |
+| Getting started quests | Yes | manual |
+| Quests & Rewards, points and ranks | Yes | manual |
+| Newt Dictionary | Yes | manual |
+| Questions and answers | Yes | manual |
 
 ## 11. Instructors
 
@@ -179,14 +179,14 @@ Guide names are the files in `src/newt/web/static/guides/`. "Instructor guide" i
 |---|---|---|
 | Signing in, setup codes, passwords | Yes | Instructor guide |
 | What Students See; preview as any rank | Yes | Instructor guide |
-| Showing or hiding the parts of one lesson | No | Added December 31 |
+| Showing or hiding the parts of one lesson | Yes | Instructor guide |
 | To publish | Yes | Instructor guide |
-| Edit text on lessons, labs and the Overview; History | Partly | Instructor guide covers publishing and restoring, not the editing itself |
+| Edit text on lessons, labs and the Overview; History | Yes | Instructor guide |
 | Guide quizzes, suggestions, questions | Yes | Instructor guide |
 | Edit Trace; Points and rewards | Yes | Instructor guide |
 | Users, class list, join links, class email | Yes | Instructor guide |
 | Usage | Partly | One line in the instructor guide; setup in docs/usage-tracking.md |
-| Choosing the course's lessons | No | |
+| Choosing the course's lessons | Yes | Instructor guide |
 | Quest testing | Yes | Instructor guide |
 
 ## Existing help
@@ -196,13 +196,10 @@ no longer describes retired charts; the HTML Help page leaves out the retired to
 
 Still open: `help.html` (keys, files, stimulator safety) belongs to the HTML front end only. The Qt app has no equivalent.
 
-## Suggested order for writing
+## Still to write
 
-1. Done December 31: recording gaps (trial groups, cutting trials, Display menu, channel look, camera and sound).
-2. The two simulators with nothing written: Bristle and Neural network.
-3. Complex Stimulus in full: every segment type, grids, second output, waveform files.
-4. Analysis side panels: colors, alike stimuli, baseline correction, repeats.
-5. Single Plot and Figure Canvas leftovers.
-6. Starting, files and a one-page list of keys.
+1. Invert, on the Figure Canvas, once it is committed.
+2. Usage, past its one line in the instructor guide.
+3. Trying the manual's steps in the running app: they come from the code, not from using it.
 
-Where a guide already covers a feature, the manual should link to it rather than repeat it.
+Where a guide already covers a feature, the manual links to it rather than repeat it.

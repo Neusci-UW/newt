@@ -352,6 +352,12 @@ class GuideDrawer(QtWidgets.QWidget):
         v.setSpacing(0)
         head = QtWidgets.QHBoxLayout()
         head.setContentsMargins(10, 4, 6, 4)
+        self.back = QtWidgets.QPushButton("‹ Eft")          # shown when Eft (eftview.py) opened the guide
+        self.back.setToolTip("Back to your chat with Eft")
+        self.back.clicked.connect(lambda: main.open_eft())
+        self.back.hide()
+        head.addWidget(self.back)
+        head.addSpacing(8)
         head.addWidget(_label("Guides", "guideHead", bold=True))
         self.read_note = _label("", "guideRead")
         self.read_note.setTextFormat(QtCore.Qt.TextFormat.RichText)

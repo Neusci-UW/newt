@@ -342,7 +342,7 @@ class _Outline(QtWidgets.QWidget):
 
     def paintEvent(self, _ev):
         if self.m:
-            paint_mark(QtGui.QPainter(self), self.rect(), self.m)
+            paint_mark(QtGui.QPainter(self), self.rect(), self.m, tag=self.height() >= 48)    # on a small button it would cover the words
 
 
 def outline(widget, key: str) -> None:

@@ -63,6 +63,8 @@ from .ringbuffer import RingBuffer
 from .simpage import SimPage, with_banner
 from .breadpage import BreadboardPage
 from .quest import Quest
+from . import eftview
+from .eftview import EftButton, EftDrawer
 from .guidepage import GuideDrawer, GuidePage
 from .bristlepage import BristlePage
 from .labpage import lab_tabs
@@ -286,6 +288,8 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         cb2 = QtWidgets.QHBoxLayout(self.corner_box)
         cb2.setContentsMargins(10, 0, 8, 0)
         cb2.setSpacing(8)
+        self.btn_eft = EftButton(self)          # the help chatbot, once the instructor turns it on
+        cb2.addWidget(self.btn_eft)
         from .bell import Bell
         self.bell = Bell(self)                  # what's unread: replies, What's New, suggestions waiting
         cb2.addWidget(self.bell)
@@ -612,6 +616,10 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self.body_split.setChildrenCollapsible(False)
         self.body_split.addWidget(self.tabs)
         self.body_split.addWidget(self.guide_drawer)
+        # Eft, the help chatbot, in the same place: one of the two shows at a time
+        self.eft_drawer = EftDrawer(self)
+        self.eft_drawer.hide()
+        self.body_split.addWidget(self.eft_drawer)
         self.body_split.setStretchFactor(0, 1)
         self.setCentralWidget(self.body_split)
         self.quest = Quest(self)       # the getting started quest: nothing is made until it is offered
@@ -761,6 +769,9 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         ln.addSeparator()
         a = ln.addAction("Newt &Dictionary…", self.open_dictionary)
         a.setToolTip("What each word in Newt means, and what other software and textbooks call it")
+        self.act_eft = ln.addAction("Ask &Eft…", self.open_eft)
+        self.act_eft.setToolTip("The help chatbot: ask how to do something in Newt")
+        visibility.control(eftview.KEY, eftview.NAME, self.btn_eft, self.act_eft)
         a = ln.addAction("&Questions and answers…", lambda: questions.open_board(self))
         a.setToolTip("Every student's questions and the instructors' answers; ask your own")
         ln.aboutToShow.connect(lambda: self.act_continue_quest.setEnabled(self.quest.state == "on"))
@@ -869,12 +880,33 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         first one opened gives the drawer about two fifths of the window."""
         d = self.guide_drawer
         first = d.page is None
+        from_eft = self.eft_drawer.isVisible()
+        self.eft_drawer.hide()
+        d.back.setVisible(from_eft or (d.isVisible() and not d.back.isHidden()))
         d.apply_theme(self._app_mode())
         d.open(file)
         if first:
             w = self.body_split.width()
             side = max(d.minimumWidth(), min(620, int(w * 0.4)))
-            self.body_split.setSizes([max(1, w - side), side])
+            self.body_split.setSizes([max(1, w - side), side, 0])
+
+    def open_eft(self) -> None:
+        """Eft, the help chatbot (eftview.py), in the guides' place on the right."""
+        if not eftview.allowed():
+            return
+        d = self.eft_drawer
+        if not d.isVisible():
+            self.guide_drawer.hide()
+            d.show()
+            w = self.body_split.width()
+            self.body_split.setSizes([max(1, w - eftview.WIDTH), 0, eftview.WIDTH])
+        d.box.setFocus()
+
+    def toggle_eft(self) -> None:
+        if self.eft_drawer.isVisible():
+            self.eft_drawer.hide()
+        else:
+            self.open_eft()
 
     # -- dark / light plots ------------------------------------------------
     def _set_curve_color(self, k: int, color: str) -> None:
@@ -1026,7 +1058,8 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
             hidden.add("instructor")                # as a student sees Newt: no Instructor tab
         hid_lessons = {c["id"] for c in self._course_all() if not visibility.shown(f"lesson:{c['id']}")}
         state = (frozenset(hidden), frozenset(hid_lessons),
-                 tuple(sorted((k, visibility.shown(k), visibility.mark(k)) for k in visibility.listed())))
+                 tuple(sorted((k, visibility.shown(k), visibility.mark(k))
+                              for k in visibility.listed() | {k for k, _ in visibility.controls()})))
         if state == self._vis_shown:
             return
         self._vis_shown = state
@@ -1040,6 +1073,9 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
             page.apply_parts()
         self.guide_page.apply_visibility()
         visibility.apply_controls()
+        if not eftview.allowed():               # turned off, or previewing as someone who doesn't have it
+            self.eft_drawer.hide()
+            self.guide_drawer.back.hide()
         if getattr(self, "questbook", None) is not None and self.questbook.isVisible():
             self.questbook.refresh()
 
@@ -1249,7 +1285,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         for page in (*getattr(self, "lesson_pages", {}).values(), *getattr(self, "lab_pages", {}).values(),
                      getattr(self, "course_page", None),
                      getattr(self, "home_page", None), getattr(self, "guide_drawer", None),
-                     getattr(self, "guide_page", None), getattr(self, "questbook", None),
+                     getattr(self, "eft_drawer", None), getattr(self, "guide_page", None), getattr(self, "questbook", None),
                      getattr(self, "instructor_page", None)):
             if page is not None:
                 page.apply_theme(mode)

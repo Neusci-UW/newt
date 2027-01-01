@@ -82,7 +82,7 @@ def describe(main, key: str):
             main.tabs.show_tab("start")
             if main.quest.state != "on":
                 main.quest.offer(i)
-        return kind, f"{i + 1}. {levels[i].title}", go
+        return kind, f"{i}. {levels[i].title}", go
     if kind == "guide":
         from .guidepage import GUIDES
         title = next((t for _, pages in GUIDES for f, t in pages if f == name), None)

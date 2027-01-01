@@ -27,6 +27,10 @@ DEFAULT_RANKS = (("Apprentice", 0), ("Builder", 150), ("Experimenter", 350), ("I
 # quest ("circuit" kept its key for the first): 450 points in all.
 QUESTS = (("circuit", 75), ("measure", 50), ("sweep", 50), ("fit", 50), ("sure", 50), ("second", 50),
           ("compare", 50), ("story", 75))
+# Quest 0, a channel on the real DAQ: points of its own, but it needs the DAQ, so the series' reward doesn't
+# ask for it (and it stays out of QUESTS, whose order reads old saves: done_levels)
+QUEST0 = ("channel", 25)
+ALL_QUESTS = (QUEST0, *QUESTS)      # in the order shown: a quest's place here is its number
 # The series' reward, kept for its end: the logo won once every getting started quest is finished (Kyobi, 2026-12-06)
 SERIES_LOGO = "night"
 DEFAULT_GUIDE_XP = 10               # a guide with its quiz all right, the first time
@@ -42,7 +46,7 @@ _WON = re.compile(rf"|{_ONE}(?:\+{_ONE})*")
 
 @dataclass
 class Points:
-    quests: dict = field(default_factory=lambda: dict(QUESTS))        # quest key: points
+    quests: dict = field(default_factory=lambda: dict(ALL_QUESTS))        # quest key: points
     guide: int = DEFAULT_GUIDE_XP
     lesson: int = DEFAULT_LESSON_XP
     ranks: tuple = DEFAULT_RANKS                                       # ((name, points to reach), …)

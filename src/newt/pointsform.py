@@ -50,7 +50,7 @@ class PointsForm(QtWidgets.QWidget):
         g.setHorizontalSpacing(10)
         g.setVerticalSpacing(4)
         self.quest_spins = {}
-        for row, (key, _) in enumerate(ranks.QUESTS):
+        for row, (key, _) in enumerate(ranks.ALL_QUESTS):
             g.addWidget(self._label(self.titles.get(key, key)), row, 0)
             self.quest_spins[key] = self._spin()
             g.addWidget(self.quest_spins[key], row, 1)

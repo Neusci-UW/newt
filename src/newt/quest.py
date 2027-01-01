@@ -1,5 +1,6 @@
 """The getting started quests: a list of objectives, and a ring on the next button to press,
-through a piece of work in the app. Each quest is a Level (see _make_levels). There are eight, one
+through a piece of work in the app. Each quest is a Level (see _make_levels). Quest 0, Record a real
+signal, stands alone: a channel on the DAQ, for a function generator. The other eight are one
 ladder on one circuit, cut from what was one long quest so that each ends on something to show:
 
 1 Build and record · 2 Solve R and C · 3 Sweep the current · 4 R from every trial ·
@@ -66,6 +67,7 @@ from . import padmodel as P
 from . import simplestimulus as SS
 from . import stimunits as SU
 from . import style
+from .config import valid_inputs
 from .breadlayout import hole_xy
 from .mainparts import LIVE
 from .padcharts import GroupsChart, HistogramChart, ScatterChart
@@ -93,6 +95,7 @@ class Step:
     menu: tuple = ()                            # (menu, action) names on the window: marked ● while it is shown
     wipes: bool = False                         # its button undoes work: shown again, its row in the list is ringed instead
     dim: bool = True                            # the window dimmed around its ring; False: left bright, for editing around it
+    opens: str = ""                             # said while another tab is in front, on the callout that asks for its page
 
     def where(self) -> str:
         return self.page() if callable(self.page) else self.page
@@ -298,8 +301,13 @@ class Quest(QtCore.QObject):
             return {"vin": (f"a{vcol()}", f"t-{vcol()}"), "resistor": (f"b{vcol()}", f"b{rcol()}"),
                     "capacitor": (f"c{vcol()}", f"c{rcol()}"), "wire": (f"a{rcol()}", f"t-{rcol()}")}[kind]
 
-        def place(o: int, kind: str, t1: str, x1: str, t2: str, x2: str) -> list:
-            """The two ends of a part, each in its hole: the step after waits till they're right."""
+        def hole_name(h: str) -> str:           # as the board labels it: "b8", or the top − rail over its column
+            return f"the − rail above a{col(h)}" if h.startswith("t-") else h
+
+        def place(o: int, kind: str, name: str, x1: str, x2: str, ends=("one end", "the other end")) -> list:
+            """The two ends of a part, each in its hole, named: the step after waits till they're right."""
+            said = lambda x: x() if callable(x) else x
+            at = lambda i: f"{name}: put {ends[i]} in {hole_name(holes_of(kind)[i])}"
             first_ok = (lambda: vin_first_ok(view.pending)) if kind == "vin" else \
                 (lambda: view.pending == holes_of(kind)[0])
             wrong_first = lambda: view.tool == kind and view.pending is not None and not first_ok()
@@ -315,11 +323,11 @@ class Quest(QtCore.QObject):
             return [
                 S(o, lambda: ok(kind) or misplaced() or (view.tool == kind and first_ok()), "board",
                   lambda: hole(holes_of(kind)[0]),
-                  lambda: "Not that hole" if wrong_first() else t1,
-                  lambda: "Press Esc, then click the ringed hole." if wrong_first() else x1),
+                  lambda: "Not that hole" if wrong_first() else at(0),
+                  lambda: "Press Esc, then click the ringed hole." if wrong_first() else said(x1)),
                 S(o, lambda: ok(kind), "board", second_target,
-                  lambda: "Move it to the ringed hole" if misplaced() else t2,
-                  lambda: fix if misplaced() else x2),
+                  lambda: "Move it to the ringed hole" if misplaced() else at(1),
+                  lambda: fix if misplaced() else said(x2)),
             ]
 
         def far() -> str:                       # the resistor's second end: along the row from its first
@@ -340,8 +348,12 @@ class Quest(QtCore.QObject):
 
         def probe_title() -> str:
             if bp.probe_input.isVisible():
-                return "Give the probe a channel"
+                return "Pick a channel in Records on"
             return "Pick Select" if view.tool != "select" else "Click your probe to select it"
+
+        def probe_text() -> str:
+            return ("The probe’s recording appears on this channel in Acquisition." if bp.probe_input.isVisible() else
+                    "Its settings open on the right, under Selected part.")
 
         # the probe's channel, in mV: set once on its strip, every part of Newt shows it so
         def probe_strip():
@@ -372,13 +384,9 @@ class Quest(QtCore.QObject):
             return "Set its Unit to mV" if s.row.ch.units != "mV" else "Set its Gain to 1"
 
         def mv_text() -> str:
-            s = probe_strip()
-            name = s.row.ch.name if s is not None else "the probe’s channel"
-            r = has("resistor")
+            s, r = probe_strip(), has("resistor")
             small = f"about {si(10 / RS * r.value, 'V')}" if r is not None and r.value > 0 else "a fraction of a volt"
-            return (f"The probe records on {name}, in volts, and the voltage across your parts will be small: "
-                    f"{small}. Give {name} the Unit mV: Newt then shows it in mV everywhere, live, in your "
-                    "recordings and in the DataPad."
+            return (f"The channel starts in volts, but this voltage will be only {small}."
                     + (" Gain is an amplifier’s: there is none here, so it stays 1."
                        if s is not None and s.row.ch.units == "mV" and not in_mv() else ""))
 
@@ -444,21 +452,19 @@ class Quest(QtCore.QObject):
         as_placed = lambda kind: si(bb.DEFAULT_VALUE[kind], bb.UNITS[kind])     # a new part's value: "10 kΩ"
 
         def rs_text() -> str:                   # why 1 MΩ: so many times the resistor now on the board
+            if not bp.r_s.isVisible():
+                return "Its settings open on the right, under Selected part."
             r = has("resistor")
             times = (f"{RS / r.value:.3g} times your {si(r.value, 'Ω')} resistor" if r is not None and r.value > 0
                      else "far more than your parts")
-            lead = (f"{si(RS, 'Ω')} is {times}." if bp.r_s.isVisible() else   # not selected yet: what is coming
-                    f"Its settings open under Selected part: there you give it a series resistance of {si(RS, 'Ω')}, "
-                    f"{times}.")
-            return (f"{lead} The current the source sends is its voltage over all the resistance "
-                    f"in its way: with {si(RS, 'Ω')} of its own, nearly all of that is the series resistance, so "
-                    "I = V / R<sub>s</sub> and your parts barely change it.")
+            return (f"This resistance (R<sub>s</sub>) is {times}, so it sets almost all of the current: "
+                    "I = V / R<sub>s</sub>. Your resistor and capacitor barely change it.")
 
-        def level_text() -> str:                # 10 V as a current, and the voltage that makes across the resistor
+        def level_text() -> str:                # the current sent, and the voltage that makes across the resistor
             r = has("resistor")
-            return (f"10 V over {si(RS, 'Ω')} is {si(10 / RS, 'A')}." + (
-                f" Through your {si(r.value, 'Ω')} resistor that makes about {si(10 / RS * r.value, 'V')}: easy to see."
-                if r is not None and r.value > 0 else ""))
+            i = si(10 / RS, "A")
+            return (f"{i} through your {si(r.value, 'Ω')} resistor makes about {si(10 / RS * r.value, 'V')}."
+                    if r is not None and r.value > 0 else f"10 V over {si(RS, 'Ω')} is {i}.")
 
         def rs_target() -> tuple:
             if bp.r_s.isVisible():
@@ -468,22 +474,14 @@ class Quest(QtCore.QObject):
         def rs_title() -> str:
             if bp.r_s.isVisible():
                 return "Set its Series resistance to 1 MΩ"
-            return "Pick Select" if view.tool != "select" else "Click your source to select it"
+            return "Pick Select" if view.tool != "select" else "Click the input voltage to select it"
 
         def not_1s(box) -> str:                 # a time box set to something else: what it reads, and the unit to type
             v = box.value()                     # (a number typed alone into an emptied box is in ms: 1 is 1 ms)
             return (f" It reads {box.text()} now: type the unit with the number, 1000 ms or 1 s."
                     if v > 0 and abs(v - 1000) > 1e-6 else "")
 
-        def width_text() -> str:                # 1 s, and how many τ that is (τ is explained where it is fitted)
-            t = tau()
-            say = ("1000 ms (1 s): long enough for the capacitor to finish charging, then sit there a while: you "
-                   "will measure V<sub>max</sub> on that flat part. How long the charging takes is set by the "
-                   "circuit’s time constant, τ: the Breadboard page gives yours")
-            if t <= 0:
-                return say + "."
-            n = 1.0 / t
-            return say + f", {si(t, 's')}, so 1 s is about {n:.0f} τ. The next quest measures τ."
+        WIDTH_SAY = "One second gives the capacitor time to charge fully and leaves a flat stretch to measure."
 
         # the stimulus shown as a current (Setup ▸ Stimulus units), before the pulse is set: its Level is then
         # typed in µA, and Stimulus sent reads in amperes (I is measured on it later)
@@ -521,19 +519,15 @@ class Quest(QtCore.QObject):
             "": (lambda: "Open Setup ▸ Stimulus units…, in the menu bar at the top of your screen"
                  if m.menuBar().isNativeMenuBar() else "Open Setup ▸ Stimulus units…",
                  lambda: ("Setup is marked ● in the menu bar, above this window. " if m.menuBar().isNativeMenuBar() else "")
-                 + "Newt’s stimulator makes volts, but what your circuit gets is a current: those volts over the "
-                 "source’s series resistance, I = V / R<sub>s</sub>. Say so before you set the pulse, and Newt shows "
-                 "the stimulus in µA: the pulse’s Amplitude is then typed in µA, and the stimulus you record reads in "
-                 "µA too. The window that opens takes you through it a step at a time."),
+                 + "You set the stimulator in volts, but R<sub>s</sub> turns those volts into a current. Here you’ll "
+                 "make Newt show the stimulus as that current, in µA."),
             "tick": ("Tick Convert the stimulus",
-                     "Newt then shows the stimulus in units you choose, not the stimulator’s volts."),
+                     "You can then choose the units."),
             "unit": ("Pick V / R, in µA",
-                     "Ohm’s law: the stimulator’s volts over a resistance is a current. Formula <code>V / R</code>, "
-                     "and µA for its units."),
+                     "This is Ohm’s law: I = V / R."),
             "import": ("Press Import from breadboard",
-                       "Beside Resistance (R): it takes your source’s series resistance from the board, so R is "
-                       "R<sub>s</sub>."),
-            "ok": ("Press Done", "The stimulus now reads as the current the source sends."),
+                       f"This fills in R with your {si(RS, 'Ω')} series resistance."),
+            "ok": ("Press Done", "The stimulus now shows in µA."),
         }
 
         def units_say(i: int) -> str:
@@ -551,38 +545,38 @@ class Quest(QtCore.QObject):
                        "You start from an empty board, to build your own circuit on." if self._review is not None else
                        "It’s empty now, ready for your own circuit. Press Next."), wipes=True),
             S(1, lambda: picked("vin"), "board", lambda: w(bp.tool_buttons["vin"]),
-              "Pick Input voltage", "Your circuit’s source: the pulse you set later enters here."),
-            *place(1, "vin", "Click a hole in row a for its + end",
-                   "Any column with four free columns to its right: the resistor will reach across them. "
-                   "In a column, a–e are joined, and so are f–j.",
-                   "Click the − rail above it for its − end", "The − rails are ground."),
+              "Pick Input voltage", "This part sends your stimulus into the circuit. You’ll set the stimulus later in "
+              "this quest."),
+            *place(1, "vin", "Input voltage",
+                   lambda: "The five holes a–e in a column are connected, so anything else you put in column "
+                           f"{vcol()} joins this end.",
+                   "The − rail is ground: the 0 V point that other voltages are measured against.",
+                   ends=("the + end", "the − end")),
             S(2, lambda: picked("resistor"), "board", lambda: w(bp.tool_buttons["resistor"]), "Pick Resistor"),
-            *place(2, "resistor", "First end: row b, the source’s column", "Same column as the + end, so the two are joined.",
-                   "Second end: row b, four columns to the right",
-                   f"Along the row, in a column of its own. A new resistor is {as_placed('resistor')}: the next "
-                   "quest measures it from your recording."),
+            *place(2, "resistor", "Resistor", lambda: f"Column {vcol()} connects it to the input voltage.",
+                   f"A new resistor is {as_placed('resistor')}."),
             S(3, lambda: picked("capacitor"), "board", lambda: w(bp.tool_buttons["capacitor"]), "Pick Capacitor"),
-            *place(3, "capacitor", "First end: row c, the source’s column too", "Joined to the + end and the resistor.",
-                   "Second end: row c, the resistor’s far column",
-                   "Beside the resistor, joined to it at both ends: the two are in parallel. A new capacitor is "
-                   f"{as_placed('capacitor')}: the next quest measures it too."),
+            *place(3, "capacitor", "Capacitor", "The same column as the input voltage and the resistor.",
+                   "It now shares both columns with the resistor, so the two are in parallel. A new capacitor is "
+                   f"{as_placed('capacitor')}."),
             S(3, lambda: picked("wire"), "board", lambda: w(bp.tool_buttons["wire"]), "Pick Wire"),
-            *place(3, "wire", "First end: row a, the parts’ far column", "Where the resistor and the capacitor both end.",
-                   "Second end: the − rail above it", "The current now has a path to ground, through either part."),
+            *place(3, "wire", "Wire", "The resistor and the capacitor both end in this column.",
+                   "This completes the circuit: current can flow through the resistor or the capacitor to ground."),
             # after the parts: 1 MΩ then has something to be compared with, the resistor on the board
             S(4, rs_ok, "board", rs_target, rs_title, rs_text),
             S(5, lambda: picked("probe"), "board", lambda: w(bp.tool_buttons["probe"]),
-              "Pick Probe", "A probe is a recording site."),
+              "Pick Probe", "A probe records the voltage where you place it."),
             # anywhere else it records ground (the far column) or nothing joined (rows f–j)
             S(5, probe_ok, "board", lambda: hole(f"d{vcol()}"),
-              lambda: "Move the probe to the ringed hole" if placed("probe") else "Click the hole to record from",
-              lambda: ("Where it is, it isn’t joined to the source’s + end, so it won’t see the voltage across your "
+              lambda: "Move the probe to the ringed hole" if placed("probe") else f"Probe: put it in d{vcol()}",
+              lambda: ("Where it is, it isn’t joined to the input voltage’s + end, so it won’t see the voltage across your "
                        "parts. Pick Select and drag it onto the ringed hole (or select it and press Delete to place "
                        "it again)." if placed("probe") else
-                       "The source’s column: the voltage across the resistor and the capacitor.")),
+                       f"Column {vcol()} connects it to the resistor and the capacitor, so it records the voltage "
+                       "across both.")),
             S(5, lambda: any(p.kind == "probe" and p.input for p in parts()), "board", probe_target,
-              probe_title, "In Records on, pick a channel: Newt records this point of the circuit on it."),
-            S(5, in_mv, "acq", mv_target, mv_title, mv_text),
+              probe_title, probe_text),
+            S(5, in_mv, "acq", mv_target, mv_title, mv_text, opens="Your probe’s channel is here."),
             S(6, current_from_rs, "simple", setup_target, lambda: units_say(0), lambda: units_say(1), menu=("setup_menu", "act_stim_units")),
             S(7, lambda: abs(volts(m.simple_page.level.value()) - 10) < 1e-6, "simple",
               lambda: w(m.simple_page.level), lambda: f"Set the pulse’s Amplitude to {in_units(10)}",
@@ -590,25 +584,22 @@ class Quest(QtCore.QObject):
             # every quest's stimulus: 1 s of baseline, a 1 s pulse, 1 s of baseline (Complex Stimulus copies it)
             S(7, lambda: abs(m.simple_page.width.value() - 1000) < 1e-6, "simple",
               lambda: w(m.simple_page.width), "Set the pulse’s Width to 1000 ms",
-              lambda: width_text() + not_1s(m.simple_page.width), zero=lambda: [m.simple_page.width]),
+              lambda: WIDTH_SAY + not_1s(m.simple_page.width), zero=lambda: [m.simple_page.width]),
             S(7, lambda: abs(m.simple_page.pre.value() - 1000) < 1e-6, "simple",
               lambda: w(m.simple_page.pre), "Set Pre/Post stim to 1000 ms",
-              lambda: "1000 ms (1 s) of baseline before the pulse, and the same after it: the trace sits at rest "
-              "before the capacitor charges, and has time to discharge after." + not_1s(m.simple_page.pre),
+              lambda: "This records one second before the pulse and one second after it." + not_1s(m.simple_page.pre),
               zero=lambda: [m.simple_page.pre]),
             # Start sends the stimulator picked on the run bar; the quest begins with None picked
             S(8, lambda: m.stim_out is None or m.settings.value("record_stim", "none") == "simple", "acq",
               lambda: w(m.stim_mode_buttons["simple"]), "Pick the Simple stimulus",
-              "Start then sends the pulse you just set to your board, once each time you press it."),
+              "Each time you press Start, Newt sends the pulse you just set."),
             S(8, stim_on, "acq", stim_target, stim_title,
-              "On a channel other than the probe’s. It then records what the stimulator sends, so each "
-              "trial carries its own stimulus: when it came, and how big it was. The next quest measures the current "
-              "on it."),
+              "This channel records the stimulus, so every trial shows when it came and how big it was."),
             # old() >= 0: the trials there before this recording are counted now, not after it
             R(9, lambda: old() >= 0 and (m.btn_rec.isChecked() or n_trials() - old() >= 10), "acq",
-              lambda: w(m.btn_rec), "Turn Record on", "What you record is then kept as trials."),
+              lambda: w(m.btn_rec), "Turn Record on", "Newt keeps each recording as a trial."),
             R(9, lambda: self._seen("ran", m.btn_run.isChecked() or n_trials() - old() >= 10), "acq", lambda: w(m.btn_run),
-              "Press Start", "It acquires, sends the pulse once, and stops: one trial kept."),
+              "Press Start", "Newt sends one pulse, records it, then stops."),
             # Simple Stimulus's single pulse: each Start sends it once, then stops by itself; ten kept
             R(9, lambda: "ran" in self._flags and n_trials() - old() >= 10 and not m.btn_run.isChecked(), "acq",
               lambda: w(m.btn_run),
@@ -616,10 +607,10 @@ class Quest(QtCore.QObject):
                        else "Ten pulses recorded" if n_trials() - old() >= 10
                        else f"Record 10 pulses: {max(0, n_trials() - old())} so far"),
               lambda: ("Ten trials kept." if n_trials() - old() >= 10 else
-                       "Watch the capacitor charge as the pulse goes out" + (
-                           "." if m.btn_run.isChecked() else
-                           ". Press Start again for the next one, Record on, till ten are in: ten of the same pulse, "
-                           "as no two recordings come out exactly alike."))),
+                       "Watch the capacitor charge during each pulse." + (
+                           "" if m.btn_run.isChecked() else
+                           " Keep Record on and press Start again until you have ten trials: no two come out exactly "
+                           "alike."))),
         ]
         sp, ap = m.simple_page, m.analysis_page
         pv = ap.pad_view
@@ -1683,7 +1674,7 @@ class Quest(QtCore.QObject):
         # -- the eight quests: the steps above, cut by objective ----------------------------------------
         objectives = (
             "Open an empty Breadboard", "Place an input voltage", "Add a resistor",
-            "Add a capacitor beside it, and ground them", "Give the source a series resistance", "Probe them",
+            "Add a capacitor beside it, and ground them", "Give the input voltage a series resistance", "Probe them",
             "Show the stimulus as a current", "Set the pulse", "Pick the Simple stimulus, and a channel for it",
             "Record ten pulses",                                                                            # 0–9
             "Tick your trials", "Measure V<sub>max</sub>", "Measure I<sub>max</sub>", "Solve for R", "Find τ",
@@ -1735,7 +1726,94 @@ class Quest(QtCore.QObject):
             return Level(title, blurb, reward, objectives[a:b], steps, key=key,
                          help={o - a: h for o, h in LADDER_HELP.items() if a <= o < b}, **kw)
 
+        # -- quest 0: a channel on the real DAQ, for a function generator's output. On its own: nothing on
+        # the ladder needs it, and it needs the DAQ plugged in, so the series' badge doesn't count it -----
+        on_daq = lambda: m.cfg.backend not in ("simulated", "audio")
+
+        def fg_strip():                         # the channel added in this quest (every input in use: the last one)
+            ss = [s for s in m.strips if hasattr(s, "units")]
+            had = self._first("fg_had", [s.row.ch.physical for s in ss])
+            new = [s for s in ss if s.row.ch.physical not in had]
+            return new[-1] if new else ss[-1] if ss and len(ss) >= len(valid_inputs(m.cfg)) else None
+
+        def fg_named() -> bool:
+            s = fg_strip()
+            return s is not None and bool(s.row.ch.name.strip()) and \
+                s.row.ch.name != self._first("fg_name", s.row.ch.name)
+
+        def fg_part(part: str) -> tuple:        # a control on its strip, or the strip while it is folded
+            s = fg_strip()
+            if s is None:
+                return w(m.btn_add_ch)
+            x = getattr(s, part)
+            return w(x if x.isVisible() else s)
+
+        def fg_title(part: str, say) -> str:
+            s = fg_strip()
+            if s is None:
+                return "Add a channel"
+            return say(s.row.ch) if getattr(s, part).isVisible() else "Point at this channel to open it"
+
+        def fg_wiring() -> str:
+            s = fg_strip()
+            at = s.row.ch.physical if s is not None else "ai0"
+            shield = f"ai{int(at[2:]) + 4}" if m.cfg.terminal_config == "DIFF" and at[2:].isdigit() else "AI GND"
+            return ("Set the function generator to a sine wave, 10 Hz, 2 V peak to peak. Run a BNC cable from its output to "
+                    f"{at} on the DAQ: the center goes to {at} and the shield to {shield}. If you plug it in somewhere "
+                    "else, pick that input here. Keep the output within ±10 V, the most the DAQ can measure.")
+
+        got = lambda: n_trials() - old() >= 1
+        zero_steps = [
+            S(0, on_daq, "acq", lambda: setup_target() if m.cfg.backend == "audio" else w(m.btn_input_mode),
+              lambda: ("Newt is reading the DAQ" if on_daq() else "Pick the NI DAQ in Setup ▸ Input device"
+                       if m.cfg.backend == "audio" else "Press Switch to live recording mode"),
+              "Plug the DAQ into the computer’s USB port. Newt then reads its real inputs, not the simulated cells."),
+            S(1, lambda: fg_strip() is not None, "acq", lambda: w(m.btn_add_ch), "Press + Add channel",
+              "A channel is one input Newt records. The new one takes the first free input on the DAQ."),
+            S(1, fg_named, "acq", lambda: fg_part("name"),
+              lambda: fg_title("name", lambda ch: f"{ch.name} is ready" if fg_named() else f"Rename {ch.name}"),
+              "Give it a short name that says what it records, such as Generator, and press Enter."),
+            S(2, lambda: fg_strip() is not None, "acq", lambda: fg_part("input"),
+              lambda: fg_title("input", lambda ch: f"Plug the function generator into {ch.physical}"), fg_wiring),
+            S(3, lambda: m.stim_out is None or m.settings.value("record_stim", "none") == "none", "acq",
+              lambda: w(m.stim_mode_buttons["none"]), "Pick None for the stimulus",
+              "The function generator makes the signal, so Newt only has to record."),
+            S(3, lambda: m.btn_run.isChecked(), "acq", lambda: w(m.btn_run),
+              lambda: "Find your sine wave" if m.btn_run.isChecked() else "Press Start",
+              lambda: ("Turn the generator’s amplitude and frequency and watch the trace follow. Window, at the bottom right, "
+                       "sets how many seconds you see. If the trace is flat, check the cable and that the generator’s output is "
+                       "on. A channel with nothing plugged in can show noise or a faint copy of your signal: ignore it, or "
+                       "switch it off." if m.btn_run.isChecked() else
+                       "Newt shows the signal live. Nothing is saved yet.")),
+            S(4, lambda: old() >= 0 and (m.btn_rec.isChecked() or got()), "acq", lambda: w(m.btn_rec),
+              "Turn Record on", "Start shows the signal; Record keeps it as a trial."),
+            S(4, lambda: m.btn_run.isChecked() or got(), "acq", lambda: w(m.btn_run), "Press Start",
+              "Newt records until you press Stop."),
+            S(4, lambda: got() and not m.btn_run.isChecked(), "acq", lambda: w(m.btn_run),
+              lambda: "Trial recorded" if got() and not m.btn_run.isChecked() else "Press Stop after a few seconds",
+              lambda: ("It is in the Trials list on the left. Record stays on until you click it."
+                       if got() and not m.btn_run.isChecked() else "Stopping ends the trial and keeps it.")),
+        ]
+
+        def just_watch() -> None:
+            """Quest 0 starts with no stimulus and Record off (left alone while it runs)."""
+            if not m.btn_run.isChecked():
+                m.set_record_stim("none")
+                m.btn_rec.setChecked(False)
+
+        zero = Level("Record a real signal",
+                     "Open a channel on the DAQ, plug in a function generator,<br>watch its signal live, and record it.",
+                     "You opened a channel, connected a function generator to it, and recorded its signal.",
+                     ("Switch to live recording", "Add a channel and name it", "Plug in the function generator",
+                      "Watch the signal live", "Record a trial"),
+                     zero_steps, key="channel", start=just_watch, dance=0,
+                     help={1: (("How to", "recording.html#tutorial", "Setting up the channels"),),
+                           2: (("How to", "signal-size.html#wiring", "Getting the signal into the DAQ cleanly"),),
+                           3: (_IDLE, ("Idea", "sampling.html#nyquist", "How fast to sample")),
+                           4: (_IDLE,)})
+
         return [
+            zero,
             quest("circuit", "Build and record",
                   "Build a resistor and a capacitor side by side on the breadboard, fed a near-constant current,<br>"
                   "probe them, and record what a pulse does.",
@@ -2113,7 +2191,7 @@ class Quest(QtCore.QObject):
             gi = next(i for i, g in enumerate(pane.groups) if g[0] == pane.group_of[page])
             name = pane.names[page]
             if pane.bar.currentIndex() != gi:
-                return (pane.bar, pane.bar.tabRect(gi), False), f"Open {pane.groups[gi][1]}", f"{name} is on this tab."
+                return (pane.bar, pane.bar.tabRect(gi), False), f"Open {pane.groups[gi][1]}", st.opens or f"{name} is on this tab."
             kids = pane.groups[gi][2]
             then = said(st.title) or self.lv.objectives[st.obj]     # a step that only opens the page: its objective
             return ((pane.sub_bar, pane.sub_bar.tabRect(kids.index(page)), False), f"Open {name}",
@@ -2253,7 +2331,7 @@ class Quest(QtCore.QObject):
         for x in (self.overlay, self.grip, self.foot, self.log, self.pill, self.card):
             x.raise_()
         if self.state == "done":                # its parts dance on the card
-            self.party.show_for(self.lv.dance, self.card.geometry(), m.rect(), [lv.title for lv in self.levels])
+            self.party.show_for(self.lv.dance, self.card.geometry(), m.rect(), [lv.title for lv in self.levels[1:]])   # (the ladder's)
             self.party.raise_()
         else:
             self.party.stop()

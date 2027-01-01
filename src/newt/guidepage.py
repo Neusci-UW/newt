@@ -169,7 +169,7 @@ class _GuideCard(QtWidgets.QPushButton):
 
 
 class GuidePage(QtWidgets.QWidget):
-    PER_ROW = 4                                     # quest cards to a row
+    PER_ROW = 3                                     # quest cards to a row
 
     def __init__(self, main):
         super().__init__()
@@ -223,7 +223,7 @@ class GuidePage(QtWidgets.QWidget):
         v.addWidget(box)
         v.addSpacing(8)
         v.addWidget(_label("Getting started quests", "startDim"))
-        self.levels = QtWidgets.QGridLayout()          # four to a row: eight quests on two
+        self.levels = QtWidgets.QGridLayout()          # PER_ROW to a row: quests 0 to 8 on three
         self.levels.setSpacing(12)
         v.addLayout(self.levels)
         v.addSpacing(16)
@@ -259,7 +259,7 @@ class GuidePage(QtWidgets.QWidget):
         """The quests' cards (the quest is made after the tabs, so it arrives here)."""
         self.quest = quest
         for i, lv in enumerate(quest.levels):
-            card = _LevelCard(i + 1, lv.title, lv.blurb)
+            card = _LevelCard(i, lv.title, lv.blurb)
             card.button.clicked.connect(lambda _=False, i=i: self.press(i))
             self.levels.addWidget(card, i // self.PER_ROW, i % self.PER_ROW)
             self.levels.setColumnStretch(i % self.PER_ROW, 1)
@@ -298,7 +298,9 @@ class GuidePage(QtWidgets.QWidget):
         self.pts.setText(f"{xp} XP")
         self.to_next.setText(to_next(xp))
         on = q.level if q.state == "on" else None
-        nxt = on if on is not None else next((i for i, lv in enumerate(q.levels) if lv.key not in done), None)
+        nxt = on if on is not None else next((i for i, lv in enumerate(q.levels)
+                                                    if lv.key not in done and (i or not done)
+                                                    and visibility.shown(f"quest:{lv.key}")), None)   # quest 0: only to begin with
         for i, (card, lv) in enumerate(zip(self.cards, q.levels)):
             card.setVisible(visibility.shown(f"quest:{lv.key}"))
             visibility.outline(card, f"quest:{lv.key}")

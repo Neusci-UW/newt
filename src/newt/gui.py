@@ -817,7 +817,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
             if not visibility.shown(f"quest:{lv.key}"):
                 continue
             mark = "  ●" if i == on else ""
-            a = line.addAction(f"{i + 1}  {lv.title}{mark}", lambda i=i: self.guide_page.press(i))
+            a = line.addAction(f"{i}  {lv.title}{mark}", lambda i=i: self.guide_page.press(i))
             a.setCheckable(True)
             a.setChecked(lv.key in done)
 
@@ -1706,8 +1706,8 @@ def run(cfg: Config, config_path: str | Path | None = None, open_path: str | Non
                         min(200 + 180 * len(cfg.channels), int(room.height() * 0.85)))
     w.setGeometry(QtWidgets.QStyle.alignedRect(QtCore.Qt.LayoutDirection.LeftToRight,
                                                QtCore.Qt.AlignmentFlag.AlignCenter, size, room))
-    if not open_path and w.quest.levels[0].key not in w.quest.done_levels():
-        w.tabs.show_tab("start")                       # the Guide tab, until the first quest is finished
+    if not open_path and "circuit" not in w.quest.done_levels():
+        w.tabs.show_tab("start")                       # the Guide tab, until quest 1 is finished
     w.showMaximized()                                  # open filling the screen
     if open_path:
         opener.waiting.append(str(Path(open_path).resolve()))

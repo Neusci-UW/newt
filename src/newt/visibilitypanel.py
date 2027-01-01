@@ -669,7 +669,7 @@ class VisibilityPanel(QtWidgets.QDialog):
             group = title if parts else ""            # a lab with parts: the lab and its parts under one row
             labs.append((f"lab:{lab}", "The lab" if parts else title, "", 0, group))
             labs += [(f"lab:{lab}/{p}", t, "", 0, group) for p, t in parts]
-        quests = [(f"quest:{lv.key}", f"{i}. {lv.title}", "", 0) for i, lv in enumerate(m.quest.levels, 1)]
+        quests = [(f"quest:{lv.key}", f"{i}. {lv.title}", "", 0) for i, lv in enumerate(m.quest.levels)]
         guides = [(f"guide:{f}", name, "", 0, group) for group, pages in GUIDES for f, name in pages]
         group_name = {p: gname for _, gname, kids in m.tabs.groups for p in kids}
         pages = [(f"page:{p}", names[p], "page", 0, group_name.get(p, "")) for p in m.tabs.ids

@@ -364,7 +364,7 @@ class InstructorPage(QtWidgets.QWidget):
             if w is not None:
                 w.deleteLater()
         done = done_levels(self.main.settings)
-        for i, lv in enumerate(q.levels, 1):
+        for i, lv in enumerate(q.levels):
             c = QtWidgets.QCheckBox(str(i))
             c.setToolTip(_plain(lv.title))
             c.setChecked(lv.key in done)

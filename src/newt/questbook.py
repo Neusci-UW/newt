@@ -694,7 +694,7 @@ class QuestBook(QtWidgets.QDialog):
             done, on = lv.key in g.done, q.state == "on" and q.level == i
             n = len(lv.objectives)
             k = n if done and not on else (lv.steps[q.step].obj if on and q.step < len(lv.steps) else n if on else 0)
-            self._kind(f"GETTING STARTED · QUEST {i + 1}", amber)
+            self._kind(f"GETTING STARTED · QUEST {i}", amber)
             self.d_title.setText(lv.title)
             objs = "<br>".join(f"{tick if j < k else ring}&nbsp; {o}" for j, o in enumerate(lv.objectives))
             self.d_body.setText(f"{lv.blurb}<p style='line-height:140%'>{objs}</p>")
@@ -702,7 +702,7 @@ class QuestBook(QtWidgets.QDialog):
             badge = won_by(self.all, "logo", "quests") if last else None
             self._gain(logo_pixmap(badge.key, 40) if badge else None, not done,
                        f"<b style='color:{amber}'>+{lv.xp} XP</b>{' ✓' if done else ''}"
-                       + (f"<br>Badge, for all {len(q.levels)} quests: {badge.name}" if badge else ""))
+                       + (f"<br>Badge, for quests 1 to {len(QUESTS)}: {badge.name}" if badge else ""))
             self.d_go.setText("Continue" if on else "Play again" if done else "Start")
         elif kind == "lesson":
             c = next((c for c in self._lessons() if c["id"] == key), {"id": key, "file": "", "title": key})

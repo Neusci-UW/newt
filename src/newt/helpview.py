@@ -130,6 +130,31 @@ def _spike_sorting_picture() -> QtGui.QPixmap:
 
 
 def _comparison_picture() -> QtGui.QPixmap:
+    d = _Pen([("Trials", "The same stimulus each time"), ("Average", "Noise cancels, the response stays"),
+              ("Spread", "How much the trials differ")])
+    rng = np.random.default_rng(5)
+    w, ph = d.w, PANEL_H
+    t = np.linspace(0, 1, 160)
+    shape = np.where(t > 0.25, 1 - np.exp(-(t - 0.25) / 0.12), 0.0)
+    trials = np.array([shape * rng.normal(1, 0.14) + rng.normal(0, 0.05, len(t)) for _ in range(9)])
+    mean, sd = trials.mean(axis=0), trials.std(axis=0, ddof=1)
+    x = lambda k: d.xs[k] + 8 + t * (w - 16)
+    y = lambda v: ph - 22 - v * (ph - 50)
+    for k, alpha in ((0, 130), (1, 50)):
+        for v in trials:
+            d.line(x(k), y(v), d.fg, 0.9, alpha)
+    d.line(x(1), y(mean), ACCENT, 2)
+    band = QtGui.QColor(ACCENT)
+    band.setAlpha(60)
+    d.p.setPen(QtCore.Qt.PenStyle.NoPen)
+    d.p.setBrush(band)
+    edge = list(zip(x(2), y(mean + sd))) + list(zip(x(2), y(mean - sd)))[::-1]
+    d.p.drawPolygon(QtGui.QPolygonF([QtCore.QPointF(a, b) for a, b in edge]))
+    d.line(x(2), y(mean), ACCENT, 2)
+    return d.done()
+
+
+def _triggered_picture() -> QtGui.QPixmap:
     d = _Pen([("Find the triggers", "Stimuli, or spikes"), ("Cut around each", "Time 0 is the trigger"),
               ("Average", "Noise cancels, the response stays")])
     rng = np.random.default_rng(4)
@@ -196,6 +221,7 @@ def _waveforms_picture() -> QtGui.QPixmap:
 
 
 PICTURES = {"spike_sorting": _spike_sorting_picture, "comparison": _comparison_picture,
+            "triggered": _triggered_picture,
             "cycles": _cycles_picture, "waveforms": _waveforms_picture}
 TOPICS = {key: {**topic, "picture": PICTURES[key]} for key, topic in TEXT.items()}
 

@@ -186,7 +186,7 @@ class App:
     @staticmethod
     def help() -> dict:
         """The Help page's explanations (helptopics.py, the Qt app's ? buttons' words)."""
-        return {"topics": helptopics.TOPICS}
+        return {"topics": {k: t for k, t in helptopics.TOPICS.items() if not t.get("retired")}}
 
     # -- commands from the pages -----------------------------------------------------------
     def command(self, c: dict) -> dict:

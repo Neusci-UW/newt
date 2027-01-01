@@ -1,5 +1,7 @@
 """The ? help's words: a short explanation of an Analysis tool, and a glossary of its terms.
-Plain data, shared by the Qt app (helpview.py adds a picture to each) and the HTML front end."""
+Plain data, shared by the Qt app (helpview.py adds a picture to each) and the HTML front end.
+"retired": its charts are no longer handed out (chartlist.py), only opened from an older session, so the
+HTML front end's Help page leaves it out."""
 
 TOPICS = {
     "spike_sorting": {
@@ -9,7 +11,7 @@ TOPICS = {
                 "<b>principal components</b>, which turns each spike into a point, and <b>k-means</b> groups "
                 "nearby points into <b>units</b>.",
         "warning": "Picking a number of units always gives you that many groups (or fewer if one is tiny), even "
-                   "if the spikes are all one cell. Check that the units really differ in Waveforms and AP sizes.",
+                   "if the spikes are all one cell. Check that the units really differ in Waveforms and the PCA map.",
         "glossary": (
             ("Baseline", "The trace's middle level (its median). Thresholds are measured from here."),
             ("Noise SD", "How much the trace wobbles without spikes. 5 SD means 5 times that wobble."),
@@ -28,9 +30,22 @@ TOPICS = {
     "comparison": {
         "title": "How Response works",
         "text": "<b>Response</b> shows the chosen trials' channels on one time axis, as voltage or its rate of "
-                "change: a picked group's average, or picked trials' trials. On the channel Spikes sorts it can "
-                "show the threshold and a dot on each spike. "
-                "On the triggered charts, the chosen trials line up on a <b>trigger</b> and are averaged: what's random "
+                "change: the average of each group you pick, or each trial you pick. On the channel Spikes sorts it can "
+                "show the threshold and a dot on each spike. Averaging trials that got the same stimulus cancels what's "
+                "random and keeps what the stimulus does every time.",
+        "warning": "An average hides how much the trials differ. Show each trial behind it, or its spread, before "
+                   "you trust it.",
+        "glossary": (
+            ("dV/dt, d²V/dt²", "How fast the voltage changes, and how fast that changes."),
+            ("Smooth for d/dt", "Averages the trace first, since differentiating amplifies noise."),
+            ("Spread", "SD shows how much trials vary; SEM how sure the average is."),
+            ("Threshold", "The level a trace must pass to count as a spike: the red line. Drag it to set it."),
+        ),
+    },
+    "triggered": {
+        "title": "How triggered averages work",
+        "retired": True,
+        "text": "The chosen trials line up on a <b>trigger</b> and are averaged: what's random "
                 "cancels and what follows the trigger stays. The <b>stimulus-triggered rate</b> asks how spiking "
                 "changes after a stimulus, and the <b>spike-triggered average</b> asks what a channel does around "
                 "each spike.",
@@ -47,6 +62,7 @@ TOPICS = {
     },
     "cycles": {
         "title": "How Stimulus cycles work",
+        "retired": True,
         "text": "With a repeating stimulus, NEWT cuts the chosen trials into single <b>cycles</b> and overlays them "
                 "by stimulus <b>phase</b> instead of time. If the trial saved what was sent, it lines that up with the "
                 "recording; otherwise it matches the stimulus's shape against itself, then uses its rises through its "

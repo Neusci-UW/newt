@@ -632,7 +632,7 @@ class ResponseChart(Chart):
 
 
 class _AverageChart(Chart):
-    help = "comparison"
+    help = "triggered"
 
     def __init__(self, page, cid: str, title: str, bottom: str):
         super().__init__(page, cid)

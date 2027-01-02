@@ -51,3 +51,11 @@ Root: HKA; Subkey: "Software\Classes\newt\shell\open\command"; ValueType: string
 
 [Run]
 Filename: "{app}\NEWT.exe"; Description: "{cm:LaunchProgram,NEWT}"; Flags: nowait postinstall skipifsilent
+; an update from inside NEWT (src\newt\updater.py) runs this silently with /REOPEN=1
+Filename: "{app}\NEWT.exe"; Flags: nowait runasoriginaluser; Check: Reopen
+
+[Code]
+function Reopen: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:REOPEN|0}') = '1');
+end;

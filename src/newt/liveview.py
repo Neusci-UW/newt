@@ -15,8 +15,8 @@ from pyqtgraph.Qt import QtCore, QtWidgets
 from . import session
 from . import style
 from . import dsp
-from .channels import CalcStrip, ChannelRow, ChannelRowWidget, ChannelStrip, ColorButton, PlotMenuBox, format_y
-from .config import Channel, valid_inputs
+from .channels import CalcStrip, ChannelRow, ChannelRowWidget, ChannelStrip, ColorButton, NoChannelsHint, PlotMenuBox, format_y
+from .config import Channel, no_channels, valid_inputs
 from .plotzoom import MultiAxis, TraceCurve, light_grid
 from .ringbuffer import RingBuffer
 from . import colors, trialfile
@@ -52,6 +52,10 @@ class LiveMixin:
             if w is not None:
                 w.setParent(None)
                 w.deleteLater()
+        if getattr(self, "no_channels_hint", None) is not None:
+            self.no_channels_hint.setParent(None)
+            self.no_channels_hint.deleteLater()
+        self.no_channels_hint = None
         self.plots, self.curves, self.strips = [], [], []
         self.review_strips = []
         self._joins = []                         # (they went with the plots)
@@ -531,7 +535,7 @@ class LiveMixin:
         for r in self.rows:
             strip = ChannelStrip(r, inputs, self.cfg.terminal_config == "DIFF",
                                  self._channel_edited, self._channel_removed, self._channel_recolored,
-                                 can_remove=len(self.rows) > 1, on_width=self._channel_width,
+                                 can_remove=True, on_width=self._channel_width,
                                  is_stim=bool(self.cfg.stim_monitor) and r.ch.physical == self.cfg.stim_monitor,
                                  on_stim=self._channel_stim_ticked)
             strip.show_units_as(self.monitor_units(r.ch)[0])    # the stimulus's, on the channel recording it
@@ -555,6 +559,9 @@ class LiveMixin:
             else:
                 self.plot_layout.addWidget(row_w, 0)
         self._add_calc_rows([r.ch.name for r in self.rows if r.ch.enabled], self.cfg.sample_rate, live=True)
+        if not self.plots:
+            self.plot_layout.addStretch(1)       # every channel off: their rows sit together at the top
+            self.no_channels_hint = NoChannelsHint(self.plot_area, bool(self.rows))
         for p in self.plots:
             p.vb.steady_y = True                 # auto-scale holds still while the data fits (plotzoom)
         self._recompute_calc_ring()
@@ -879,6 +886,15 @@ class LiveMixin:
             self.btn_run.blockSignals(True)
             self.btn_run.setChecked(False)
             self.btn_run.blockSignals(False)
+            return
+        if on and not self.cfg.channels:         # no channels, or every one off: nothing to acquire
+            self.btn_run.blockSignals(True)
+            self.btn_run.setChecked(False)
+            self.btn_run.blockSignals(False)
+            if getattr(self, "_quiet_start", False):    # switching input devices: it says so itself
+                self._start_error = ValueError(no_channels(self.cfg))
+            else:
+                self._channel_message(no_channels(self.cfg))
             return
         self._held = False                       # (Stop holds the live view again: _hold_view)
         for p in self.plots:

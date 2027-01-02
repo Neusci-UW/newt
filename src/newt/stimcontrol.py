@@ -8,7 +8,7 @@ import numpy as np
 
 from . import stim as stimmod
 from .channels import ChannelRow, ChannelStrip
-from .config import Channel, valid_inputs
+from .config import Channel, no_channels, valid_inputs
 from .stim import Stimulus
 from .stimeditors import StimEditors
 from . import colors
@@ -165,6 +165,8 @@ class StimulatorMixin:
             return False
         if not self.backend.running:            # a stimulus page's Send starts acquiring too
             if not self.ensure_acquiring():
+                if not self.cfg.channels:
+                    self._stim_message(no_channels(self.cfg), error=True)
                 return False
             # let the stream (and the trial, with Record on) get going first, so the
             # recording holds the whole stimulus

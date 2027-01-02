@@ -265,6 +265,8 @@ class ChannelStrip(QtWidgets.QFrame):
         self.name = QtWidgets.QLineEdit(row.ch.name)
         self.name.setToolTip("Channel name")
         self.input = QtWidgets.QComboBox()
+        # The arrow's own width already keeps the text clear of it: the style's padding on top cut "ai0" off
+        self.input.setStyleSheet("QComboBox { padding-right: 0; }")
         self.input.addItems(inputs)
         if row.ch.physical not in inputs:          # e.g. ai5 after switching to DIFF
             self.input.addItem(row.ch.physical)
@@ -515,6 +517,42 @@ class ChannelRowWidget(QtWidgets.QWidget):
         self.content.setGeometry(left, 0, max(0, w - left), h)
         self.strip.setGeometry(0, 0, STRIP_WIDTH if self.strip.expanded else COMPACT_WIDTH, h)
         self.strip.raise_()
+
+
+class NoChannelsHint(QtWidgets.QWidget):
+    """What to do first, in the middle of the live plot area while it has no plots: no channels
+    listed yet, or (`listed`) every one switched off, when it sits to the right of their rows."""
+
+    def __init__(self, area: QtWidgets.QWidget, listed: bool):
+        super().__init__(area)
+        self.listed = listed
+        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setSpacing(8)
+        lay.addStretch(1)
+        for name, text in (("hinttitle", "No channels are on" if listed else "No channels yet"),
+                           ("hinttext", "Tick the box beside a channel to record it, then press Start." if listed
+                            else "Press <b>+ Add channel</b>, then press Start.")):
+            lb = QtWidgets.QLabel(text)
+            lb.setObjectName(name)               # (style.py colors them, so they follow the theme)
+            lb.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+            lb.setWordWrap(True)
+            lay.addWidget(lb)
+        lay.addStretch(1)
+        area.installEventFilter(self)
+        self._place()
+        self.lower()                             # under the rows: a strip opening on hover covers it
+        self.show()
+
+    def _place(self) -> None:
+        area = self.parentWidget()
+        x = STRIP_WIDTH + 40 if self.listed else 0      # (past the strips and their "off")
+        self.setGeometry(x, 0, max(0, area.width() - x), area.height())
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == QtCore.QEvent.Type.Resize and obj is self.parentWidget():
+            self._place()
+        return False
 
 
 class CalcStrip(QtWidgets.QFrame):

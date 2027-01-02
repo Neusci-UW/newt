@@ -135,6 +135,8 @@ class Live:
     def run(self, on: bool) -> None:
         rec = self.recording
         if on and not self.backend.running:
+            if not self.cfg.channels:
+                raise ValueError(config.no_channels(self.cfg))
             self._clear = True
             self.backend.start()
             if rec is not None:            # with Record on, a trial starts with the run

@@ -82,7 +82,7 @@ from . import colors
 from . import visibility
 from .channelsetup import ChannelSetupMixin
 from .commentcontrol import CommentsMixin
-from . import questions, suggestions, usage
+from . import questions, suggestions, updater, usage
 from .codeview import ShowTheCode
 from .liveview import LiveMixin
 from .mainparts import LIVE, REVIEW, WINDOW_MAX, PlotArea, WindowBox, _CommentEdit  # noqa: F401 (LIVE, REVIEW: for importers)
@@ -776,6 +776,10 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         ln.setToolTipsVisible(True)
         a = ln.addAction("&About NEWT", self._show_about)
         a.setMenuRole(QtGui.QAction.MenuRole.AboutRole)      # a Mac puts it in the app menu
+        self.updater = updater.Updater(self)                 # offers a newer Newt, when there is one
+        if updater.installed():
+            a = ln.addAction("Check for &updates…", lambda: self.updater.check(asked=True))
+            a.setMenuRole(QtGui.QAction.MenuRole.ApplicationSpecificRole)
         # Learn › Guides › All guides…: made once (the Guides menu is refilled as it opens), and on
         # the window too, so its shortcut works before that menu has ever been opened
         self.act_all_guides = QtGui.QAction("All guides…", self, triggered=lambda: self.open_guide("index.html"))
@@ -997,6 +1001,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
                                                  *choose]):
             if w is not self.course_page:
                 w.deleteLater()
+        self.tabs.set_hidden(self._hidden_tabs)     # again: Choose lessons may have just come back
         self.tabs.set_units({c["id"]: c.get("unit") for c in self._course() if c.get("on")})
         self.home_page.reload_fresh()   # its map and list follow the course too
 
@@ -1032,12 +1037,15 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         QtCore.QTimer.singleShot(0, self._fetch_visibility)
 
     def _show_live_tick(self) -> None:
-        """Lessons from the live site is the instructor's. Anyone sees it while it is unticked, so a
-        computer left on its own copy can be put back."""
+        """Lessons from the live site is the instructor's (start_live_lessons puts a student's Newt
+        left on its own copy back on the site)."""
         if self.chk_live_lessons.isWindow():
             return                              # not in the Overview yet, which asks again once built
-        self.chk_live_lessons.setVisible((visibility.instructor and not visibility.preview)
-                                         or not self.chk_live_lessons.isChecked())
+        self.chk_live_lessons.setVisible(self._instructor_tools())
+
+    def _instructor_tools(self) -> bool:
+        """Whether to show the lessons' instructor tools: not to students, nor while previewing as one."""
+        return visibility.instructor and not visibility.preview
 
     def apply_visibility(self) -> None:
         """Show and hide pages, lessons, guides, quests and controls as the list says."""
@@ -1054,8 +1062,14 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
             hidden.add("lessonhome")                # the Overview: listed with the lessons, ruled as a page
         if visibility.preview and self.instructor_page is not None:
             hidden.add("instructor")                # as a student sees Newt: no Instructor tab
+        if not self._instructor_tools():
+            hidden.add("course")                    # Choose lessons is the instructor's
+        self._hidden_tabs = hidden
         hid_lessons = {c["id"] for c in self._course_all() if not visibility.shown(f"lesson:{c['id']}")}
-        state = (frozenset(hidden), frozenset(hid_lessons),
+        # The Overview lists only published lessons, for the instructor too
+        unpublished = hid_lessons if not self._instructor_tools() else {
+            c["id"] for c in self._course_all() if not visibility.published(f"lesson:{c['id']}")}
+        state = (frozenset(hidden), frozenset(hid_lessons), frozenset(unpublished),
                  tuple(sorted((k, visibility.shown(k), visibility.mark(k))
                               for k in visibility.listed() | {k for k, _ in visibility.controls()})))
         if state == self._vis_shown:
@@ -1066,7 +1080,8 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         if set(self.lesson_pages) & hid_lessons or any(
                 c["id"] not in self.lesson_pages for c in self._course() if c.get("on")):
             self.reload_lessons()
-        self.home_page.hide_lessons(hid_lessons)
+        self.home_page.hide_lessons(unpublished)
+        self.home_page.hide_choose(not self._instructor_tools())
         for page in (*self.lesson_pages.values(), *getattr(self, "_lesson_windows", {}).values()):
             page.apply_parts()
         self.guide_page.apply_visibility()
@@ -1149,7 +1164,11 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         self.instructor_page.show_section(section)
 
     def start_live_lessons(self) -> None:
-        """Called once the window is up: follow the live site if the Overview's switch says to."""
+        """Called once the window is up: follow the live site if the Overview's switch says to. Students
+        don't see the switch, so theirs always does."""
+        if not visibility.instructor and not self.chk_live_lessons.isChecked():
+            self.chk_live_lessons.setChecked(True)      # (its toggled signal does the rest)
+            return
         if self.chk_live_lessons.isChecked():
             self.set_live_lessons(True)
 
@@ -1237,6 +1256,8 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
             self.tabs.show_tab("lessonhome")
             return True
         if file == COURSE_PAGE.name:
+            if not self._instructor_tools():
+                return True                         # the instructor's page: the link does nothing
             if self.lessons_live:
                 QtWidgets.QMessageBox.information(
                     self, "Choose lessons", "The lessons are coming from the live site, where the course is already "
@@ -1751,7 +1772,7 @@ def run(cfg: Config, config_path: str | Path | None = None, open_path: str | Non
     # on (less the menu bar and Dock), and centred on it.
     room = w.screen().availableGeometry()
     size = QtCore.QSize(min(1300, int(room.width() * 0.85)),
-                        min(200 + 180 * len(cfg.channels), int(room.height() * 0.85)))
+                        min(200 + 180 * max(2, len(cfg.channels + cfg.spare_channels)), int(room.height() * 0.85)))
     w.setGeometry(QtWidgets.QStyle.alignedRect(QtCore.Qt.LayoutDirection.LeftToRight,
                                                QtCore.Qt.AlignmentFlag.AlignCenter, size, room))
     if not open_path and "circuit" not in w.quest.done_levels():
@@ -1765,6 +1786,7 @@ def run(cfg: Config, config_path: str | Path | None = None, open_path: str | Non
     QtCore.QTimer.singleShot(4000, lambda: roster.report_unlisted(settings))   # not on the class list: tell the instructor
     QtCore.QTimer.singleShot(3000, lambda: rosterview.check_unlisted(w))       # the instructor: who's waiting
     QtCore.QTimer.singleShot(4000, lambda: classmail.offer_notice(w))          # a From-a-date day arrived
+    w.updater.start()                                  # an installed Newt: is there a newer one?
     left = SPLASH_S - (time.monotonic() - shown)       # long enough to see, on a fast computer too
     QtCore.QTimer.singleShot(max(0, int(left * 1000)), lambda: splash.finish(w))
     from . import jitterlog

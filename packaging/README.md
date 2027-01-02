@@ -9,6 +9,7 @@ a branch until it's ready; pushing a branch releases nothing. To start a new lin
 - `newt.spec`: the PyInstaller recipe (NEWT.app, or the NEWT folder on Windows)
 - `launch.py`: the script it starts from (`python -m newt`)
 - `newt.iss`: the Inno Setup script that turns the Windows folder into an installer
+- `latest_json.py`: writes `latest.json`, which installed copies read to offer the update (`src/newt/updater.py`)
 - `release-notes.md`: each release's description (what to click past the unsigned-app warnings)
 
 The installed NEWT keeps its `config.toml` and `data/` in **Documents/Newt**, made on first

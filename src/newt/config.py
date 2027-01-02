@@ -29,6 +29,13 @@ def auto_chunk_size(rate: float) -> int:
     return max(1, round(rate * READ_INTERVAL_S))
 
 
+def no_channels(cfg: "Config") -> str:
+    """What to do when Start has nothing to acquire: no channels listed (as Newt starts), or all off."""
+    if cfg.spare_channels:
+        return "No channels are on. Tick the box beside a channel to record it, then press Start."
+    return "No channels yet. Press + Add channel, then press Start."
+
+
 def max_rate(n_channels: int) -> int:
     """Highest per-channel rate the USB-6003 allows with this many channels on."""
     return USB6003_MAX_AGGREGATE_RATE // max(1, n_channels)
@@ -144,9 +151,6 @@ def load(path: str | Path) -> Config:
 
 
 def validate(cfg: Config) -> None:
-    if not cfg.channels:
-        raise ValueError("At least one channel must be on." if cfg.spare_channels
-                         else "Config has no [[channels]].")
     if cfg.backend not in ("nidaqmx", "multichannelio", "simulated", "audio"):
         raise ValueError(f"Unknown backend {cfg.backend!r}")
     if cfg.terminal_config not in ("RSE", "DIFF"):

@@ -75,6 +75,7 @@ class EftDrawer(QtWidgets.QWidget):
         row.setSpacing(8)
         self.box = QtWidgets.QLineEdit(placeholderText="Ask how to do something in Newt")
         self.box.setMaxLength(300)
+        self.box.setToolTip("Type a question about using Newt, then press Enter")
         self.box.returnPressed.connect(self._send)
         row.addWidget(self.box, 1)
         go = QtWidgets.QPushButton("Ask", objectName="eftGo")

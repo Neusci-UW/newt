@@ -186,6 +186,8 @@ QToolButton#chip {{ background: {t['button']}; border: none; border-radius: 9px;
 QToolButton#chip:hover {{ background: {t['button_hover']}; }}
 QToolButton#chip::menu-indicator {{ image: none; }}
 QPushButton:disabled {{ background: {t['disabled']}; color: {t['disabled_ink']}; }}
+QLabel#hinttitle {{ font-size: 20px; font-weight: 600; color: {t['ink']}; background: transparent; }}
+QLabel#hinttext {{ font-size: 14px; color: {t['muted']}; background: transparent; }}
 QPushButton#start, QPushButton#record {{ font-weight: 600; color: #ffffff; }}
 QPushButton#start {{ background: {START}; }}
 QPushButton#start:hover {{ background: #1752b5; }}

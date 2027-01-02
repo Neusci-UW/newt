@@ -309,6 +309,11 @@ def shown(key: str) -> bool:
     return instructor and not preview
 
 
+def published(key: str) -> bool:
+    """Whether the live list shows it today to anyone (students, PFs or TAs); queued changes don't count."""
+    return any(not is_hidden(rule_in(live_rules(), live_ranks(), key, w)) for w in RANKS)
+
+
 def listed(live: bool = False) -> set[str]:
     """Every key the list (or the live one) names, for any rank."""
     rs, rk = (live_rules(), live_ranks()) if live else (rules(), ranks())

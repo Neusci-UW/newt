@@ -278,11 +278,11 @@ class ChannelSetupMixin:
             self.breadboard_page.sync()
         if getattr(self, "bristle_page", None):
             self.bristle_page.sync()
-        if running and hardware_changed and not self.btn_run.isChecked():
+        if running and hardware_changed and self.cfg.channels and not self.btn_run.isChecked():
             self.btn_run.setChecked(True)
         if what == "channels":
             on = ", ".join(f"{c.name} = {c.physical}" for c in self.cfg.channels)
-            self.statusBar().showMessage(f"Channels: {on}", 8000)
+            self.statusBar().showMessage(f"Channels: {on or 'none on'}", 8000)
         elif what == "sampling rate":
             self.statusBar().showMessage(f"Sampling rate: {whole(self.cfg.sample_rate)} per channel", 8000)
         else:

@@ -67,7 +67,7 @@ def test_example_config_loads():
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         cfg = config.load("config.toml")
-    assert cfg.backend == "nidaqmx" and cfg.channels   # whatever channels this rig uses
+    assert cfg.backend == "nidaqmx" and not cfg.channels and not cfg.spare_channels   # Newt starts with none
 
 
 

@@ -9,6 +9,9 @@
 #   https://github.com/Neusci-UW/newt/releases/latest/download/NEWT.dmg
 #   https://github.com/Neusci-UW/newt/releases/latest/download/NEWT-Setup.exe
 #
+# latest.json goes with them: the version, sizes and checksums an installed NEWT reads to
+# offer the update (src/newt/updater.py, packaging/latest_json.py).
+#
 # Every push to main that changes the app makes a new version by itself: the last v-tag's
 # patch number plus one (v0.1.0 → v0.1.1). It is published once both installers are built
 # (about 15 minutes), with packaging/release-notes.md as its description. To start a new
@@ -163,6 +166,25 @@ jobs:
           for f in dist/NEWT-Setup-*.exe; do cp "$f" dist/NEWT-Setup.exe; done  # without a version
           gh release upload "$TAG" dist/*.dmg dist/*.exe --clobber
 
+  latest:                   # a release published by hand: latest.json, once both installers are attached
+    needs: [version, build]
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+      - name: Attach latest.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+          V: ${{ needs.version.outputs.version }}
+        run: |
+          python3 packaging/latest_json.py "$V" files
+          gh release upload "$TAG" files/latest.json --clobber
+
   publish:                  # a push to main: the new version, once both installers are built
     needs: [version, build]
     if: github.event_name == 'push'
@@ -180,5 +202,6 @@ jobs:
         run: |
           cp "files/NEWT-$V.dmg" files/NEWT.dmg                 # the copies without a version
           cp "files/NEWT-Setup-$V.exe" files/NEWT-Setup.exe
+          python3 packaging/latest_json.py "$V" files           # what installed copies check
           gh release create "v$V" files/* --target "$GITHUB_SHA" --title "NEWT $V" \
             --notes-file packaging/release-notes.md --generate-notes

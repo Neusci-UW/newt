@@ -243,10 +243,11 @@ class Rig:
         cfg.sample_rate, cfg.chunk_size = trial.sample_rate, trial.chunk_size
         cfg.terminal_config = trial.terminal_config
         live.relayout()
-        if running and hardware_changed:
+        if running and hardware_changed and cfg.channels:
             live.run(True)
         if what == "channels":
-            self._say("Channels: " + ", ".join(f"{c.name} = {c.physical}" for c in cfg.channels) + ".")
+            self._say("Channels: " + ", ".join(f"{c.name} = {c.physical}" for c in cfg.channels) + "."
+                      if cfg.channels else "No channels are on.")
         elif what == "sampling rate":
             self._say(f"Sampling rate: {whole(cfg.sample_rate)} per channel.")
         else:

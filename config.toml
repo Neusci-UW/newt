@@ -30,14 +30,10 @@ directory = "data"
 # Example: an amplifier with gain 1000, displaying mV at the electrode:
 #   scale = 1000 (mV per V) / 1000 (gain) = 1.0, units = "mV"
 # Only raw volts are saved; scale/offset are stored as metadata so you can fix them later.
-[[channels]]
-physical = "ai0"
-name = "Ch1"
-units = "V"
-scale = 1.0
-
-[[channels]]
-physical = "ai1"
-name = "Ch2"
-units = "V"
-scale = 1.0
+# Newt starts with no channels: add them with + Add channel, or list them here, e.g.
+# (enabled = false lists a channel but leaves it off)
+# [[channels]]
+# physical = "ai0"
+# name = "Ch1"
+# units = "V"
+# scale = 1.0

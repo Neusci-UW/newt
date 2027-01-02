@@ -96,7 +96,7 @@ def main() -> None:
     key = args.key or secrets.token_urlsafe(16)
     srv, parts = build(data, key, args.port, load_config(args.config, args.backend), args.config)
     live, trials, figures, breadboard, app = parts.live, parts.trials, parts.figures, parts.breadboard, parts.app
-    if args.run:
+    if args.run and live.cfg.channels:
         live.run(True)
     first = Path(args.session) if args.session else None     # a new launch starts empty
     if first is not None:           # read while the window opens

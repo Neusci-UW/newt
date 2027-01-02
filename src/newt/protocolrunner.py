@@ -14,6 +14,7 @@ from pyqtgraph.Qt import QtCore, QtWidgets
 from . import style
 from . import protocols as T
 from . import recorder, session
+from .config import no_channels
 from .unitbox import UnitSpinBox
 
 ROW_GAP = 8          # px between the parts of a settings row (box, button, label)
@@ -507,7 +508,7 @@ class ProtocolRunner(QtWidgets.QWidget):
         if not main.backend.running:                     # start acquiring for it
             main.ensure_acquiring(record=not self._windows)
             if not main.backend.running:
-                self.show_message("Couldn't start acquiring.", error=True)
+                self.show_message("Couldn't start acquiring." if main.cfg.channels else no_channels(main.cfg), error=True)
                 return False
         main.set_repeat(False)
         p = self.protocol

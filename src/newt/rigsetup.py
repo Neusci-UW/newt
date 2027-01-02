@@ -72,7 +72,7 @@ def for_input(cfg: Config, backend: str, device: str, saved: dict) -> Config:
         audio.use_audio_channels(cfg)
     elif was == "audio":
         chans = [Channel(**{k: (tuple(v) if k == "range" else v) for k, v in c.items()})
-                 for c in saved.get("channels", [])] or [Channel("ai0", "Ch1"), Channel("ai1", "Ch2")]
+                 for c in saved.get("channels", [])]
         cfg.channels = [c for c in chans if c.enabled]
         cfg.spare_channels = [c for c in chans if not c.enabled]
         cfg.sample_rate = float(saved.get("sample_rate", 20000))

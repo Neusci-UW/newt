@@ -14,6 +14,7 @@ from pyqtgraph.Qt import QtCore, QtWidgets
 from . import style
 from . import protocols as T
 from . import recorder, session
+from .backends import error_text
 from .config import no_channels
 from .unitbox import UnitSpinBox
 
@@ -21,6 +22,7 @@ ROW_GAP = 8          # px between the parts of a settings row (box, button, labe
 REST_MIN_S = 3.0     # a wait this long or longer between stimuli: stop acquiring during it
 FULL_MAX_SAMPLES = 20_000_000   # a whole protocol sent as one output, up to this many samples per output
 WAKE_SETTLE_S = 0.1  # acquiring again this long before the earliest sample a trial keeps
+OUT_END_SLACK_S = 0.5   # an output that stops this close to its waveform's end has finished, not failed
 
 def _unit_spin(lo, hi, width=80):
     s = UnitSpinBox(lo, hi, "", decimals=3)
@@ -236,6 +238,7 @@ class ProtocolRunner(QtWidgets.QWidget):
         self.running = False
         self.resting, self._sent_in_recording = False, []   # not acquiring during a long wait; the protocol trials sent during the recording under way
         self._full, self._out_on, self._sched, self._tw = True, False, {}, []   # the whole protocol as one output
+        self._out_s, self._out_failed = 0.0, None        # that output's length; why it stopped early (output_failed), None if it didn't
         self._windows, self._sent = False, {}            # saving each stimulus's window; what each trial sent
         self._bars, self._origin = {}, None             # bars drawn as sent (_bar_now); the output's clock in the stream
         self._trials_timer = QtCore.QTimer(self, singleShot=True, interval=500, timeout=self._trials_saved)
@@ -590,6 +593,7 @@ class ProtocolRunner(QtWidgets.QWidget):
         # each trial's time comes from when the output's clock really starts (writing a long
         # protocol to the device takes a moment): set once it reports it
         self._sched, self._sched_from = {}, (first, step / rate, len(waves))
+        self._out_s = n / rate                          # how long the output takes (_output_ended_early)
         self._origin = None                             # where this waveform starts in the stream, once one of its trials is found
         self._next_fire = float("inf")
         self._out_on = True
@@ -671,6 +675,35 @@ class ProtocolRunner(QtWidgets.QWidget):
                           f"{self.next_i + 1}" if on else "Resumed")
         self.main._update_stim_chip()
 
+    def _output_ended_early(self, now: float) -> bool:
+        """The whole protocol is out as one waveform (_out_on), and the output has stopped with
+        stimuli still to come: its device gave an error or dropped out. (It stops at the
+        waveform's own end too: stimuli not marked by then are only late being marked, after a
+        busy moment in the GUI, so that isn't a failure.) Never on Pause, which stops the
+        output on purpose: _out_on is off by then."""
+        out = self.main.stim_out
+        if out.error is not None:
+            return True
+        if out.busy:
+            return False
+        started = getattr(out, "started_at", None)
+        return started is None or now < started + self._out_s - OUT_END_SLACK_S
+
+    def output_failed(self, why: str = "") -> None:
+        """The output stopped before the protocol's end: its device gave an error or dropped
+        out (`why`, in plain words; the output's own error if not given). The stimuli after
+        this were never sent, so the protocol stops here and says so. It used to carry on
+        marking them as sent, and end by blaming the wire for what couldn't be lined up."""
+        if not self.running:
+            return
+        out = self.main.stim_out
+        if not why and out is not None and out.error is not None:
+            why = error_text(out.error, brief=True)
+        self._out_failed = why
+        self.stop_protocol(f"The output stopped early, at stimulus {max(self.next_i, 1)}")
+        if out is not None:
+            out.error = None        # said here (and stopping it couldn't set the outputs to 0 V either: the same failure)
+
     def stop_protocol(self, why: str = "Protocol stopped") -> None:
         if not self.running:
             return
@@ -704,11 +737,17 @@ class ProtocolRunner(QtWidgets.QWidget):
         msg = f"{why}: {found + timed} of {len(self.trials)} stimuli recorded"
         if timed:
             msg += f" ({timed} at a level of 0, timed from the others)"
-        if missed:
+        failed, self._out_failed = self._out_failed, None     # the output stopped early (output_failed): why, "" if not known
+        if missed and failed is not None:
+            msg += f"; {missed} couldn't be lined up"       # (the output had stopped: not the wire)
+        elif missed:
             msg += (f"; {missed} couldn't be lined up (the recorded stimulus didn't match what was "
                     "sent: check the wire from the output to the input)")
-        self.show_message(msg, error=bool(missed))
-        self.main._stim_message(msg, error=bool(missed))
+        if failed:
+            msg += f". {failed}"
+        bad = bool(missed) or failed is not None
+        self.show_message(msg, error=bad)
+        self.main._stim_message(msg, error=bad)
         self._update_buttons()
         self.main._update_stim_chip()
 
@@ -745,6 +784,10 @@ class ProtocolRunner(QtWidgets.QWidget):
         if not self.running:
             return
         now = time.monotonic()
+        if (self._full and self._out_on and self.next_i < len(self.trials)
+                and self._output_ended_early(now)):
+            self.output_failed()              # the rest was never sent: stop here, and say so (during a rest too)
+            return
         lead = self._wake_lead()
         if self.resting:
             if self.paused or now < self._next_fire - lead:

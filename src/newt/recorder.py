@@ -89,6 +89,9 @@ class Recorder:
         self._lock = threading.Lock()
         self._file: h5py.File | None = None
         self.path: Path | None = None
+        # why the trial ended by itself: its file couldn't be written (the disk is full, its
+        # drive has gone). For the GUI, which says so and takes it (_failed)
+        self.error: BaseException | None = None
         self.samples_written = 0
         self.last_t = 0.0
         self.last_index = 0
@@ -120,14 +123,29 @@ class Recorder:
             path = Path(cfg.data_dir) / datetime.now().strftime("rec_%Y%m%d_%H%M%S.h5")
         n = len(cfg.channels)
         f = h5py.File(path, "w")
-        f.create_dataset("raw_volts", shape=(n, 0), maxshape=(n, None), dtype="f4",
-                         chunks=(n, max(1024, cfg.chunk_size)))
-        if not self.backend.hardware_timed:
-            f.create_dataset("t", shape=(0,), maxshape=(None,), dtype="f8", chunks=(4096,))
-        f.create_dataset("comments", shape=(0,), maxshape=(None,), dtype=COMMENT_DT)
-        _trial_attrs(f, self.backend)
-        f.flush()                               # a whole file from the start: it opens even if the program dies now
+        try:
+            f.create_dataset("raw_volts", shape=(n, 0), maxshape=(n, None), dtype="f4",
+                             chunks=(n, max(1024, cfg.chunk_size)))
+            if not self.backend.hardware_timed:
+                f.create_dataset("t", shape=(0,), maxshape=(None,), dtype="f8", chunks=(4096,))
+            f.create_dataset("comments", shape=(0,), maxshape=(None,), dtype=COMMENT_DT)
+            _trial_attrs(f, self.backend)
+            f.flush()                           # a whole file from the start: it opens even if the program dies now
+        except Exception:
+            # no room for even an empty trial (the disk): the half-made file isn't left in the
+            # session, where it wouldn't open, and the caller says why (it raises, as a file
+            # that can't be made at all does)
+            try:
+                f.close()
+            except Exception:
+                pass
+            try:
+                Path(path).unlink()
+            except OSError:
+                pass
+            raise
         with self._lock:
+            self.error = None
             self.samples_written = 0
             self._t_offset = None
             self._waiting, self._began_last = [], float("-inf")
@@ -144,13 +162,29 @@ class Recorder:
 
     def stop(self) -> None:
         with self._lock:
-            self._run_jobs()                    # what was typed or sent just before: kept
-            if self._file is not None:
-                self._line_up()
-                if not self.backend.hardware_timed:
-                    self._file.attrs["sample_rate"] = self.backend.actual_rate
-                self._file.close()
-                self._file = None
+            try:
+                self._run_jobs()                # what was typed or sent just before: kept
+                if self._file is not None:
+                    self._line_up()
+                    if not self.backend.hardware_timed:
+                        self._file.attrs["sample_rate"] = self.backend.actual_rate
+                    self._file.close()
+                    self._file = None
+            except Exception as e:              # (the disk, as it can fail the writer: _failed)
+                self._failed(e)
+
+    def _failed(self, e: BaseException) -> None:
+        """(With the lock.) The trial's file can't be written any more: the trial ends here, with
+        what reached the file (at most FLUSH_S is lost), and `error` says why. The writer thread
+        carries on, for the next trial."""
+        self.error = e
+        f, self._file = self._file, None
+        self._jobs.clear()
+        try:
+            if f is not None:
+                f.close()
+        except Exception:
+            pass
 
     def set_colors(self, colors: list[str]) -> None:
         """Update the colors of the trial being recorded (display metadata only)."""
@@ -300,25 +334,35 @@ class Recorder:
                 return
             if chunk is _WAKE:
                 with self._lock:
-                    self._run_jobs()
+                    try:
+                        self._run_jobs()
+                    except Exception as e:
+                        self._failed(e)
                 continue
             self.last_t, self.last_index = float(chunk.t[-1]), chunk.start_index
             with self._lock:
                 if self._file is None:
                     continue
-                if self._t_offset is None:
-                    self._t_offset = float(chunk.t[0])
-                ds = self._file["raw_volts"]
-                n0, k = ds.shape[1], chunk.data.shape[1]
-                ds.resize((ds.shape[0], n0 + k))
-                ds[:, n0:] = chunk.data
-                if "t" in self._file:
-                    tds = self._file["t"]
-                    tds.resize((n0 + k,))
-                    tds[n0:] = chunk.t - self._t_offset
-                self.samples_written = n0 + k
-                self._line_up()
-                now = time.monotonic()
-                if now - self._flushed >= FLUSH_S:      # on this thread, not the GUI's: a few chunks to the system
-                    self._file.flush()
-                    self._flushed = now
+                try:
+                    self._write(chunk)
+                except Exception as e:          # the disk is full, or its drive has gone: said in the GUI,
+                    self._failed(e)             # and this thread lives on (it used to end here, in silence)
+
+    def _write(self, chunk: Chunk) -> None:
+        """(With the lock, the file open.) One read onto the end of the trial."""
+        if self._t_offset is None:
+            self._t_offset = float(chunk.t[0])
+        ds = self._file["raw_volts"]
+        n0, k = ds.shape[1], chunk.data.shape[1]
+        ds.resize((ds.shape[0], n0 + k))
+        ds[:, n0:] = chunk.data
+        if "t" in self._file:
+            tds = self._file["t"]
+            tds.resize((n0 + k,))
+            tds[n0:] = chunk.t - self._t_offset
+        self.samples_written = n0 + k
+        self._line_up()
+        now = time.monotonic()
+        if now - self._flushed >= FLUSH_S:      # on this thread, not the GUI's: a few chunks to the system
+            self._file.flush()
+            self._flushed = now

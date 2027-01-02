@@ -406,11 +406,9 @@ class Bridge:
         backends.preload_daq()                      # (on a thread of its own: the driver takes a while)
 
     def device(self) -> str:
-        """The NI DAQ used: the one named, else Dev1 if it's there (or nothing is), else the first found."""
-        if self.name:
-            return self.name
-        found = backends.daq_devices() or []
-        return "Dev1" if "Dev1" in found or not found else found[0]
+        """The NI DAQ used: the one named, else a setup's own (Dev1) if it's there (or nothing is), else
+        the first found (backends.daq_device, as the Qt version picks it)."""
+        return self.name or backends.daq_device(Config.device)
 
     def found(self) -> dict:
         return {"devices": backends.daq_devices(), "use": self.device(), "error": backends._DAQ["error"]}

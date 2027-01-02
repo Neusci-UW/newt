@@ -58,8 +58,15 @@ class StimOutput:
     def stop(self) -> None:
         """Stop the current stimulus (if any) and set the output to 0 V."""
         self._stop.set()
-        if self._thread is not None:
-            self._thread.join(timeout=5)
+        thread = self._thread
+        if thread is not None:
+            thread.join(timeout=5)
+            if thread.is_alive():
+                # still in a call to the device (a long protocol being written to it, or a device
+                # that has stopped answering). It holds the outputs until that call returns, so
+                # they can't be set to 0 V from here: it does that itself as it ends (_send,
+                # _run). `busy` stays true till then, so the next stimulus waits for it.
+                return
         self._thread = None
         try:
             self.zero()
@@ -101,6 +108,8 @@ class NidaqmxOutput(StimOutput):
             task.timing.cfg_samp_clk_timing(rate=rate, sample_mode=AcquisitionType.FINITE,
                                             samps_per_chan=n)
             task.write(wave, auto_start=False)          # 2-D: one row per channel, in order
+            if self._stop.is_set():                     # Stop came while it was being written: nothing goes out
+                return
             task.start()
             self.started_at = time.monotonic()          # (a long protocol takes a while to write)
             deadline = time.monotonic() + n / rate + 5.0

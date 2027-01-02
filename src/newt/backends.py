@@ -6,6 +6,7 @@ time so the recorded file keeps what the ADC actually measured.
 from __future__ import annotations
 
 import queue
+import re
 import threading
 import time
 from dataclasses import dataclass
@@ -19,6 +20,10 @@ from .config import Config
 from .trialfile import at_limit
 
 LIMIT_SHOWN_S = 5.0     # a channel that touched its input limit says so in the status line this long
+STOP_WAIT_S = 5.0       # Stop waits this long for the acquiring thread to end
+READ_SLACK_S = 2.0      # a read is given its own length and this much more: then the device isn't answering
+STUCK = ("The input device hasn't answered since the last Stop. Wait a few seconds and press Start again; "
+         "if it still won't start, unplug it and plug it back in.")
 
 
 @dataclass
@@ -30,6 +35,7 @@ class Chunk:
 
 class Backend:
     hardware_timed = True
+    stop_wait_s = STOP_WAIT_S     # (a backend whose read can block makes it longer than that read: NidaqmxBackend)
 
     def __init__(self, cfg: Config):
         self.cfg = cfg
@@ -55,6 +61,10 @@ class Backend:
 
     def start(self) -> None:
         """Configure hardware in the caller's thread so setup errors raise here."""
+        if self._thread is not None and self._thread.is_alive():
+            # the last run's read never came back (see stop): that thread still holds the device,
+            # and clearing _stop would set it acquiring again beside the new one
+            raise RuntimeError(STUCK)
         self.error = None
         self._stop.clear()
         # The rate may have changed since this backend was made; hardware backends
@@ -68,9 +78,16 @@ class Backend:
         self._thread.start()
 
     def stop(self) -> None:
+        """Ask the acquiring thread to end, and wait for it (stop_wait_s). One still in a read
+        when the wait is over (a device that has stopped answering) is left to end by itself,
+        and `running` stays true until it has: it still holds the device, so a Start before
+        then is refused here (start) instead of by the driver."""
         self._stop.set()
-        if self._thread:
-            self._thread.join(timeout=5)
+        thread = self._thread
+        if thread is not None:
+            thread.join(timeout=self.stop_wait_s)
+            if thread.is_alive():
+                return
         self._thread = None
 
     @property
@@ -350,6 +367,10 @@ class NidaqmxBackend(Backend):
                 rate=self.cfg.sample_rate, sample_mode=AcquisitionType.CONTINUOUS,
                 samps_per_chan=buf)
             self.actual_rate = self._task.timing.samp_clk_rate  # device may coerce
+            # A read waits for its samples: its own length and a little more, then the device isn't
+            # answering. Stop waits longer than that, so the task is closed before the next Start.
+            self._read_timeout = self.cfg.chunk_size / max(float(self.actual_rate), 1e-9) + READ_SLACK_S
+            self.stop_wait_s = max(STOP_WAIT_S, self._read_timeout + 1.0)
             self._reader = AnalogMultiChannelReader(self._task.in_stream)
             self._task.start()
         except Exception:
@@ -360,16 +381,19 @@ class NidaqmxBackend(Backend):
         n, cs, idx = len(self.cfg.channels), self.cfg.chunk_size, 0
         while not self._stop.is_set():
             data = np.empty((n, cs))
-            # Blocks until cs samples/channel are available. Overflow raises
-            # DaqError -200279, which ends the run and is shown in the GUI.
-            self._reader.read_many_sample(data, number_of_samples_per_channel=cs, timeout=10.0)
+            # Blocks until cs samples/channel are available. Overflow raises DaqError -200279,
+            # and a device that stops sending -200284: either ends the run and is shown in the
+            # GUI (error_text).
+            self._reader.read_many_sample(data, number_of_samples_per_channel=cs, timeout=self._read_timeout)
             t = (idx + np.arange(cs)) / self.actual_rate
             self._publish(Chunk(data, t, idx))
             idx += cs
 
     def _teardown(self):
-        self._task.stop()
-        self._task.close()
+        try:
+            self._task.stop()       # (raises if the device has gone: unplugged mid-run)
+        finally:
+            self._task.close()      # always: a task left open keeps the device reserved
 
 
 class MultiChannelIOBackend(Backend):
@@ -455,9 +479,12 @@ def preload_daq() -> None:
     threading.Thread(target=run, daemon=True, name="daq-preload").start()
 
 
-def daq_devices() -> list[str] | None:
+def daq_devices(wait_s: float = 0.0) -> list[str] | None:
     """The NI DAQs plugged in now, [] if none (or no driver), None while the driver is still
-    loading. Quick once it has loaded."""
+    loading. Quick once it has loaded. wait_s: give a driver that is loading this long to
+    finish first."""
+    if wait_s and _DAQ["started"]:
+        _DAQ["done"].wait(wait_s)
     if not _DAQ["done"].is_set():
         return None
     if _DAQ["error"]:
@@ -467,6 +494,75 @@ def daq_devices() -> list[str] | None:
         return list(nidaqmx.system.System.local().devices.device_names)
     except Exception:
         return []
+
+
+def daq_device(name: str, wait_s: float = 0.0) -> str:
+    """The NI DAQ to use where a setup names `name`: that one if it's plugged in, or if the
+    driver can't say what is (still loading, or nothing found: the error then names it).
+    Otherwise the one that is there (the first, of several). Windows calls a second unit Dev2,
+    and a setup never says so: it names Dev1 without anyone having chosen it. wait_s: as
+    daq_devices."""
+    found = daq_devices(wait_s) or []
+    return name if name in found or not found else found[0]
+
+
+# -- a device's errors, in plain words -----------------------------------------------------------
+# NI-DAQmx's own messages run to a paragraph. These are the ones a class meets, by the driver's
+# status code, each as what happened and what to do; error_text puts the driver's first line
+# under it, so nothing is hidden.
+_LOST = ("The NI DAQ stopped answering. Check that its USB cable is pushed in at both ends, "
+         "then try again.")
+_NOT_FOUND = "No NI DAQ was found. Plug in its USB cable, wait a few seconds, then try again."
+_IN_USE = ("The NI DAQ is in use by another program or another Newt window. Close it there, "
+           "then try again.")
+_BEHIND_IN = ("The computer fell behind the NI DAQ and samples were lost, so acquiring stopped. "
+              "Close other programs, or lower the sampling rate or the number of channels, then try again.")
+_BEHIND_OUT = ("The computer fell behind the NI DAQ while it was sending the stimulus, so the output "
+               "stopped. Close other programs, then send it again.")
+DAQ_ERRORS = {
+    -50405: _LOST,            # the USB transfer was aborted: unplugged mid-run
+    -200284: _LOST,           # the samples asked for didn't come in time
+    -201003: _NOT_FOUND,      # the device cannot be accessed
+    -200220: _NOT_FOUND,      # no device of that name
+    -50103: _IN_USE,          # the resource is reserved
+    -200022: _IN_USE,         # reserved by a different task
+    -200279: _BEHIND_IN,      # samples overwritten before they were read
+    -200361: _BEHIND_IN,      # the device's own memory overflowed
+    -200621: _BEHIND_OUT,     # the device's own memory ran dry
+    -200018: _BEHIND_OUT,     # a sample was due before it arrived
+    -200290: _BEHIND_OUT,     # stopped, so old samples weren't sent again
+}
+NO_DAQ_DRIVER = ("NI's driver for the NI DAQ (NI-DAQmx, from ni.com) isn't installed on this computer, "
+                 "so the NI DAQ can't be used here.")
+
+
+def _daq_code(e: BaseException) -> int | None:
+    """The NI-DAQmx status code of an error, if it has one: nidaqmx's DaqError carries it, and
+    its message ends with it ("Status Code: -200279")."""
+    code = getattr(e, "error_code", None)
+    if isinstance(code, int):
+        return int(code)
+    found = re.search(r"Status Code:\s*(-?\d+)", str(e))
+    return int(found.group(1)) if found else None
+
+
+def error_text(e: BaseException, brief: bool = False) -> str:
+    """An error from a device, as a student reads it. For the NI-DAQmx errors a class meets
+    (DAQ_ERRORS, or no driver): what happened and what to do, then the driver's own first
+    line and code. Any other error: its own first line. brief: the plain sentence alone, for
+    a status line."""
+    own = (str(e).strip().splitlines() or [type(e).__name__])[0]
+    code = _daq_code(e)
+    if ((isinstance(e, ImportError) and "nidaqmx" in str(e))
+            or type(e).__name__ in ("DaqNotFoundError", "DaqNotSupportedError")):
+        plain = NO_DAQ_DRIVER
+    else:
+        plain = DAQ_ERRORS.get(code)
+    if plain is None:
+        return own
+    if brief:
+        return plain
+    return f"{plain}\n\nDetails: {own}" + (f" (NI-DAQmx error {code})" if code is not None else "")
 
 
 def make_backend(cfg: Config) -> Backend:

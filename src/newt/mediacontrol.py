@@ -11,7 +11,7 @@ from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 from . import config as cfgmod
 from . import rigsetup
-from .backends import daq_devices
+from .backends import daq_devices, error_text
 from .channels import ChannelRow
 from .mainparts import LIVE, REVIEW
 
@@ -265,22 +265,21 @@ class MediaMixin:
         if running:
             err = self._carry_on()
             if err is not None:
-                why = (str(err).strip().splitlines() or [type(err).__name__])[0]
+                why = error_text(err, brief=True)
                 if not new_channels:            # back to the one that worked
                     self._use_backend(*before)
                     self._carry_on()
-                    self.statusBar().showMessage(f"Couldn't start {name} ({why}): still on {self._input_name()}.",
+                    self.statusBar().showMessage(f"Couldn't start {name}, so it's still on {self._input_name()}. {why}",
                                                  15000)
                 else:
-                    self.statusBar().showMessage(f"Couldn't start {name}: {why}", 15000)
+                    self.statusBar().showMessage(f"Couldn't start {name}. {why}", 15000)
                 return False
             self.statusBar().showMessage(f"Input: {name}" + (". The stimulus stopped: start it again when "
                                                              "ready." if stimulating else ""), 10000)
             return True
         found = daq_devices() if backend == "nidaqmx" else None
-        if found is not None and self.cfg.device not in found:
-            self.statusBar().showMessage(f"Input: {name}. No NI DAQ ({self.cfg.device}) found: plug it in "
-                                         "before Start.", 15000)
+        if found is not None and not found:     # (one under another name, Dev2, is used as it is: backends.daq_device)
+            self.statusBar().showMessage(f"Input: {name}. No NI DAQ found: plug it in before Start.", 15000)
         else:
             self.statusBar().showMessage(
                 f"Input: {name}. Press Start." + (" macOS asks once to allow the microphone."

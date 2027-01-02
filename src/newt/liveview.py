@@ -15,6 +15,7 @@ from pyqtgraph.Qt import QtCore, QtWidgets
 from . import session
 from . import style
 from . import dsp
+from .backends import daq_device, error_text
 from .channels import CalcStrip, ChannelRow, ChannelRowWidget, ChannelStrip, ColorButton, NoChannelsHint, PlotMenuBox, format_y
 from .config import Channel, no_channels, valid_inputs
 from .plotzoom import MultiAxis, TraceCurve, light_grid
@@ -1027,13 +1028,20 @@ class LiveMixin:
             except queue.Empty:
                 break
         try:
+            if self.cfg.backend == "nidaqmx" and self.cfg.device != getattr(self, "_daq_ok", None):
+                # the NI DAQ that is plugged in, whatever Windows named it (a setup says Dev1):
+                # the trial's file and the outputs then name it too. A driver still loading is
+                # waited for, as the start below would wait for it anyway.
+                self.cfg.device = daq_device(self.cfg.device, wait_s=10.0)
             self.backend.start()
+            self._daq_ok = self.cfg.device      # not looked for again while it keeps starting (a protocol's rests start it often)
         except Exception as e:
+            self._daq_ok = None
             self.btn_run.setChecked(False)
             if getattr(self, "_quiet_start", False):    # switching input devices: it says so itself
                 self._start_error = e
             else:
-                QtWidgets.QMessageBox.critical(self, "Could not start acquisition", repr(e))
+                QtWidgets.QMessageBox.critical(self, "Could not start acquisition", error_text(e))
             return False
         rate = float(self.backend.actual_rate)
         same = (len(self.ring) and self.ring.n == len(self.cfg.channels)
@@ -1384,16 +1392,27 @@ class LiveMixin:
         """The live session's folder, made now if it has none yet."""
         if self.session_dir is None:
             # Untitled until saved; recording still goes straight to disk.
-            self.session_dir = self._unsaved_dir() / datetime.now().strftime("session_%Y%m%d_%H%M%S")
-            self.session_dir.mkdir(parents=True, exist_ok=True)
+            folder = self._unsaved_dir() / datetime.now().strftime("session_%Y%m%d_%H%M%S")
+            folder.mkdir(parents=True, exist_ok=True)    # (made before it's the session's: one that can't be made isn't kept)
+            self.session_dir = folder
             self.session_saved = False
             self.settings.setValue("last_live_session", str(self.session_dir))   # reopened on next start
         return self.session_dir
 
     def _start_trial(self) -> None:
-        self._ensure_session_dir()
-        path = session.next_trial_path(self.session_dir)
-        path = self.recorder.start(path)
+        try:
+            self._ensure_session_dir()
+            path = session.next_trial_path(self.session_dir)
+            path = self.recorder.start(path)
+        except Exception as e:
+            # the trial's file (or the session's folder) couldn't be made: the disk is full or
+            # read-only, or its drive has gone. No trial starts, and acquiring carries on. Said
+            # once this call has returned (_trial_not_started): it can be deep in a protocol's
+            # tick, and a message box here would let that timer run inside it
+            if getattr(self, "_no_trial", None) is None:
+                QtCore.QTimer.singleShot(0, self._trial_not_started)
+            self._no_trial = e
+            return
         if self.trial_label:
             self.recorder.set_attr("label", self.trial_label)
         if self.camera_panel.start_trial(path, time.monotonic()):
@@ -1434,6 +1453,60 @@ class LiveMixin:
         if not empty and path is not None and trialfile.stimuli_count(path) > 1:
             # Repeat, Complex Stimulus's Repeat: a trial per stimulus, by itself
             self.split_in_background([path], {path: start})
+        if self.recorder.error is not None:
+            # its last part couldn't be written (the disk). Said once this call has returned: it can
+            # be deep in a protocol's tick, and a message box here would let that timer run inside it
+            err, self.recorder.error = self.recorder.error, None
+            QtCore.QTimer.singleShot(0, lambda: self._recording_failed(err, path))
+
+    def _recording_failed(self, err: BaseException | None = None, path: Path | None = None) -> None:
+        """The trial's file couldn't be written any more (recorder.error: the disk is full, or
+        its drive has gone). The trial ends with what reached the file, Record goes off so the
+        next trial isn't started on the same disk, and acquiring carries on. A protocol under way
+        stops: its stimuli would go unsaved. err, path: given when the trial had ended anyway
+        (_stop_trial), and it was its last part that couldn't be written."""
+        ended = err is not None
+        if not ended:
+            err, self.recorder.error = self.recorder.error, None
+            path = self.recorder.path
+        if err is None:
+            return
+        tp = getattr(self, "protocol_runner", None)
+        if tp is not None and tp.running:
+            tp.stop_protocol("Stopped: the recording couldn't be saved")
+        if not ended:
+            try:
+                self._stop_trial()
+            except Exception:                   # (a file cut short may not open: the message still says what happened)
+                pass
+        where = f" to {path.parent}" if path is not None else ""
+        self._not_saving("Recording stopped",
+                         f"Newt couldn't finish writing the recording{where}: its last moments may be missing."
+                         if ended else
+                         f"Newt couldn't go on writing the recording{where}, so the trial ends here.", err)
+
+    def _trial_not_started(self) -> None:
+        """A trial's file, or the session's folder, couldn't be made (_start_trial: the disk is
+        full or read-only, or its drive has gone). No trial started; Record goes off, acquiring
+        carries on, and a protocol under way stops: its stimuli would go unsaved."""
+        err, self._no_trial = getattr(self, "_no_trial", None), None
+        if err is None:
+            return
+        tp = getattr(self, "protocol_runner", None)
+        if tp is not None and tp.running:
+            tp.stop_protocol("Stopped: the recording couldn't be started")
+        where = f" in {self.session_dir}" if self.session_dir is not None else ""
+        self._not_saving("Could not start recording", f"Newt couldn't start a recording{where}.", err)
+
+    def _not_saving(self, title: str, what: str, err: BaseException) -> None:
+        """Record off, and a message: `what` happened (a trial's file couldn't be written, or
+        made), that nothing is being saved now, and what to check (the disk)."""
+        self.btn_rec.setChecked(False)
+        QtWidgets.QMessageBox.critical(
+            self, title,
+            f"{what} Record is off, and nothing is being saved now. Check that the disk isn't full and "
+            "that its drive is still connected, then turn Record on again."
+            f"\n\nDetails: {error_text(err, brief=True)}")
 
     def _trial_changed(self, started: bool) -> None:
         self._update_menu_state()           # so Cmd+S / Export match without opening File first
@@ -1650,12 +1723,22 @@ class LiveMixin:
         if self.backend.error is not None:
             err, self.backend.error = self.backend.error, None
             self.btn_run.setChecked(False)
-            QtWidgets.QMessageBox.critical(self, "Acquisition stopped", repr(err))
+            QtWidgets.QMessageBox.critical(self, "Acquisition stopped", error_text(err))
             return
+        if self.recorder.error is not None:
+            self._recording_failed()
+            return                               # (its message was up a while: the next frame carries on)
         if self.stim_out is not None and self.stim_out.error is not None:
             err, self.stim_out.error = self.stim_out.error, None
             self.set_repeat(False)
-            self._stim_message(f"Stimulus failed: {err}", error=True)
+            why = error_text(err, brief=True)
+            tp = getattr(self, "protocol_runner", None)
+            if tp is not None and tp.running:
+                # the rest of the protocol was never sent: it stops here and says why, and
+                # doesn't go on marking stimuli nothing received
+                tp.output_failed(why)
+            else:
+                self._stim_message(f"Stimulus failed: {why}", error=True)
         self._update_stim_chip()
         if self._stop_when_stimuli_end():
             return                               # (the screen stays as it was; what's still queued is dropped, as after Stop)

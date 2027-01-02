@@ -306,10 +306,11 @@ TOOLS = (("select", "Select", "Pick, move and resize things (Delete removes what
                                   "it's picked): the figures in it move with it, and Export with it picked saves it "
                                   "alone. Its background is white; Color recolors the picked one. Its outline isn't printed"))
 # The desk round the page, the page's edge and the hint, by theme (style.LIGHT / DARK). The page
-# and what's on it turn dark too (flipped), on the screen only: it's exported on white paper.
+# itself is white in both, unless Invert is on (flipped): on the screen only, exports stay as on white.
 LIGHT, DARK = "light", "dark"
 DESK = {LIGHT: "#d9dce1", DARK: "#131519"}
 SHEET_EDGE = {LIGHT: "#b0b4ba", DARK: "#000000"}
+INVERTED, INVERTED_EDGE = ("#000000", "#ffffff"), "#4a4f57"     # an inverted page and its ink; its edge
 HINT = {LIGHT: "#888888", DARK: "#8b929c"}
 ARTBOARD = "#2f7de1"                    # an artboard's outline and size: a guide on the screen, never exported
 
@@ -749,9 +750,13 @@ class FigureCanvasPage(QtWidgets.QWidget):
         self.btn_in = QtWidgets.QToolButton(text="+")
         self.btn_in.setToolTip("Zoom in (⌘/Ctrl and scroll, or pinch)")
         self.btn_fit = QtWidgets.QPushButton("Fit page")
+        self.btn_invert = tool_button("invert", "Invert", "Show the page black with light ink. Only on the "
+                                      "screen: exports and saved colors don't change")
+        self.btn_invert.setCheckable(True)
+        self.btn_invert.toggled.connect(self.set_inverted)
         self.btn_export = QtWidgets.QToolButton(text="Export")
         self.btn_export.setToolTip("Save the page, the artboard picked or the figure picked as PDF, SVG or PNG, "
-                                   "in its light-mode colors")
+                                   "in its own colors even when inverted")
         self.btn_export.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup)
         exp = QtWidgets.QMenu(self.btn_export)
         self._export_acts = {what: exp.addAction(text, lambda _=False, what=what: self.export(what))
@@ -810,6 +815,7 @@ class FigureCanvasPage(QtWidgets.QWidget):
         for w in (self.btn_out, self.zoom_label, self.btn_in):
             bar.addWidget(w)
         bar.addWidget(self.btn_fit)
+        bar.addWidget(self.btn_invert)
         bar.addWidget(self.btn_export)
         lay.addLayout(bar)
         # the annotation tools: text and shapes drawn on the page, over the figures
@@ -832,7 +838,8 @@ class FigureCanvasPage(QtWidgets.QWidget):
             tools_grid.addWidget(b, i // 2, i % 2)        # two to a row
         self._tool_btn["select"].setChecked(True)
         self.ann_color = "#000000"
-        self.dark: tuple[str, str] | None = None          # a dark page's color and its ink's (None: white paper)
+        self.dark: tuple[str, str] | None = None          # an inverted page's color and its ink's (None: white)
+        self._mode = LIGHT
         self.btn_color = QtWidgets.QToolButton()
         self.btn_color.setToolTip("The color of new drawings, and of the ones picked")
         self.btn_color.clicked.connect(self._pick_color)
@@ -1969,22 +1976,30 @@ class FigureCanvasPage(QtWidgets.QWidget):
         rgb = flipped(np.array([[c.red(), c.green(), c.blue()]]), *self.dark)[0]
         return QtGui.QColor(*(int(x) for x in rgb), c.alpha())
 
+    def set_inverted(self, on: bool) -> None:
+        """The page black with light ink, or white paper (on the screen: exports are always as on white)."""
+        dark = INVERTED if on else None
+        if dark == self.dark:
+            return
+        self.dark = dark
+        self.sheet.setBrush(QtGui.QBrush(self.shown("#ffffff")))
+        self._show_edge()
+        for p in self.panels:
+            if p.spec.get("kind") != "image":             # (a picture put on the page keeps its colors)
+                p.rerender()
+        for a in self.annotations:
+            a.restyle() if isinstance(a, AnnText) else a.update()
+        self._show_color()
+        self.view.viewport().update()
+
+    def _show_edge(self) -> None:
+        self.sheet.setPen(QtGui.QPen(QtGui.QColor(INVERTED_EDGE if self.dark else SHEET_EDGE[self._mode])))
+
     def apply_theme(self, mode: str) -> None:
-        """The desk, the page and what's on it follow the theme (on the screen: exports stay on white)."""
-        mode = mode if mode in DESK else LIGHT
-        t = style.tokens(mode)
-        dark = (t["panel"], t["ink"]) if mode == DARK else None
-        if dark != self.dark:
-            self.dark = dark
-            self.sheet.setBrush(QtGui.QBrush(self.shown("#ffffff")))
-            for p in self.panels:
-                if p.spec.get("kind") != "image":         # (a picture put on the page keeps its colors)
-                    p.rerender()
-            for a in self.annotations:
-                a.restyle() if isinstance(a, AnnText) else a.update()
-            self._show_color()
+        """The desk, the page's edge and the hint follow the theme; the page is white unless inverted."""
+        self._mode = mode = mode if mode in DESK else LIGHT
         self.view.setBackgroundBrush(QtGui.QColor(style.tint(DESK[mode], mode)))
-        self.sheet.setPen(QtGui.QPen(QtGui.QColor(SHEET_EDGE[mode])))
+        self._show_edge()
         self.hint.setDefaultTextColor(QtGui.QColor(HINT[mode]))
         self.view.viewport().update()
 

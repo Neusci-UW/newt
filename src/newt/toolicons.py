@@ -1,11 +1,11 @@
-"""Standard drawing-tool icons (pointer, T, line, arrow, rectangle, ellipse, artboard frame, bold),
+"""Standard drawing-tool icons (pointer, T, line, arrow, rectangle, ellipse, artboard frame, bold, invert),
 drawn in the window's text color at whatever size is needed, so they stay sharp and follow light/dark."""
 
 from __future__ import annotations
 
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
-KINDS = ("select", "text", "line", "arrow", "rect", "ellipse", "artboard", "bold")
+KINDS = ("select", "text", "line", "arrow", "rect", "ellipse", "artboard", "bold", "invert")
 
 
 def _draw(p: QtGui.QPainter, r: QtCore.QRectF, kind: str, ink: QtGui.QColor) -> None:
@@ -41,6 +41,11 @@ def _draw(p: QtGui.QPainter, r: QtCore.QRectF, kind: str, ink: QtGui.QColor) -> 
         for a in (.3, .7):
             p.drawLine(pt(a, .12), pt(a, .88))
             p.drawLine(pt(.12, a), pt(.88, a))
+    elif kind == "invert":                                # a circle, half of it filled
+        c = QtCore.QRectF(pt(.16, .16), pt(.84, .84))
+        p.drawEllipse(c)
+        p.setBrush(ink)
+        p.drawChord(c, 90 * 16, 180 * 16)
     elif kind == "bold":                                  # a heavy B
         f = QtGui.QFont(p.font())
         f.setBold(True)

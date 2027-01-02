@@ -625,7 +625,7 @@ def _draw(ax, spec: dict, data: dict, frame=None, pad_pt: float = 10.8) -> None:
         _scale_bar(ax, spec, data)
     _color_bar(ax, spec, data)
     _twin_axis(ax, spec, data)
-    _legend(ax, spec, frame, pad_pt, data.get("legend"))
+    _legend(ax, spec, frame, pad_pt, data.get("legend"), _mark_pt(data))
 
 
 def _about_ticks(n: int):
@@ -665,11 +665,12 @@ def _twin_axis(ax, spec: dict, data: dict) -> None:
     ax.spines["right"].set_visible(False)              # (the twin draws it)
 
 
-def _legend_handles(entries: list[dict], spec: dict) -> list:
-    """A chart's own legend entries (padscene.legend_entries) as matplotlib handles: a marker, a line or a patch."""
+def _legend_handles(entries: list[dict], spec: dict, mark_pt: float | None = None) -> list:
+    """A chart's own legend entries (padscene.legend_entries) as matplotlib handles: a marker, a line or a patch.
+    mark_pt: the plot's points' diameter as drawn, which its markers match on Auto."""
     from matplotlib.lines import Line2D
     from matplotlib.patches import Patch
-    ms = legend_ms(spec)
+    ms = float(spec.get("legend_ms") or mark_pt or legend_ms(spec))
     lw = float(spec.get("lw") or LINE_PT)
     out = []
     for e in entries:
@@ -694,7 +695,8 @@ def legend_ms(spec: dict) -> float:
     return float(spec.get("legend_ms") or spec.get("ms") or MARK_PT)
 
 
-def _legend(ax, spec: dict, frame=None, pad_pt: float = 10.8, entries: list | None = None) -> None:
+def _legend(ax, spec: dict, frame=None, pad_pt: float = 10.8, entries: list | None = None,
+            mark_pt: float | None = None) -> None:
     """The legend. One that fits in the figure's height is drawn as it always was. A longer one
     stays in the figure (`frame`, see draw; or all of the Figure), `pad_pt` from its edge, where
     the layout doesn't move for it: in columns when they all fit across the plot (three quarters
@@ -702,7 +704,7 @@ def _legend(ax, spec: dict, frame=None, pad_pt: float = 10.8, entries: list | No
     with a last line saying how many more there are."""
     leg = spec.get("legend", "best")
     if entries is not None:                               # the chart's own legend, as it was arranged there
-        handles, labels = _legend_handles(entries, spec), [mathify(e.get("name", "")) for e in entries]
+        handles, labels = _legend_handles(entries, spec, mark_pt), [mathify(e.get("name", "")) for e in entries]
         if leg == "off" or not labels:
             return
         if leg == "best":                                 # Automatic: beside the plot, as the chart shows it
@@ -1010,6 +1012,15 @@ def _scale_bar(ax, spec, data) -> None:
                 rotation=90, fontsize=size, fontweight="bold")
 
 
+def _mark_pt(data: dict, m: dict | None = None) -> float | None:
+    """The diameter a chart's points (`m`, else its first ones) are drawn at, in pt. None: it has none."""
+    m = m or next(iter(data.get("marks") or []), None)
+    if m is None:
+        return None
+    size = float(m.get("size", 7.0)) * float(data.get("pt_px", 0.75))   # screen pixels to points
+    return max(size, MIN_MARK_PT)                     # a raster's dots, shrunk with the chart: still there in print
+
+
 def _marks_and_lines(ax, spec, data, lw):
     """A chart's spike markers (each its unit's color and shape) and levels across (the threshold)."""
     for b in data.get("bands", []):                   # bars a fixed width on the page, as the raster's group colors
@@ -1022,8 +1033,7 @@ def _marks_and_lines(ax, spec, data, lw):
         sym = np.asarray(m.get("symbols", []), object)
         x, y = np.asarray(m["x"], float), np.asarray(m["y"], float)
         cols, alphas = m.get("colors", []), m.get("alpha", [])
-        size = float(m.get("size", 7.0)) * float(data.get("pt_px", 0.75))   # screen pixels to points
-        size = max(size, MIN_MARK_PT)                 # a raster's dots, shrunk with the chart: still there in print
+        size = _mark_pt(data, m)
         for s_ in (set(sym.tolist()) if len(sym) else {"o"}):
             k = np.flatnonzero(sym == s_) if len(sym) else np.arange(len(x))
             from matplotlib.colors import to_rgba

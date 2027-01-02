@@ -1,4 +1,6 @@
 """Analysis: trial lists, event detection, spike sorting, and the Analysis tab."""
+import time
+
 import numpy as np
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 import pytest
@@ -509,8 +511,10 @@ def test_signature_and_notes():
     assert groups == [("X", [0, 3]), ("Y", [2]), ("No stimulus found", [1])]
 
 
-def two_stimulus_session(app, win):
-    """Trials 1-2: 1 V pulses; trials 3-4: 2 V pulses (every 0.25 s)."""
+def two_stimulus_session(app, win, one_pulse=False):
+    """Trials 1-2: 1 V pulses; trials 3-4: 2 V pulses (every 0.25 s). With one_pulse, each trial
+    is 0.8 s of samples holding a single pulse, so however slow the computer is, the trials
+    differ in amplitude alone."""
     from newt.stim import Stimulus
     net = sim.default_network()
     net.recordings = [sim.Recording("ai1", 0, "extracellular", noise_v=0.02)]
@@ -523,14 +527,28 @@ def two_stimulus_session(app, win):
     win.btn_run.setChecked(True)
     pump(app, 0.2)
     for amp in (1, 1, 2, 2):
-        win.set_stimulus(Stimulus(shape="pulse", amplitude_v=amp, width_ms=1))
-        win.set_repeat(True)
-        win.btn_rec.setChecked(True)
-        pump(app, 0.8)
+        win.set_stimulus(Stimulus(shape="pulse", amplitude_v=amp, width_ms=10 if one_pulse else 1))
+        if one_pulse:
+            win.btn_rec.setChecked(True)
+            record_for(app, win, 0.1)                                # some rest first
+            assert win.fire_stimulus()
+            record_for(app, win, 0.8)
+        else:
+            win.set_repeat(True)
+            win.btn_rec.setChecked(True)
+            pump(app, 0.8)
         win.btn_rec.setChecked(False)
         win.set_repeat(False)
         pump(app, 0.1)
     win.btn_run.setChecked(False)
+
+
+def record_for(app, win, s):
+    """Until the trial holds this many seconds of samples, not seconds on the clock."""
+    end = time.time() + 30
+    while win.recorder.samples_written < s * win.backend.actual_rate:
+        assert time.time() < end, "the trial isn't growing"
+        pump(app, 0.01)
 
 
 def test_trials_are_grouped_by_their_stimulus(app, win):
@@ -1994,7 +2012,7 @@ def test_groups_start_collapsed_and_stay_as_you_left_them(app, win):
 
 
 def test_groups_can_be_dragged_and_sorted(app, win):
-    two_stimulus_session(app, win)
+    two_stimulus_session(app, win, one_pulse=True)
     win.show()
     win.tabs.pick("analysis")
     pump(app, 0.2)

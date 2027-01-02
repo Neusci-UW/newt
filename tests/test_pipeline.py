@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from newt import config, trialfile
-from newt.backends import SimulatedBackend
+from newt.backends import Chunk, SimulatedBackend
 from newt.recorder import Recorder
 from newt.trialfile import load_recording
 
@@ -38,6 +38,31 @@ def test_record_roundtrip(tmp_path):
     assert r["comments"]["text"][0] in (b"drug on", "drug on")
     assert list(r["attrs"]["channel_names"]) == ["A", "B"]
     assert r["t"][0] == 0
+
+
+def test_a_comment_as_a_read_arrives_has_matching_time_and_sample(tmp_path):
+    """Typed after a read has come in but before it's in the file: its time and its sample number
+    (which the .mat export uses) are still the same moment."""
+    rec = Recorder(SimulatedBackend(make_cfg()))
+    chunk = lambda i: Chunk(np.zeros((2, 50), "f4"), (i * 50 + np.arange(50)) / 1000, i * 50)
+    write, n = rec._write, iter(range(10))
+
+    def comment_then_write(c):
+        rec.add_comment(f"before read {next(n)}")
+        write(c)
+    rec._write = comment_then_write
+    rec.start(tmp_path / "r.h5")
+    for i in range(20, 24):                     # 1 s into the stream
+        rec._q.put(chunk(i))
+    end = time.time() + 10
+    while rec.samples_written < 200 and rec.error is None and time.time() < end:
+        time.sleep(0.01)
+    assert rec.error is None
+    got = rec.get_comments()
+    rec.stop()
+    rec.close()
+    assert [c["sample_index"] for c in got] == [0, 50, 100, 150]
+    assert [c["t"] for c in got] == pytest.approx([0, 0.049, 0.099, 0.149])
 
 
 def test_rejects_over_aggregate_rate():

@@ -94,6 +94,9 @@ class Recorder:
         # drive has gone). For the GUI, which says so and takes it (_failed)
         self.error: BaseException | None = None
         self.samples_written = 0
+        # the trial's newest saved sample: (stream time, samples saved with it). One tuple, set at
+        # once, so the GUI thread never pairs one read's time with another's sample number
+        self._newest: tuple[float, int] | None = None
         self.last_t = 0.0
         self.last_index = 0
         self._flushed = 0.0                     # when the file was last flushed (time.monotonic)
@@ -149,6 +152,7 @@ class Recorder:
             self.error = None
             self.samples_written = 0
             self._t_offset = None
+            self._newest = None
             self._waiting, self._began_last = [], float("-inf")
             self._sent = []
             self._flushed = time.monotonic()
@@ -313,10 +317,12 @@ class Recorder:
                 self._file.flush()
 
     def add_comment(self, text: str) -> float:
-        """Comment at the latest acquired sample. Returns its stream time (s)."""
-        last = self.last_t
+        """Comment at the trial's newest saved sample (its start, if none is saved yet).
+        Returns its stream time (s)."""
+        newest = self._newest                   # (read once: the writer thread replaces it)
+        last = self.last_t if newest is None or self._file is None else newest[0]
         if self._file is not None:
-            row = (last - (self._t_offset or 0.0), self.samples_written, text)
+            row = (0.0, 0, text) if newest is None else (last - self._t_offset, newest[1], text)
             # as get_comments gives it, so the Comments panel adds a row without reading them all
             self.last_comment = {"t": float(row[0]), "sample_index": int(row[1]), "text": text}
 
@@ -362,6 +368,7 @@ class Recorder:
             tds.resize((n0 + k,))
             tds[n0:] = chunk.t - self._t_offset
         self.samples_written = n0 + k
+        self._newest = (float(chunk.t[-1]), n0 + k)
         self._line_up()
         now = time.monotonic()
         if now - self._flushed >= FLUSH_S:      # on this thread, not the GUI's: a few chunks to the system

@@ -1,9 +1,13 @@
-"""Walk the main quest (all eight quests, Build and record to The whole story) in a real Newt
-window with the simulator, each step done through the app's own methods and passed by the
-quest's own checks, then save the session as a .newt file: everything a student has at the end.
+"""Walk every quest (Record a real signal, then the eight of the main quest, Build and record to
+The whole story) in a real Newt window, each step done through the app's own methods and passed
+by the quest's own checks, then save the session as a .newt file: everything a student has at the
+end. The main quest runs on the simulator. Record a real signal needs a DAQ: it gets the stand-in
+driver in tests/fake_nidaqmx, never a real device.
 
     .venv/bin/python tools/walk_quests.py data/main_quest_done.newt
 
+WALK_FROM and WALK_TO pick the quests (0 to 9 is all of them; 1 to 9 the main quest alone). Record a
+real signal's recording is a session of its own, saved beside the other as …_real_signal.newt.
 Runs offscreen in a throwaway folder: your own settings and data are not touched.
 """
 from __future__ import annotations
@@ -23,6 +27,7 @@ from pyqtgraph.Qt import QtCore, QtWidgets  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "tests" / "fake_nidaqmx"))   # ahead of NI's own: the walk never drives a real DAQ
 
 from newt import breadboard as bb, config  # noqa: E402
 from newt.breadpage import placed_part  # noqa: E402
@@ -55,6 +60,7 @@ def make_window():
             setattr(cls, n, staticmethod(lambda *a, **k: QtWidgets.QMessageBox.StandardButton.Yes))
     MainWindow._ask_unsaved_analysis = lambda self: "discard"
     MainWindow._ask_unsaved_file = lambda self: "discard"
+    MainWindow._confirm_new_session = lambda self, what: True   # (its box is Ok / Cancel, not Yes / No)
     text = (ROOT / "config.toml").read_text(encoding="utf-8")
     (TMP / "config.toml").write_text(text, encoding="utf-8")
     cfg = config.load(TMP / "config.toml")
@@ -107,7 +113,7 @@ class Walker:
         return next(s for s in self.m.strips if hasattr(s, "units") and s.row.ch.physical == phys)
 
     # -- the quests
-    def walk(self, levels=range(8)) -> None:
+    def walk(self, levels=range(9)) -> None:
         for lv in levels:
             self.q.start(lv)
             pump(0.2)
@@ -140,7 +146,7 @@ class Walker:
                         print("debug failed", e)
                     raise RuntimeError(f"stuck: quest {lv} step {k} (objective {g}) "
                                        f"{self.say(st.title)!r}: {self.say(st.text)!r}")
-                fn = getattr(self, f"o{g}", None)
+                fn = getattr(self, g if isinstance(g, str) else f"o{g}", None)
                 if fn is None:
                     raise RuntimeError(f"no handler for objective {g}: {self.say(st.title)!r}: {self.say(st.text)!r}")
                 print(f"quest {lv} step {k} objective {g}: {self.say(st.title)}  [unticked {len(self.ap.hidden_trials())}/{len(self.ap.trials)}]", flush=True)
@@ -153,9 +159,52 @@ class Walker:
     def say(x):
         return x() if callable(x) else x
 
-    def goal(self, lv, obj) -> int:
+    def goal(self, lv, obj) -> int | str:
+        """The handler of a quest's objective: the main quest's are numbered through (o0–o46),
+        Record a real signal's, ahead of it, are z0–z4."""
+        if lv == 0:
+            return f"z{obj}"
         starts = (0, 10, 16, 23, 29, 34, 42, 44)
-        return starts[lv] + obj
+        return starts[lv - 1] + obj
+
+    # -- Record a real signal (z0–z4): the DAQ is the stand-in, a sine on every input
+    def z0(self, st):
+        m = self.m
+        m.tabs.pick("acq")
+        if m.cfg.backend == "simulated":
+            m.btn_input_mode.click()
+            pump(0.5)
+
+    def z1(self, st):
+        m = self.m
+        ss = [s for s in m.strips if hasattr(s, "units")]
+        had = self.__dict__.setdefault("fg_had", [s.row.ch.physical for s in ss])
+        new = [s for s in ss if s.row.ch.physical not in had]
+        if not new:
+            m.add_channel()
+        elif new[-1].row.ch.name != "Generator":
+            m._channel_edited(new[-1], "name", "Generator")
+
+    def z2(self, st):       # plugging the generator in: nothing to press
+        pass
+
+    def z3(self, st):
+        m = self.m
+        if m.stim_out is not None and m.settings.value("record_stim", "none") != "none":
+            m.stim_mode_buttons["none"].click()
+        elif not m.btn_run.isChecked():
+            m.btn_run.setChecked(True)
+
+    def z4(self, st):
+        m = self.m
+        if not m.btn_rec.isChecked():
+            m.btn_rec.setChecked(True)
+        elif not m.btn_run.isChecked():
+            m.btn_run.setChecked(True)
+        else:
+            pump(3.0)
+            m.btn_run.setChecked(False)
+            pump(0.5)
 
     # -- Build and record (0–9)
     def o0(self, st):
@@ -191,6 +240,9 @@ class Walker:
             self.place("probe", "d4")
         p = self.part("probe")
         if not p.input:
+            if not m.cfg.channels:              # none yet: + Add channel
+                m.add_channel()
+                pump(0.3)
             self.select("probe")
             box = self.bp.probe_input
             box.setCurrentIndex(box.findData(m.cfg.channels[0].physical))
@@ -221,6 +273,9 @@ class Walker:
         m.set_record_stim("simple")
         pump()
         probe = self.part("probe").input
+        if not any(hasattr(s, "stim") and s.row.ch.physical != probe for s in m.strips):   # only the probe's: + Add channel
+            m.add_channel()
+            pump(0.3)
         s = next(s for s in m.strips if hasattr(s, "stim") and s.row.ch.physical != probe)
         if not s.row.ch.enabled:
             m._channel_edited(s, "enabled", True)
@@ -585,6 +640,7 @@ class Walker:
         self.rows("means", "series")
         ch = self.rb(y) or self.open_chart("Groups", [y], "", self.pv.combine_spec())
         self.one.focus(ch)
+        self.m.tabs.pick("singleplot")          # where its settings are: a chart is drawn, and its test run, once it is seen
         pump(0.3)
         self.pick(ch.show_as, "bars")
         self.pick(ch.error, "ci95")
@@ -698,7 +754,15 @@ def check(path: Path) -> bool:
 def main(out: str) -> int:
     m = make_window()
     wk = Walker(m)
-    wk.walk(range(int(os.environ.get("WALK_FROM", 0)), int(os.environ.get("WALK_TO", 8))))
+    levels = range(int(os.environ.get("WALK_FROM", 0)), int(os.environ.get("WALK_TO", 9)))
+    if 0 in levels:
+        # Record a real signal's trial is in volts on the DAQ's channel; Build and record sets that
+        # channel to mV, which starts a new session. So its session is saved first, beside the other.
+        wk.walk([0])
+        first = Path(out).with_name(Path(out).stem + "_real_signal.newt")
+        print("saved:", m.save_newt(first), flush=True)
+        levels = [lv for lv in levels if lv]
+    wk.walk(levels)
     m.tabs.pick("analysis")
     pump(0.5)
     path = m.save_newt(out)

@@ -20,6 +20,22 @@ def _new_trials_ticked(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _own_visibility(monkeypatch, tmp_path_factory):
+    """What Students See is neither fetched from the live site nor read from this computer: a page
+    hidden from students today would otherwise be missing in every test. Here everything is shown
+    (in the app, what the list leaves out is hidden)."""
+    from pyqtgraph.Qt import QtCore
+    from newt import ranks, visibility
+    from newt.gui import MainWindow
+    ini = str(tmp_path_factory.mktemp("machine") / "machine.ini")
+    monkeypatch.setattr(ranks, "machine", lambda: QtCore.QSettings(ini, QtCore.QSettings.Format.IniFormat))
+    for name, empty in (("_rules", None), ("_ranks", {}), ("_notes", {})):
+        monkeypatch.setattr(visibility, name, empty)
+    monkeypatch.setattr(visibility, "default", lambda key: visibility.SHOWN)
+    monkeypatch.setattr(MainWindow, "_fetch_visibility", lambda self: None)
+
+
+@pytest.fixture(autouse=True)
 def _no_dialog_about_analysis(monkeypatch):
     """Closing a window in a test doesn't stop to ask about unsaved analysis."""
     from newt.gui import MainWindow

@@ -1143,7 +1143,7 @@ class BreadboardPage(QtWidgets.QWidget):
             path += ".board.toml"
         text = "# A NEWT breadboard circuit: Breadboard › Open board… to use it\n" + "\n".join(bb.to_toml_lines(self.board)) + "\n"
         try:
-            Path(path).write_text(text)
+            Path(path).write_text(text, encoding="utf-8")
         except OSError as e:
             self._show_message(f"Couldn't save the board: {e}", error=True)
             return
@@ -1156,7 +1156,7 @@ class BreadboardPage(QtWidgets.QWidget):
         if not path:
             return
         try:
-            sim = tomllib.loads(Path(path).read_text()).get("simulated", {})
+            sim = tomllib.loads(Path(path).read_text(encoding="utf-8")).get("simulated", {})
             if "breadboard" not in sim:
                 raise ValueError("there's no breadboard circuit in it")
             board = bb.from_toml(sim)

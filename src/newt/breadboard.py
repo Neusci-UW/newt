@@ -501,9 +501,9 @@ def from_toml(sim: dict) -> Board:
     for d in raw:
         kind = d.get("part", "")
         parts.append(Part(kind, str(d.get("a", "")), str(d.get("b", "")), float(d.get("value", DEFAULT_VALUE.get(kind, 0.0))),
-                          str(d.get("source", "stim")), str(d.get("input", "")), float(d.get("noise_v", 0.002)),
-                          str(d.get("mode", "toggle")), bool(d.get("closed", False)), str(d.get("gate", "")),
-                          float(d.get("vth", 2.0)), str(d.get("channel", "n")),
+                          source=str(d.get("source", "stim")), input=str(d.get("input", "")), noise_v=float(d.get("noise_v", 0.002)),
+                          mode=str(d.get("mode", "toggle")), closed=bool(d.get("closed", False)), gate=str(d.get("gate", "")),
+                          vth=float(d.get("vth", 2.0)), channel=str(d.get("channel", "n")),
                           vf=float(d.get("vf", LED_VF.get(str(d.get("color", "red")), 2.0) if kind == "led" else DIODE_VF if kind == "diode" else 0.0)),
                           color=str(d.get("color", "red")), wiper=str(d.get("wiper", "")), pos=float(d.get("pos", 0.5)),
                           r_s=float(d.get("r_s", 0.0))))

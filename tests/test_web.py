@@ -100,7 +100,7 @@ def test_the_windows_address_opens_record_and_every_tab_leads_to_a_page(web):
     assert status == 200 and at.endswith("/static/live.html") and b"<title>" in body
     status, at, _ = web.get("/", key=None)                    # the bare address ends up there too
     assert status == 200 and at.endswith("/static/live.html")
-    tabs = re.findall(r"\['[^']+', '([a-z]+\.html)'\]", (STATIC / "nav.js").read_text())
+    tabs = re.findall(r"\['[^']+', '([a-z]+\.html)'\]", (STATIC / "nav.js").read_text(encoding="utf-8"))
     assert len(tabs) >= 8
     for page in tabs:                                         # as a browser follows a tab's link
         status, _, body = web.get(urljoin(at, page), key=None)
@@ -127,7 +127,7 @@ def test_every_page_loads_only_files_the_app_has_and_nothing_from_the_internet(w
 
 def test_scripts_and_pages_only_name_files_the_app_has():
     for f in [*STATIC.glob("*.js"), *STATIC.glob("*.html")]:
-        text = f.read_text()
+        text = f.read_text(encoding="utf-8")
         for ref in re.findall(r"""['"`](/static/[\w./-]+\.(?:js|css|html|woff2|png|svg))""", text):
             if not ref.startswith("/static/lessons/"):
                 assert (STATIC / ref[len("/static/"):]).is_file(), f"{f.name} names {ref}"
@@ -169,7 +169,7 @@ def test_groups_are_colored_by_the_one_function_both_front_ends_use():
     from newt.analysispage import AnalysisPage
     from newt.web.trials import Trials
     assert Trials.group_color is colors.group_map_color                 # the HTML side
-    assert "colors.group_map_color(" in Path(AnalysisPage.group_color.__code__.co_filename).read_text()   # the Qt tab
+    assert "colors.group_map_color(" in Path(AnalysisPage.group_color.__code__.co_filename).read_text(encoding="utf-8")   # the Qt tab
     names = ["a", "b", "c"]
     looks = {**groupsfile.load(None), "first_color": "#ff0000", "last_color": "#0000ff"}
     for style in colors.GROUP_STYLES:                               # every Groups setting gives a color

@@ -409,6 +409,7 @@ class SegmentPanel(QtWidgets.QFrame):
             box.setKeyboardTracking(False)
             box.setValue(int(val))
             box.setMinimumWidth(110)
+            box.setToolTip(f"{label} of {stimmod.letter(self.index)}")
             box.valueChanged.connect(lambda v, key=key: self._set(key, int(v)))
         else:
             k = self.k if what == "level" else 1.0

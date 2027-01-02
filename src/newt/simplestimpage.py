@@ -447,6 +447,7 @@ class SimpleStimPage(QtWidgets.QWidget):
         # what reads them and for saved settings. `windows` is no longer read here (Simple
         # on the run bar always saves each stimulus as a trial); it stays for the web front end.
         self.windows = QtWidgets.QCheckBox("Save around each stimulus", self)
+        self.windows.setToolTip("Save each stimulus as its own trial")
         # the buffer: acquired before each stimulus starts and, the same again, after it ends.
         # Saved settings still carry `after`, the same as `before`, for the web front end.
         self.before = _time_spin(0, 60000, 1, "ms", "Acquired before each stimulus starts, and after it ends")

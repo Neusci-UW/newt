@@ -776,12 +776,15 @@ class BreadboardPage(QtWidgets.QWidget):
         self.source.addItem("Fixed voltage", "dc")
         self.source.setToolTip("Stimulator output: whatever the Stimulus tab sends, in V")
         self.volts = UnitSpinBox(-10, 10, "V", step=0.1)
+        self.volts.setToolTip("The voltage this source gives")
         self.r_s = UnitSpinBox(0, 1e9, "Ω", families=[("Ω", 1.0), ("kΩ", 1e3), ("MΩ", 1e6)], step=1)
         self.r_s.setToolTip("The source's own resistance, in series with it. 0: it holds its voltage whatever is "
                             "connected. Far larger than the circuit's: it sends a near-constant current, V / R")
         self.ohms = UnitSpinBox(1, 1e9, "Ω", families=[("Ω", 1.0), ("kΩ", 1e3), ("MΩ", 1e6)], step=1)
+        self.ohms.setToolTip("The part's resistance: the larger it is, the less current a voltage drives through it")
         self.farads = UnitSpinBox(1e-12, 1, "F", families=[("F", 1.0), ("mF", 1e-3), ("µF", 1e-6), ("uF", 1e-6),
                                                            ("nF", 1e-9), ("pF", 1e-12)], decimals=15, step=1)
+        self.farads.setToolTip("The part's capacitance: how much charge it stores for each volt across it")
         self.probe_input = QtWidgets.QComboBox()
         self.probe_input.setToolTip("The input this probe records on: Acquisition shows this point of the circuit")
         self.noise = UnitSpinBox(0, 1, "V", decimals=6, step=0.001)
@@ -810,6 +813,7 @@ class BreadboardPage(QtWidgets.QWidget):
         self.imax.setToolTip("Above this the LED would be damaged: the board warns instead")
         self.henries = UnitSpinBox(1e-9, 100, "H", families=[("H", 1.0), ("mH", 1e-3), ("µH", 1e-6), ("uH", 1e-6),
                                                              ("nH", 1e-9)], decimals=12, step=1)
+        self.henries.setToolTip("The part's inductance: the larger it is, the more it resists a change in current")
         self.wiper = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
         self.wiper.setRange(0, 100)
         self.wiper.setToolTip("Where the wiper sits: 0% at the first end, 100% at the other")

@@ -489,10 +489,17 @@ class AnalysisPage(QtWidgets.QWidget):
             self.main.settings.setValue("analysis/panel_last", key)
 
     def _fit_side(self) -> None:
-        """The Trials panel is as wide as the tabs over it (never under 260): no blank strip beside it."""
+        """Every panel is as wide as the tabs over it (Trials never under 260, the others up to their
+        usual 300 or the tabs, whichever is wider): no blank strip beside it."""
         w = max(260, self.rail.sizeHint().width())
         self.trials_panel.setMinimumWidth(w)
         self.trials_panel.setMaximumWidth(w)
+        for p in self.panels.values():
+            if p is not self.trials_panel:             # a scrolling column (sidepanels.drawer), plus its bar
+                bar = p.style().pixelMetric(QtWidgets.QStyle.PixelMetric.PM_ScrollBarExtent)
+                column = max(300, w - bar)
+                p.widget().setMaximumWidth(column)
+                p.setMaximumWidth(column + bar)
 
     def panel(self) -> str:
         """The left panel folded out, or ""."""

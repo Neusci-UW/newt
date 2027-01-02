@@ -311,6 +311,9 @@ class SinglePlotPage(QtWidgets.QWidget):
         self.x0, self.x1, self.y0, self.y1 = (QtWidgets.QLineEdit() for _ in range(4))
         for w in (self.x0, self.x1, self.y0, self.y1):
             w.setPlaceholderText("auto")
+        for w, end in ((self.x0, "x axis starts"), (self.x1, "x axis ends"),
+                       (self.y0, "y axis starts"), (self.y1, "y axis ends")):
+            w.setToolTip(f"Where the {end}; blank: set from the data")
         self.xlog = QtWidgets.QCheckBox("log")
         self.ylog = QtWidgets.QCheckBox("log")
         for w in (self.xlog, self.ylog):
@@ -448,6 +451,7 @@ class SinglePlotPage(QtWidgets.QWidget):
                                  "How far the x axis's tick labels are turned, for long names that run into each other")
         self.grid = PK.Segmented([("None", "none"), ("Horizontal", "y"), ("Both", "xy")], "Grid lines")
         self.zero = QtWidgets.QCheckBox("Zero lines (x = 0 and y = 0)")
+        self.zero.setToolTip("A line across the chart at y = 0 and one up it at x = 0")
         self.points = QtWidgets.QCheckBox("Show individual data points")
         self.points.setToolTip("Each trial's value as a marker over its group's bar")
         self.palette = combo([("Group colors", ""), ("Colorblind-safe", "safe"), ("Grayscale", "gray"),
@@ -484,6 +488,8 @@ class SinglePlotPage(QtWidgets.QWidget):
                               "figure: its height, from its width")
         self.w_mm = spin(20, 400, 1, decimals=0, unit=" mm")
         self.h_mm = spin(20, 400, 1, decimals=0, unit=" mm")
+        self.w_mm.setToolTip("The figure's width on the page")
+        self.h_mm.setToolTip("The figure's height on the page. A live chart's follows its width and Shape")
         t = card("Text", sl)
         t.addRow("Font", self.family)
         t.addRow(PK.grid(PK.cell("Axis labels", self.font), PK.cell("Tick labels", self.font_ticks),
@@ -1407,8 +1413,9 @@ class SinglePlotPage(QtWidgets.QWidget):
         self.fit_degree = QtWidgets.QSpinBox(minimum=0, maximum=9, value=1)
         self.fit_degree.setToolTip("The polynomial's degree: 2 a parabola, 3 a cubic…")
         self.fit_x0, self.fit_x1 = QtWidgets.QLineEdit(), QtWidgets.QLineEdit()
-        for e in (self.fit_x0, self.fit_x1):
+        for e, end in ((self.fit_x0, "smallest"), (self.fit_x1, "largest")):
             e.setPlaceholderText("all")
+            e.setToolTip(f"The {end} x the fit uses; blank: no limit")
         use = PK.link_button("Use the x-axis range", "Fit just what the figure's x axis shows")
         self.fit_eq = QtWidgets.QLabel(wordWrap=True)
         self.fit_eq.setToolTip("The model's equation; the link opens the Plots guide's Fitting curves")

@@ -9,15 +9,18 @@ visibility.json on GitHub. A copy is one computer (usage_computer, a random id).
     waiting  hasn't asked for the list since it was published
     problem  something on screen doesn't match, or it asked since and still has another list
     old      has sent usage rows but never a report: a Newt from before reports
+
+By student lists people instead (students()): the version of Newt each was last seen using.
 """
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timedelta, timezone
 
 from pyqtgraph.Qt import QtCore, QtWidgets
 
-from . import usage
+from . import roster, usage
 from . import visibility as V
 from .quizzes import hub
 
@@ -29,6 +32,8 @@ _INK = {k: c for k, _, c in KINDS}
 _ORDER = {"problem": 0, "old": 1, "waiting": 2, "ok": 3}
 _HEADS = ("Computer", "Last used by", "Newt", "Last checked", "Status")
 _WIDE = (1, 2, 1, 2, 5)
+_HEADS_S = ("Student", "Newt", "Last used", "Computer", "Other computers")
+_WIDE_S = (3, 1, 2, 1, 4)
 
 
 def _time(text: str) -> datetime | None:
@@ -99,11 +104,42 @@ def _judge(has: str, detail: str, checked, seen, now: str, published, dated: dic
     return "problem", f"{why}, {which}"
 
 
+def _number(version: str) -> tuple[int, ...]:
+    return tuple(int(n) for n in re.findall(r"\d+", version))
+
+
+def students(data: dict, people: dict) -> list[dict]:
+    """One dict a student {student, version, seen, computer, others: [(computer, version)]}, the oldest
+    version first and those never seen last. The version is the one last used, on whichever computer; others
+    are the other computers they used, with the version each had then. people: the class list's {NetID: entry}
+    (roster.py), for the students who have sent nothing. Guests can't be told apart, so they aren't here."""
+    col = {c: i for i, c in enumerate(data["columns"])}
+    last: dict[str, dict] = {}                  # student: {computer: (when, version)}
+    for r in data["rows"]:
+        t, who, pc = _time(r[col["t"]]), str(r[col["student"]] or "").strip(), r[col["computer"]]
+        if t is None or not pc or who.lower() in ("", "guest"):
+            continue
+        mine = last.setdefault(who, {})
+        if pc not in mine or t >= mine[pc][0]:
+            mine[pc] = (t, str(r[col["version"]]))
+    out = []
+    for who, mine in last.items():
+        (pc, (seen, version)), *rest = sorted(mine.items(), key=lambda kv: kv[1][0], reverse=True)
+        out.append({"student": who, "version": version, "seen": seen, "computer": pc,
+                    "others": [(c, v) for c, (_, v) in rest]})
+    out.sort(key=lambda d: (_number(d["version"]), d["student"]))
+    known = {w.lower() for w in last}
+    out += [{"student": w, "version": "", "seen": None, "computer": "", "others": []}
+            for w, p in sorted(people.items()) if p.get("role", "student") == "student" and w.lower() not in known]
+    return out
+
+
 class CopiesSection(QtWidgets.QScrollArea):
     def __init__(self, main, label):
         """label: instructorpage's builder."""
         super().__init__()
         self.main, self._label, self._busy = main, label, False
+        self._copies, self._students, self._people = [], [], {}
         self.setWidgetResizable(True)
         self.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
         inner = QtWidgets.QWidget(objectName="section")
@@ -135,6 +171,24 @@ class CopiesSection(QtWidgets.QScrollArea):
             fv.addWidget(n)
             tiles.addWidget(f, 1)
         v.addLayout(tiles)
+        pick = QtWidgets.QHBoxLayout()
+        pick.setSpacing(8)
+        self.by = QtWidgets.QButtonGroup(self)
+        for i, words in enumerate(("By computer", "By student")):
+            b = QtWidgets.QPushButton(words)
+            b.setCheckable(True)
+            b.setChecked(i == 0)
+            b.setStyleSheet("QPushButton { background: #ffffff; color: #1c2220; border: 1px solid #d6dcd8; "
+                            "border-radius: 7px; padding: 5px 12px; } "
+                            "QPushButton:checked { background: #edf0ee; font-weight: 600; }")
+            self.by.addButton(b, i)
+            pick.addWidget(b)
+        self.by.idClicked.connect(lambda _i: self._fill())
+        self.tally = label("", "dim")
+        pick.addSpacing(6)
+        pick.addWidget(self.tally)
+        pick.addStretch(1)
+        v.addLayout(pick)
         self.card = QtWidgets.QFrame(objectName="card")
         self.card_lay = QtWidgets.QVBoxLayout(self.card)
         self.card_lay.setContentsMargins(18, 10, 18, 10)
@@ -157,6 +211,10 @@ class CopiesSection(QtWidgets.QScrollArea):
         if data is None:
             return self._finish(problem)
         self._data, self._versions = data, []
+        self._people = roster.cached()["people"]
+        self._students = students(data, self._people)
+        if self.by.checkedId() == 1:
+            self._fill()                         # (needs only the rows, not the published list)
 
         def history(answer: dict) -> None:
             self._todo = answer.get("versions", [])[:OLDER]
@@ -199,35 +257,63 @@ class CopiesSection(QtWidgets.QScrollArea):
         return self.main.tabs.names.get(rest, rest)
 
     def _show(self) -> None:
-        copies = states(self._data, self._versions, self._name)
+        self._copies = states(self._data, self._versions, self._name)
         for kind, lab in self.counts.items():
-            lab.setText(str(sum(c["kind"] == kind for c in copies)))
+            lab.setText(str(sum(c["kind"] == kind for c in self._copies)))
+        self._fill()
+        self._finish(f"List published {_when(self._versions[0][1])}"
+                     + ("" if self._copies else ". No copy has sent anything to the usage Sheet yet."))
+
+    def _fill(self) -> None:
+        """Draw the table picked: a row a computer, or a row a student."""
+        if self.by.checkedId() == 1:
+            heads, wide = _HEADS_S, _WIDE_S
+            rows = [((self._person(d["student"]), d["version"] or "None seen", _when(d["seen"]) if d["seen"] else "",
+                      d["computer"][:4], ", ".join(f"{c[:4]} ({v})" for c, v in d["others"])), None)
+                    for d in self._students]
+            n: dict[str, int] = {}
+            for d in self._students:
+                n[d["version"]] = n.get(d["version"], 0) + 1
+            self.tally.setText(" · ".join(f"{k or 'None seen'}: {n[k]}" for k in
+                                          sorted(n, key=lambda k: (bool(k), _number(k)), reverse=True)))
+        else:
+            heads, wide = _HEADS, _WIDE
+            rows = [((c["computer"][:4], c["student"], c["version"], _when(c["checked"]), c["status"]), _INK[c["kind"]])
+                    for c in self._copies]
+            self.tally.setText("")
         if self.table is not None:
             self.card_lay.removeWidget(self.table)
+            self.table.hide()                    # (deleteLater waits for the event loop)
             self.table.deleteLater()
-        self.table = QtWidgets.QWidget()
-        g = QtWidgets.QGridLayout(self.table)
+        self.table = self._grid(heads, wide, rows)
+        self.card_lay.addWidget(self.table)
+        self.card.setVisible(bool(rows))
+
+    def _person(self, netid: str) -> str:
+        name = str(self._people.get(netid, {}).get("name") or "")
+        return f"{name} ({netid})" if name and name != netid else netid
+
+    def _grid(self, heads, wide, rows) -> QtWidgets.QWidget:
+        """rows: [(the words of each column, the last one's colour or None)]."""
+        table = QtWidgets.QWidget()
+        g = QtWidgets.QGridLayout(table)
         g.setContentsMargins(0, 0, 0, 0)
         g.setHorizontalSpacing(14)
         g.setVerticalSpacing(0)
-        for i, (words, wide) in enumerate(zip(_HEADS, _WIDE)):
+        for i, (words, w) in enumerate(zip(heads, wide)):
             g.addWidget(self._label(words, "dim"), 0, i)
-            g.setColumnStretch(i, wide)
+            g.setColumnStretch(i, w)
         g.setRowMinimumHeight(0, 28)
-        for n, c in enumerate(copies):
+        for n, (cells, ink) in enumerate(rows):
             line = QtWidgets.QFrame()
             line.setStyleSheet("background: #edf0ee; border: 0;")
             line.setFixedHeight(1)
-            g.addWidget(line, 2 * n + 1, 0, 1, len(_HEADS))
-            cells = (c["computer"][:4], c["student"], c["version"], _when(c["checked"]), c["status"])
+            g.addWidget(line, 2 * n + 1, 0, 1, len(heads))
             for i, words in enumerate(cells):
                 lab = self._label(words, wrap=i == len(cells) - 1)
                 lab.setTextFormat(QtCore.Qt.TextFormat.PlainText)     # (from the Sheet: never as HTML)
                 lab.setContentsMargins(0, 7, 0, 7)
-                if i == len(cells) - 1:
-                    lab.setStyleSheet(f"color: {_INK[c['kind']]};")
+                if ink and i == len(cells) - 1:
+                    lab.setStyleSheet(f"color: {ink};")
                 g.addWidget(lab, 2 * n + 2, i)
-        self.card_lay.addWidget(self.table)
-        self.card.setVisible(bool(copies))
-        self._finish(f"List published {_when(self._versions[0][1])}"
-                     + ("" if copies else ". No copy has sent anything to the usage Sheet yet."))
+        return table

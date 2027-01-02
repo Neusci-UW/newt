@@ -84,6 +84,44 @@ def unsent() -> int:
     return n + (len(_rec.pending) if _rec is not None else 0)
 
 
+def read_rows(owner: QtCore.QObject, settings, done) -> None:
+    """Every row of the Sheet, for the instructor (usageview.py, copiesview.py): done({columns, rows}, ""),
+    or done(None, what went wrong), on the event loop. `owner` keeps the connection; gone, nothing is called."""
+    url, key = endpoint(settings)
+    if not url:
+        return done(None, "This copy of Newt has no usage Sheet set up (usage_endpoint; see docs/usage-tracking.md).")
+    try:
+        from PyQt6 import QtNetwork
+    except ImportError:
+        return done(None, "This Newt can't reach the network.")
+    net = QtNetwork.QNetworkAccessManager(owner)
+    req = QtNetwork.QNetworkRequest(QtCore.QUrl(url))
+    req.setHeader(QtNetwork.QNetworkRequest.KnownHeaders.ContentTypeHeader, "text/plain")
+    req.setRawHeader(b"User-Agent", b"Newt")
+    req.setTransferTimeout(90_000)
+    reply = net.post(req, json.dumps({"key": key, "action": "read"}).encode("utf-8"))
+
+    def answered() -> None:
+        status = reply.attribute(QtNetwork.QNetworkRequest.Attribute.HttpStatusCodeAttribute)
+        error = reply.errorString() if reply.error() != QtNetwork.QNetworkReply.NetworkError.NoError else ""
+        text = bytes(reply.readAll()).decode("utf-8", "replace")
+        net.deleteLater()                       # (and the reply with it)
+        try:
+            data = json.loads(text)
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            return done(None, f"Couldn't load the usage Sheet: {error or f'it answered {status} without data'}.")
+        if data.get("error") == "key":
+            return done(None, "The usage Sheet refused this computer's key: USAGE_KEY in the "
+                              "Apps Script's Script Properties must match usage_endpoint.")
+        if "columns" not in data:
+            return done(None, "The Apps Script is an older version that can't be read from. Paste in "
+                              "tools/usage_sheet.gs, then Deploy → Manage deployments → edit → Version: New version.")
+        done(data, "")
+    reply.finished.connect(answered)
+
+
 def start(settings, app) -> None:
     """Begin recording for the person signed in, if this computer records."""
     global _rec

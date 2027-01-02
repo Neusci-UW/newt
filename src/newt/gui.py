@@ -82,7 +82,7 @@ from . import colors
 from . import visibility
 from .channelsetup import ChannelSetupMixin
 from .commentcontrol import CommentsMixin
-from . import questions, suggestions
+from . import questions, suggestions, usage
 from .codeview import ShowTheCode
 from .liveview import LiveMixin
 from .mainparts import LIVE, REVIEW, WINDOW_MAX, PlotArea, WindowBox, _CommentEdit  # noqa: F401 (LIVE, REVIEW: for importers)
@@ -560,11 +560,9 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         # The Guide: the getting started quests and the guides. Last in the list of pages (Record is
         # what a plain start shows first), first along the tabs.
         self.guide_page = GuidePage(self)
-        from .users import is_admin
         self.instructor_page = None             # the Instructor tab: instructors, and TAs in part (instructorpage.py)
-        from .roster import is_ta
-        if is_admin(self.settings) or is_ta(self.settings):    # a TA sees only its Questions (TA_SECTIONS)
-            from .instructorpage import InstructorPage
+        from .instructorpage import InstructorPage, sections
+        if sections(self.settings):            # a TA sees only its Questions; the development branch, What Students See
             self.instructor_page = InstructorPage(self)
         instructor = [("instructor", "Instructor", self.instructor_page)] if self.instructor_page else []
         # Each tab: (id, its name on screen, its page). The ids are older than the names and stay as
@@ -1116,13 +1114,28 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         reply.deleteLater()
         err = reply.error()
         if err == reply.NetworkError.NoError:
-            visibility.store_live(bytes(reply.readAll()).decode("utf-8", "replace"))
+            text = bytes(reply.readAll()).decode("utf-8", "replace")
+            visibility.store_live(text)
+            self._report_visibility("read" if visibility.parse(text) is not None else "unreadable")
         elif err == reply.NetworkError.ContentNotFoundError:
             visibility.store_live(None)                    # the site has none: everything shown
-        elif not visibility.has_live():
-            return                                         # offline, never read: nothing to compare
+            self._report_visibility("missing")
+        else:
+            self._report_visibility("unreachable")
+        if visibility.has_live():
+            self.whats_new.check()                         # newly shown things (whatsnew.py)
         # offline or the site is down: keep following the list as last read
-        self.whats_new.check()                             # newly shown things (whatsnew.py)
+
+    def _report_visibility(self, got: str) -> None:
+        """Tell the instructor's usage Sheet which list this copy follows, and anything on screen that the
+        list hides or missing that it shows: read after the rules were applied, from the tabs and buttons themselves."""
+        def key(p):
+            return f"lab:{p}" if p in self.lab_pages else f"lesson:{p}" if p in self.lesson_pages else f"page:{p}"
+        off = {key(p): p in self.tabs.hidden for p in self.tabs.ids if p not in ("instructor", "course")}
+        showing = [k for k, out in off.items() if visibility.hidden_now(k) and not out] + visibility.controls_showing()
+        missing = [k for k, out in off.items() if out and not visibility.hidden_now(k)]
+        usage.log("visibility", visibility.live_stamp(), got=got, rank=visibility.viewer(),
+                  showing=showing[:50], missing=missing[:50])
 
     def open_visibility(self) -> None:
         """What Students See, in the Instructor tab: instructors only."""
@@ -1629,7 +1642,6 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         # pyqtgraph plot can be freed while Qt still has a layout pass queued for
         # it, which crashes Qt (seen when windows are opened and closed repeatedly).
         self._clear_plot_area()
-        from . import usage
         usage.stop()                                     # the last events to disk, and one try at sending
         super().closeEvent(ev)
 
@@ -1755,7 +1767,7 @@ def run(cfg: Config, config_path: str | Path | None = None, open_path: str | Non
     QtCore.QTimer.singleShot(4000, lambda: classmail.offer_notice(w))          # a From-a-date day arrived
     left = SPLASH_S - (time.monotonic() - shown)       # long enough to see, on a fast computer too
     QtCore.QTimer.singleShot(max(0, int(left * 1000)), lambda: splash.finish(w))
-    from . import jitterlog, usage
+    from . import jitterlog
     jitterlog.install(app)                             # NEWT_JITTER=<file>: Single Plot's sizes and ranges, as they change
     usage.start(settings, app)                         # what students do, for the instructor (if this computer records)
     prof = None

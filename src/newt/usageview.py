@@ -29,7 +29,7 @@ class UsageView(QtWidgets.QWidget):
 
     def __init__(self, main, parent=None):
         super().__init__(parent)
-        self.main, self.loaded, self._net, self._reply = main, False, None, None
+        self.main, self.loaded, self._loading = main, False, False
         self.tab, self.items, self.answered = "usage", [], []
         self._mode = "light"
         v = QtWidgets.QVBoxLayout(self)
@@ -146,46 +146,13 @@ class UsageView(QtWidgets.QWidget):
 
     def fetch(self) -> None:
         """Ask the Apps Script for every row; the page draws them, or says what went wrong."""
-        if self._reply is not None:
+        if self._loading:
             return
-        url, key = usage.endpoint(self.main.settings)
-        if not url:
-            return self._js("problem", "This copy of Newt has no usage Sheet set up "
-                                       "(usage_endpoint; see docs/usage-tracking.md).")
-        try:
-            from PyQt6 import QtNetwork
-        except ImportError:
-            return self._js("problem", "This Newt can't reach the network.")
-        if self._net is None:
-            self._net = QtNetwork.QNetworkAccessManager(self)
-        req = QtNetwork.QNetworkRequest(QtCore.QUrl(url))
-        req.setHeader(QtNetwork.QNetworkRequest.KnownHeaders.ContentTypeHeader, "text/plain")
-        req.setRawHeader(b"User-Agent", b"Newt")
-        req.setTransferTimeout(90_000)
+        self._loading = True
         if self.view is not None:
             self.view.page().runJavaScript("window.Usage && Usage.loading()")
-        self._reply = self._net.post(req, json.dumps({"key": key, "action": "read"}).encode("utf-8"))
-        self._reply.finished.connect(self._answered)
+        usage.read_rows(self, self.main.settings, self._got_rows)
 
-    def _answered(self) -> None:
-        from PyQt6 import QtNetwork
-        reply, self._reply = self._reply, None
-        status = reply.attribute(QtNetwork.QNetworkRequest.Attribute.HttpStatusCodeAttribute)
-        error = reply.errorString() if reply.error() != QtNetwork.QNetworkReply.NetworkError.NoError else ""
-        text = bytes(reply.readAll()).decode("utf-8", "replace")
-        reply.deleteLater()
-        try:
-            data = json.loads(text)
-        except ValueError:
-            data = None
-        if not isinstance(data, dict):
-            why = error or f"the Sheet answered {status} without data"
-            return self._js("problem", f"Couldn't load the usage Sheet: {why}.")
-        if data.get("error") == "key":
-            return self._js("problem", "The usage Sheet refused this computer's key: USAGE_KEY in the "
-                                       "Apps Script's Script Properties must match usage_endpoint.")
-        if "columns" not in data:
-            return self._js("problem", "The Apps Script is an older version that can't be read from. Paste in "
-                                       "tools/usage_sheet.gs, then Deploy → Manage deployments → edit → "
-                                       "Version: New version.")
-        self._js("load", data)
+    def _got_rows(self, data: dict | None, problem: str) -> None:
+        self._loading = False
+        self._js("problem", problem) if data is None else self._js("load", data)

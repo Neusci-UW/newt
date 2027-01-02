@@ -35,7 +35,8 @@ Newt (each computer)                                UW Google
   patterns, not for grades.
 - **The instructor reads it in Newt:** the Instructor tab's Usage section (`usageview.py`,
   `web/static/usage.html`) fetches the rows from the Apps Script with the same key. The Sheet's
-  own filters and pivot tables work too.
+  own filters and pivot tables work too. Its Installed copies section (`copiesview.py`) reads the
+  `visibility` rows: which computers follow the published What Students See list.
 - **Off switch:** a setting on the computer, `usage_off`: the Instructor tab → This
   computer → Record student use. The instructor's own sittings are never
   recorded.
@@ -74,6 +75,7 @@ keyboard input, and time when the window isn't in front.
 |---|---|---|
 | `session_start` | — | os, hardware or simulated, where the lessons come from (live site or bundled) |
 | `session_end` | — | minutes open, active minutes |
+| `visibility` | which What Students See list this copy follows (a short hash of `visibility.json`; empty: none yet) | `got`: read, unreachable, unreadable or missing; `rank` whose rules apply; `showing`: what is on screen though the list hides it; `missing`: what isn't though the list shows it. Sent each time the copy asks for the list: at start and every 3 hours |
 
 **Lessons** (pages in `lessons/`)
 

@@ -251,7 +251,8 @@ class QuizHub(QtCore.QObject):
         return ""
 
     def set_token(self, token: str) -> str:
-        if not self._admin():
+        from . import visibility
+        if not (self._admin() or visibility.may_set()):
             return "only the instructor publishes"
         token = (token or "").strip()
         if not re.fullmatch(r"(github_pat_|ghp_)[A-Za-z0-9_]{20,}", token):
@@ -328,7 +329,8 @@ class QuizHub(QtCore.QObject):
                 n = len(changes)
                 self.trace(rec, f"**{rec['by']}** published what students see: {n} change{'s' * (n != 1)}.",
                            None, lambda _r: None)
-        self._publish_file("visibility.json", text, "What students see", traced, done)
+        from . import visibility
+        self._publish_file("visibility.json", text, "What students see", traced, done, allowed=visibility.may_set())
 
     def publish_defaults(self, page: str, text: str, done) -> None:
         """Put a lesson page's class defaults (its starting settings, lessons/floatbar.js) on the live
@@ -378,9 +380,11 @@ class QuizHub(QtCore.QObject):
             done({"text": data.decode("utf-8", "replace")})
         self._request("GET", f"/repos/{LESSONS_REPO}/contents/{file}?ref={sha}", "", None, got, raw=True)
 
-    def _publish_file(self, name: str, text: str, what: str, traced, done, base: str | None = None) -> None:
-        """Put one file at the top of the live site (LESSONS_REPO) with the instructor's key."""
-        if not self._admin():
+    def _publish_file(self, name: str, text: str, what: str, traced, done, base: str | None = None,
+                      allowed: bool = False) -> None:
+        """Put one file at the top of the live site (LESSONS_REPO) with the instructor's key. `allowed`: also
+        when the instructor isn't signed in (the development branch's What Students See)."""
+        if not (self._admin() or allowed):
             return done({"error": "only the instructor publishes"})
         token = str(self.main.settings.value(_key_name(self.main.settings), "") or "")
         if not token:
@@ -461,6 +465,8 @@ class QuizHub(QtCore.QObject):
             from . import roster
             who = str(getattr(self.main.settings, "user", "") or "")
             name = str(roster.entry(who).get("name") or who)
+        if not name and not self._admin():       # the development branch, whoever is signed in
+            name = str(getattr(self.main.settings, "user", "") or "")
         return name or "Instructor"
 
     def answer(self, number: int, reason: str, how: str, about: dict, done, reply: str = "") -> None:

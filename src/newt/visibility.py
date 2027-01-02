@@ -24,16 +24,28 @@ Every copy reads the file when it starts and every few minutes after (gui.py), a
 one it read, so a computer offline follows the list as it last saw it. Hiding is not a lock: it
 keeps things out of students' way, nothing more. The instructor sees everything, hidden things
 marked, unless Preview as a student is on.
+
+A copy run from a checkout on the development branch (dev_checkout) can always set the list, whoever is
+signed in: its Instructor tab has What Students See and To publish. Publishing still takes a GitHub key
+that can write the lessons site.
+
+Each time a copy asks for the list it reports which one it follows (stamp) to the usage Sheet
+(gui._report_visibility, docs/usage-tracking.md), so the instructor can tell which copies keep up.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+import sys
 from datetime import date
+from functools import lru_cache
+from pathlib import Path
 
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 LIVE = "visibility_live"          # the site's visibility.json as last fetched (machine settings)
+STAMP = "visibility_stamp"        # which visibility.json that was (stamp())
 FILE = "visibility.json"
 HIDDEN = "hidden"
 SHOWN = "shown"
@@ -72,6 +84,36 @@ signals = _Signals()
 def _machine():
     from .ranks import machine
     return machine()
+
+
+@lru_cache(maxsize=1)
+def dev_checkout() -> bool:
+    """Whether this Newt runs from a git checkout on the development branch (as it was at start)."""
+    if getattr(sys, "frozen", False):
+        return False
+    git = Path(__file__).resolve().parents[2] / ".git"
+    try:
+        if git.is_file():                        # a linked worktree: .git names its folder
+            git = (git.parent / git.read_text(encoding="utf-8").partition("gitdir:")[2].strip()).resolve()
+        return (git / "HEAD").read_text(encoding="utf-8").strip() == "ref: refs/heads/development"
+    except OSError:
+        return False
+
+
+def may_set() -> bool:
+    """Whether this copy may change the list: the instructor's, or any on the development branch."""
+    return not preview and (instructor or dev_checkout())
+
+
+def stamp(text: str) -> str:
+    """A short name for one visibility.json, the same in every version of Newt: made from its text,
+    not from what this version understands of it."""
+    return hashlib.sha1(text.replace("\r", "").strip().encode("utf-8")).hexdigest()[:12]
+
+
+def live_stamp() -> str:
+    """Which published list this copy last read ("" if none)."""
+    return str(_machine().value(STAMP, "") or "")
 
 
 def parse(text: str) -> dict[str, str] | None:
@@ -145,14 +187,14 @@ def rules() -> dict[str, str]:
     publishqueue.py), or the instructor's draft while previewing."""
     if preview and _draft is not None:
         return _draft
-    return base_rules()
+    return base_rules() if instructor else live_rules()
 
 
 def ranks() -> dict[str, dict[str, str]]:
     """The PF and TA rules followed now (where they differ from students'), as rules() are."""
     if preview and _draft is not None:
         return _draft_ranks
-    return base_ranks()
+    return base_ranks() if instructor else live_ranks()
 
 
 def _queued() -> str | None:
@@ -206,6 +248,7 @@ def store_live(text: str | None) -> bool:
     notes = {} if text is None else parse_notes(text)
     if new is None:
         return False
+    _machine().setValue(STAMP, "" if text is None else stamp(text))
     rk = tidy_ranks(new, {} if text is None else parse_ranks(text))
     first = not has_live()
     if new == live_rules() and rk == _ranks and notes == _notes and not first:
@@ -385,6 +428,20 @@ def control(key: str, name: str, *things) -> None:
 
 def controls() -> list[tuple[str, str]]:
     return [(k, name) for k, (name, _) in _controls.items()]
+
+
+def controls_showing() -> list[str]:
+    """The buttons and menu items on show although the list hides them (there should be none)."""
+    out = []
+    for k, (_, things) in _controls.items():
+        for t in things if hidden_now(k) else ():
+            try:
+                if not t.isHidden() if isinstance(t, QtWidgets.QWidget) else t.isVisible():
+                    out.append(k)
+                    break
+            except RuntimeError:      # deleted
+                pass
+    return out
 
 
 def _apply_control(k: str) -> None:

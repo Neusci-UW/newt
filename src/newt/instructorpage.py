@@ -4,6 +4,7 @@ A sidebar picks a section:
     Students   Usage, Suggestions        (usageview.py: one web page for both)
                Questions                 (questions.QuestionsSection: students' questions to answer)
     Course     What Students See         (visibilitypanel.py, in place)
+               Installed copies          (copiesview.py: which copies follow that list)
                To publish                (publishqueue.QueueSection: saved changes, sent together)
                Edit Trace                (instructors.TraceWindow, in place)
     Setup      Users                     (users.ManageUsers in place, the class list: rosterview.py)
@@ -24,10 +25,21 @@ from . import lightdark, usage
 PURPLE = "#7a4fd0"
 GUIDE = Path(__file__).with_name("web") / "static" / "instructor-guide.html"    # Newt's own, not on the guides' public site
 SECTIONS = (("Students", (("usage", "Usage"), ("suggest", "Suggestions"), ("questions", "Questions"))),
-            ("Course", (("vis", "What Students See"), ("queue", "To publish"), ("trace", "Edit Trace"))),
+            ("Course", (("vis", "What Students See"), ("copies", "Installed copies"), ("queue", "To publish"), ("trace", "Edit Trace"))),
             ("Setup", (("users", "Users"), ("computer", "This computer"))),
             ("", (("guide", "Guide"),)))
 TA_SECTIONS = {"questions"}     # what a TA sees here (roster.py): answering students' questions
+DEV_SECTIONS = {"vis", "queue"}  # what anyone sees on the development branch (visibility.dev_checkout)
+
+
+def sections(settings) -> set[str]:
+    """The sections for the person signed in (none: no Instructor tab)."""
+    from . import roster, visibility
+    role = roster.role_of(settings)
+    if role == "instructor":
+        return {k for _, items in SECTIONS for k, _ in items}
+    return (TA_SECTIONS if role == "ta" else set()) | (DEV_SECTIONS if visibility.dev_checkout() else set())
+
 
 _STYLE = f"""
 #instrNav {{ background: #fafbfa; border-right: 1px solid #d6dcd8; }}
@@ -134,8 +146,9 @@ class InstructorPage(QtWidgets.QWidget):
         group = QtWidgets.QButtonGroup(self)
         from . import roster
         self.ta = roster.role_of(main.settings) == "ta"
+        mine = sections(main.settings)
         for head, items in SECTIONS:
-            items = [(k, t) for k, t in items if not self.ta or k in TA_SECTIONS]
+            items = [(k, t) for k, t in items if k in mine]
             if not items:
                 continue
             if head:
@@ -181,7 +194,7 @@ class InstructorPage(QtWidgets.QWidget):
     # -- sections, made the first time each is shown ---------------------------------------------
     def show_section(self, key: str) -> None:
         if key not in self.buttons:
-            key = "questions"
+            key = next(iter(self.buttons))
         self.current = key
         self.buttons[key].setChecked(True)
         w = self.made.get("usage" if key == "suggest" else key)
@@ -191,7 +204,7 @@ class InstructorPage(QtWidgets.QWidget):
             self.body.addWidget(w)
         elif key == "vis":
             self.main._vis_panel.fill()
-        elif key in ("trace", "questions"):
+        elif key in ("trace", "questions", "copies"):
             w.refresh()
         elif key == "users":
             self.class_list.refresh()
@@ -222,6 +235,9 @@ class InstructorPage(QtWidgets.QWidget):
             panel = _in_place(self.main._vis_panel)
             panel.fill()
             return panel
+        if key == "copies":
+            from .copiesview import CopiesSection
+            return CopiesSection(self.main, _label)
         if key == "queue":
             from .publishqueue import QueueSection
             return QueueSection(self.main, self)
@@ -241,6 +257,8 @@ class InstructorPage(QtWidgets.QWidget):
         """Soon after Newt opens: the suggestions count for the badges (the Usage page loads with it)."""
         if self.ta:
             return self.show_section("questions")       # (its count comes with it)
+        if "usage" not in self.buttons:                 # the development branch: only What Students See
+            return self.show_section("vis")
         if "usage" not in self.made:
             w = self._make("usage")
             self.made["usage"] = w
@@ -277,7 +295,7 @@ class InstructorPage(QtWidgets.QWidget):
 
     def _show_who(self) -> None:
         s = self.main.settings
-        self.who.setText(f'Signed in as <b style="color:#1c2220">{s.user}</b> · {"TA" if self.ta else "instructor"}')
+        self.who.setText(f'Signed in as <b style="color:#1c2220">{s.user}</b> · {"TA" if self.ta else "instructor" if "usage" in self.buttons else "development branch"}')
 
     # -- This computer ---------------------------------------------------------------------------
     def _computer(self) -> QtWidgets.QWidget:

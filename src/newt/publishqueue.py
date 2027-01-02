@@ -68,7 +68,7 @@ def get(key: str) -> dict | None:
 def text_of(key: str) -> str | None:
     """The queued text of a file, for the instructor's own view; None if it isn't queued."""
     from . import visibility
-    if not visibility.instructor:
+    if not (visibility.instructor or key == "visibility" and visibility.dev_checkout()):
         return None
     d = get(key)
     return d["text"] if d else None

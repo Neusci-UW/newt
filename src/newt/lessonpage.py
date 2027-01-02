@@ -112,6 +112,8 @@ def course() -> list[dict]:
         return [dict(id=i, file=f, tab=t, on=True) for i, f, t in _COURSE_FALLBACK]
 _LESSON_NAME = re.compile(r"[a-z0-9_-]{1,64}")
 _PAGE_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}\.html")
+# A lesson's quest (lessons/lessonquest.js): its steps' words, in quests/<page>.js, which Edit text also changes
+_QUEST_NAME = re.compile(r"quests/[A-Za-z0-9_-]{1,64}\.js")
 # Edit text: run into a lesson page when the instructor presses the button (pages don't load it)
 TEXT_EDITOR = LESSON_PAGES / "textedit.js"
 
@@ -212,15 +214,16 @@ class LessonBridge(QtCore.QObject):
 
     # -- Edit text (lessons/textedit.js): a lesson page's words, changed in place ------------------
     def _page_file(self, file: str):
-        """A lesson page of Newt's own copy, by its file name (None if it isn't one)."""
-        if not _PAGE_NAME.fullmatch(file or ""):
+        """A lesson page of Newt's own copy, by its file name, or a lesson's quest (quests/<page>.js).
+        None if it is neither: no other file is read or written from a page."""
+        if not (_PAGE_NAME.fullmatch(file or "") or _QUEST_NAME.fullmatch(file or "")):
             return None
         f = LESSON_PAGES / file
         return f if f.is_file() else None
 
     @QtCore.pyqtSlot(str, result=str)
     def pageSource(self, file: str) -> str:
-        """The page's HTML as it is in the file, as JSON {text} or {error}."""
+        """The page's HTML (or its quest's file) as it is in the file, as JSON {text} or {error}."""
         f = self._page_file(file)
         if f is None:
             return json.dumps({"error": "not a lesson page of this computer's copy"})
@@ -232,7 +235,7 @@ class LessonBridge(QtCore.QObject):
 
     @QtCore.pyqtSlot(str, int, str, str, result=str)
     def savePageText(self, file: str, at: int, old: str, new: str) -> str:
-        """Replace `old`, found at character `at` of the page's file, with `new`. Returns ""
+        """Replace `old`, found at character `at` of the page's file (or its quest's), with `new`. Returns ""
         when saved, otherwise what went wrong (the file changed since the page read it, say)."""
         if self._live():
             return self._LIVE
@@ -252,11 +255,12 @@ class LessonBridge(QtCore.QObject):
         except OSError as e:
             return str(e)
         from . import publishqueue               # sent to the live site at once (queued if it can't go)
-        publishqueue.add_page(f.name, text, changed)
+        name = f.relative_to(LESSON_PAGES).as_posix()      # (a quest's file is in quests/)
+        publishqueue.add_page(name, text, changed)
         page = self.parent()
-        if publishqueue.get(f"page:{f.name}") is not None and hasattr(page, "page_sending"):
+        if publishqueue.get(f"page:{name}") is not None and hasattr(page, "page_sending"):
             page.page_sending()
-            publishqueue.send_page(self.main, f.name)
+            publishqueue.send_page(self.main, name)
         return ""
 
     # -- a guide's quiz (web/static/guides/quiz.js; quizzes.QuizHub does the work) ----------------
@@ -575,6 +579,29 @@ class LessonPage(QtWidgets.QWidget):
             sc.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
             scripts.insert(sc)
 
+    def hide_choose(self, on: bool) -> None:
+        """The Overview's link to Choose lessons, the instructor's page: gone for students."""
+        self._no_choose = on
+        if self.view is not None:
+            self._inject_choose()
+            self.view.page().runJavaScript(self._choose_js())
+
+    def _choose_js(self) -> str:
+        return ("document.querySelectorAll('a[href=\"course.html\"]').forEach(function(a){a.style.display='%s';});"
+                % ("none" if getattr(self, "_no_choose", False) else ""))
+
+    def _inject_choose(self) -> None:
+        scripts = self.view.page().scripts()
+        for old in scripts.find("newt-choose"):
+            scripts.remove(old)
+        if getattr(self, "_no_choose", False):
+            sc = QWebEngineScript()
+            sc.setName("newt-choose")
+            sc.setSourceCode(self._choose_js())
+            sc.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentReady)
+            sc.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
+            scripts.insert(sc)
+
     def reload_fresh(self) -> None:
         """Load the page again, past the browser cache (the course it lists has changed)."""
         if self.view is not None:
@@ -587,6 +614,7 @@ class LessonPage(QtWidgets.QWidget):
         self.view.page().on_guide = self.on_guide
         if getattr(self, "_hidden_lessons", []):
             self._inject_hidden()
+        self._inject_choose()
         s = self.view.settings()
         # The page is a local file; let it fetch fonts and MathJax online when it has to.
         s.setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessRemoteUrls, True)
@@ -700,13 +728,20 @@ class LessonPage(QtWidgets.QWidget):
         """A page of the lessons site (a lesson, a lab, the Overview), not a guide or the instructor's help."""
         return self.page.parent == LESSON_PAGES
 
+    def text_files(self) -> list[str]:
+        """The files Edit text changes for this page: the page, and its quest's steps if it has a quest
+        (lessons/quests/<page>.js, named after the page)."""
+        quest = f"quests/{self.page.stem}.js"
+        has = self._own_page() and _QUEST_NAME.fullmatch(quest) and (LESSON_PAGES / quest).is_file()
+        return [self.page.name, quest] if has else [self.page.name]
+
     def _queued(self) -> bool:
-        """A change to this page's words waits to be published, and the instructor is looking."""
+        """A change to this page's words (or its quest's) waits to be published, and the instructor is looking."""
         from . import publishqueue
         from .users import is_admin
         s = getattr(self.main, "settings", None)
         return (self._own_page() and s is not None and is_admin(s)
-                and publishqueue.get(f"page:{self.page.name}") is not None)
+                and any(publishqueue.get(f"page:{n}") is not None for n in self.text_files()))
 
     def _queue_changed(self) -> None:
         self._changed = self._changed or self._queued()
@@ -715,34 +750,39 @@ class LessonPage(QtWidgets.QWidget):
         from .pagehistory import HistoryDialog
         HistoryDialog(self).show()
 
-    def restore(self, live: str, text: str, when: str) -> str:
-        """History: make `text`, an earlier version, Newt's copy, and publish it over `live`. Returns ""
-        or what went wrong."""
+    def restore(self, live: str, text: str, when: str, file: str = "") -> str:
+        """History: make `text`, an earlier version, Newt's copy, and publish it over `live`. `file`: the
+        page's quest file, to put its steps back and not the page. Returns "" or what went wrong."""
         from . import publishqueue
+        name = file or self.page.name
+        if name not in self.text_files():
+            return "that file isn't this page's"
         try:
-            with open(self.page, "w", encoding="utf-8", newline="") as fh:
+            with open(LESSON_PAGES / name if file else self.page, "w", encoding="utf-8", newline="") as fh:
                 fh.write(text)
         except OSError as e:
             return str(e)
-        publishqueue.add_page(self.page.name, live, text, note=f"{self.what} put back to the version of {when}")
+        what = f"Quest steps of {self.what}" if file else self.what
+        publishqueue.add_page(name, live, text, note=f"{what} put back to the version of {when}")
         if self.live:
             self._set_live(False)
         elif self.view is not None:
             self.view.reload()
         self.page_sending()
-        publishqueue.send_page(self.main, self.page.name)
+        publishqueue.send_page(self.main, name)
         return ""
 
     def _discarded(self, key: str) -> None:
-        if key == f"page:{self.page.name}" and self._own_page() and self.view is not None and not self.live:
+        mine = key in [f"page:{n}" for n in self.text_files()]
+        if mine and self._own_page() and self.view is not None and not self.live:
             self.view.reload()                  # Newt's copy is as it was
 
     def page_sending(self) -> None:
         self._say_sent("Publishing…")
 
     def _page_sent(self, file: str, problem: str) -> None:
-        """An edit to a page's words went to the live site, or didn't (publishqueue.send_page)."""
-        if file == self.page.name and self._own_page() and self.view is not None:
+        """An edit to a page's words (or its quest's) went to the live site, or didn't (publishqueue.send_page)."""
+        if file in self.text_files() and self._own_page() and self.view is not None:
             why = "no GitHub key" if problem == "token" else problem
             self._say_sent("Published. Students see it in a few minutes." if not problem else
                            f"Not published: {why}. It waits in Instructor › To publish.", bool(problem))
@@ -776,43 +816,56 @@ class LessonPage(QtWidgets.QWidget):
                 self.set_live(True)             # nothing was changed: back to the live page
 
     def _get_live(self) -> None:
-        """Ask the live site for the page as it is now; the answer comes back on the event loop."""
+        """Ask the live site for the page as it is now, and for its quest's steps, which Edit text also
+        changes; the answers come back on the event loop."""
+        self._getting = True
+        self._fetch_live(self.text_files(), {})
+
+    def _fetch_live(self, files: list[str], got: dict) -> None:
         from PyQt6 import QtNetwork
         if self._net is None:
             self._net = QtNetwork.QNetworkAccessManager(self)
-        req = QtNetwork.QNetworkRequest(QtCore.QUrl(LIVE_SITE + self.page.name))
+        req = QtNetwork.QNetworkRequest(QtCore.QUrl(LIVE_SITE + files[0]))
         req.setAttribute(QtNetwork.QNetworkRequest.Attribute.CacheLoadControlAttribute,
                          QtNetwork.QNetworkRequest.CacheLoadControl.AlwaysNetwork)
         req.setTransferTimeout(8000)
-        self._getting = True
         reply = self._net.get(req)
-        reply.finished.connect(lambda: self._live_arrived(reply))
+        reply.finished.connect(lambda: self._live_arrived(reply, files, got))
 
-    def _live_arrived(self, reply) -> None:
+    def _live_arrived(self, reply, files: list[str], got: dict) -> None:
         reply.deleteLater()
-        self._getting = False
         err = reply.error()
         if err == reply.NetworkError.NoError:
-            if not self._take(bytes(reply.readAll())):
-                return
+            got[files[0]] = bytes(reply.readAll())
         elif err != reply.NetworkError.ContentNotFoundError:      # (not on the site yet: this copy is the lab)
+            self._getting = False
             QtWidgets.QMessageBox.information(
                 self, "Edit text", f"Newt couldn't reach the live site to get the latest {self.what}, so it can't be "
                 "edited now. Try again when this computer is online.")
             return
+        if files[1:]:
+            return self._fetch_live(files[1:], got)
+        self._getting = False
+        if got and not self._take(got):
+            return
         self._then_edit = True
         self._set_live(False)
 
-    def _take(self, live: bytes) -> bool:
-        """Make this computer's copy the live page. If the two differ, ask which to edit: the copy may
-        have changes that were never published. False: neither."""
+    def _take(self, live: dict) -> bool:
+        """Make this computer's copy the live page, and the same for its quest's steps (`live`: each file's
+        bytes on the site). If they differ, ask which to edit: the copy may have changes that were never
+        published. False: neither."""
         try:
-            here = self.page.read_bytes()
-            if here.replace(b"\r\n", b"\n") == live.replace(b"\r\n", b"\n"):
+            same = lambda a, b: a.replace(b"\r\n", b"\n") == b.replace(b"\r\n", b"\n")
+            differ = {n: b for n, b in live.items() if not same((LESSON_PAGES / n).read_bytes(), b)}
+            if not differ:
                 return True
             box = QtWidgets.QMessageBox(self)
             box.setWindowTitle("Edit text")
-            box.setText(f"{self.what} on this computer isn't the same as on the live site.")
+            box.setText(f"{self.what} on this computer isn't the same as on the live site." if list(differ) == [self.page.name]
+                        else f"{self.what} and its quest steps on this computer aren't the same as on the live site."
+                        if self.page.name in differ
+                        else f"The quest steps of {self.what} on this computer aren't the same as on the live site.")
             box.setInformativeText("Start from the live version, unless you have changes here that aren't on the site. "
                                    "The live version replaces this computer's copy. If you keep this copy, publishing "
                                    "it replaces the live version.")
@@ -822,7 +875,8 @@ class LessonPage(QtWidgets.QWidget):
             box.setDefaultButton(b_live)
             box.exec()
             if box.clickedButton() is b_live:
-                self.page.write_bytes(live)
+                for n, b in differ.items():
+                    (LESSON_PAGES / n).write_bytes(b)
                 return True
             return box.clickedButton() is b_here
         except OSError as e:

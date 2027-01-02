@@ -352,9 +352,10 @@ class QuizHub(QtCore.QObject):
 
     def publish_page(self, file: str, text: str, edits: int, done, base: str | None = None,
                      note: str = "") -> None:
-        """Put a lesson page, its words changed with Edit text, on the live site as <file>.html. With `base`
-        (the page as it was before the edits), only if the live page still reads so."""
-        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}\.html", file or ""):
+        """Put a lesson page, its words changed with Edit text, on the live site as <file>.html, or the words
+        of its quest's steps as quests/<page>.js. With `base` (the file as it was before the edits), only if
+        the live one still reads so."""
+        if not re.fullmatch(r"(?:quests/[A-Za-z0-9_-]{1,64}\.js|[A-Za-z0-9_-]{1,64}\.html)", file or ""):
             return done({"error": "that isn't a lesson page"})
 
         def traced():

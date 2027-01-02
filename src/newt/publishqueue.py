@@ -6,6 +6,7 @@ What every copy reads from the lessons site (LESSONS_REPO) is queued, not sent w
     quiz:<name>  a guide's quiz               quizzes/<name>.json  (the guide's quiz.js, via LessonBridge)
     defaults:<page>  a lesson's class defaults defaults/<page>.json (lessons/floatbar.js, via LessonBridge)
     page:<file>  a lesson page's text        <file>.html          (Edit text, lessons/textedit.js)
+                 or its quest's steps        quests/<page>.js     (the same; the row says Quest steps)
 A page's text is the exception to waiting: each save is sent at once (send_page), and stays here only
 if it couldn't go (offline, no GitHub key, or the live page has changed since).
 
@@ -111,15 +112,22 @@ def add(key: str, kind: str, title: str, summary: str, text: str, extra: dict | 
 
 def add_page(file: str, before: str, after: str, note: str = "") -> None:
     """Queue a lesson page's text, changed with Edit text: the whole file, and what it was before the
-    first queued edit (so Discard can put it back). `note` says what it is, if not an edit, in the history."""
+    first queued edit (so Discard can put it back). `note` says what it is, if not an edit, in the history.
+    `file` is the page's name, or quests/<page>.js for the words of its quest's steps."""
     old = get(f"page:{file}")
     oe = (old or {}).get("extra") or {}
     orig = oe.get("orig") if isinstance(oe.get("orig"), str) else before
     if after == orig:                            # edited back to what it was: nothing to publish
         return _store([d for d in items() if d["key"] != f"page:{file}"]) if old else None
     n = int(oe.get("edits", 0) or 0) + 1
-    name = "Overview" if file == "index.html" else file.rsplit(".", 1)[0].replace("_", " ").capitalize()
-    add(f"page:{file}", "page", f"Page text · {name}", f"{n} edit{'s' * (n != 1)} to {file}", after,
+    stem = file.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+    name = "Overview" if file == "index.html" else stem.replace("_", " ").capitalize()
+    kind = "Page text"
+    if file.startswith("quests/"):               # a quest's steps: named as the lesson's tab is (Time)
+        from .lessonpage import course
+        kind = "Quest steps"
+        name = next((c["tab"] for c in course() if c["file"] == f"{stem}.html" and c.get("tab")), name)
+    add(f"page:{file}", "page", f"{kind} · {name}", f"{n} edit{'s' * (n != 1)} to {file}", after,
         {"orig": orig, "edits": n, "note": note})
 
 

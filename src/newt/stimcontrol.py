@@ -298,7 +298,12 @@ class StimulatorMixin:
 
     def stim_units_dialog(self) -> None:
         from .stimunitsdialog import StimUnitsDialog
-        StimUnitsDialog(self).exec()
+        d = StimUnitsDialog(self)
+        if d.exec():                            # the window closes first: the pages it changes are rebuilt after,
+            self.raise_()                       # with Newt in front again (on a Mac it could go behind)
+            self.activateWindow()
+            self.set_stim_units(*d.picked)
+        d.deleteLater()
 
     def set_stim_units(self, units: str, scale: float, formula: str = "", variables: list | None = None,
                        convert: bool | None = None, formula_unit: str = "") -> None:

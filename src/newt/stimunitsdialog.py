@@ -2,9 +2,12 @@
 output, in volts) and variables (Gain G, Resistance R, and custom ones the student adds) give
 the stimulus in units of the student's choosing: a gain, an isolator's µA per volt, or a current
 by Ohm's law (stimunits.py). R can be imported from the Breadboard simulator's Input voltage (its
-series resistance). Done sets [stimulator] units and scale for the whole app (main.set_stim_units);
+series resistance). Done sets [stimulator] units and scale for the whole app (stimcontrol.stim_units_dialog, once it has closed);
 levels are still sent and saved in volts."""
 from __future__ import annotations
+
+import html
+import math
 
 from pyqtgraph.Qt import QtCore, QtWidgets
 
@@ -14,6 +17,13 @@ from .unitbox import symbol_field
 
 GREEN = "#2f9a5d"
 FIXED = ("G", "R")
+
+
+def plain(x: float) -> str:
+    """A number to four figures, never as 1e+04."""
+    d = max(0, 3 - math.floor(math.log10(abs(x)))) if x else 0
+    s = f"{x:,.{d}f}"
+    return s.rstrip("0").rstrip(".") if "." in s else s
 
 
 def board_input(cfg):
@@ -44,8 +54,6 @@ class StimUnitsDialog(QtWidgets.QDialog):
         iv.setContentsMargins(22, 2, 0, 0)
         iv.setSpacing(6)
         self.formula = symbol_field(QtWidgets.QLineEdit(cfg.stim_formula or SU.DEFAULT_FORMULA))
-        self.formula.setToolTip("V is the stimulator's output, in volts. Use the symbols below, numbers "
-                                "(10k, 1 MΩ), + − × ÷ and brackets")
         self.unit = QtWidgets.QComboBox()
         self.unit.setEditable(True)
         symbol_field(self.unit.lineEdit(), unit=True)
@@ -57,17 +65,24 @@ class StimUnitsDialog(QtWidgets.QDialog):
                              "current (an Ω in it), is converted to a unit of its kind (V / R in µA); otherwise it "
                              "is taken in your units as it is (V × 10 in µA: 10 µA per volt)")
         row = QtWidgets.QHBoxLayout()
-        lab = QtWidgets.QLabel("Formula")
-        lab.setMinimumWidth(104)
-        row.addWidget(lab)
+        left = QtWidgets.QWidget()              # Formula ⓘ: what can go in it
+        left.setMinimumWidth(104)
+        h = QtWidgets.QHBoxLayout(left)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(4)
+        h.addWidget(QtWidgets.QLabel("Formula"))
+        self.info = QtWidgets.QToolButton(text="ⓘ", objectName="formulaInfo")
+        self.info.setAutoRaise(True)
+        self.info.setAccessibleName("What can go in the formula")
+        self.info.clicked.connect(lambda: QtWidgets.QToolTip.showText(
+            self.info.mapToGlobal(self.info.rect().bottomLeft()), self.info.toolTip(), self.info))
+        h.addWidget(self.info)
+        h.addStretch(1)
+        row.addWidget(left)
         row.addWidget(self.formula, 1)
         row.addWidget(QtWidgets.QLabel("in"))
         row.addWidget(self.unit)
         iv.addLayout(row)
-        hint = self._muted("V is the stimulator’s output, in volts. Use the symbols below, numbers (10k, 1 MΩ), "
-                           "+ − × ÷ and brackets. Pick units, or type any (µm, mN, mmHg).")
-        hint.setContentsMargins(110, 0, 0, 0)
-        iv.addWidget(hint)
         sect = self._muted("<b>VARIABLES</b>")
         sect.setContentsMargins(0, 6, 0, 0)
         iv.addWidget(sect)
@@ -96,9 +111,6 @@ class StimUnitsDialog(QtWidgets.QDialog):
         row.addWidget(self.live, 1)
         row.addWidget(self.btn_missing, 0, QtCore.Qt.AlignmentFlag.AlignTop)
         v.addLayout(row)
-        v.addWidget(self._muted("The formula must be a straight line through 0: so many units per volt. Levels are "
-                                "still sent and saved in volts; Simple and Complex Stimulus, the run bar and the "
-                                "DataPad show them in these units."))
         self.buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Ok
                                                   | QtWidgets.QDialogButtonBox.StandardButton.Cancel)
         self.buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Ok).setText("Done")
@@ -138,8 +150,8 @@ class StimUnitsDialog(QtWidgets.QDialog):
     def _build_rows(self) -> None:
         while self.vgrid.count():
             w = self.vgrid.takeAt(0).widget()
-            if w is not None:
-                w.setParent(None)
+            if w is not None:                   # (hidden, not unparented: a widget without a parent is a window,
+                w.hide()                        # and Import, just clicked, is one of these)
                 w.deleteLater()
         for i, x in enumerate(self.vars):
             self._add_row(i, x)
@@ -191,6 +203,15 @@ class StimUnitsDialog(QtWidgets.QDialog):
         x["_note"] = QtWidgets.QLabel()
         self.vgrid.addWidget(x["_note"], i, 4)
 
+    def _can_use(self) -> str:
+        """What the formula can have in it, the student's own variables too (the ⓘ beside it)."""
+        rows = [("V", "the stimulator’s output, in volts")] + [
+            (x["sym"], (x["name"] or "your variable").lower() if x["fixed"] else x["name"] or "your variable")
+            for x in self.vars if x["sym"]]
+        rows += [("+ − × ÷ ( )", "arithmetic"), ("10k, 1 MΩ", "numbers, with a prefix or Ω if you like")]
+        return "<table cellspacing='3'>" + "".join(
+            f"<tr><td><b>{html.escape(a)}</b>&nbsp;&nbsp;</td><td>{html.escape(b)}</td></tr>" for a, b in rows) + "</table>"
+
     def add_var(self, sym: str | None = None) -> None:
         taken = {x["sym"] for x in self.vars} | {"V"}
         sym = sym or next(s for s in "KABCDEFHJLMNPQSTUWXYZ" if s not in taken)
@@ -237,6 +258,7 @@ class StimUnitsDialog(QtWidgets.QDialog):
         on = self.convert.isChecked()
         self.inner.setEnabled(on)
         used = SU.symbols(self.formula.text())
+        self.info.setToolTip(self._can_use())
         for x in self.vars:
             note = x["note"] or (f"<span style='color:{self._t['muted']}'>not in formula</span>"
                                  if x["fixed"] and x["sym"] not in used else "")
@@ -249,8 +271,8 @@ class StimUnitsDialog(QtWidgets.QDialog):
         else:
             try:
                 unit, k = self.result_units()
-                self.live.setText(f"<b>1 V → {k:.4g} {unit}</b> &nbsp;·&nbsp; 10 V → {10 * k:.4g} {unit}<br>"
-                                  f"So an Amplitude of 10 {unit} sends {10 / k:.4g} V.")
+                self.live.setText(f"<b>1 V → {plain(k)} {unit}</b><br>"
+                                  f"So an Amplitude of 10 {unit} sends {plain(10 / k)} V.")
                 self.live.setStyleSheet("")
             except ValueError as e:
                 ok = False
@@ -281,6 +303,6 @@ class StimUnitsDialog(QtWidgets.QDialog):
             units, k = self.result_units()
         except ValueError:
             return
-        self.main.set_stim_units(units, k, self.formula.text().strip(), self._values(strict=False),
-                                 self.convert.isChecked(), self.unit.currentText().strip())
+        self.picked = (units, k, self.formula.text().strip(), self._values(strict=False),
+                       self.convert.isChecked(), self.unit.currentText().strip())
         super().accept()

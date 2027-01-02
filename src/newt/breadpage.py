@@ -36,7 +36,7 @@ _TOOLS = (("select", "Select", "Click a part to select it and change its value; 
           ("capacitor", "Capacitor", "Drag it onto the board, or click its two ends"),
           ("wire", "Wire", "Joins two holes: drag it onto the board, or click its two ends"),
           ("probe", "Probe", "A recording site: drag it onto a hole, or click one; then pick the input it records on"),
-          ("ground", "⏚ Ground", "Ties a hole to 0 V, like a wire to a − rail: drag it onto a hole, or click one"))
+          ("ground", "Ground", "Ties a hole to 0 V, the same as a wire from it to a − rail: drag it onto a hole, or click one"))
 _MORE = (("led", "LED", "lights when current flows forward"),
          ("diode", "Diode", "current flows one way only"),
          None,
@@ -66,11 +66,52 @@ def nearest_hole(p: QtCore.QPointF) -> str | None:
 _MIME = "application/x-newt-part"
 
 
+def _part_symbol(kind: str) -> QtGui.QIcon:
+    """A part's circuit symbol, in its color on the board, for its button."""
+    w, h, mid = 26, 16, 8.0
+    pix = QtGui.QPixmap(w * 3, h * 3)           # (sharp on any screen)
+    pix.setDevicePixelRatio(3)
+    pix.fill(QtCore.Qt.GlobalColor.transparent)
+    q = QtGui.QPainter(pix)
+    q.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+    color = QtGui.QColor(_PART_COLOR.get(kind, "#ef7d00"))      # (a probe's is its channel's: orange in the key)
+    q.setPen(QtGui.QPen(color, 1.8, cap=QtCore.Qt.PenCapStyle.RoundCap, join=QtCore.Qt.PenJoinStyle.RoundJoin))
+    path = QtGui.QPainterPath()
+
+    def lines(*runs) -> None:
+        for run in runs:
+            path.moveTo(*run[0])
+            for p in run[1:]:
+                path.lineTo(*p)
+
+    if kind == "vin":                           # a source: a circle with a pulse in it
+        path.addEllipse(QtCore.QRectF(6, 1, 14, 14))
+        lines([(1, mid), (6, mid)], [(20, mid), (25, mid)], [(9, 10.5), (11.5, 10.5), (11.5, 5.5), (14.5, 5.5), (14.5, 10.5), (17, 10.5)])
+    elif kind == "resistor":
+        lines([(1, mid), (5, mid)] + [(6.3 + 2.7 * k, 4 if k % 2 == 0 else 12) for k in range(6)] + [(21, mid), (25, mid)])
+    elif kind == "capacitor":
+        lines([(1, mid), (11, mid)], [(15, mid), (25, mid)], [(11, 2), (11, 14)], [(15, 2), (15, 14)])
+    elif kind == "wire":
+        lines([(3, mid), (23, mid)])
+    elif kind == "probe":
+        path.addEllipse(QtCore.QRectF(7, 2, 12, 12))
+    elif kind == "ground":
+        lines([(13, 1), (13, 7)], [(6, 7), (20, 7)], [(8.5, 10.5), (17.5, 10.5)], [(11, 14), (15, 14)])
+    q.drawPath(path)
+    q.setPen(QtCore.Qt.PenStyle.NoPen)
+    q.setBrush(color)
+    for x in {"wire": (3, 23), "probe": (13,)}.get(kind, ()):
+        q.drawEllipse(QtCore.QPointF(x, mid), 2.4, 2.4)
+    q.end()
+    return QtGui.QIcon(pix)
+
+
 class PartButton(QtWidgets.QPushButton):
     """A part in the strip: click it to place by clicking holes, or drag it onto the board."""
 
     def __init__(self, kind: str, label: str):
-        super().__init__(label)
+        super().__init__(_part_symbol(kind), label)
+        self.setIconSize(QtCore.QSize(26, 16))
         self.kind = kind
         self._press = None
 

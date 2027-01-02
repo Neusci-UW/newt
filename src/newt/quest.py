@@ -140,18 +140,27 @@ _SCATTER = ("Idea", "stats-relationships.html#scatter", "Scatter plots: one thin
 _PLOT = ("How to", "plots.html#tutorial", "Opening a chart from the DataPad")
 _ROWS = ("How to", "recipes.html#rows", "Rows, series and groups")
 _CANVAS = ("How to", "plots.html#canvas", "Laying out figures on the Figure Canvas")
+# What a tab is for, on the callout that asks for it
+PAGE_SAYS = {
+    "acq": "You send a stimulus and watch your circuit’s recording here.",
+    "simple": "You set the shape and size of a single pulse here.",
+    "stim": "You build stimuli that change from trial to trial here.",
+    "board": "You build and wire your circuit here.",
+    "singleplot": "You make and style one chart here.",
+    "analysis": "You measure and compare your trials here.",
+    "plotcanvas": "You lay out your charts as a figure here.",
+}
 LADDER_HELP = {
     0: (("How to", "breadboard.html#idea", "What the Breadboard simulator is"),),
     1: (_PARTS, _HOLES),
-    2: (_PARTS, _HOLES),
-    3: (_SIDE, _HOLES),
+    2: (_PARTS,),
+    3: (_SIDE,),
     4: (_CURRENT, ("How to", "breadboard.html#settings", "A part’s settings")),
     5: (("How to", "breadboard.html#probes", "Probes, and recording them"),),
     6: (_CURRENT,),
-    7: (_TAU, ("How to", "recording.html#stimulating", "Simple Stimulus"),
-        ("How to", "breadboard.html#settings", "The page’s time constant")),
+    7: (_TAU, ("How to", "recording.html#stimulating", "Simple Stimulus")),
     8: (_WHICH, ("How to", "breadboard.html#probes", "Record the stimulus too")),
-    9: (_OHM, _IDLE),
+    9: (_IDLE,),
     10: (_TICK,),
     11: (("Idea", "circuits.html#charging", "Why the voltage levels off, and what V<sub>max</sub> is"),
          _MEASURES, ("Idea", "windows.html#levels", "Levels: wait for the flat part"), _FORMULA),
@@ -2076,6 +2085,13 @@ class Quest(QtCore.QObject):
         return [i for i in range(min(self.step, len(s))) if i in self._met and (s[i].target is not None
                 or (s[i].obj not in rung and (i + 1 >= len(s) or s[i + 1].obj != s[i].obj)))]
 
+    def _part_of(self) -> str:
+        """Which of its objective's callouts the one shown is: " · 2 of 4"; "" where it has only one."""
+        at = self.step if self._review is None else self._review
+        k = [i for i, s in enumerate(self.steps) if s.obj == self.steps[at].obj and (i >= at or i in self._met)
+             and (s.target is not None or s.title or s.page)]      # (one already done when it came is not counted)
+        return f" · {k.index(at) + 1} of {len(k)}" if len(k) > 1 and at in k else ""
+
     def _last_of(self, o: int) -> int:
         """Where an objective clicked in the list is shown again: its last step that rings something."""
         k = [i for i, st in enumerate(self.steps) if st.obj == o]
@@ -2191,7 +2207,7 @@ class Quest(QtCore.QObject):
             gi = next(i for i, g in enumerate(pane.groups) if g[0] == pane.group_of[page])
             name = pane.names[page]
             if pane.bar.currentIndex() != gi:
-                return (pane.bar, pane.bar.tabRect(gi), False), f"Open {pane.groups[gi][1]}", st.opens or f"{name} is on this tab."
+                return (pane.bar, pane.bar.tabRect(gi), False), f"Open {pane.groups[gi][1]}", st.opens or PAGE_SAYS.get(page, f"{name} is on this tab.")
             kids = pane.groups[gi][2]
             then = said(st.title) or self.lv.objectives[st.obj]     # a step that only opens the page: its objective
             return ((pane.sub_bar, pane.sub_bar.tabRect(kids.index(page)), False), f"Open {name}",
@@ -2310,7 +2326,7 @@ class Quest(QtCore.QObject):
             mine = target is not None and (target[0] is self.log or self.log.isAncestorOf(target[0]))
             self._place(None if mine else ring)
             self.overlay.show_step(ring, bool(target and target[2]),
-                                   (f"Step {o + 1} of {n}", title, text), dim=st.dim and not running and not ask and not own,
+                                   (f"Step {o + 1} of {n}{self._part_of()}", title, text), dim=st.dim and not running and not ask and not own,
                                    pulse=not running and not held and not own, avoid=(self.pill if self.hidden else self.log).geometry(),
                                    foot=self.foot.key, step=st)
         elif card:
@@ -2612,28 +2628,29 @@ class _Overlay(QtWidgets.QWidget):
 
 
 class _Foot(QtWidgets.QWidget):
-    """The bottom of the callout, over it (the overlay is deaf to the mouse): the objective's help,
-    each link a guide at its section, then Back (the objective before, shown again) and Next,
-    grey until the objective is done."""
+    """The bottom of the callout, over it (the overlay is deaf to the mouse): ⓘ, a menu of the objective's
+    help (each a guide at its section), then Back (the step before, shown again) and Next, grey until the
+    objective is done."""
 
     def __init__(self, main, quest):
         super().__init__(main)
         self.key = ""
         v = QtWidgets.QVBoxLayout(self)
-        v.setContentsMargins(12, 4, 12, 10)
-        v.setSpacing(7)
-        self.rule = QtWidgets.QFrame()
-        self.rule.setFixedHeight(1)
-        self.rule.setStyleSheet("background: #343c4d;")
-        v.addWidget(self.rule)
-        self.links = QtWidgets.QLabel()
-        self.links.setTextFormat(QtCore.Qt.TextFormat.RichText)
-        self.links.setWordWrap(True)
-        self.links.linkActivated.connect(quest.open_help)
-        v.addWidget(self.links)
+        v.setContentsMargins(12, 6, 12, 10)
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(8)
-        self.state = QtWidgets.QLabel()
+        self._help = quest.open_help
+        self.menu = QtWidgets.QMenu(self)
+        self.info = QtWidgets.QToolButton(text="ⓘ", objectName="questInfo")
+        self.info.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+        self.info.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
+        self.info.setToolTip("Guides for this step")
+        self.info.setAccessibleName("Guides for this step")
+        self.info.setMenu(self.menu)
+        self.info.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.info.setStyleSheet("#questInfo { background: transparent; color: #8c96a8; border: none; padding: 0; "
+                                "font-size: 17px; } #questInfo:hover { color: #ffffff; } "
+                                "#questInfo::menu-indicator { image: none; width: 0; }")
         self.back = QtWidgets.QPushButton("‹ Back")
         self.back.setObjectName("questBack")
         self.back.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
@@ -2651,30 +2668,23 @@ class _Foot(QtWidgets.QWidget):
         self.next.setStyleSheet(f"#questNext {{ background: {AMBER}; color: {NIGHT}; border: none; border-radius: 11px; "
                                 "padding: 3px 13px; font-weight: 600; } "
                                 "#questNext:disabled { background: #353c4c; color: #717b8f; }")
-        row.addWidget(self.state)
+        row.addWidget(self.info)
         row.addStretch(1)
         row.addWidget(self.back)
         row.addWidget(self.next)
         v.addLayout(row)
-        for lab in (self.links, self.state):
-            f = lab.font()
-            if f.pointSizeF() > 0:
-                f.setPointSizeF(f.pointSizeF() * 0.92)
-            lab.setFont(f)
 
     def set(self, links: tuple, done: bool, back: bool = False, can_back: bool = False) -> None:
         """back: an earlier step shown again, done before; Next goes on to the one after it.
         can_back: there is a step before this one to show again."""
-        html = "<br>".join(f"<a href='{href}' style='color:#ffd68a; text-decoration:none'>"
-                           f"<span style='color:#8c96a8'>{kind}</span>&nbsp;&nbsp;{what} ›</a>"
-                           for kind, href, what in links)
-        if html != self.key:
-            self.key = html
-            self.links.setText(html)
-            self.links.setVisible(bool(links))
-            self.rule.setVisible(bool(links))
-        self.state.setText("✓ Done" if back or done else "Not done yet")   # short: Back and Next share the row
-        self.state.setStyleSheet(f"color: {'#8fd19e' if done else '#8c96a8'};")
+        key = "|".join(href for _, href, _ in links)
+        if key != self.key:
+            self.key = key
+            self.menu.clear()
+            for kind, href, what in links:      # (a menu's text is plain: V<sub>max</sub> as Vmax)
+                act = self.menu.addAction(f"{kind}: {re.sub('<[^>]+>', '', what)}")
+                act.triggered.connect(lambda _=False, h=href: self._help(h))
+            self.info.setVisible(bool(links))
         self.next.setText("Next ›")
         self.next.setEnabled(done)
         self.back.setVisible(can_back)

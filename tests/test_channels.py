@@ -56,9 +56,16 @@ def test_config_rejects_duplicate_inputs_and_names():
     c = config.Config(backend="simulated", channels=[Channel("ai0", "A"), Channel("ai1", "A")])
     with pytest.raises(ValueError, match="named"):
         config.validate(c)
+
+
+def test_config_may_have_no_channels():
+    """Newt starts with none; Start then says what to do first."""
+    c = config.Config(backend="simulated")
+    config.validate(c)
+    assert "Add channel" in config.no_channels(c)
     c = config.Config(backend="simulated", spare_channels=[Channel("ai0", "A", enabled=False)])
-    with pytest.raises(ValueError, match="At least one"):
-        config.validate(c)
+    config.validate(c)
+    assert "No channels are on" in config.no_channels(c)
 
 
 def test_setup_save_and_load_round_trip(tmp_path):
@@ -101,8 +108,11 @@ def test_switch_off_add_and_remove(win, app):
     win._channel_removed(win.strips[2])
     assert [r.ch.physical for r in win.rows] == ["ai0", "ai1"]
 
-    assert not edit(win, 1, "enabled", False)                  # can't turn every channel off
-    assert [c.name for c in win.cfg.channels] == ["Ch2"]
+    assert edit(win, 1, "enabled", False)                      # every channel may be off
+    assert win.cfg.channels == [] and len(win.plots) == 0
+    assert [c.name for c in win.cfg.spare_channels] == ["Ch1", "Ch2"]
+    assert edit(win, 1, "enabled", True)                       # and back on
+    assert [c.name for c in win.cfg.channels] == ["Ch2"] and len(win.plots) == 1
 
 
 def test_bad_choices_are_refused_and_controls_restored(win):

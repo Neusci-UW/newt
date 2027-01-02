@@ -21,6 +21,7 @@ import h5py
 import numpy as np
 
 from .backends import Backend, Chunk
+from .config import read_seconds
 from .trialfile import COMMENT_DT, decode_comments, write_comments_dataset
 
 FLUSH_S = 2.0       # what's recorded goes to the file this often: a crash loses at most this much
@@ -230,7 +231,7 @@ class Recorder:
             return
         last = self.last_t                      # (as it is now, not when the writer gets to it)
         entry = {"t": last - (self._t_offset or 0.0), "rate": rate, "settings": settings,
-                 "timed": "sent", "within": self.cfg.chunk_size / max(self.cfg.sample_rate, 1e-9)}
+                 "timed": "sent", "within": read_seconds(self.cfg)}
         if output:
             entry["output"] = output
         if second:
@@ -274,7 +275,7 @@ class Recorder:
         the next was sent). One the backend never gives keeps the latest acquired sample."""
         if not self._waiting or self._t_offset is None:
             return
-        read_s = self.cfg.chunk_size / max(self.cfg.sample_rate, 1e-9)
+        read_s = read_seconds(self.cfg)
         starts = sorted(self._known())
         changed, keep = False, []
         for n, (k, at) in enumerate(self._waiting):

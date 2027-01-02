@@ -66,8 +66,8 @@ WHO = [("new", "Not emailed this yet"), ("all", "Everyone on the list"),
 
 
 def _machine() -> QtCore.QSettings:
-    from .users import APP, ORG
-    return QtCore.QSettings(ORG, APP)
+    from .users import machine_settings
+    return machine_settings()
 
 
 def notices_on() -> bool:

@@ -20,7 +20,7 @@ from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 from . import lightdark
 
 from .quizzes import hub
-from .users import APP, ORG, _Avatar, clean_look
+from .users import _Avatar, clean_look, machine_settings
 
 _CACHE = "instructors_cache"        # the list as last read, shown at once while GitHub is asked
 _STYLE = """
@@ -54,14 +54,14 @@ def _bold(text: str, size: float) -> QtWidgets.QLabel:
 
 def cached() -> list:
     try:
-        people = json.loads(str(QtCore.QSettings(ORG, APP).value(_CACHE, "") or "[]"))
+        people = json.loads(str(machine_settings().value(_CACHE, "") or "[]"))
     except ValueError:
         people = []
     return [p for p in people if isinstance(p, dict) and isinstance(p.get("name"), str)]
 
 
 def _keep(people: list) -> None:
-    s = QtCore.QSettings(ORG, APP)
+    s = machine_settings()
     s.setValue(_CACHE, json.dumps(people, ensure_ascii=False))
     s.sync()
 

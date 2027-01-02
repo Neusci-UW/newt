@@ -301,7 +301,7 @@ class Rig:
             try:
                 live.run(True)
             except Exception as e:
-                why = (str(e).strip().splitlines() or [type(e).__name__])[0]
+                why = backends.first_line(e)
                 if not new_channels:          # back to the one that worked
                     live.use_backend(*before)
                     live.run(True)

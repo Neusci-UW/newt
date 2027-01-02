@@ -16,7 +16,7 @@ import numpy as np
 from . import breadboard as bb
 from . import bristle
 from . import simulation as sim
-from .config import Config
+from .config import Config, read_seconds
 from .trialfile import at_limit
 
 LIMIT_SHOWN_S = 5.0     # a channel that touched its input limit says so in the status line this long
@@ -369,7 +369,7 @@ class NidaqmxBackend(Backend):
             self.actual_rate = self._task.timing.samp_clk_rate  # device may coerce
             # A read waits for its samples: its own length and a little more, then the device isn't
             # answering. Stop waits longer than that, so the task is closed before the next Start.
-            self._read_timeout = self.cfg.chunk_size / max(float(self.actual_rate), 1e-9) + READ_SLACK_S
+            self._read_timeout = read_seconds(self.cfg, self.actual_rate) + READ_SLACK_S
             self.stop_wait_s = max(STOP_WAIT_S, self._read_timeout + 1.0)
             self._reader = AnalogMultiChannelReader(self._task.in_stream)
             self._task.start()
@@ -546,12 +546,18 @@ def _daq_code(e: BaseException) -> int | None:
     return int(found.group(1)) if found else None
 
 
+def first_line(e: BaseException) -> str:
+    """An error in a line: its message's first line (a driver's runs to a paragraph), or what
+    kind of error it is, if it has no message."""
+    return (str(e).strip().splitlines() or [type(e).__name__])[0]
+
+
 def error_text(e: BaseException, brief: bool = False) -> str:
     """An error from a device, as a student reads it. For the NI-DAQmx errors a class meets
     (DAQ_ERRORS, or no driver): what happened and what to do, then the driver's own first
     line and code. Any other error: its own first line. brief: the plain sentence alone, for
     a status line."""
-    own = (str(e).strip().splitlines() or [type(e).__name__])[0]
+    own = first_line(e)
     code = _daq_code(e)
     if ((isinstance(e, ImportError) and "nidaqmx" in str(e))
             or type(e).__name__ in ("DaqNotFoundError", "DaqNotSupportedError")):

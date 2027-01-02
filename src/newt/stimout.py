@@ -20,6 +20,7 @@ import time
 import numpy as np
 
 from .config import Config
+from .stim import AO_CHANNELS, AO_RANGE
 
 
 class StimOutput:
@@ -92,7 +93,7 @@ class NidaqmxOutput(StimOutput):
 
     def _channels(self, task, channels):
         for ch in channels:
-            task.ao_channels.add_ao_voltage_chan(f"{self.cfg.device}/{ch}", min_val=-10.0, max_val=10.0)
+            task.ao_channels.add_ao_voltage_chan(f"{self.cfg.device}/{ch}", min_val=AO_RANGE[0], max_val=AO_RANGE[1])
 
     def _send(self, wave, rate, channels):
         import nidaqmx
@@ -131,7 +132,6 @@ class NidaqmxOutput(StimOutput):
     def zero(self) -> None:
         """Both outputs to 0 V: whichever were used, nothing is left on."""
         import nidaqmx
-        from .stim import AO_CHANNELS
         with nidaqmx.Task() as task:
             self._channels(task, AO_CHANNELS)
             task.write([0.0] * len(AO_CHANNELS), auto_start=True)

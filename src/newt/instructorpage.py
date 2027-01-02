@@ -21,8 +21,8 @@ from pathlib import Path
 from pyqtgraph.Qt import QtCore, QtWidgets
 
 from . import lightdark, usage
+from .style import PURPLE
 
-PURPLE = "#7a4fd0"
 GUIDE = Path(__file__).with_name("web") / "static" / "instructor-guide.html"    # Newt's own, not on the guides' public site
 SECTIONS = (("Students", (("usage", "Usage"), ("suggest", "Suggestions"), ("questions", "Questions"))),
             ("Course", (("vis", "What Students See"), ("copies", "Installed copies"), ("queue", "To publish"), ("trace", "Edit Trace"))),

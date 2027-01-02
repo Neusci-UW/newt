@@ -33,6 +33,7 @@ import numpy as np
 AO_MAX_RATE = 5000.0
 AO_RANGE = (-10.0, 10.0)
 AO_CHANNELS = ("ao0", "ao1")
+FULL_MAX_SAMPLES = 20_000_000   # a whole protocol sent as one output, up to this many samples per output
 MAX_DURATION_S = 60.0
 
 SHAPES = {

@@ -62,7 +62,7 @@ def read_latest(text: bytes | str, platform: str = sys.platform) -> dict | None:
 
 
 def _machine() -> QtCore.QSettings:
-    return QtCore.QSettings(users.ORG, users.APP)
+    return users.machine_settings()
 
 
 def _folder() -> Path:

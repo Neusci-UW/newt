@@ -11,8 +11,8 @@ from __future__ import annotations
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 from . import lightdark
+from .style import PURPLE
 
-PURPLE = "#7a4fd0"
 _TAGS = {"enroll": ("CLASS LIST", "#0f766e", "#e6f4f1"),
          "reply": ("REPLY", PURPLE, "#f1ebfd"), "suggest": ("SUGGESTION", "#a15c00", "#fff3e0"),
          "answer": ("ANSWER", "#0f766e", "#e6f4f2"), "question": ("QUESTION", "#a15c00", "#fff3e0")}

@@ -4,8 +4,6 @@ NetID and moves to it. Guest keeps nothing. The computer's own settings (the
 DAQ setup, the board folder, the theme, each session's stimulus channel) stay shared."""
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
 import os
 import re
@@ -23,6 +21,14 @@ from . import lightdark, ranks
 ORG = "newt"
 APP = "newt-daq-visualizer" if getattr(sys, "frozen", False) else "newt-daq-visualizer-dev"
 OLD_ORG, OLD_APP = "neusci", "neusci-daq-visualizer"   # the name before the rename: migrate() moves it
+
+
+def machine_settings() -> QtCore.QSettings:
+    """This computer's own settings, whoever is signed in (or no one): who has used Newt here,
+    the class list's copy, the MACHINE keys below. The one place that says where they are."""
+    return QtCore.QSettings(ORG, APP)
+
+
 GUEST = ""                     # the guest's name: nothing kept
 ENV = "NEWT_USER"              # set by Switch User for the relaunch, so it doesn't ask again
 # Keys that belong to the computer, not the person (a key, or a prefix ending in /).
@@ -45,7 +51,7 @@ SIGNED_IN = "signed_in"   # machine setting: who stays signed in across launches
 
 def _records() -> bool:
     from . import usage
-    return usage.records(QtCore.QSettings(ORG, APP))
+    return usage.records(machine_settings())
 
 
 def tidy_netid(text: str) -> str:
@@ -174,7 +180,7 @@ def _colour(name: str) -> str:
 
 def look_of(name: str) -> dict:
     """A person's card: colour, shape and what's inside ("" for their initial)."""
-    saved = next((p.get("look") for p in people(QtCore.QSettings(ORG, APP))
+    saved = next((p.get("look") for p in people(machine_settings())
                   if p["name"].lower() == name.lower()), None) or {}
     return clean_look(name, saved)
 
@@ -189,7 +195,7 @@ def clean_look(name: str, saved) -> dict:
 
 
 def set_look(name: str, look: dict) -> None:
-    s = QtCore.QSettings(ORG, APP)
+    s = machine_settings()
     ps = people(s)
     for p in ps:
         if p["name"].lower() == name.lower():
@@ -867,7 +873,7 @@ class SignInDialog(QtWidgets.QDialog):
         v.addSpacing(14)
         grid = QtWidgets.QGridLayout()
         grid.setSpacing(12)
-        known = [p for p in people(QtCore.QSettings(ORG, APP)) if p["name"] != INSTRUCTOR][:11]
+        known = [p for p in people(machine_settings()) if p["name"] != INSTRUCTOR][:11]
         from . import roster
         self.r = roster.cached()
         self._first_next = False                  # the NetID box leads to First instructor sign-in (_first)
@@ -921,7 +927,7 @@ class SignInDialog(QtWidgets.QDialog):
     def _typed(self, netid: str) -> None:
         if self._first_next:                      # First instructor sign-in asked for the NetID: its password next
             return self.staff.open(netid, "first")
-        known = {p["name"].lower(): p["name"] for p in people(QtCore.QSettings(ORG, APP))}
+        known = {p["name"].lower(): p["name"] for p in people(machine_settings())}
         self._pick(known.get(netid, netid))       # a NetID with a card here opens that card
 
     def _card(self, name: str) -> None:
@@ -1007,7 +1013,7 @@ class MoveToNetId(QtWidgets.QDialog):
         self.field.setFocus()
 
     def _move(self, netid: str) -> None:
-        there = next((p["name"] for p in people(QtCore.QSettings(ORG, APP)) if p["name"].lower() == netid), None)
+        there = next((p["name"] for p in people(machine_settings()) if p["name"].lower() == netid), None)
         if there:
             if QtWidgets.QMessageBox.question(
                     self, "Newt", f"{there} is already here. Use that card?\n\n"
@@ -1093,7 +1099,7 @@ def sign_in(parent=None) -> UserSettings | None:
     """Ask who's using Newt (unless Switch User already did); None if the window was closed."""
     from . import roster
     name, role, r = os.environ.pop(ENV, None), "student", roster.cached()
-    machine = QtCore.QSettings(ORG, APP)
+    machine = machine_settings()
     ask = None
     if name is not None and (roster.is_staff(name, r) or name in r["refused"] or name == INSTRUCTOR):
         ask, name = (name if name != INSTRUCTOR else None), None   # Switch User to staff asks for the password
@@ -1138,21 +1144,17 @@ def is_admin(settings) -> bool:
 
 
 # -- this computer's old instructor password (before the class list): only for the first instructor ------
-def _hash(pw: str, salt: bytes) -> str:
-    return hashlib.pbkdf2_hmac("sha256", pw.encode(), salt, 200_000).hex()
-
-
 def _stored() -> dict | None:
     try:
-        d = json.loads(str(QtCore.QSettings(ORG, APP).value("instructor_pw", "") or ""))
+        d = json.loads(str(machine_settings().value("instructor_pw", "") or ""))
         return d if isinstance(d, dict) and d.get("salt") and d.get("hash") else None
     except ValueError:
         return None
 
 
 def password_right(pw: str) -> bool:
-    d = _stored()
-    return d is not None and hmac.compare_digest(_hash(pw, bytes.fromhex(d["salt"])), d["hash"])
+    from .roster import _matches         # hashed as the class list's passwords are: the one place for it
+    return _matches(_stored(), pw)
 
 
 def relaunch_as(name: str | None) -> None:
@@ -1163,7 +1165,7 @@ def relaunch_as(name: str | None) -> None:
         env.insert(ENV, name)
     else:
         env.remove(ENV)
-        QtCore.QSettings(ORG, APP).remove(SIGNED_IN)   # Log Out: the next launch asks who it is
+        machine_settings().remove(SIGNED_IN)   # Log Out: the next launch asks who it is
     p = QtCore.QProcess()
     p.setProgram(sys.executable)
     p.setArguments(args)
@@ -1231,7 +1233,7 @@ def rename_person(old: str, new: str, current=None) -> str | None:
         return "Type a name."
     if new.lower() == INSTRUCTOR.lower() or old == INSTRUCTOR:
         return f"{INSTRUCTOR} is kept for the instructor."
-    if new.lower() != old.lower() and any(p["name"].lower() == new.lower() for p in people(QtCore.QSettings(ORG, APP))):
+    if new.lower() != old.lower() and any(p["name"].lower() == new.lower() for p in people(machine_settings())):
         return f"Someone here is already called {new}."
     if _slug(new) != _slug(old):
         src, dst = _own_store(old), _own_store(new)
@@ -1243,7 +1245,7 @@ def rename_person(old: str, new: str, current=None) -> str | None:
             current._own = dst                    # the one signed in keeps going, under the new name
     if current is not None and getattr(current, "user", None) == old:
         current.user = new
-    s = QtCore.QSettings(ORG, APP)
+    s = machine_settings()
     ps = people(s)
     for p in ps:
         if p["name"] == old:
@@ -1261,7 +1263,7 @@ def reset_person(name: str) -> None:
 def remove_person(name: str) -> None:
     """Their name, card and everything kept under it."""
     _wipe(_own_store(name))
-    s = QtCore.QSettings(ORG, APP)
+    s = machine_settings()
     s.setValue("users", json.dumps([p for p in people(s) if p["name"] != name]))
     s.sync()
 
@@ -1325,7 +1327,7 @@ class ManageUsers(QtWidgets.QDialog):
             it = self.list.takeAt(0)
             if it.widget():
                 it.widget().deleteLater()
-        everyone = [p for p in people(QtCore.QSettings(ORG, APP)) if p["name"] != INSTRUCTOR]
+        everyone = [p for p in people(machine_settings()) if p["name"] != INSTRUCTOR]
         if not everyone:
             self.list.addWidget(QtWidgets.QLabel("Nobody yet: NetIDs are added at sign-in.", objectName="dim"))
         for p in everyone:

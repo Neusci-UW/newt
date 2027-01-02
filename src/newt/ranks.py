@@ -128,9 +128,8 @@ def parse(text: str) -> Points | None:
 
 def machine():
     """The computer's settings (where HERE and LIVE are kept), for anyone signed in or no one."""
-    from pyqtgraph.Qt import QtCore
-    from .users import APP, ORG
-    return QtCore.QSettings(ORG, APP)
+    from .users import machine_settings
+    return machine_settings()
 
 
 def local_text() -> str:

@@ -15,12 +15,12 @@ from . import style
 from . import protocols as T
 from . import recorder, session
 from .backends import error_text
-from .config import no_channels
+from .config import no_channels, read_seconds
+from .stim import FULL_MAX_SAMPLES
 from .unitbox import UnitSpinBox
 
 ROW_GAP = 8          # px between the parts of a settings row (box, button, label)
 REST_MIN_S = 3.0     # a wait this long or longer between stimuli: stop acquiring during it
-FULL_MAX_SAMPLES = 20_000_000   # a whole protocol sent as one output, up to this many samples per output
 WAKE_SETTLE_S = 0.1  # acquiring again this long before the earliest sample a trial keeps
 OUT_END_SLACK_S = 0.5   # an output that stops this close to its waveform's end has finished, not failed
 
@@ -419,7 +419,7 @@ class ProtocolRunner(QtWidgets.QWidget):
         s = main.stimulus
         self.chk = T.check(self.protocol, s, cfg.stim_rate, cfg.stim_max_v, main.stimulus2,
                            (cfg.stim_output, main.second_output),
-                           read_s=cfg.chunk_size / max(float(cfg.sample_rate), 1e-9))
+                           read_s=read_seconds(cfg))
         self._show_counts()
         self._update_summary()
 
@@ -570,7 +570,7 @@ class ProtocolRunner(QtWidgets.QWidget):
         to_units = lambda raw: np.vstack([ch.to_units(raw[i]) for i, ch in enumerate(chans)])
         keep = max(10.0, 3 * (min(p.gap_s, REST_MIN_S) + c.longest_s + (p.before_ms + p.after_ms) / 1000.0) + 2)
         lags = list(getattr(getattr(self, "capture", None), "lags", None) or []) if self._run else []
-        self.capture = T.Capture(rate, mon_row, to_units, keep, read_s=cfg.chunk_size / max(rate, 1e-9))
+        self.capture = T.Capture(rate, mon_row, to_units, keep, read_s=read_seconds(cfg, rate))
         self.capture.lags = lags                         # after a rest: the same output, the same delay
         self.capture.after_from_end = True               # after counts from the end of what was sent
 

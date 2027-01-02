@@ -11,6 +11,7 @@ from . import breadboard, bristle, simulation
 from . import stimunits as SU
 from .colors import fill_colors
 from .dsp import Calculation
+from .stim import AO_CHANNELS, AO_MAX_RATE, AO_RANGE     # the USB-6003's outputs: their limits are defined there
 from .units import whole
 
 # USB-6003 limits (NI spec): one multiplexed ADC, 100 kS/s aggregate,
@@ -27,6 +28,12 @@ READ_INTERVAL_S = 0.05
 def auto_chunk_size(rate: float) -> int:
     """Samples per channel per read for ~50 ms display latency at `rate`."""
     return max(1, round(rate * READ_INTERVAL_S))
+
+
+def read_seconds(cfg: "Config", rate: float | None = None) -> float:
+    """How long one read lasts, in seconds: chunk_size samples at `rate` (the setup's own rate if
+    not given; a device can run at a slightly different one)."""
+    return cfg.chunk_size / max(float(cfg.sample_rate if rate is None else rate), 1e-9)
 
 
 def no_channels(cfg: "Config") -> str:
@@ -70,9 +77,9 @@ class Config:
     window_s: float = 10.0
     data_dir: str = "data"
     # Stimulator (analog output)
-    stim_output: str = "ao0"      # "ao0" | "ao1"
-    stim_rate: float = 5000.0     # output samples per second (USB-6003 max 5,000)
-    stim_max_v: float = 10.0      # safety limit: stimuli above this are refused (the USB-6003's range)
+    stim_output: str = AO_CHANNELS[0]   # "ao0" | "ao1"
+    stim_rate: float = AO_MAX_RATE      # output samples per second (USB-6003 max 5,000)
+    stim_max_v: float = AO_RANGE[1]     # safety limit: stimuli above this are refused (the USB-6003's range)
     stim_monitor: str = ""        # input that records the stimulus (wired from the output), or ""
     stim_units: str = "V"         # units the Stimulator shows levels in, e.g. "µA" behind an isolator
     stim_scale: float = 1.0       # stim_units per volt at the output; levels are still stored in volts
@@ -118,23 +125,28 @@ def load(path: str | Path) -> Config:
         ch.name = ch.name or ch.physical
         chans.append(ch)
     fill_colors(chans)
+    # what a file leaves out is Config's own default (one place for each), but for chunk_size,
+    # which follows the rate
+    D = Config
+    rate = float(dev.get("sample_rate", D.sample_rate))
+    units = str(st.get("units", D.stim_units)).strip() or D.stim_units
+    scale = float(st.get("scale", D.stim_scale))
     cfg = Config(
-        backend=dev.get("backend", "nidaqmx"),
-        audio_device=dev.get("audio_device", ""),
-        device=dev.get("device", "Dev1"),
-        sample_rate=float(dev.get("sample_rate", 20000)),
-        chunk_size=int(dev.get("chunk_size", auto_chunk_size(float(dev.get("sample_rate", 20000))))),
-        terminal_config=dev.get("terminal_config", "RSE").upper(),
-        window_s=float(disp.get("window_s", 10)),
-        data_dir=rec.get("directory", "data"),
-        stim_output=str(st.get("output", "ao0")).lower(),
-        stim_rate=float(st.get("rate", 5000)),
-        stim_max_v=float(st.get("max_voltage", 10.0)),
-        stim_monitor=str(st.get("monitor", "")).lower(),
-        stim_units=str(st.get("units", "V")).strip() or "V",
-        stim_scale=float(st.get("scale", 1.0)),
-        stim_convert=bool(st.get("convert", str(st.get("units", "V")).strip() not in ("", "V")
-                                 or float(st.get("scale", 1.0)) != 1.0)),
+        backend=dev.get("backend", D.backend),
+        audio_device=dev.get("audio_device", D.audio_device),
+        device=dev.get("device", D.device),
+        sample_rate=rate,
+        chunk_size=int(dev.get("chunk_size", auto_chunk_size(rate))),
+        terminal_config=dev.get("terminal_config", D.terminal_config).upper(),
+        window_s=float(disp.get("window_s", D.window_s)),
+        data_dir=rec.get("directory", D.data_dir),
+        stim_output=str(st.get("output", D.stim_output)).lower(),
+        stim_rate=float(st.get("rate", D.stim_rate)),
+        stim_max_v=float(st.get("max_voltage", D.stim_max_v)),
+        stim_monitor=str(st.get("monitor", D.stim_monitor)).lower(),
+        stim_units=units,
+        stim_scale=scale,
+        stim_convert=bool(st.get("convert", units != D.stim_units or scale != D.stim_scale)),
         stim_formula=str(st.get("formula", "")).strip(),
         stim_vars=stim_vars_from(st),
         stim_formula_unit=str(st.get("formula_unit", "")).strip(),
@@ -142,7 +154,7 @@ def load(path: str | Path) -> Config:
         sim_breadboard=breadboard.from_toml(sim),
         sim_bristle=bristle.from_toml(sim),
         calculations=[Calculation(str(c.get("name", "")).strip(), str(c.get("formula", "")).strip(),
-                                  str(c.get("unit", "")).strip(), float(c.get("width", 1.0)),
+                                  str(c.get("unit", "")).strip(), float(c.get("width", Calculation.width)),
                                   str(c.get("color", "")).strip())
                       for c in raw.get("calculations", [])],
     ).with_channels(chans)
@@ -155,12 +167,12 @@ def validate(cfg: Config) -> None:
         raise ValueError(f"Unknown backend {cfg.backend!r}")
     if cfg.terminal_config not in ("RSE", "DIFF"):
         raise ValueError("terminal_config must be RSE or DIFF (USB-600x has no NRSE).")
-    if cfg.stim_output not in ("ao0", "ao1"):
-        raise ValueError("[stimulator] output must be ao0 or ao1.")
-    if not 0 < cfg.stim_rate <= 5000:
-        raise ValueError("[stimulator] rate must be between 0 and 5,000 S/s (USB-6003 limit).")
-    if not 0 < cfg.stim_max_v <= 10:
-        raise ValueError("[stimulator] max_voltage must be between 0 and 10 V.")
+    if cfg.stim_output not in AO_CHANNELS:
+        raise ValueError(f"[stimulator] output must be {' or '.join(AO_CHANNELS)}.")
+    if not 0 < cfg.stim_rate <= AO_MAX_RATE:
+        raise ValueError(f"[stimulator] rate must be between 0 and {AO_MAX_RATE:,.0f} S/s (USB-6003 limit).")
+    if not 0 < cfg.stim_max_v <= AO_RANGE[1]:
+        raise ValueError(f"[stimulator] max_voltage must be between 0 and {AO_RANGE[1]:g} V.")
     if not cfg.stim_scale > 0:
         raise ValueError("[stimulator] scale must be positive (units per volt).")
     if cfg.sample_rate <= 0:
@@ -206,7 +218,7 @@ def validate(cfg: Config) -> None:
                           f"{ch.range} to that. It does NOT add gain.")
     if cfg.backend == "multichannelio" and cfg.terminal_config != "RSE":
         raise ValueError("MultiChannelIO hardcodes RSE wiring; use the nidaqmx backend for DIFF.")
-    if cfg.chunk_size / cfg.sample_rate > 0.5:
+    if read_seconds(cfg) > 0.5:
         warnings.warn("chunk_size/sample_rate > 0.5 s: display will update sluggishly.")
 
 
@@ -251,7 +263,7 @@ def dumps(cfg: Config) -> str:
         f"max_voltage = {cfg.stim_max_v:g}",
         f"monitor = {_s(cfg.stim_monitor)}",
     ]
-    if cfg.stim_units != "V" or cfg.stim_scale != 1.0:
+    if cfg.stim_units != Config.stim_units or cfg.stim_scale != Config.stim_scale:
         lines += [f"units = {_s(cfg.stim_units)}", f"scale = {cfg.stim_scale:.10g}"]
     if cfg.stim_formula:
         lines += [f"convert = {'true' if cfg.stim_convert else 'false'}", f"formula = {_s(cfg.stim_formula)}",
@@ -281,7 +293,7 @@ def dumps(cfg: Config) -> str:
             lines.append(f"range = [{c.range[0]:g}, {c.range[1]:g}]")
         if c.color:
             lines.append(f"color = {_s(c.color)}")
-        if c.width != 1.0:
+        if c.width != Channel.width:             # (its default: a width of 1 px used to be left out, and came back as 5)
             lines.append(f"width = {c.width:g}")
         if not c.enabled:
             lines.append("enabled = false")

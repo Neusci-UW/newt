@@ -32,7 +32,7 @@ from datetime import datetime, timedelta, timezone
 
 from pyqtgraph.Qt import QtCore
 
-from .users import APP, ORG, is_netid, tidy_netid
+from .users import is_netid, machine_settings, tidy_netid
 
 FILE = "roster.json"
 ROLES = ("instructor", "ta", "student")
@@ -59,13 +59,13 @@ def _clean(r) -> dict:
 
 def cached() -> dict:
     try:
-        return _clean(json.loads(str(QtCore.QSettings(ORG, APP).value(_CACHE, "") or "{}")))
+        return _clean(json.loads(str(machine_settings().value(_CACHE, "") or "{}")))
     except ValueError:
         return _clean({})
 
 
 def _keep(r: dict) -> None:
-    s = QtCore.QSettings(ORG, APP)
+    s = machine_settings()
     s.setValue(_CACHE, json.dumps(r, ensure_ascii=False))
     s.sync()
 
@@ -171,7 +171,7 @@ def _gh() -> _Net:
 
 def _token() -> str:
     from .quizzes import app_token
-    return app_token(QtCore.QSettings(ORG, APP))
+    return app_token(machine_settings())
 
 
 def fetch(done) -> None:

@@ -338,7 +338,7 @@ def applied(s: Stimulus, p: Protocol, a: float, b: float | None, s2: Stimulus | 
 
 
 def make_trial(s: Stimulus, p: Protocol, a: float, b: float | None, rate: float,
-               s2: Stimulus | None = None, outs: tuple[str, str] = ("ao0", "ao1")) -> TrialWave:
+               s2: Stimulus | None = None, outs: tuple[str, str] = stimmod.AO_CHANNELS) -> TrialWave:
     """One trial's waveforms: a and b applied to whichever output's setting each
     steps. `s2` is the second output's stimulus, on outs[1]. Raises ValueError."""
     s, k1, s2, k2 = applied(s, p, a, b, s2)
@@ -391,7 +391,7 @@ class Check:
 
 
 def check(p: Protocol, s: Stimulus, rate: float, max_v: float, s2: Stimulus | None = None,
-          outs: tuple[str, str] = ("ao0", "ao1"), read_s: float | None = None) -> Check:
+          outs: tuple[str, str] = stimmod.AO_CHANNELS, read_s: float | None = None) -> Check:
     """Everything that would stop a protocol, found before it starts. `s2`: the second
     output's stimulus, on outs[1]. `read_s`: how long one read of the input is, given when
     the whole protocol goes out as one waveform: its stimuli must then start far enough

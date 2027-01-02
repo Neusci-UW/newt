@@ -26,6 +26,7 @@ import json
 from pyqtgraph.Qt import QtCore, QtWidgets
 
 from . import lightdark, codeview
+from .style import PURPLE
 from .quizzes import STAFF, answerer_role, hub
 from .suggestions import _bold, _esc, main_of, where_of
 from .users import is_netid
@@ -33,7 +34,6 @@ from .users import is_netid
 ASK = "? Ask a question here…"
 BOARD = "Questions and answers"
 SEEN = "qa_answers_seen"     # settings: the answers to this user's questions already read (comment ids, JSON)
-PURPLE = "#7a4fd0"
 TEAL, TEAL_FILL = "#0f766e", "#e6f4f2"
 _ROLE = {"instructor": ("INSTRUCTOR", PURPLE, "#ede5fc"), "ta": ("TA", "#1a5fd0", "#e5eefc"),
          "student": ("STUDENT ANSWER", "#5c6370", "#e6e8eb")}

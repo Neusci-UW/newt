@@ -107,7 +107,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
         super().__init__()
         self.cfg = cfg   # shared with the backend and recorder; channel changes update it in place
         self.config_path = Path(config_path) if config_path else None
-        self.settings = settings or QtCore.QSettings(users.ORG, users.APP)
+        self.settings = settings or users.machine_settings()
         self.store = TrialStore()    # recorded trials, read once for review, Trials and Analysis
         self._axis_group = AxisGroup()   # the plots' left axes, one width, so the plots line up
         preload_daq()            # the NI driver loads in the background, ready for a switch to it
@@ -1519,7 +1519,7 @@ class MainWindow(LiveMixin, ChannelSetupMixin, SessionFilesMixin, ReviewMixin, S
             return "", None
         if self._saves_each():
             return "matched", (cfg.channels[0].name if cfg.channels else "")
-        return "sent", cfg.chunk_size / max(cfg.sample_rate, 1e-9)
+        return "sent", cfgmod.read_seconds(cfg)
 
     def _saves_each(self) -> bool:
         """With Record on, a run now saves a trial around each stimulus (not everything): it
@@ -1755,7 +1755,7 @@ def run(cfg: Config, config_path: str | Path | None = None, open_path: str | Non
     app.setWindowIcon(app_icon())
     from .users import migrate, sign_in
     migrate()                                          # an installed Newt: once, from the old neusci name
-    saved = QtCore.QSettings(users.ORG, users.APP).value("plot_theme", theme.DARK)
+    saved = users.machine_settings().value("plot_theme", theme.DARK)
     style.apply(app, style.DARK if saved == theme.DARK else style.LIGHT)
     settings = sign_in()                               # who's using Newt: their own quests, charts, windows
     if settings is None:

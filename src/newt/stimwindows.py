@@ -18,6 +18,7 @@ import numpy as np
 
 from . import protocols as T
 from . import recorder, session
+from .config import read_seconds
 
 
 class StimWindows:
@@ -55,7 +56,7 @@ class StimWindows:
         # sets each trial's start, Stim channel or not. (Hardware: found on the Stim channel, else matched.)
         stim_ch = any(cfg.stim_monitor and ch.physical == cfg.stim_monitor for ch in chans)
         known = ((lambda: list(backend.stim_starts)) if hasattr(backend, "stim_starts") else None)
-        self._read_s = cfg.chunk_size / max(rate, 1e-9)
+        self._read_s = read_seconds(cfg, rate)
         # how a window's stimulus time is found, for its note: on the Stim channel, else matched
         # to this channel's response
         self._on_stim, self._lined_on = stim_ch, (chans[mon].name if chans else "")

@@ -47,14 +47,11 @@ import numpy as np
 from .. import backends
 from .. import config as cfgmod
 from ..config import Channel, Config
-from ..stim import AO_CHANNELS
+from ..stim import AO_CHANNELS, AO_MAX_RATE, AO_RANGE, FULL_MAX_SAMPLES     # the USB-6003's outputs and their limits
 from ..stimout import NidaqmxOutput
 
 PATH = "/daq"
-MAX_SAMPLES = 20_000_000        # per output: the most a whole protocol is sent as (protocolrunner.FULL_MAX_SAMPLES)
-MAX_OUT_RATE = 5000.0           # S/s per output (USB-6003)
-MAX_OUT_V = 10.0
-MAX_MESSAGE = 4 * len(AO_CHANNELS) * MAX_SAMPLES + 4096      # bytes
+MAX_MESSAGE = 4 * len(AO_CHANNELS) * FULL_MAX_SAMPLES + 4096      # bytes
 BEHIND_S = 30.0                 # reads the page hasn't taken are kept this long, then the run ends
 _GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"               # RFC 6455
 IN_USE = "The NI DAQ is in use by another Newt window: stop it there, or close that window, first."
@@ -68,7 +65,7 @@ def first_line(e: BaseException) -> str:
     """An error in a line (DAQmx's run to a paragraph)."""
     if isinstance(e, ImportError) and "nidaqmx" in str(e):
         return NO_DRIVER
-    return (str(e).strip().splitlines() or [type(e).__name__])[0]
+    return backends.first_line(e)
 
 
 # ---------------------------------------------------------------- the WebSocket
@@ -347,13 +344,13 @@ class Session:
         channels = [str(c) for c in m["channels"]]
         if not channels or len(set(channels)) != len(channels) or not set(channels) <= set(AO_CHANNELS):
             raise ValueError(f"A stimulus goes to {' or '.join(AO_CHANNELS)}.")
-        if not 0 < rate <= MAX_OUT_RATE:
-            raise ValueError(f"The output rate must be between 0 and {MAX_OUT_RATE:,.0f} S/s (USB-6003 limit).")
-        if not 0 <= n <= MAX_SAMPLES or len(data) != 4 * n * len(channels):
+        if not 0 < rate <= AO_MAX_RATE:
+            raise ValueError(f"The output rate must be between 0 and {AO_MAX_RATE:,.0f} S/s (USB-6003 limit).")
+        if not 0 <= n <= FULL_MAX_SAMPLES or len(data) != 4 * n * len(channels):
             raise ValueError("The stimulus didn't arrive whole.")
         wave = np.frombuffer(data, "<f4").astype(float)
-        if n and not float(np.nanmax(np.abs(wave))) <= MAX_OUT_V + 1e-6:      # (NaN fails this too)
-            raise ValueError(f"A stimulus stays within ±{MAX_OUT_V:g} V.")
+        if n and not float(np.nanmax(np.abs(wave))) <= AO_RANGE[1] + 1e-6:      # (NaN fails this too)
+            raise ValueError(f"A stimulus stays within ±{AO_RANGE[1]:g} V.")
         if self.output.busy:
             raise RuntimeError("The previous stimulus is still running.")
         if self._watch is not None:                 # the last one's done: let it be said before this one's

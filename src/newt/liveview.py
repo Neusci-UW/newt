@@ -17,7 +17,7 @@ from . import style
 from . import dsp
 from .backends import daq_device, error_text
 from .channels import CalcStrip, ChannelRow, ChannelRowWidget, ChannelStrip, ColorButton, NoChannelsHint, PlotMenuBox, format_y
-from .config import Channel, no_channels, valid_inputs
+from .config import Channel, no_channels, read_seconds, valid_inputs
 from .plotzoom import MultiAxis, TraceCurve, light_grid
 from .ringbuffer import RingBuffer
 from . import colors, trialfile
@@ -1007,7 +1007,7 @@ class LiveMixin:
         if self._simple_windows():
             # it ends once the last trial is saved, and that goes by when it was sent, not by
             # when it started (protocols.Capture.resolve)
-            read_s = self.cfg.chunk_size / max(float(self.cfg.sample_rate), 1e-9)
+            read_s = read_seconds(self.cfg)
             tail = sp.before.value() / 1000.0 + 2 * (read_s + 0.03) + 0.05 + read_s
         else:
             tail = STIM_LATENCY_S
@@ -1682,7 +1682,7 @@ class LiveMixin:
         glide at an even speed and still reach it (the newest samples wait just past it).
         `arrived`: a read was just taken in."""
         now = time.perf_counter()
-        read_s = self.cfg.chunk_size / max(float(self.cfg.sample_rate), 1e-9)
+        read_s = read_seconds(self.cfg)
         g = getattr(self, "_glide_state", None)          # [stream time less clock time, last edge]
         if arrived:
             off = newest - now

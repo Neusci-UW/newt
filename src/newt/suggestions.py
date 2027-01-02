@@ -18,13 +18,13 @@ from pathlib import Path
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 from . import lightdark, codeview
+from .style import PURPLE
 from .quizzes import NOTE_KINDS, hub
 from .users import is_admin, is_netid
 
 ENTRY = "✎ Leave a suggestion here…"
 MINE = "Your suggestions and replies"
 SEEN = "suggest_replies_seen"   # settings: the replies this user has read (comment ids, as JSON)
-PURPLE = "#7a4fd0"
 WIDEST = 1600            # the picture sent, at most this many pixels across
 
 

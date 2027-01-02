@@ -37,6 +37,7 @@ TOKENS = {
 # A notice that something is only roughly known (stimulus timing): (background, its bold words)
 NOTICE = {LIGHT: ("#fff3d1", "#8a5a00"), DARK: ("#3a2f12", "#e3b341")}
 START = "#1a5fd0"
+PURPLE = "#7a4fd0"        # the instructors' color: their badge, replies and pages
 RECORDING = "#c62828"
 RECORD = "#1a1a1a"
 

@@ -294,8 +294,8 @@ class InstructorPage(QtWidgets.QWidget):
         return page
 
     def _show_who(self) -> None:
-        s = self.main.settings
-        self.who.setText(f'Signed in as <b style="color:#1c2220">{s.user}</b> · {"TA" if self.ta else "instructor" if "usage" in self.buttons else "development branch"}')
+        user = getattr(self.main.settings, "user", "") or "guest"      # (none when tests hand in plain settings)
+        self.who.setText(f'Signed in as <b style="color:#1c2220">{user}</b> · {"TA" if self.ta else "instructor" if "usage" in self.buttons else "development branch"}')
 
     # -- This computer ---------------------------------------------------------------------------
     def _computer(self) -> QtWidgets.QWidget:

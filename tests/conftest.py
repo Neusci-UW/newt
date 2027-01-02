@@ -31,16 +31,9 @@ def _own_visibility(monkeypatch, tmp_path_factory):
     monkeypatch.setattr(ranks, "machine", lambda: QtCore.QSettings(ini, QtCore.QSettings.Format.IniFormat))
     for name, empty in (("_rules", None), ("_ranks", {}), ("_notes", {})):
         monkeypatch.setattr(visibility, name, empty)
+    monkeypatch.setattr(visibility, "dev_checkout", lambda: False)   # the same tabs whatever branch is checked out
     monkeypatch.setattr(visibility, "default", lambda key: visibility.SHOWN)
     monkeypatch.setattr(MainWindow, "_fetch_visibility", lambda self: None)
-
-
-@pytest.fixture(autouse=True)
-def _nobody_signed_in(monkeypatch):
-    """The plain QSettings a test's window gets name no user, as the app's own (users.UserSettings)
-    do: in a checkout on a development branch the Instructor tab shows who is signed in."""
-    from pyqtgraph.Qt import QtCore
-    monkeypatch.setattr(QtCore.QSettings, "user", "", raising=False)
 
 
 @pytest.fixture(autouse=True)

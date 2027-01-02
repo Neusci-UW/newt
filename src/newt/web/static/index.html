@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Newt</title>
+<!-- Newt's JavaScript version: the same pages as under Python (live.html, stimulator.html...),
+     shown in the frame below, with the engine that answers them run here (engine/shell.js,
+     engine/worker.js). Started with: python -m newt.web.js -->
+<link rel="stylesheet" href="newt.css">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg)}
+#page{position:fixed;inset:0;width:100%;height:100%;border:0}
+#wait{margin:0;padding:48px 24px;text-align:center;color:var(--muted);font-size:15px}
+</style>
+</head>
+<body>
+<p id="wait" role="status">Starting Newt…</p>
+<iframe id="page" title="Newt" hidden></iframe>
+<script src="engine/shell.js"></script>
+</body>
+</html>

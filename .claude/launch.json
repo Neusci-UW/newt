@@ -114,6 +114,16 @@
         "/Users/kyobi/repos/newt/src/newt/lessons"
       ],
       "port": 18533
+    },
+    {
+      "name": "newt-js",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "PYTHONPATH=src exec .venv/bin/python -m newt.web.js --no-browser --port 18642"
+      ],
+      "url": "http://127.0.0.1:18642",
+      "port": 18642
     }
   ]
 }
